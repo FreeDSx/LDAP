@@ -1132,6 +1132,56 @@ final class PasswordPolicyEngineTest extends TestCase
         );
     }
 
+    public function test_a_forwarded_success_clears_a_failure_at_the_same_instant(): void
+    {
+        $success = GeneralizedTime::parse('20260520115900.250000Z');
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 2,
+            )),
+            [
+                $success,
+                $success->modify('+1 microsecond'),
+            ],
+            $success,
+            null,
+        );
+
+        self::assertSame(
+            ['20260520115900.250001Z'],
+            $this->changesByAttribute($changes)['pwdFailureTime'],
+        );
+    }
+
+    public function test_a_forwarded_success_at_the_instant_of_the_lock_ends_it(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-50 seconds'),
+                    $this->clock->now()->modify('-40 seconds'),
+                    $this->clock->now()->modify('-30 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 3,
+            )),
+            [],
+            $this->clock->now()->modify('-30 seconds'),
+            null,
+        );
+
+        self::assertSame(
+            [],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
     public function test_a_forwarded_success_keeps_later_failures_locked(): void
     {
         $beforeSuccess = $this->clock->now()->modify('-2 minutes');
