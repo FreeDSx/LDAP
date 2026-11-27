@@ -77,7 +77,10 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new PasswordPolicyEngine(
             clock: $clock,
             changeConstraints: $chain,
-            uniqueTimes: new UniquePolicyTimeFactory($clock),
+            // A replica's entries carry other servers' stamps, so it stamps at its own clock rather than after theirs.
+            uniqueTimes: $options->isReadOnly()
+                ? UniquePolicyTimeFactory::atClock($clock)
+                : UniquePolicyTimeFactory::afterNewest($clock),
         );
     }
 

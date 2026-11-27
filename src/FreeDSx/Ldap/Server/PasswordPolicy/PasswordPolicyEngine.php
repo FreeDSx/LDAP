@@ -52,7 +52,7 @@ final readonly class PasswordPolicyEngine
     ) {
         // The Container injects the configured factory; the fallback reuses this engine's clock so tests stay in sync.
         $this->uniqueTimes = $uniqueTimes
-            ?? new UniquePolicyTimeFactory($this->clock);
+            ?? UniquePolicyTimeFactory::afterNewest($this->clock);
     }
 
     /**
@@ -90,7 +90,6 @@ final readonly class PasswordPolicyEngine
         UserPasswordState $state,
         PasswordPolicy $policy,
     ): RecordedOutcome {
-        $now = $this->clock->now();
         $expired = $this->hasExpiredLock($state, $policy);
         $priorFailures = $expired ? [] : $state->failureTimes;
 
@@ -98,7 +97,8 @@ final readonly class PasswordPolicyEngine
             $priorFailures,
             $policy,
         );
-        $retained[] = $this->uniqueTimes->next($retained);
+        $failedAt = $this->uniqueTimes->next($retained);
+        $retained[] = $failedAt;
         $retained = $this->trimFailuresToRecordLimit(
             $retained,
             $policy,
@@ -114,7 +114,7 @@ final readonly class PasswordPolicyEngine
         if ($this->shouldTripLockout($state, $policy, $retained)) {
             $changes[] = Change::replace(
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-                GeneralizedTime::format($now),
+                GeneralizedTime::formatWithFraction($this->lockTime($failedAt)),
             );
             $outcome = self::denyLocked();
         } elseif ($expired) {
@@ -231,7 +231,7 @@ final readonly class PasswordPolicyEngine
         if ($lastSuccess !== null && ($state->lastSuccess === null || $lastSuccess > $state->lastSuccess)) {
             $changes[] = Change::replace(
                 PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-                GeneralizedTime::format($lastSuccess),
+                GeneralizedTime::formatWithFraction($lastSuccess),
             );
         }
 
@@ -369,7 +369,7 @@ final readonly class PasswordPolicyEngine
         if ($meetsThreshold && !$this->isLockoutEffective($state, $policy)) {
             $changes[] = Change::replace(
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-                GeneralizedTime::format($this->clock->now()),
+                GeneralizedTime::formatWithFraction($this->clock->now()),
             );
         } elseif (!$meetsThreshold && $this->forwardMayEndLock($state, $policy, $observedSuccess)) {
             $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
@@ -466,6 +466,18 @@ final readonly class PasswordPolicyEngine
         }
 
         return null;
+    }
+
+    /**
+     * The tripping failure's time, or now when a clock stepped back stamped that failure in a later second.
+     */
+    private function lockTime(DateTimeImmutable $failedAt): DateTimeImmutable
+    {
+        $now = $this->clock->now();
+
+        return $failedAt->getTimestamp() > $now->getTimestamp()
+            ? $now
+            : $failedAt;
     }
 
     /**
@@ -665,7 +677,7 @@ final readonly class PasswordPolicyEngine
     ): array {
         $changes = [Change::replace(
             PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-            GeneralizedTime::format($now),
+            GeneralizedTime::formatWithFraction($now),
         )];
 
         if ($state->failureTimes !== []) {

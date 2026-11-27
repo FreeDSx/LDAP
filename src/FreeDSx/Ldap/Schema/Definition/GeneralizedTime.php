@@ -88,8 +88,7 @@ final class GeneralizedTime
     }
 
     /**
-     * Render with a fractional-seconds field, for stamps that need more than {@see format()}'s whole seconds, such as
-     * pwdFailureTime, pwdGraceUseTime and pwdChangedTime.
+     * Render with a fractional-seconds field, for stamps that need more than {@see format()}'s whole seconds.
      */
     public static function formatWithFraction(DateTimeImmutable $instant): string
     {

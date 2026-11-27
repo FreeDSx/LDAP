@@ -46,6 +46,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
     private const PWD_CHANGED_TIME = 'pwdChangedTime';
 
+    private const PWD_LAST_SUCCESS = 'pwdLastSuccess';
+
     /**
      * What the engine keeps when the policy names no maximum of its own.
      */
@@ -262,7 +264,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     {
         $dn = 'cn=outsideforward,dc=other,dc=test';
         $uuid = $this->createAccountOnProvider($dn);
-        self::assertNotNull($this->changedTimeOnProvider($dn));
+        self::assertNotNull($this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        ));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -277,7 +282,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     {
         $dn = 'cn=staleforward,ou=people,dc=foo,dc=bar';
         $uuid = $this->createAccountOnProvider($dn);
-        $before = $this->changedTimeOnProvider($dn);
+        $before = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
 
         $this->resetPasswordOnProvider(
             $dn,
@@ -285,7 +293,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         );
         self::assertNotEquals(
             $before,
-            $this->changedTimeOnProvider($dn),
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
         );
 
         $this->forwardFailuresToProvider(
@@ -309,7 +320,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             $dn,
             'newpass',
         );
-        $current = $this->changedTimeOnProvider($dn);
+        $current = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
         self::assertNotNull($current);
 
         $this->forwardFailuresToProvider(
@@ -325,7 +339,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         $dn = 'cn=brieflock,ou=brief,ou=people,dc=foo,dc=bar';
         $this->createBriefIntervalPolicyOnProvider();
         $uuid = $this->createAccountOnProvider($dn);
-        $version = $this->changedTimeOnProvider($dn);
+        $version = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
 
         $this->forwardFailuresToProvider(
             $uuid,
@@ -345,6 +362,48 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             $this->failureTimesOnProvider($dn),
         );
         self::assertTrue($this->providerHasLock($dn));
+    }
+
+    public function test_forwarded_failures_from_earlier_in_the_second_of_a_provider_success_are_dropped(): void
+    {
+        $dn = 'cn=beforesuccess,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        usleep(1_000_000 - (int) (new DateTimeImmutable())->format('u'));
+        $failedAt = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+
+        $this->bindOnProvider(
+            $dn,
+            'oldpass',
+        );
+        $success = $this->timeOnProvider(
+            $dn,
+            self::PWD_LAST_SUCCESS,
+        );
+        self::assertSame(
+            $failedAt->format('YmdHis'),
+            $success?->format('YmdHis'),
+        );
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $failedAt,
+                $failedAt->modify('+1 microsecond'),
+            ],
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+
+        self::assertSame(
+            [],
+            $this->failureTimesOnProvider($dn),
+        );
+        self::assertFalse($this->providerHasLock($dn));
     }
 
     /**
@@ -421,6 +480,21 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             ));
         }
 
+        $this->forwardToProvider(
+            $uuid,
+            $failures,
+            $version,
+        );
+    }
+
+    /**
+     * @param list<DateTimeImmutable> $failures
+     */
+    private function forwardToProvider(
+        string $uuid,
+        array $failures,
+        ?DateTimeImmutable $version,
+    ): void {
         $client = $this->providerClient();
 
         try {
@@ -439,8 +513,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         }
     }
 
-    private function changedTimeOnProvider(string $dn): ?DateTimeImmutable
-    {
+    private function timeOnProvider(
+        string $dn,
+        string $attribute,
+    ): ?DateTimeImmutable {
         $manager = $this->providerClient();
 
         try {
@@ -450,8 +526,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             );
             $value = $manager->read(
                 $dn,
-                [self::PWD_CHANGED_TIME],
-            )?->get(self::PWD_CHANGED_TIME)?->firstValue();
+                [$attribute],
+            )?->get($attribute)?->firstValue();
         } finally {
             $this->quietUnbind($manager);
         }
@@ -551,6 +627,22 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             return false;
         } finally {
             $this->quietUnbind($manager);
+        }
+    }
+
+    private function bindOnProvider(
+        string $dn,
+        string $password,
+    ): void {
+        $client = $this->providerClient();
+
+        try {
+            $client->bind(
+                $dn,
+                $password,
+            );
+        } finally {
+            $this->quietUnbind($client);
         }
     }
 

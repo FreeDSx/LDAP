@@ -279,6 +279,29 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         );
     }
 
+    public function test_a_password_change_stores_the_history_time_to_the_microsecond(): void
+    {
+        $this->clock->setTo(new DateTimeImmutable('2026-05-20T12:00:00.123456Z'));
+        $handler = $this->handlerFor(new PasswordPolicy(quality: new PasswordQualityRules(inHistory: 3)));
+
+        $this->handle(
+            $handler,
+            $this->request(
+                self::OLD_PASSWORD,
+                'a-fresh-password',
+            ),
+            $this->selfToken(),
+        );
+
+        self::assertStringStartsWith(
+            '20260520120000.123456Z#',
+            (string) $this->backend
+                ->get(new Dn(self::USER_DN))
+                ?->get(PasswordPolicyOid::NAME_PWD_HISTORY)
+                ?->firstValue(),
+        );
+    }
+
     public function test_admin_reset_sets_pwd_reset_when_policy_requires_change(): void
     {
         $handler = $this->handlerFor(

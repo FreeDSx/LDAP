@@ -55,7 +55,7 @@ final class ForwardPasswordPolicyStateRequestDecoderTest extends TestCase
             new DateTimeZone('UTC'),
         );
         $this->success = new DateTimeImmutable(
-            '2026-01-02 00:00:00',
+            '2026-01-02 00:00:00.750000',
             new DateTimeZone('UTC'),
         );
     }

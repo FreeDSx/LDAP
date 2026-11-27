@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy;
 
 use DateTimeImmutable;
+use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 
 /**
@@ -25,39 +26,73 @@ use FreeDSx\Ldap\Server\Clock\ClockInterface;
  */
 readonly class UniquePolicyTimeFactory
 {
-    public function __construct(private ClockInterface $clock) {}
+    private function __construct(
+        private ClockInterface $clock,
+        private bool $afterNewest,
+    ) {}
 
     /**
-     * The current time, or just past the newest of $existing (read under the lock that persists the result) when it
-     * would repeat or precede it.
+     * Stamps past the newest existing value when the clock has not passed it, for a server writing its own entries.
+     */
+    public static function afterNewest(ClockInterface $clock): self
+    {
+        return new self(
+            $clock,
+            true,
+        );
+    }
+
+    /**
+     * Stamps at the clock, for a replica whose entries other servers stamp as well.
+     */
+    public static function atClock(ClockInterface $clock): self
+    {
+        return new self(
+            $clock,
+            false,
+        );
+    }
+
+    /**
+     * The current time, or the next microsecond after it that none of $existing holds.
      *
      * @param list<DateTimeImmutable> $existing
      */
     public function next(array $existing): DateTimeImmutable
     {
-        $now = $this->clock->now();
-        $newest = self::newest($existing);
+        $taken = array_flip(array_map(
+            GeneralizedTime::formatWithFraction(...),
+            $existing,
+        ));
+        $stamp = $this->afterNewest
+            ? self::pastNewest(
+                $this->clock->now(),
+                $existing,
+            )
+            : $this->clock->now();
 
-        if ($newest === null || $now > $newest) {
-            return $now;
+        while (isset($taken[GeneralizedTime::formatWithFraction($stamp)])) {
+            $stamp = $stamp->modify('+1 microsecond');
         }
 
-        return $newest->modify('+1 microsecond');
+        return $stamp;
     }
 
     /**
-     * @param list<DateTimeImmutable> $times
+     * @param list<DateTimeImmutable> $existing
      */
-    private static function newest(array $times): ?DateTimeImmutable
-    {
-        $newest = null;
+    private static function pastNewest(
+        DateTimeImmutable $now,
+        array $existing,
+    ): DateTimeImmutable {
+        $stamp = $now;
 
-        foreach ($times as $time) {
-            if ($newest === null || $time > $newest) {
-                $newest = $time;
+        foreach ($existing as $time) {
+            if ($time >= $stamp) {
+                $stamp = $time->modify('+1 microsecond');
             }
         }
 
-        return $newest;
+        return $stamp;
     }
 }

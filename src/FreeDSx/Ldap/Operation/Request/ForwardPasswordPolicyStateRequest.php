@@ -95,7 +95,7 @@ class ForwardPasswordPolicyStateRequest extends ExtendedRequest
         if ($this->lastSuccess !== null) {
             $sequence->addChild(Asn1::context(
                 0,
-                Asn1::octetString(GeneralizedTime::format($this->lastSuccess)),
+                Asn1::octetString(GeneralizedTime::formatWithFraction($this->lastSuccess)),
             ));
         }
 
