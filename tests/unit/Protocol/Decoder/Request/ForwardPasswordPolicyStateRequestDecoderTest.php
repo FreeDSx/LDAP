@@ -139,6 +139,51 @@ final class ForwardPasswordPolicyStateRequestDecoderTest extends TestCase
         );
     }
 
+    public function testItDecodesGraceLoginsAfterTheOtherOptionalParts(): void
+    {
+        $request = new ForwardPasswordPolicyStateRequest(
+            self::UUID,
+            [$this->time],
+            $this->success,
+            GeneralizedTime::parse(self::VERSION),
+            [
+                GeneralizedTime::parse('20260101000500.125000Z'),
+                GeneralizedTime::parse('20260101000600.125000Z'),
+            ],
+        );
+
+        $result = $this->subject->decode(
+            self::valueOf($request),
+            $this->context,
+        );
+
+        self::assertEquals(
+            $request->setValue(null),
+            $result->setValue(null),
+        );
+    }
+
+    public function testItDecodesGraceLoginsAlone(): void
+    {
+        $request = new ForwardPasswordPolicyStateRequest(
+            self::UUID,
+            [],
+            null,
+            null,
+            [GeneralizedTime::parse('20260101000500.125000Z')],
+        );
+
+        $result = $this->subject->decode(
+            self::valueOf($request),
+            $this->context,
+        );
+
+        self::assertEquals(
+            $request->setValue(null),
+            $result->setValue(null),
+        );
+    }
+
     public function testItRefusesAMalformedEntryUuid(): void
     {
         $this->expectException(ProtocolException::class);
@@ -193,6 +238,14 @@ final class ForwardPasswordPolicyStateRequestDecoderTest extends TestCase
                     Asn1::octetString('not-a-time'),
                 ),
             )],
+            'an invalid grace login' => [Asn1::sequence(
+                Asn1::octetString(self::UUID),
+                Asn1::setOf(),
+                Asn1::context(
+                    2,
+                    Asn1::setOf(Asn1::octetString('not-a-time')),
+                ),
+            )],
             'too few components' => [Asn1::sequence(Asn1::octetString(self::UUID))],
             'too many components' => [Asn1::sequence(
                 Asn1::octetString(self::UUID),
@@ -204,6 +257,10 @@ final class ForwardPasswordPolicyStateRequestDecoderTest extends TestCase
                 Asn1::context(
                     1,
                     Asn1::octetString(self::VERSION),
+                ),
+                Asn1::context(
+                    2,
+                    Asn1::setOf(),
                 ),
                 Asn1::octetString('extra'),
             )],
@@ -244,11 +301,23 @@ final class ForwardPasswordPolicyStateRequestDecoderTest extends TestCase
                     Asn1::octetString(self::SUCCESS),
                 ),
             )],
-            'an unknown optional tag' => [Asn1::sequence(
+            'grace logins before the password version' => [Asn1::sequence(
                 Asn1::octetString(self::UUID),
                 Asn1::setOf(),
                 Asn1::context(
                     2,
+                    Asn1::setOf(Asn1::octetString(self::SUCCESS)),
+                ),
+                Asn1::context(
+                    1,
+                    Asn1::octetString(self::VERSION),
+                ),
+            )],
+            'an unknown optional tag' => [Asn1::sequence(
+                Asn1::octetString(self::UUID),
+                Asn1::setOf(),
+                Asn1::context(
+                    3,
                     Asn1::octetString(self::SUCCESS),
                 ),
             )],

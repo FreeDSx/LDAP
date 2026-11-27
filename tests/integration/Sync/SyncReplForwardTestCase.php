@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use FreeDSx\Asn1\Asn1;
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
@@ -47,6 +48,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     private const PWD_CHANGED_TIME = 'pwdChangedTime';
 
     private const PWD_LAST_SUCCESS = 'pwdLastSuccess';
+
+    private const PWD_GRACE_USE_TIME = 'pwdGraceUseTime';
 
     /**
      * What the engine keeps when the policy names no maximum of its own.
@@ -92,7 +95,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             $this->pollUntil(fn(): bool => $this->providerHasLock($dn)),
             'The account should first lock on the provider via forward.',
         );
-        $forwardedFailures = $this->failureTimesOnProvider($dn);
+        $forwardedFailures = $this->valuesOnProvider(
+            $dn,
+            self::PWD_FAILURE_TIME,
+        );
 
         // An admin reset on the provider advances pwdChangedTime and clears the lockout.
         $this->resetPasswordOnProvider($dn, 'newpass');
@@ -160,12 +166,18 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         // Once the recreated account's own failure is forwarded, it is the only one the provider holds for it.
         self::assertTrue(
-            $this->pollUntil(fn(): bool => $this->failureTimesOnProvider($dn) !== []),
+            $this->pollUntil(fn(): bool => $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ) !== []),
             'The recreated account\'s own failure should forward.',
         );
         self::assertCount(
             1,
-            $this->failureTimesOnProvider($dn),
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ),
         );
         self::assertFalse($this->providerHasLock($dn));
     }
@@ -231,7 +243,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         // The policy names no maximum, so retention falls to the engine's own bound.
         self::assertCount(
             self::RETAINED_FAILURES,
-            $this->failureTimesOnProvider($dn),
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ),
         );
     }
 
@@ -306,7 +321,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         self::assertSame(
             [],
-            $this->failureTimesOnProvider($dn),
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ),
         );
         self::assertFalse($this->providerHasLock($dn));
     }
@@ -337,7 +355,15 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     public function test_a_forward_after_the_failure_count_interval_leaves_the_lock_in_force(): void
     {
         $dn = 'cn=brieflock,ou=brief,ou=people,dc=foo,dc=bar';
-        $this->createBriefIntervalPolicyOnProvider();
+        $this->createPolicyOnProvider(
+            'brief',
+            [
+                'pwdLockout' => 'TRUE',
+                'pwdMaxFailure' => '2',
+                'pwdFailureCountInterval' => (string) self::BRIEF_FAILURE_COUNT_INTERVAL,
+                'pwdLockoutDuration' => '300',
+            ],
+        );
         $uuid = $this->createAccountOnProvider($dn);
         $version = $this->timeOnProvider(
             $dn,
@@ -359,7 +385,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         self::assertCount(
             1,
-            $this->failureTimesOnProvider($dn),
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ),
         );
         self::assertTrue($this->providerHasLock($dn));
     }
@@ -401,7 +430,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         self::assertSame(
             [],
-            $this->failureTimesOnProvider($dn),
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ),
         );
         self::assertFalse($this->providerHasLock($dn));
     }
@@ -434,41 +466,196 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         self::assertSame(
             [GeneralizedTime::formatWithFraction($success->modify('+1 microsecond'))],
-            $this->failureTimesOnProvider($dn),
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ),
         );
         self::assertFalse($this->providerHasLock($dn));
     }
 
-    /**
-     * A policy whose failure count interval is far shorter than its lockout, governing everything below ou=brief.
-     */
-    private function createBriefIntervalPolicyOnProvider(): void
+    public function test_forwarded_grace_logins_are_recorded_on_the_provider(): void
     {
-        $this->writeToProvider(static function (LdapClient $provider): void {
+        $dn = 'cn=graceforward,ou=graceforward,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'graceforward',
+            ['pwdGraceAuthNLimit' => '2'],
+        );
+        $uuid = $this->createAccountOnProvider($dn);
+        $graceLogins = [
+            GeneralizedTime::parse('20260101000500.125000Z'),
+            GeneralizedTime::parse('20260101000600.125000Z'),
+        ];
+
+        $this->forwardToProvider(
+            $uuid,
+            [],
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
+            $graceLogins,
+        );
+
+        self::assertSame(
+            [
+                '20260101000500.125000Z',
+                '20260101000600.125000Z',
+            ],
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_GRACE_USE_TIME,
+            ),
+        );
+    }
+
+    public function test_grace_logins_on_a_replica_count_across_the_cluster(): void
+    {
+        $dn = 'cn=gracereplica,ou=gracereplica,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'gracereplica',
+            [
+                'pwdMaxAge' => '2',
+                'pwdGraceAuthNLimit' => '2',
+            ],
+        );
+        $this->createAccountOnProvider($dn);
+        $expiredAt = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        )?->modify('+3 seconds');
+        self::assertNotNull($expiredAt);
+        self::assertNotNull($this->waitForReplica($dn));
+        self::assertTrue($this->pollUntil(static fn(): bool => new DateTimeImmutable() > $expiredAt));
+
+        self::assertNull($this->replicaBindFailure(
+            $dn,
+            'oldpass',
+        ));
+        self::assertNull($this->replicaBindFailure(
+            $dn,
+            'oldpass',
+        ));
+        self::assertTrue($this->pollUntil(fn(): bool => count($this->valuesOnProvider(
+            $dn,
+            self::PWD_GRACE_USE_TIME,
+        )) === 2));
+
+        $this->writeToProvider(static function (LdapClient $provider) use ($dn): void {
+            $provider->sendAndReceive(Operations::modify(
+                $dn,
+                Change::replace(
+                    'description',
+                    'caught up',
+                ),
+            ));
+        });
+        self::assertTrue($this->pollUntil(
+            fn(): bool => $this->tryReadFromReplica($dn)?->get('description')?->firstValue() === 'caught up',
+        ));
+
+        self::assertSame(
+            '49 (Unable to bind to LDAP. Password has expired.)',
+            $this->replicaBindFailure(
+                $dn,
+                'oldpass',
+            ),
+        );
+    }
+
+    public function test_grace_logins_on_the_provider_count_on_a_replica(): void
+    {
+        $dn = 'cn=graceprovider,ou=graceprovider,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'graceprovider',
+            [
+                'pwdMaxAge' => '2',
+                'pwdGraceAuthNLimit' => '2',
+            ],
+        );
+        $this->createAccountOnProvider($dn);
+        $expiredAt = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        )?->modify('+3 seconds');
+        self::assertNotNull($expiredAt);
+        self::assertNotNull($this->waitForReplica($dn));
+        self::assertTrue($this->pollUntil(static fn(): bool => new DateTimeImmutable() > $expiredAt));
+
+        $this->bindOnProvider(
+            $dn,
+            'oldpass',
+        );
+        self::assertCount(
+            1,
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_GRACE_USE_TIME,
+            ),
+        );
+        $this->writeToProvider(static function (LdapClient $provider) use ($dn): void {
+            $provider->sendAndReceive(Operations::modify(
+                $dn,
+                Change::replace(
+                    'description',
+                    'caught up',
+                ),
+            ));
+        });
+        self::assertTrue($this->pollUntil(
+            fn(): bool => $this->tryReadFromReplica($dn)?->get('description')?->firstValue() === 'caught up',
+        ));
+
+        self::assertNull($this->replicaBindFailure(
+            $dn,
+            'oldpass',
+        ));
+        self::assertSame(
+            '49 (Unable to bind to LDAP. Password has expired.)',
+            $this->replicaBindFailure(
+                $dn,
+                'oldpass',
+            ),
+        );
+    }
+
+    /**
+     * A password policy subentry governing everything below ou=$ou under the people container.
+     *
+     * @param array<string, string> $policy
+     */
+    private function createPolicyOnProvider(
+        string $ou,
+        array $policy,
+    ): void {
+        $this->writeToProvider(static function (LdapClient $provider) use ($ou, $policy): void {
             $provider->create(Entry::fromArray(
-                'ou=brief,ou=people,dc=foo,dc=bar',
+                sprintf(
+                    'ou=%s,ou=people,dc=foo,dc=bar',
+                    $ou,
+                ),
                 [
                     'objectClass' => 'organizationalUnit',
-                    'ou' => 'brief',
+                    'ou' => $ou,
                     'administrativeRole' => '2.5.23.4',
                 ],
             ));
             $provider->create(Entry::fromArray(
-                'cn=brief-policy,ou=brief,ou=people,dc=foo,dc=bar',
+                sprintf(
+                    'cn=%s-policy,ou=%s,ou=people,dc=foo,dc=bar',
+                    $ou,
+                    $ou,
+                ),
                 [
                     'objectClass' => [
                         'top',
                         'subentry',
                         'pwdPolicy',
                     ],
-                    'cn' => 'brief-policy',
+                    'cn' => $ou . '-policy',
                     'subtreeSpecification' => '{}',
                     'pwdAttribute' => 'userPassword',
-                    'pwdLockout' => 'TRUE',
-                    'pwdMaxFailure' => '2',
-                    'pwdFailureCountInterval' => (string) self::BRIEF_FAILURE_COUNT_INTERVAL,
-                    'pwdLockoutDuration' => '300',
-                ],
+                ] + $policy,
             ));
         });
     }
@@ -522,11 +709,13 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
     /**
      * @param list<DateTimeImmutable> $failures
+     * @param list<DateTimeImmutable> $graceLogins
      */
     private function forwardToProvider(
         string $uuid,
         array $failures,
         ?DateTimeImmutable $version,
+        array $graceLogins = [],
     ): void {
         $client = $this->providerClient();
 
@@ -540,6 +729,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
                 $failures,
                 null,
                 $version,
+                $graceLogins,
             ));
         } finally {
             $this->quietUnbind($client);
@@ -621,8 +811,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     /**
      * @return list<string>
      */
-    private function failureTimesOnProvider(string $dn): array
-    {
+    private function valuesOnProvider(
+        string $dn,
+        string $attribute,
+    ): array {
         $manager = $this->providerClient();
 
         try {
@@ -632,10 +824,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             );
             $entry = $manager->read(
                 $dn,
-                [self::PWD_FAILURE_TIME],
+                [$attribute],
             );
 
-            return array_values($entry?->get(self::PWD_FAILURE_TIME)?->getValues() ?? []);
+            return array_values($entry?->get($attribute)?->getValues() ?? []);
         } finally {
             $this->quietUnbind($manager);
         }

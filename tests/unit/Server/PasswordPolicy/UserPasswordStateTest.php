@@ -363,6 +363,92 @@ final class UserPasswordStateTest extends TestCase
         self::assertTrue((new UserPasswordState())->isSupersededBy(new UserPasswordState()));
     }
 
+    public function test_a_grace_login_the_entry_lacks_keeps_the_local_state(): void
+    {
+        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+
+        self::assertFalse($local->isSupersededBy(new UserPasswordState()));
+    }
+
+    public function test_grace_logins_the_entry_holds_retire_the_local_state(): void
+    {
+        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(graceUseTimes: [
+            $this->at('20250105070000Z'),
+            $this->at('20250105080000.250000Z'),
+        ])));
+    }
+
+    public function test_a_grace_login_in_the_second_of_one_the_entry_holds_keeps_the_local_state(): void
+    {
+        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(graceUseTimes: [
+            $this->at('20250105080000.750000Z'),
+        ])));
+    }
+
+    public function test_a_success_newer_than_the_entrys_keeps_the_local_state(): void
+    {
+        $local = new UserPasswordState(lastSuccess: $this->at('20250105080000.250000Z'));
+
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.249999Z'))));
+    }
+
+    public function test_a_success_the_entry_holds_retires_the_local_state(): void
+    {
+        $local = new UserPasswordState(lastSuccess: $this->at('20250105080000.250000Z'));
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.250000Z'))));
+    }
+
+    public function test_owed_state_outlasts_a_lock_on_the_entry(): void
+    {
+        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(accountLockedAt: $this->at('20250105080100Z'))));
+    }
+
+    public function test_owed_state_is_retired_by_a_permanent_lock(): void
+    {
+        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(permanentlyLocked: true)));
+    }
+
+    public function test_owed_state_is_retired_by_a_password_change(): void
+    {
+        $local = new UserPasswordState(
+            changedAt: $this->at('20250101120000Z'),
+            graceUseTimes: [$this->at('20250105080000.250000Z')],
+            lastSuccess: $this->at('20250105080000.250000Z'),
+        );
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(changedAt: $this->at('20250105090000Z'))));
+    }
+
+    public function test_union_times_keeps_one_of_each_instant(): void
+    {
+        self::assertEquals(
+            [
+                $this->at('20250105080000.250000Z'),
+                $this->at('20250105080000.250001Z'),
+                $this->at('20250105090000Z'),
+            ],
+            UserPasswordState::unionTimes(
+                [
+                    $this->at('20250105080000.250000Z'),
+                    $this->at('20250105080000.250001Z'),
+                ],
+                [
+                    $this->at('20250105080000.250000Z'),
+                    $this->at('20250105090000Z'),
+                ],
+            ),
+        );
+    }
+
     private function at(string $generalizedTime): DateTimeImmutable
     {
         return GeneralizedTime::parse($generalizedTime);

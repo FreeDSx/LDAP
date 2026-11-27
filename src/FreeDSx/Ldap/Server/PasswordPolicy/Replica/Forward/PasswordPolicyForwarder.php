@@ -141,6 +141,7 @@ class PasswordPolicyForwarder
             failureTimes: $state->failureTimes,
             lastSuccess: $state->lastSuccess,
             passwordVersion: $state->changedAt,
+            graceUseTimes: $state->graceUseTimes,
         );
     }
 }

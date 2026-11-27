@@ -38,6 +38,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -74,16 +75,64 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         $this->subject = new ServerPasswordPolicyForwardHandler(
             $this->storage,
             $this->writes,
-            $this->resolverWith(new PasswordPolicy(lockout: new PasswordLockoutRules(
-                enabled: true,
-                maxFailure: 3,
-            ))),
+            $this->resolverWith(new PasswordPolicy(
+                expiration: new PasswordExpirationRules(graceAuthnLimit: 2),
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 3,
+                ),
+            )),
             new PasswordPolicyEngine(
                 FrozenClock::fromString(self::NOW),
                 new PasswordChangeConstraintChain([]),
             ),
             $this->accessControl,
             FrozenClock::fromString(self::NOW),
+        );
+    }
+
+    public function test_it_unions_forwarded_grace_logins_into_the_entry(): void
+    {
+        $target = $this->storeTarget(['cn' => ['user']]);
+
+        $changes = $this->captureComputedChanges(
+            new ForwardPasswordPolicyStateRequest(
+                self::UUID,
+                [],
+                null,
+                null,
+                [GeneralizedTime::parse('20260520115900.250000Z')],
+            ),
+            $target,
+        );
+
+        self::assertSame(
+            'pwdGraceUseTime',
+            $changes[1]->getAttribute()->getName(),
+        );
+        self::assertSame(
+            ['20260520115900.250000Z'],
+            $changes[1]->getAttribute()->getValues(),
+        );
+    }
+
+    public function test_it_refuses_a_grace_login_from_the_future(): void
+    {
+        $this->writes
+            ->expects(self::never())
+            ->method('handle');
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->subject->handleRequest(
+            $this->messageFor(new ForwardPasswordPolicyStateRequest(
+                self::UUID,
+                [],
+                null,
+                null,
+                [GeneralizedTime::parse('20260520130000Z')],
+            )),
+            $this->createMock(TokenInterface::class),
         );
     }
 

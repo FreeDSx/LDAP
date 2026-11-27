@@ -130,6 +130,25 @@ final class AclRulesTest extends TestCase
         );
     }
 
+    public function test_withReplicaGrants_lets_the_replica_forward_grace_logins(): void
+    {
+        $accessControl = new RuleBasedAccessControl(AclRules::fromEmpty()->withReplicaGrants(
+            Subject::dn('cn=replica,dc=foo,dc=bar'),
+        ));
+
+        $accessControl->authorizeAttribute(
+            BindToken::fromSasl(
+                'replica',
+                new Dn('cn=replica,dc=foo,dc=bar'),
+            ),
+            new Dn('cn=bob,dc=foo,dc=bar'),
+            PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+            AttributeAccess::Write,
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
     /**
      * A sync ships visible entries whole, so a replica reads confidential attributes without a grant for them.
      */

@@ -24,14 +24,15 @@ use function array_values;
 /**
  * FreeDSx-private extended op forwarding a replica's observed password-policy bind state to the primary.
  *
- * The primary unions the failure times into the entry and, bounded by the observed success, derives lockout itself; it
- * carries nothing but bind state, so it cannot express any other modification.
+ * The primary unions the failure times and grace logins into the entry and, bounded by the observed success, derives
+ * lockout itself; it carries nothing but bind state and cannot express any other modification.
  *
  * ForwardPasswordPolicyStateValue ::= SEQUENCE {
  *     entryUuid        OCTET STRING,
  *     failureTimes     SET OF OCTET STRING,
  *     lastSuccess      [0] OCTET STRING OPTIONAL,
- *     passwordVersion  [1] OCTET STRING OPTIONAL }
+ *     passwordVersion  [1] OCTET STRING OPTIONAL,
+ *     graceUseTimes    [2] SET OF OCTET STRING OPTIONAL }
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -43,17 +44,25 @@ class ForwardPasswordPolicyStateRequest extends ExtendedRequest
     private array $failureTimes;
 
     /**
+     * @var list<DateTimeImmutable>
+     */
+    private array $graceUseTimes;
+
+    /**
      * @param list<DateTimeImmutable> $failureTimes Values the primary unions into the entry.
      * @param DateTimeImmutable|null $lastSuccess Latest observed successful bind, bounding which failures it clears.
      * @param DateTimeImmutable|null $passwordVersion The entry's pwdChangedTime the state was observed under, if any.
+     * @param list<DateTimeImmutable> $graceUseTimes Grace logins the primary unions into the entry.
      */
     public function __construct(
         private readonly string $entryUuid,
         array $failureTimes = [],
         private readonly ?DateTimeImmutable $lastSuccess = null,
         private readonly ?DateTimeImmutable $passwordVersion = null,
+        array $graceUseTimes = [],
     ) {
         $this->failureTimes = array_values($failureTimes);
+        $this->graceUseTimes = array_values($graceUseTimes);
         parent::__construct(ExtendedRequest::OID_PPOLICY_STATE_FORWARD);
     }
 
@@ -80,16 +89,19 @@ class ForwardPasswordPolicyStateRequest extends ExtendedRequest
         return $this->passwordVersion;
     }
 
+    /**
+     * @return list<DateTimeImmutable>
+     */
+    public function getGraceUseTimes(): array
+    {
+        return $this->graceUseTimes;
+    }
+
     public function toAsn1(): SequenceType
     {
-        $failureTimes = [];
-        foreach ($this->failureTimes as $time) {
-            $failureTimes[] = Asn1::octetString(GeneralizedTime::formatWithFraction($time));
-        }
-
         $sequence = Asn1::sequence(
             Asn1::octetString($this->entryUuid),
-            SetOfType::fromChildren($failureTimes),
+            self::setOfTimes($this->failureTimes),
         );
 
         if ($this->lastSuccess !== null) {
@@ -106,8 +118,28 @@ class ForwardPasswordPolicyStateRequest extends ExtendedRequest
             ));
         }
 
+        if ($this->graceUseTimes !== []) {
+            $sequence->addChild(Asn1::context(
+                2,
+                self::setOfTimes($this->graceUseTimes),
+            ));
+        }
+
         $this->requestValue = $sequence;
 
         return parent::toAsn1();
+    }
+
+    /**
+     * @param list<DateTimeImmutable> $times
+     */
+    private static function setOfTimes(array $times): SetOfType
+    {
+        $values = [];
+        foreach ($times as $time) {
+            $values[] = Asn1::octetString(GeneralizedTime::formatWithFraction($time));
+        }
+
+        return SetOfType::fromChildren($values);
     }
 }

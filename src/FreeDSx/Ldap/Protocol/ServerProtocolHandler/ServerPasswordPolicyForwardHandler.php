@@ -105,7 +105,13 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
             ->now()
             ->modify(sprintf('+%d seconds', self::CLOCK_SKEW_TOLERANCE_SECONDS));
 
-        foreach ([...$request->getFailureTimes(), $request->getLastSuccess()] as $observed) {
+        $times = [
+            ...$request->getFailureTimes(),
+            ...$request->getGraceUseTimes(),
+            $request->getLastSuccess(),
+        ];
+
+        foreach ($times as $observed) {
             if ($observed !== null && $observed > $horizon) {
                 throw new OperationException(
                     'The password policy forward carries a time that has not happened yet.',
@@ -158,9 +164,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
                     $changes = $this->engine->recordForwardedState(
                         UserPasswordState::fromEntry($entry),
                         $policy,
-                        $request->getFailureTimes(),
-                        $request->getLastSuccess(),
-                        $request->getPasswordVersion(),
+                        self::observedState($request),
                     )->changes;
 
                     $this->authorizeChanges(
@@ -176,6 +180,16 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
                 new SystemToken(),
                 new ControlBag(),
             ),
+        );
+    }
+
+    private static function observedState(ForwardPasswordPolicyStateRequest $request): UserPasswordState
+    {
+        return new UserPasswordState(
+            changedAt: $request->getPasswordVersion(),
+            failureTimes: $request->getFailureTimes(),
+            graceUseTimes: $request->getGraceUseTimes(),
+            lastSuccess: $request->getLastSuccess(),
         );
     }
 
