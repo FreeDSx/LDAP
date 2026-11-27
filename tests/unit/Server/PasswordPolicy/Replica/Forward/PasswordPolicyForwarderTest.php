@@ -137,6 +137,26 @@ final class PasswordPolicyForwarderTest extends TestCase
         );
     }
 
+    public function test_it_forwards_the_grace_logins_used_on_the_replica(): void
+    {
+        $this->recordSends();
+        $this->store->atomicMutate(
+            self::UUID,
+            null,
+            static fn(): OperationalChanges => OperationalChanges::of(Change::replace(
+                PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+                '20260520120000.250000Z',
+            )),
+        );
+
+        $this->subject->forwardOnce();
+
+        self::assertEquals(
+            [GeneralizedTime::parse('20260520120000.250000Z')],
+            $this->sent[0]->getGraceUseTimes(),
+        );
+    }
+
     public function test_it_drains_every_pending_subject(): void
     {
         $this->recordSends();

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy;
 
+use DateTimeImmutable;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
@@ -61,6 +62,12 @@ final class ReplicaBindStrategyTest extends TestCase
     private const PASSWORD_ONE = '20260101000000.250000Z';
 
     private const PASSWORD_TWO = '20260102000000.500000Z';
+
+    private const PASSWORD_FRESH = '20260520110000.500000Z';
+
+    private const GRACE_ONE = '20260519120000.250000Z';
+
+    private const GRACE_TWO = '20260519130000.250000Z';
 
     private ReplicaPasswordStateStoreInterface $store;
 
@@ -402,6 +409,105 @@ final class ReplicaBindStrategyTest extends TestCase
         self::assertNull($this->context->getOutcome());
     }
 
+    public function test_the_entrys_grace_logins_count_against_the_limit_on_a_replica(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->recordSuccess($this->attempt(
+            $this->expiredState(
+                GeneralizedTime::parse(self::GRACE_ONE),
+                GeneralizedTime::parse(self::GRACE_TWO),
+            ),
+            $this->gracePolicy(),
+        ));
+    }
+
+    public function test_the_entrys_and_the_local_grace_logins_together_reach_the_limit(): void
+    {
+        $this->subject->recordSuccess($this->attempt(
+            $this->expiredState(),
+            $this->gracePolicy(),
+        ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->recordSuccess($this->attempt(
+            $this->expiredState(GeneralizedTime::parse(self::GRACE_ONE)),
+            $this->gracePolicy(),
+        ));
+    }
+
+    public function test_a_grace_login_both_the_entry_and_the_local_state_hold_counts_once(): void
+    {
+        $this->subject->recordSuccess($this->attempt(
+            $this->expiredState(),
+            $this->gracePolicy(),
+        ));
+
+        $this->subject->recordSuccess($this->attempt(
+            $this->expiredState(...$this->localState()->graceUseTimes),
+            $this->gracePolicy(),
+        ));
+
+        self::assertSame(
+            0,
+            $this->context->getOutcome()?->graceRemaining,
+        );
+    }
+
+    public function test_grace_logins_count_from_the_entry_as_read_when_the_bind_is_recorded(): void
+    {
+        $held = new Entry(
+            new Dn(self::DN),
+            new Attribute(
+                'entryUUID',
+                self::UUID,
+            ),
+            new Attribute(
+                'pwdChangedTime',
+                self::PASSWORD_ONE,
+            ),
+            new Attribute(
+                'pwdGraceUseTime',
+                self::GRACE_ONE,
+                self::GRACE_TWO,
+            ),
+        );
+        $this->serveHeld($held);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->recordSuccess($this->attempt(
+            $this->expiredState(),
+            $this->gracePolicy(),
+        ));
+    }
+
+    public function test_a_bind_is_decided_against_the_password_the_entry_holds_when_it_is_recorded(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn($this->entryWithPassword(self::PASSWORD_FRESH));
+
+        $this->subject->recordSuccess($this->attempt(
+            $this->expiredState(
+                GeneralizedTime::parse(self::GRACE_ONE),
+                GeneralizedTime::parse(self::GRACE_TWO),
+            ),
+            $this->gracePolicy(),
+        ));
+
+        $local = $this->localState();
+        self::assertNotNull($local->lastSuccess);
+        self::assertSame(
+            [],
+            $local->graceUseTimes,
+        );
+    }
+
     protected function makeServerOptions(): ServerOptions
     {
         return TestServerOptions::sqlite();
@@ -473,6 +579,22 @@ final class ReplicaBindStrategyTest extends TestCase
             state: $state,
             policy: $policy,
         );
+    }
+
+    private function expiredState(DateTimeImmutable ...$graceLogins): UserPasswordState
+    {
+        return new UserPasswordState(
+            changedAt: GeneralizedTime::parse(self::PASSWORD_ONE),
+            graceUseTimes: array_values($graceLogins),
+        );
+    }
+
+    private function gracePolicy(): PasswordPolicy
+    {
+        return new PasswordPolicy(expiration: new PasswordExpirationRules(
+            maxAge: 86400,
+            graceAuthnLimit: 2,
+        ));
     }
 
     /**

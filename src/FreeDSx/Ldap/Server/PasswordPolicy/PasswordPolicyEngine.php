@@ -173,31 +173,29 @@ final readonly class PasswordPolicyEngine
     }
 
     /**
-     * Merge a replica's forwarded bind state: union the failure times, drop any the observed success supersedes, and
-     * re-derive lockout authoritatively.
+     * Merge a replica's forwarded bind state: union the failure times and grace logins, drop failures the observed
+     * success supersedes, and re-derive lockout authoritatively.
      *
      * Additive by construction: forwarded failures only ever push toward locked, and a stale success can only clear
      * failures at or before its instant. Permanent (administrative) locks are never cleared by a forward.
      *
-     * @param list<DateTimeImmutable> $forwardedFailures
-     * @param ?DateTimeImmutable $passwordVersion The pwdChangedTime the replica observed the state under, if any.
+     * @param UserPasswordState $forwarded What the replica observed, under the password its pwdChangedTime names.
      */
     public function recordForwardedState(
         UserPasswordState $state,
         PasswordPolicy $policy,
-        array $forwardedFailures,
-        ?DateTimeImmutable $lastSuccess,
-        ?DateTimeImmutable $passwordVersion,
+        UserPasswordState $forwarded,
     ): OperationalChanges {
         if ($state->permanentlyLocked) {
             return OperationalChanges::none();
         }
 
         // State observed under a password since replaced says nothing about the current one, its success included.
-        if (!UserPasswordState::isSameVersion($passwordVersion, $state->changedAt)) {
+        if (!UserPasswordState::isSameVersion($forwarded->changedAt, $state->changedAt)) {
             return OperationalChanges::none();
         }
 
+        $lastSuccess = $forwarded->lastSuccess;
         $observedSuccess = $this->latestOf(
             $state->lastSuccess,
             $lastSuccess,
@@ -208,7 +206,10 @@ final readonly class PasswordPolicyEngine
         $retained = $this->trimFailuresToRecordLimit(
             $this->trimFailuresToInterval(
                 $this->afterSuccess(
-                    $this->unionTimes($prior, $forwardedFailures),
+                    UserPasswordState::unionTimes(
+                        $prior,
+                        $forwarded->failureTimes,
+                    ),
                     $observedSuccess,
                 ),
                 $policy,
@@ -234,6 +235,13 @@ final readonly class PasswordPolicyEngine
                 GeneralizedTime::formatWithFraction($lastSuccess),
             );
         }
+
+        $changes = $this->appendForwardedGraceUses(
+            $changes,
+            $state,
+            $policy,
+            $forwarded->graceUseTimes,
+        );
 
         return OperationalChanges::of(...$changes);
     }
@@ -310,26 +318,6 @@ final readonly class PasswordPolicyEngine
     }
 
     /**
-     * Union two failure-time lists, deduplicating by generalized-time value so a re-sent forward is idempotent.
-     *
-     * @param list<DateTimeImmutable> $current
-     * @param list<DateTimeImmutable> $forwarded
-     * @return list<DateTimeImmutable>
-     */
-    private function unionTimes(
-        array $current,
-        array $forwarded,
-    ): array {
-        $byValue = [];
-
-        foreach ([...$current, ...$forwarded] as $time) {
-            $byValue[GeneralizedTime::formatWithFraction($time)] = $time;
-        }
-
-        return array_values($byValue);
-    }
-
-    /**
      * Drop failures a successful bind at the given instant supersedes, including one at that very instant.
      *
      * @param list<DateTimeImmutable> $failures
@@ -374,6 +362,49 @@ final readonly class PasswordPolicyEngine
         } elseif (!$meetsThreshold && $this->forwardMayEndLock($state, $policy, $observedSuccess)) {
             $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
         }
+
+        return $changes;
+    }
+
+    /**
+     * @param list<Change> $changes
+     * @param list<DateTimeImmutable> $forwarded
+     * @return list<Change>
+     */
+    private function appendForwardedGraceUses(
+        array $changes,
+        UserPasswordState $state,
+        PasswordPolicy $policy,
+        array $forwarded,
+    ): array {
+        $room = ($policy->expiration->graceAuthnLimit ?? 0) - count($state->graceUseTimes);
+        $added = array_slice(
+            UserPasswordState::unionTimes(
+                $state->graceUseTimes,
+                $forwarded,
+            ),
+            count($state->graceUseTimes),
+        );
+
+        if ($room <= 0 || $added === []) {
+            return $changes;
+        }
+        usort(
+            $added,
+            static fn(DateTimeImmutable $a, DateTimeImmutable $b): int => $a <=> $b,
+        );
+
+        $changes[] = Change::replace(
+            PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+            ...self::formatTimes([
+                ...$state->graceUseTimes,
+                ...array_slice(
+                    $added,
+                    0,
+                    $room,
+                ),
+            ]),
+        );
 
         return $changes;
     }

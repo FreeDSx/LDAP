@@ -101,18 +101,28 @@ final readonly class UserPasswordState
      * True when $authoritative (the primary's replicated entry) supersedes this local volatile state so it can be
      * dropped, which holds when the entry:
      *
-     *   - is authoritatively locked, or
      *   - holds a different password than the one this state was recorded against, or
-     *   - records a success at or after our newest failure.
+     *   - is permanently locked, or
+     *   - holds every grace login and success this state still owes it, and is locked or records a success at or
+     *     after our newest failure.
      */
     public function isSupersededBy(self $authoritative): bool
     {
-        if ($authoritative->isLocked()) {
+        // A state counts only against the password it was recorded under; a reset since then retires it.
+        if (!self::isSameVersion($this->changedAt, $authoritative->changedAt)) {
             return true;
         }
 
-        // A state counts only against the password it was recorded under; a reset since then retires it.
-        if (!self::isSameVersion($this->changedAt, $authoritative->changedAt)) {
+        // Nothing owed could land: the primary drops whatever is forwarded for a permanently locked entry.
+        if ($authoritative->permanentlyLocked) {
+            return true;
+        }
+
+        if ($this->owesTo($authoritative)) {
+            return false;
+        }
+
+        if ($authoritative->isLocked()) {
             return true;
         }
 
@@ -143,6 +153,23 @@ final readonly class UserPasswordState
         }
 
         return $version->format('U.u') === $other->format('U.u');
+    }
+
+    /**
+     * Merge two lists of policy times, keeping one of each instant.
+     *
+     * @param list<DateTimeImmutable> $times
+     * @param list<DateTimeImmutable> $others
+     * @return list<DateTimeImmutable>
+     */
+    public static function unionTimes(
+        array $times,
+        array $others,
+    ): array {
+        return array_values(self::byInstant([
+            ...$times,
+            ...$others,
+        ]));
     }
 
     /**
@@ -205,6 +232,42 @@ final readonly class UserPasswordState
                 PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
             ),
         );
+    }
+
+    /**
+     * Whether this state holds what the entry has yet to receive: a grace login it lacks, or a later success.
+     */
+    private function owesTo(self $authoritative): bool
+    {
+        $graceLoginsOwed = array_diff_key(
+            self::byInstant($this->graceUseTimes),
+            self::byInstant($authoritative->graceUseTimes),
+        );
+
+        if ($graceLoginsOwed !== []) {
+            return true;
+        }
+
+        return $this->lastSuccess !== null
+            && !self::isAtOrAfter(
+                $authoritative->lastSuccess,
+                $this->lastSuccess,
+            );
+    }
+
+    /**
+     * @param list<DateTimeImmutable> $times
+     * @return array<string, DateTimeImmutable>
+     */
+    private static function byInstant(array $times): array
+    {
+        $byInstant = [];
+
+        foreach ($times as $time) {
+            $byInstant[GeneralizedTime::formatWithFraction($time)] = $time;
+        }
+
+        return $byInstant;
     }
 
     private function newestFailureTime(): ?DateTimeImmutable

@@ -419,6 +419,7 @@ final readonly class AclRules
                 PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
                 PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+                PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
             )->forWrite());
     }
 

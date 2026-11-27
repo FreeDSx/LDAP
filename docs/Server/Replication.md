@@ -278,9 +278,9 @@ Because the two are separate, configure and review both. A replica does not inhe
 
 ### Password Policy
 
-With a password policy enabled, a replica applies the provider's lockout, expiry, and grace state, and bind failures
-against the replica count toward the account's lockout across the whole cluster. A brute-force attempt spread over
-several replicas is caught the same as one against a single server.
+With a password policy enabled, a replica applies the provider's lockout, expiry, and grace state. Bind failures and
+grace logins against the replica count toward the account's lockout and grace limit across the whole cluster. A
+brute-force attempt spread over several replicas is caught the same as one against a single server.
 
 To turn this on:
 

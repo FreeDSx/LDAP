@@ -45,6 +45,8 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
 
     private const TAG_PASSWORD_VERSION = 1;
 
+    private const TAG_GRACE_USE_TIMES = 2;
+
     public function __construct(private UuidSyntaxValidator $uuids) {}
 
     public function decode(
@@ -58,7 +60,7 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
         $childCount = $request instanceof SequenceType
             ? count($request->getChildren())
             : 0;
-        if (!($request instanceof SequenceType) || $childCount < 2 || $childCount > 4) {
+        if (!($request instanceof SequenceType) || $childCount < 2 || $childCount > 5) {
             throw new ProtocolException(self::MALFORMED);
         }
 
@@ -71,7 +73,7 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
             throw new ProtocolException('The password policy forward request has an invalid entry UUID.');
         }
 
-        $optional = $this->optionalTimes(
+        $optional = $this->optionalComponents(
             array_slice(
                 $request->getChildren(),
                 2,
@@ -81,9 +83,19 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
 
         return new ForwardPasswordPolicyStateRequest(
             $entryUuid->getValue(),
-            $this->failureTimes($failureTimes),
-            $optional[self::TAG_LAST_SUCCESS] ?? null,
-            $optional[self::TAG_PASSWORD_VERSION] ?? null,
+            $this->times($failureTimes),
+            $this->optionalTime(
+                $optional,
+                self::TAG_LAST_SUCCESS,
+            ),
+            $this->optionalTime(
+                $optional,
+                self::TAG_PASSWORD_VERSION,
+            ),
+            $this->optionalTimes(
+                $optional,
+                self::TAG_GRACE_USE_TIMES,
+            ),
         );
     }
 
@@ -91,11 +103,11 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
      * @return list<DateTimeImmutable>
      * @throws ProtocolException
      */
-    private function failureTimes(SetType $failureTimes): array
+    private function times(SetType $times): array
     {
         $values = [];
 
-        foreach ($failureTimes->getChildren() as $value) {
+        foreach ($times->getChildren() as $value) {
             if (!$value instanceof OctetStringType) {
                 throw new ProtocolException(self::MALFORMED);
             }
@@ -107,18 +119,16 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
     }
 
     /**
-     * The optional components keyed by context tag, each known tag at most once and in the order the sequence defines.
-     *
      * @param array<AbstractType<mixed>> $components
-     * @return array<int, DateTimeImmutable>
+     * @return array<int, AbstractType<mixed>>
      * @throws EncoderException
      * @throws ProtocolException
      */
-    private function optionalTimes(
+    private function optionalComponents(
         array $components,
         DecodeContext $context,
     ): array {
-        $times = [];
+        $completed = [];
         $previous = -1;
 
         foreach ($components as $component) {
@@ -126,14 +136,15 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
                 $component,
                 $previous,
             );
-            $times[$tag] = $this->contextTime(
+            $completed[$tag] = $this->completed(
                 $component,
+                $tag,
                 $context,
             );
             $previous = $tag;
         }
 
-        return $times;
+        return $completed;
     }
 
     /**
@@ -149,7 +160,7 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
         if ($component->getTagClass() !== AbstractType::TAG_CLASS_CONTEXT_SPECIFIC) {
             throw new ProtocolException(self::MALFORMED);
         }
-        if (!is_int($tag) || $tag <= $previous || $tag > self::TAG_PASSWORD_VERSION) {
+        if (!is_int($tag) || $tag <= $previous || $tag > self::TAG_GRACE_USE_TIMES) {
             throw new ProtocolException(self::MALFORMED);
         }
 
@@ -158,21 +169,60 @@ readonly class ForwardPasswordPolicyStateRequestDecoder extends ExtendedRequestV
 
     /**
      * @param AbstractType<mixed> $component
+     * @return AbstractType<mixed>
      * @throws EncoderException
+     */
+    private function completed(
+        AbstractType $component,
+        int $tag,
+        DecodeContext $context,
+    ): AbstractType {
+        if (!$component instanceof IncompleteType) {
+            return $component;
+        }
+
+        return $context->complete(
+            $component,
+            $tag === self::TAG_GRACE_USE_TIMES
+                ? AbstractType::TAG_TYPE_SET
+                : AbstractType::TAG_TYPE_OCTET_STRING,
+        );
+    }
+
+    /**
+     * @param array<int, AbstractType<mixed>> $optional
      * @throws ProtocolException
      */
-    private function contextTime(
-        AbstractType $component,
-        DecodeContext $context,
-    ): DateTimeImmutable {
-        $value = $component instanceof IncompleteType
-            ? $context->complete(
-                $component,
-                AbstractType::TAG_TYPE_OCTET_STRING,
-            )
-            : $component;
+    private function optionalTime(
+        array $optional,
+        int $tag,
+    ): ?DateTimeImmutable {
+        $component = $optional[$tag] ?? null;
 
-        return $this->time($value->getValue());
+        return $component === null
+            ? null
+            : $this->time($component->getValue());
+    }
+
+    /**
+     * @param array<int, AbstractType<mixed>> $optional
+     * @return list<DateTimeImmutable>
+     * @throws ProtocolException
+     */
+    private function optionalTimes(
+        array $optional,
+        int $tag,
+    ): array {
+        $component = $optional[$tag] ?? null;
+
+        if ($component === null) {
+            return [];
+        }
+        if (!$component instanceof SetType) {
+            throw new ProtocolException(self::MALFORMED);
+        }
+
+        return $this->times($component);
     }
 
     /**

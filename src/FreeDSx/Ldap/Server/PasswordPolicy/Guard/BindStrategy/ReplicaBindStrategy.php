@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy;
 
 use DateTimeImmutable;
 use FreeDSx\Ldap\Entry\Attribute;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -84,18 +83,19 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         callable $decide,
     ): RecordedOutcome {
         $recorded = null;
+        $current = $this->currentState($attempt);
 
         $this->store->atomicMutate(
             $attempt->uuid,
             self::versionOf(
-                $this->currentState($attempt),
+                $current,
                 $attempt,
             ),
-            function (ReplicaPasswordState $local) use ($attempt, $decide, &$recorded): OperationalChanges {
+            function (ReplicaPasswordState $local) use ($attempt, $current, $decide, &$recorded): OperationalChanges {
                 $recorded = $decide($this->combine(
-                    $attempt->state,
+                    $attempt,
+                    $current,
                     $local,
-                    $attempt->dn,
                 ));
 
                 return $recorded->changes;
@@ -104,9 +104,9 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
 
         // Nothing is merged when the entry is gone or the write was dropped, and the bind still gets its decision.
         return $recorded ?? $decide($this->combine(
-            $attempt->state,
+            $attempt,
+            $current,
             ReplicaPasswordState::empty(),
-            $attempt->dn,
         ))->unstored();
     }
 
@@ -158,22 +158,28 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
     }
 
     /**
-     * Combine primary-authored entry fields (expiry / validity / must-change) with the replica-local volatile state so
-     * the engine decides against the worst of both.
+     * Combine the latest read of the primary-authored entry fields (expiry / validity / must-change) with the
+     * replica-local volatile state so the engine decides against the worst of both, counting grace logins from both.
      */
     private function combine(
-        UserPasswordState $entry,
+        PasswordBindAttempt $attempt,
+        ?UserPasswordState $current,
         ReplicaPasswordState $localState,
-        Dn $dn,
     ): UserPasswordState {
-        $local = $localState->toUserPasswordState($dn);
+        // Decide against the entry as last read, as a writable server decides against the entry it updates.
+        $entry = $current ?? $attempt->state;
+        $local = $localState->toUserPasswordState($attempt->dn);
 
         return new UserPasswordState(
             changedAt: $entry->changedAt,
             accountLockedAt: $local->accountLockedAt,
             permanentlyLocked: $local->permanentlyLocked,
             failureTimes: $local->failureTimes,
-            graceUseTimes: $local->graceUseTimes,
+            // The entry holds the grace logins a replicated change has retired from the local state.
+            graceUseTimes: UserPasswordState::unionTimes(
+                $entry->graceUseTimes,
+                $local->graceUseTimes,
+            ),
             mustChange: $entry->mustChange,
             policySubentry: $entry->policySubentry,
             startTime: $entry->startTime,

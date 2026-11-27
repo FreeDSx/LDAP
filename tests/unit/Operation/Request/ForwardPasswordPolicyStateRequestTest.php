@@ -79,6 +79,54 @@ final class ForwardPasswordPolicyStateRequestTest extends TestCase
         );
     }
 
+    public function test_grace_use_times_default_to_none(): void
+    {
+        self::assertSame(
+            [],
+            (new ForwardPasswordPolicyStateRequest(self::UUID))->getGraceUseTimes(),
+        );
+    }
+
+    public function test_it_encodes_grace_logins_after_the_password_version(): void
+    {
+        $encoder = new LdapEncoder();
+        $request = new ForwardPasswordPolicyStateRequest(
+            self::UUID,
+            [$this->time],
+            null,
+            GeneralizedTime::parse('20251201083000.250000Z'),
+            [GeneralizedTime::parse('20260101000500.125000Z')],
+        );
+
+        self::assertEquals(
+            Asn1::application(
+                23,
+                Asn1::sequence(
+                    Asn1::context(
+                        0,
+                        Asn1::octetString(ExtendedRequest::OID_PPOLICY_STATE_FORWARD),
+                    ),
+                    Asn1::context(
+                        1,
+                        Asn1::octetString($encoder->encode(Asn1::sequence(
+                            Asn1::octetString(self::UUID),
+                            Asn1::setOf(Asn1::octetString(GeneralizedTime::formatWithFraction($this->time))),
+                            Asn1::context(
+                                1,
+                                Asn1::octetString('20251201083000.250000Z'),
+                            ),
+                            Asn1::context(
+                                2,
+                                Asn1::setOf(Asn1::octetString('20260101000500.125000Z')),
+                            ),
+                        ))),
+                    ),
+                ),
+            ),
+            $request->toAsn1(),
+        );
+    }
+
     public function test_it_encodes_the_password_version_to_the_microsecond_after_the_last_success(): void
     {
         $encoder = new LdapEncoder();

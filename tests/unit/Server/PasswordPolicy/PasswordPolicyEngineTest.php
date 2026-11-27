@@ -998,9 +998,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 2,
             )),
-            [$forwarded],
-            null,
-            null,
+            new UserPasswordState(failureTimes: [$forwarded]),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -1025,9 +1023,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 2,
             )),
-            [$this->clock->now()],
-            null,
-            null,
+            new UserPasswordState(failureTimes: [$this->clock->now()]),
         );
 
         self::assertSame(
@@ -1046,9 +1042,7 @@ final class PasswordPolicyEngineTest extends TestCase
         $changes = $this->subject->recordForwardedState(
             new UserPasswordState(),
             new PasswordPolicy(lockout: new PasswordLockoutRules()),
-            $forwarded,
-            null,
-            null,
+            new UserPasswordState(failureTimes: $forwarded),
         );
 
         self::assertCount(
@@ -1066,9 +1060,7 @@ final class PasswordPolicyEngineTest extends TestCase
         $changes = $this->subject->recordForwardedState(
             new UserPasswordState(),
             new PasswordPolicy(lockout: new PasswordLockoutRules(maxRecordedFailure: 1)),
-            [$newest, $oldest],
-            null,
-            null,
+            new UserPasswordState(failureTimes: [$newest, $oldest]),
         );
 
         $retained = $this->changesByAttribute($changes)['pwdFailureTime'];
@@ -1088,9 +1080,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 3,
             )),
-            [$existing],
-            null,
-            null,
+            new UserPasswordState(failureTimes: [$existing]),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -1115,9 +1105,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 2,
             )),
-            [],
-            $success,
-            null,
+            new UserPasswordState(lastSuccess: $success),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -1141,12 +1129,13 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 2,
             )),
-            [
-                $success,
-                $success->modify('+1 microsecond'),
-            ],
-            $success,
-            null,
+            new UserPasswordState(
+                failureTimes: [
+                    $success,
+                    $success->modify('+1 microsecond'),
+                ],
+                lastSuccess: $success,
+            ),
         );
 
         self::assertSame(
@@ -1171,9 +1160,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 duration: 300,
                 maxFailure: 3,
             )),
-            [],
-            $this->clock->now()->modify('-30 seconds'),
-            null,
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-30 seconds')),
         );
 
         self::assertSame(
@@ -1193,9 +1180,10 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 1,
             )),
-            [$afterSuccess],
-            $success,
-            null,
+            new UserPasswordState(
+                failureTimes: [$afterSuccess],
+                lastSuccess: $success,
+            ),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -1223,9 +1211,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 2,
             )),
-            [],
-            $success,
-            null,
+            new UserPasswordState(lastSuccess: $success),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -1257,9 +1243,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 maxFailure: 3,
                 failureCountInterval: 5,
             )),
-            [$this->clock->now()],
-            null,
-            null,
+            new UserPasswordState(failureTimes: [$this->clock->now()]),
         );
 
         self::assertArrayNotHasKey(
@@ -1284,9 +1268,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 duration: 300,
                 maxFailure: 3,
             )),
-            [],
-            $this->clock->now()->modify('-35 seconds'),
-            null,
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-35 seconds')),
         );
 
         self::assertArrayNotHasKey(
@@ -1311,14 +1293,95 @@ final class PasswordPolicyEngineTest extends TestCase
                 duration: 300,
                 maxFailure: 3,
             )),
-            [$this->clock->now()],
-            null,
-            null,
+            new UserPasswordState(failureTimes: [$this->clock->now()]),
         );
 
         self::assertSame(
             [],
             $this->changesByAttribute($changes)['pwdAccountLockedTime'] ?? null,
+        );
+    }
+
+    public function test_a_forward_adds_the_grace_logins_the_entry_lacks(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(graceUseTimes: [$this->minutesAgo(3)]),
+            new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 3)),
+            new UserPasswordState(graceUseTimes: [
+                $this->minutesAgo(3),
+                $this->minutesAgo(1),
+            ]),
+        );
+
+        self::assertSame(
+            [
+                GeneralizedTime::formatWithFraction($this->minutesAgo(3)),
+                GeneralizedTime::formatWithFraction($this->minutesAgo(1)),
+            ],
+            $this->changesByAttribute($changes)['pwdGraceUseTime'],
+        );
+    }
+
+    public function test_a_forward_adds_the_oldest_grace_logins_up_to_the_grace_limit(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 2)),
+            new UserPasswordState(graceUseTimes: [
+                $this->minutesAgo(1),
+                $this->minutesAgo(3),
+                $this->minutesAgo(2),
+            ]),
+        );
+
+        self::assertSame(
+            [
+                GeneralizedTime::formatWithFraction($this->minutesAgo(3)),
+                GeneralizedTime::formatWithFraction($this->minutesAgo(2)),
+            ],
+            $this->changesByAttribute($changes)['pwdGraceUseTime'],
+        );
+    }
+
+    public function test_a_forward_adds_no_grace_logins_once_the_grace_limit_is_reached(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(graceUseTimes: [$this->minutesAgo(3)]),
+            new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 1)),
+            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdGraceUseTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_a_forward_adds_no_grace_logins_when_the_policy_allows_none(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(),
+            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdGraceUseTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_a_forward_of_grace_logins_the_entry_holds_changes_none(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+            new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 3)),
+            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdGraceUseTime',
+            $this->changesByAttribute($changes),
         );
     }
 
@@ -1334,9 +1397,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 2,
             )),
-            [],
-            $this->clock->now(),
-            null,
+            new UserPasswordState(lastSuccess: $this->clock->now()),
         );
 
         self::assertTrue($changes->isEmpty());
@@ -1353,9 +1414,11 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 1,
             )),
-            [$this->clock->now()->modify('-1 minute')],
-            $this->clock->now(),
-            $this->clock->now()->modify('-1 day'),
+            new UserPasswordState(
+                changedAt: $this->clock->now()->modify('-1 day'),
+                failureTimes: [$this->clock->now()->modify('-1 minute')],
+                lastSuccess: $this->clock->now(),
+            ),
         );
 
         self::assertTrue($changes->isEmpty());
@@ -1370,9 +1433,10 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 1,
             )),
-            [$this->clock->now()->modify('-1 minute')],
-            null,
-            $version,
+            new UserPasswordState(
+                changedAt: $version,
+                failureTimes: [$this->clock->now()->modify('-1 minute')],
+            ),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -1395,9 +1459,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 maxFailure: 1,
             )),
-            [$this->clock->now()->modify('-1 minute')],
-            null,
-            null,
+            new UserPasswordState(failureTimes: [$this->clock->now()->modify('-1 minute')]),
         );
 
         self::assertTrue($changes->isEmpty());
