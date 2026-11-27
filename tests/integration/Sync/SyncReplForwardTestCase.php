@@ -393,6 +393,240 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         self::assertTrue($this->providerHasLock($dn));
     }
 
+    public function test_a_forwarded_lock_takes_the_time_of_the_failure_that_trips_it(): void
+    {
+        $dn = 'cn=trippedlock,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        $now = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('-1 second'),
+                $now->modify('-3 seconds'),
+                $now->modify('-2 seconds'),
+            ],
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($now->modify('-2 seconds'))],
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_LOCKED_TIME,
+            ),
+        );
+    }
+
+    public function test_a_late_forward_locks_on_failures_within_the_count_interval_of_each_other(): void
+    {
+        $dn = 'cn=lateforward,ou=late,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'late',
+            [
+                'pwdLockout' => 'TRUE',
+                'pwdMaxFailure' => '2',
+                'pwdFailureCountInterval' => '60',
+                'pwdLockoutDuration' => '300',
+            ],
+        );
+        $uuid = $this->createAccountOnProvider($dn);
+        $now = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('-70 seconds'),
+                $now->modify('-65 seconds'),
+            ],
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($now->modify('-65 seconds'))],
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_LOCKED_TIME,
+            ),
+        );
+    }
+
+    public function test_a_forwarded_success_between_the_failures_of_a_lock_ends_it(): void
+    {
+        $dn = 'cn=successbetween,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        $version = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
+        $now = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('-3 seconds'),
+                $now->modify('-1 second'),
+            ],
+            $version,
+        );
+        self::assertTrue($this->providerHasLock($dn));
+
+        $this->forwardToProvider(
+            $uuid,
+            [],
+            $version,
+            lastSuccess: $now->modify('-2 seconds'),
+        );
+
+        self::assertFalse($this->providerHasLock($dn));
+    }
+
+    public function test_a_forward_counts_again_from_the_lapse_of_a_lock_it_would_have_set(): void
+    {
+        $dn = 'cn=lapsedtrip,ou=lapse,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'lapse',
+            [
+                'pwdLockout' => 'TRUE',
+                'pwdMaxFailure' => '2',
+                'pwdLockoutDuration' => '10',
+            ],
+        );
+        $uuid = $this->createAccountOnProvider($dn);
+        $now = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('-30 seconds'),
+                $now->modify('-29 seconds'),
+                $now->modify('-2 seconds'),
+                $now->modify('-1 second'),
+            ],
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($now->modify('-1 second'))],
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_LOCKED_TIME,
+            ),
+        );
+    }
+
+    public function test_a_forwarded_success_and_the_failures_after_it_restamp_the_lock(): void
+    {
+        $dn = 'cn=restamped,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        $version = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
+        $now = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('-6 seconds'),
+                $now->modify('-5 seconds'),
+            ],
+            $version,
+        );
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('-3 seconds'),
+                $now->modify('-2 seconds'),
+            ],
+            $version,
+            lastSuccess: $now->modify('-4 seconds'),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($now->modify('-2 seconds'))],
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_LOCKED_TIME,
+            ),
+        );
+    }
+
+    public function test_failures_after_a_forwarded_success_lock_again_once_the_lock_it_ended_has_lapsed(): void
+    {
+        $dn = 'cn=relapsed,ou=relapse,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'relapse',
+            [
+                'pwdLockout' => 'TRUE',
+                'pwdMaxFailure' => '2',
+                'pwdLockoutDuration' => '5',
+            ],
+        );
+        $uuid = $this->createAccountOnProvider($dn);
+        $version = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
+        $now = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('-3500 milliseconds'),
+                $now->modify('-3 seconds'),
+            ],
+            $version,
+        );
+        self::assertTrue($this->providerHasLock($dn));
+
+        usleep(2_500_000);
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $now->modify('+500 milliseconds'),
+                $now->modify('+1 second'),
+            ],
+            $version,
+            lastSuccess: $now->modify('-2500 milliseconds'),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($now->modify('+1 second'))],
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_LOCKED_TIME,
+            ),
+        );
+    }
+
     public function test_forwarded_failures_from_earlier_in_the_second_of_a_provider_success_are_dropped(): void
     {
         $dn = 'cn=beforesuccess,ou=people,dc=foo,dc=bar';
@@ -716,6 +950,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         array $failures,
         ?DateTimeImmutable $version,
         array $graceLogins = [],
+        ?DateTimeImmutable $lastSuccess = null,
     ): void {
         $client = $this->providerClient();
 
@@ -727,7 +962,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             $client->sendAndReceive(new ForwardPasswordPolicyStateRequest(
                 $uuid,
                 $failures,
-                null,
+                $lastSuccess,
                 $version,
                 $graceLogins,
             ));
