@@ -131,6 +131,21 @@ final class PasswordPolicyEngineTest extends TestCase
         self::assertTrue($outcome->denied);
     }
 
+    public function test_evaluatePreBind_locked_exactly_the_duration_ago_allows(): void
+    {
+        $outcome = $this->subject->evaluatePreBind(
+            new UserPasswordState(accountLockedAt: $this->clock->now()->modify('-3600 seconds')),
+            new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    duration: 3600,
+                ),
+            ),
+        );
+
+        self::assertFalse($outcome->denied);
+    }
+
     public function test_evaluatePreBind_locked_past_duration_allows(): void
     {
         $outcome = $this->subject->evaluatePreBind(
@@ -1013,22 +1028,61 @@ final class PasswordPolicyEngineTest extends TestCase
         );
     }
 
-    public function test_a_forwarded_lock_is_stamped_to_the_microsecond(): void
+    public function test_a_forwarded_lock_takes_the_time_of_the_failure_that_trips_it(): void
     {
         $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));
 
         $changes = $this->subject->recordForwardedState(
-            new UserPasswordState(failureTimes: [$this->minutesAgo(1)]),
+            new UserPasswordState(failureTimes: [GeneralizedTime::parse('20260520115950.250000Z')]),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [$this->clock->now()]),
+            new UserPasswordState(failureTimes: [
+                GeneralizedTime::parse('20260520115959.750000Z'),
+                GeneralizedTime::parse('20260520115955.500000Z'),
+            ]),
         );
 
         self::assertSame(
-            ['20260520120000.123456Z'],
+            ['20260520115955.500000Z'],
             $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_late_success_after_the_tripping_failure_ends_the_lock_a_forward_set(): void
+    {
+        $policy = new PasswordPolicy(lockout: new PasswordLockoutRules(
+            enabled: true,
+            duration: 600,
+            maxFailure: 2,
+            failureCountInterval: 60,
+        ));
+        $failures = [
+            GeneralizedTime::parse('20260520115959.000000Z'),
+            GeneralizedTime::parse('20260520115959.250000Z'),
+        ];
+        $this->clock->setTo(GeneralizedTime::parse('20260520120000.500000Z'));
+        $locking = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            $policy,
+            new UserPasswordState(failureTimes: $failures),
+        );
+        $lockedAt = GeneralizedTime::parse($this->changesByAttribute($locking)['pwdAccountLockedTime'][0]);
+
+        $this->clock->setTo(GeneralizedTime::parse('20260520120130.000000Z'));
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $lockedAt,
+                failureTimes: $failures,
+            ),
+            $policy,
+            new UserPasswordState(lastSuccess: GeneralizedTime::parse('20260520115959.750000Z')),
+        );
+
+        self::assertSame(
+            [],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'] ?? null,
         );
     }
 
@@ -1159,6 +1213,7 @@ final class PasswordPolicyEngineTest extends TestCase
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
+                failureCountInterval: 20,
             )),
             new UserPasswordState(lastSuccess: $this->clock->now()->modify('-30 seconds')),
         );
@@ -1252,7 +1307,32 @@ final class PasswordPolicyEngineTest extends TestCase
         );
     }
 
-    public function test_a_forwarded_success_from_before_the_lock_keeps_it(): void
+    public function test_a_forwarded_success_from_before_every_failure_of_a_lock_keeps_it(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-50 seconds'),
+                    $this->clock->now()->modify('-40 seconds'),
+                    $this->clock->now()->modify('-30 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-55 seconds')),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_a_forwarded_success_between_the_failures_of_a_lock_ends_it(): void
     {
         $changes = $this->subject->recordForwardedState(
             new UserPasswordState(
@@ -1269,6 +1349,58 @@ final class PasswordPolicyEngineTest extends TestCase
                 maxFailure: 3,
             )),
             new UserPasswordState(lastSuccess: $this->clock->now()->modify('-35 seconds')),
+        );
+
+        self::assertSame(
+            [],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'] ?? null,
+        );
+    }
+
+    public function test_a_forwarded_success_within_the_count_interval_between_the_failures_of_a_lock_ends_it(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-50 seconds'),
+                    $this->clock->now()->modify('-40 seconds'),
+                    $this->clock->now()->modify('-30 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 3,
+                failureCountInterval: 60,
+            )),
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-45 seconds')),
+        );
+
+        self::assertSame(
+            [],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'] ?? null,
+        );
+    }
+
+    public function test_a_forwarded_success_older_than_the_count_interval_keeps_the_lock(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-80 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-100 seconds'),
+                    $this->clock->now()->modify('-90 seconds'),
+                    $this->clock->now()->modify('-80 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 3,
+                failureCountInterval: 60,
+            )),
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-95 seconds')),
         );
 
         self::assertArrayNotHasKey(
@@ -1299,6 +1431,495 @@ final class PasswordPolicyEngineTest extends TestCase
         self::assertSame(
             [],
             $this->changesByAttribute($changes)['pwdAccountLockedTime'] ?? null,
+        );
+    }
+
+    public function test_a_forward_never_sets_a_lock_that_has_already_lapsed(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(failureTimes: [
+                $this->minutesAgo(25),
+                $this->minutesAgo(24),
+            ]),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 900,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->minutesAgo(23),
+                $this->minutesAgo(5),
+            ]),
+        );
+
+        $byAttribute = $this->changesByAttribute($changes);
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $byAttribute,
+        );
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->minutesAgo(5))],
+            $byAttribute['pwdFailureTime'],
+        );
+    }
+
+    public function test_a_forward_counts_again_from_the_lapse_of_a_lock_it_would_have_set(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(failureTimes: [
+                $this->minutesAgo(25),
+                $this->minutesAgo(24),
+            ]),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 900,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->minutesAgo(23),
+                $this->minutesAgo(5),
+                $this->minutesAgo(4),
+                $this->minutesAgo(3),
+            ]),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->minutesAgo(3))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forward_keeps_no_failures_toward_a_lock_that_lapsed_before_it_arrived(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 900,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->minutesAgo(25),
+                $this->minutesAgo(24),
+                $this->minutesAgo(23),
+            ]),
+        );
+
+        $byAttribute = $this->changesByAttribute($changes);
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $byAttribute,
+        );
+        self::assertSame(
+            [],
+            $byAttribute['pwdFailureTime'],
+        );
+    }
+
+    public function test_a_forward_counts_again_after_each_lock_it_would_have_set_lapses(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 30,
+                maxFailure: 2,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-9 seconds'),
+                $this->clock->now()->modify('-150 seconds'),
+                $this->clock->now()->modify('-200 seconds'),
+                $this->clock->now()->modify('-10 seconds'),
+                $this->clock->now()->modify('-149 seconds'),
+                $this->clock->now()->modify('-199 seconds'),
+            ]),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-9 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forwarded_failure_during_a_lock_does_not_count_toward_the_next_one(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 120,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-200 seconds'),
+                $this->clock->now()->modify('-199 seconds'),
+                $this->clock->now()->modify('-198 seconds'),
+                $this->clock->now()->modify('-150 seconds'),
+                $this->clock->now()->modify('-60 seconds'),
+                $this->clock->now()->modify('-59 seconds'),
+            ]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_a_lock_lapses_in_the_whole_second_its_duration_ends(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 30,
+                maxFailure: 2,
+            )),
+            new UserPasswordState(failureTimes: [
+                GeneralizedTime::parse('20260520115911.000000Z'),
+                GeneralizedTime::parse('20260520115912.700000Z'),
+                GeneralizedTime::parse('20260520115942.200000Z'),
+                GeneralizedTime::parse('20260520115943.000000Z'),
+            ]),
+        );
+
+        self::assertSame(
+            ['20260520115943.000000Z'],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_late_forward_locks_on_failures_within_the_count_interval_of_each_other(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 2,
+                failureCountInterval: 60,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-70 seconds'),
+                $this->clock->now()->modify('-65 seconds'),
+            ]),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-65 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forward_does_not_count_failures_further_apart_than_the_count_interval(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 2,
+                failureCountInterval: 60,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-100 seconds'),
+                $this->clock->now()->modify('-30 seconds'),
+            ]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_a_forward_keeps_the_lock_its_failures_trip_after_they_age_out_of_the_count_interval(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 2,
+                failureCountInterval: 60,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-100 seconds'),
+                $this->clock->now()->modify('-95 seconds'),
+                $this->clock->now()->modify('-30 seconds'),
+            ]),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-95 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forward_measures_the_count_interval_between_failures_in_whole_seconds(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 2,
+                failureCountInterval: 60,
+            )),
+            new UserPasswordState(failureTimes: [
+                GeneralizedTime::parse('20260520115800.900000Z'),
+                GeneralizedTime::parse('20260520115900.100000Z'),
+            ]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_failures_after_a_forwarded_success_lock_again_once_the_lock_it_ended_has_lapsed(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            $this->lockedOnThreeFailuresLongAgo(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(
+                failureTimes: [
+                    $this->clock->now()->modify('-250 seconds'),
+                    $this->clock->now()->modify('-240 seconds'),
+                    $this->clock->now()->modify('-230 seconds'),
+                ],
+                lastSuccess: $this->clock->now()->modify('-350 seconds'),
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-230 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_failures_after_a_forwarded_success_that_splits_a_lapsed_lock_count_toward_the_next(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            $this->lockedOnThreeFailuresLongAgo(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(
+                failureTimes: [$this->clock->now()->modify('-250 seconds')],
+                lastSuccess: $this->clock->now()->modify('-415 seconds'),
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-250 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forwarded_success_older_than_the_count_interval_that_splits_a_lapsed_lock_keeps_the_later_failures(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-80 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-160 seconds'),
+                    $this->clock->now()->modify('-90 seconds'),
+                    $this->clock->now()->modify('-80 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 60,
+                maxFailure: 3,
+                failureCountInterval: 100,
+            )),
+            new UserPasswordState(
+                failureTimes: [$this->clock->now()->modify('-10 seconds')],
+                lastSuccess: $this->clock->now()->modify('-150 seconds'),
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-10 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forwarded_failure_from_before_a_lapsed_entry_lock_still_counts(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-78 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-116 seconds'),
+                    $this->clock->now()->modify('-78 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 30,
+                maxFailure: 2,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-118 seconds'),
+                $this->clock->now()->modify('-26 seconds'),
+            ]),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-26 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forward_does_not_count_the_entry_failures_of_a_lapsed_lock(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-92 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-92 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 20,
+                maxFailure: 2,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-19 seconds'),
+            ]),
+        );
+
+        self::assertSame(
+            [],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forward_without_a_success_keeps_a_lock_older_than_the_entry_success(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-50 seconds'),
+                    $this->clock->now()->modify('-40 seconds'),
+                    $this->clock->now()->modify('-30 seconds'),
+                ],
+                lastSuccess: $this->clock->now()->modify('-10 seconds'),
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 300,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_a_forwarded_success_and_the_failures_after_it_restamp_the_lock(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(
+                accountLockedAt: $this->clock->now()->modify('-120 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-140 seconds'),
+                    $this->clock->now()->modify('-130 seconds'),
+                    $this->clock->now()->modify('-120 seconds'),
+                ],
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 600,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(
+                failureTimes: [
+                    $this->clock->now()->modify('-80 seconds'),
+                    $this->clock->now()->modify('-70 seconds'),
+                    $this->clock->now()->modify('-60 seconds'),
+                ],
+                lastSuccess: $this->clock->now()->modify('-90 seconds'),
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-60 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forwarded_lock_takes_the_tripping_failure_the_record_limit_trims_away(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-4 seconds'),
+                $this->clock->now()->modify('-3 seconds'),
+            ]),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+                maxRecordedFailure: 3,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-2 seconds'),
+                $this->clock->now()->modify('-1 second'),
+            ]),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-2 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
+    public function test_a_forward_without_a_success_keeps_a_lock_after_the_failure_threshold_is_raised(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            $this->lockedOnThreeFailuresSinceYesterday(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 5,
+            )),
+            new UserPasswordState(failureTimes: [$this->clock->now()]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_a_forward_without_a_success_keeps_a_lock_after_lockout_is_turned_off(): void
+    {
+        $changes = $this->subject->recordForwardedState(
+            $this->lockedOnThreeFailuresSinceYesterday(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: false,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(failureTimes: [$this->clock->now()]),
+        );
+
+        self::assertArrayNotHasKey(
+            'pwdAccountLockedTime',
+            $this->changesByAttribute($changes),
         );
     }
 
@@ -1508,6 +2129,31 @@ final class PasswordPolicyEngineTest extends TestCase
         return $this->clock
             ->now()
             ->sub(new DateInterval(sprintf('PT%dM', $minutes)));
+    }
+
+    private function lockedOnThreeFailuresSinceYesterday(): UserPasswordState
+    {
+        return new UserPasswordState(
+            accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+            failureTimes: [
+                $this->clock->now()->modify('-50 seconds'),
+                $this->clock->now()->modify('-40 seconds'),
+                $this->clock->now()->modify('-30 seconds'),
+            ],
+            lastSuccess: $this->clock->now()->modify('-1 day'),
+        );
+    }
+
+    private function lockedOnThreeFailuresLongAgo(): UserPasswordState
+    {
+        return new UserPasswordState(
+            accountLockedAt: $this->clock->now()->modify('-400 seconds'),
+            failureTimes: [
+                $this->clock->now()->modify('-420 seconds'),
+                $this->clock->now()->modify('-410 seconds'),
+                $this->clock->now()->modify('-400 seconds'),
+            ],
+        );
     }
 
     /**
