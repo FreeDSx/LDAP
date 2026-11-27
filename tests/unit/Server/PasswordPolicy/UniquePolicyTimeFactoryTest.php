@@ -29,7 +29,7 @@ final class UniquePolicyTimeFactoryTest extends TestCase
     {
         self::assertSame(
             '2026-05-20 12:00:00.123456',
-            $this->factoryAt('2026-05-20T12:00:00.123456Z')->next([])->format(self::FORMAT),
+            $this->afterNewestAt('2026-05-20T12:00:00.123456Z')->next([])->format(self::FORMAT),
         );
     }
 
@@ -38,7 +38,7 @@ final class UniquePolicyTimeFactoryTest extends TestCase
         string $before,
         string $after,
     ): void {
-        $factory = new UniquePolicyTimeFactory(new SequenceClock(
+        $factory = UniquePolicyTimeFactory::afterNewest(new SequenceClock(
             $before,
             $after,
             $after,
@@ -74,7 +74,7 @@ final class UniquePolicyTimeFactoryTest extends TestCase
     {
         self::assertSame(
             '2026-05-20 12:00:00.100001',
-            $this->factoryAt('2026-05-20T12:00:00.100000Z')->next([
+            $this->afterNewestAt('2026-05-20T12:00:00.100000Z')->next([
                 self::utc('2026-05-20T12:00:00.050000Z'),
                 self::utc('2026-05-20T12:00:00.100000Z'),
             ])->format(self::FORMAT),
@@ -85,23 +85,61 @@ final class UniquePolicyTimeFactoryTest extends TestCase
     {
         self::assertSame(
             '2026-05-20 12:00:05.000001',
-            $this->factoryAt('2026-05-20T12:00:00.100000Z')->next([
+            $this->afterNewestAt('2026-05-20T12:00:00.100000Z')->next([
                 self::utc('2026-05-20T12:00:05.000000Z'),
             ])->format(self::FORMAT),
+        );
+    }
+
+    public function test_a_replica_stamp_that_would_repeat_moves_to_the_next_free_microsecond(): void
+    {
+        self::assertSame(
+            '2026-05-20 12:00:00.100002',
+            $this->atClockAt('2026-05-20T12:00:00.100000Z')->next([
+                self::utc('2026-05-20T12:00:00.050000Z'),
+                self::utc('2026-05-20T12:00:00.100000Z'),
+                self::utc('2026-05-20T12:00:00.100001Z'),
+                self::utc('2026-05-20T12:00:00.100003Z'),
+            ])->format(self::FORMAT),
+        );
+    }
+
+    public function test_a_replica_stamp_behind_an_existing_value_stays_at_the_current_time(): void
+    {
+        self::assertSame(
+            '2026-05-20 12:00:00.100000',
+            $this->atClockAt('2026-05-20T12:00:00.100000Z')->next([
+                self::utc('2026-05-20T12:00:05.000000Z'),
+            ])->format(self::FORMAT),
+        );
+    }
+
+    public function test_a_value_in_another_offset_naming_the_same_instant_is_taken(): void
+    {
+        self::assertSame(
+            '2026-05-20 12:00:00.100001',
+            $this->atClockAt('2026-05-20T12:00:00.100000Z')->next([
+                new DateTimeImmutable('2026-05-20T07:00:00.100000-05:00'),
+            ])->setTimezone(new DateTimeZone('UTC'))->format(self::FORMAT),
         );
     }
 
     public function test_two_servers_stamping_in_one_second_at_different_microseconds_stamp_different_values(): void
     {
         self::assertNotSame(
-            $this->factoryAt('2026-05-20T12:00:00.100000Z')->next([])->format(self::FORMAT),
-            $this->factoryAt('2026-05-20T12:00:00.200000Z')->next([])->format(self::FORMAT),
+            $this->afterNewestAt('2026-05-20T12:00:00.100000Z')->next([])->format(self::FORMAT),
+            $this->afterNewestAt('2026-05-20T12:00:00.200000Z')->next([])->format(self::FORMAT),
         );
     }
 
-    private function factoryAt(string $instant): UniquePolicyTimeFactory
+    private function afterNewestAt(string $instant): UniquePolicyTimeFactory
     {
-        return new UniquePolicyTimeFactory(FrozenClock::fromString($instant));
+        return UniquePolicyTimeFactory::afterNewest(FrozenClock::fromString($instant));
+    }
+
+    private function atClockAt(string $instant): UniquePolicyTimeFactory
+    {
+        return UniquePolicyTimeFactory::atClock(FrozenClock::fromString($instant));
     }
 
     private static function utc(string $instant): DateTimeImmutable

@@ -109,7 +109,7 @@ final readonly class HistoryEntry
     {
         return sprintf(
             '%s#%s#%d#%s',
-            GeneralizedTime::format($this->changedAt),
+            GeneralizedTime::formatWithFraction($this->changedAt),
             $this->syntaxOid,
             strlen($this->data),
             $this->data,

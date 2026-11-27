@@ -13,7 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap;
 
+use DateTimeImmutable;
 use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -448,6 +453,35 @@ class ContainerTest extends TestCase
         self::assertInstanceOf(
             ReadOnlyMiddleware::class,
             $container->get(ReadOnlyMiddleware::class),
+        );
+    }
+
+    public function test_a_replica_stamps_a_failure_at_its_own_clock(): void
+    {
+        $engine = Container::forServer(TestServerOptions::defaults()->setReplicationConfig(
+            ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())),
+        ))->get(PasswordPolicyEngine::class);
+        $later = (new DateTimeImmutable())->modify('+1 hour');
+
+        self::assertLessThan(
+            GeneralizedTime::formatWithFraction($later),
+            $this->stampedFailure(
+                $engine,
+                $later,
+            ),
+        );
+    }
+
+    public function test_a_writable_server_stamps_a_failure_after_the_newest_it_holds(): void
+    {
+        $later = (new DateTimeImmutable())->modify('+1 hour');
+
+        self::assertGreaterThan(
+            GeneralizedTime::formatWithFraction($later),
+            $this->stampedFailure(
+                $this->subject->get(PasswordPolicyEngine::class),
+                $later,
+            ),
         );
     }
 
@@ -1494,6 +1528,25 @@ class ContainerTest extends TestCase
         self::assertSame(
             [],
             $this->concurrencyLimitsRecorded($logger),
+        );
+    }
+
+    private function stampedFailure(
+        PasswordPolicyEngine $engine,
+        DateTimeImmutable $existing,
+    ): string {
+        return implode(
+            '',
+            array_diff(
+                $engine->recordBindFailure(
+                    new UserPasswordState(failureTimes: [$existing]),
+                    new PasswordPolicy(lockout: new PasswordLockoutRules(
+                        enabled: true,
+                        maxFailure: 5,
+                    )),
+                )->changes->changes[0]->getAttribute()->getValues(),
+                [GeneralizedTime::formatWithFraction($existing)],
+            ),
         );
     }
 

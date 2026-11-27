@@ -67,11 +67,11 @@ final class HistoryEntryTest extends TestCase
         );
     }
 
-    public function test_encode_formats_time_as_generalized_time_utc(): void
+    public function test_encode_formats_time_as_generalized_time_utc_to_the_microsecond(): void
     {
         $entry = new HistoryEntry(
             new DateTimeImmutable(
-                '2025-04-15T10:30:00+05:00',
+                '2025-04-15T10:30:00.250000+05:00',
                 new DateTimeZone('+05:00'),
             ),
             SyntaxOid::OID_OCTET_STRING,
@@ -79,7 +79,7 @@ final class HistoryEntryTest extends TestCase
         );
 
         self::assertStringStartsWith(
-            '20250415053000Z#',
+            '20250415053000.250000Z#',
             $entry->encode(),
         );
     }

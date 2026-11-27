@@ -39,7 +39,7 @@ final class ForwardPasswordPolicyStateRequestTest extends TestCase
             new DateTimeZone('UTC'),
         );
         $this->success = new DateTimeImmutable(
-            '2026-01-02 00:00:00',
+            '2026-01-02 00:00:00.750000',
             new DateTimeZone('UTC'),
         );
         $this->subject = new ForwardPasswordPolicyStateRequest(
@@ -104,7 +104,7 @@ final class ForwardPasswordPolicyStateRequestTest extends TestCase
                             Asn1::setOf(Asn1::octetString(GeneralizedTime::formatWithFraction($this->time))),
                             Asn1::context(
                                 0,
-                                Asn1::octetString(GeneralizedTime::format($this->success)),
+                                Asn1::octetString(GeneralizedTime::formatWithFraction($this->success)),
                             ),
                             Asn1::context(
                                 1,
@@ -131,14 +131,26 @@ final class ForwardPasswordPolicyStateRequestTest extends TestCase
         $encoder = new LdapEncoder();
 
         self::assertEquals(
-            Asn1::application(23, Asn1::sequence(
-                Asn1::context(0, Asn1::octetString(ExtendedRequest::OID_PPOLICY_STATE_FORWARD)),
-                Asn1::context(1, Asn1::octetString($encoder->encode(Asn1::sequence(
-                    Asn1::octetString(self::UUID),
-                    Asn1::setOf(Asn1::octetString(GeneralizedTime::formatWithFraction($this->time))),
-                    Asn1::context(0, Asn1::octetString(GeneralizedTime::format($this->success))),
-                )))),
-            )),
+            Asn1::application(
+                23,
+                Asn1::sequence(
+                    Asn1::context(
+                        0,
+                        Asn1::octetString(ExtendedRequest::OID_PPOLICY_STATE_FORWARD),
+                    ),
+                    Asn1::context(
+                        1,
+                        Asn1::octetString($encoder->encode(Asn1::sequence(
+                            Asn1::octetString(self::UUID),
+                            Asn1::setOf(Asn1::octetString(GeneralizedTime::formatWithFraction($this->time))),
+                            Asn1::context(
+                                0,
+                                Asn1::octetString(GeneralizedTime::formatWithFraction($this->success)),
+                            ),
+                        ))),
+                    ),
+                ),
+            ),
             $this->subject->toAsn1(),
         );
     }

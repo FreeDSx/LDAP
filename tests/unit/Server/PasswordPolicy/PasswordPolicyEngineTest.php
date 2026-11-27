@@ -265,6 +265,63 @@ final class PasswordPolicyEngineTest extends TestCase
         self::assertFalse($outcome->denied);
     }
 
+    public function test_a_lock_takes_the_time_of_a_failure_moved_to_the_next_microsecond(): void
+    {
+        $engine = new PasswordPolicyEngine(
+            clock: $this->clock,
+            changeConstraints: new PasswordChangeConstraintChain([]),
+            uniqueTimes: UniquePolicyTimeFactory::afterNewest($this->clock),
+        );
+
+        $result = $engine->recordBindFailure(
+            new UserPasswordState(failureTimes: [$this->clock->now()]),
+            new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 2,
+                ),
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('+1 microsecond'))],
+            $this->findChange(
+                $result->changes->changes,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            )->getAttribute()->getValues(),
+        );
+    }
+
+    public function test_a_lock_takes_the_current_time_when_the_failure_is_stamped_past_a_later_one(): void
+    {
+        $engine = new PasswordPolicyEngine(
+            clock: $this->clock,
+            changeConstraints: new PasswordChangeConstraintChain([]),
+            uniqueTimes: UniquePolicyTimeFactory::afterNewest($this->clock),
+        );
+
+        $result = $engine->recordBindFailure(
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('+20 seconds'),
+                $this->clock->now()->modify('+21 seconds'),
+            ]),
+            new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 3,
+                ),
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now())],
+            $this->findChange(
+                $result->changes->changes,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            )->getAttribute()->getValues(),
+        );
+    }
+
     public function test_recordBindFailure_appends_failure_time(): void
     {
         $result = $this->subject->recordBindFailure(
@@ -406,7 +463,7 @@ final class PasswordPolicyEngineTest extends TestCase
             PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
         );
         self::assertSame(
-            [GeneralizedTime::format($this->clock->now())],
+            [GeneralizedTime::formatWithFraction($this->clock->now())],
             $lockChange->getAttribute()->getValues(),
         );
     }
@@ -575,8 +632,10 @@ final class PasswordPolicyEngineTest extends TestCase
         );
     }
 
-    public function test_recordBindSuccess_stamps_last_success(): void
+    public function test_recordBindSuccess_stamps_last_success_to_the_microsecond(): void
     {
+        $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));
+
         $result = $this->subject->recordBindSuccess(
             new UserPasswordState(),
             new PasswordPolicy(),
@@ -584,7 +643,7 @@ final class PasswordPolicyEngineTest extends TestCase
 
         self::assertFalse($result->outcome->denied);
         self::assertSame(
-            GeneralizedTime::format($this->clock->now()),
+            '20260520120000.123456Z',
             $this->findChange(
                 $result->changes->changes,
                 PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
@@ -956,6 +1015,27 @@ final class PasswordPolicyEngineTest extends TestCase
         );
     }
 
+    public function test_a_forwarded_lock_is_stamped_to_the_microsecond(): void
+    {
+        $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));
+
+        $changes = $this->subject->recordForwardedState(
+            new UserPasswordState(failureTimes: [$this->minutesAgo(1)]),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 2,
+            )),
+            [$this->clock->now()],
+            null,
+            null,
+        );
+
+        self::assertSame(
+            ['20260520120000.123456Z'],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'],
+        );
+    }
+
     public function test_a_forward_is_bounded_by_the_record_limit(): void
     {
         $forwarded = [];
@@ -1028,7 +1108,7 @@ final class PasswordPolicyEngineTest extends TestCase
     public function test_a_forwarded_success_clears_the_failures_it_supersedes(): void
     {
         $beforeSuccess = $this->clock->now()->modify('-2 minutes');
-        $success = $this->clock->now()->modify('-1 minute');
+        $success = GeneralizedTime::parse('20260520115900.250000Z');
         $changes = $this->subject->recordForwardedState(
             new UserPasswordState(failureTimes: [$beforeSuccess]),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
@@ -1047,7 +1127,7 @@ final class PasswordPolicyEngineTest extends TestCase
             $byAttribute['pwdFailureTime'],
         );
         self::assertSame(
-            [$success->format('YmdHis') . 'Z'],
+            ['20260520115900.250000Z'],
             $byAttribute['pwdLastSuccess'],
         );
     }

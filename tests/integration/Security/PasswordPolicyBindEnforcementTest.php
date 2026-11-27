@@ -195,6 +195,41 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
     }
 
+    public function test_a_lock_is_stored_at_the_failure_that_trips_it(): void
+    {
+        $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 2,
+                ),
+            ),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertSame(
+            [
+                '20260520120000.123456Z',
+                '20260520120000.123457Z',
+            ],
+            $this->storedValues(PasswordPolicyOid::NAME_PWD_FAILURE_TIME),
+        );
+        self::assertSame(
+            '20260520120000.123457Z',
+            $this->storedValue(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+        );
+    }
+
     public function test_lockout_retriggers_after_duration_elapses(): void
     {
         $authenticator = $this->authenticatorFor(
@@ -489,8 +524,9 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         self::assertNull($this->context->getOutcome()?->errorCode);
     }
 
-    public function test_successful_bind_records_last_success(): void
+    public function test_successful_bind_records_last_success_to_the_microsecond(): void
     {
+        $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));
         $authenticator = $this->authenticatorFor(
             $this->user(),
             new PasswordPolicy(),
@@ -502,7 +538,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         );
 
         self::assertSame(
-            GeneralizedTime::format($this->clock->now()),
+            '20260520120000.123456Z',
             $this->storedValue(PasswordPolicyOid::NAME_PWD_LAST_SUCCESS),
         );
     }
