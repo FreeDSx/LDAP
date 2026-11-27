@@ -344,6 +344,20 @@ final class UserPasswordStateTest extends TestCase
         self::assertFalse($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105075900Z'))));
     }
 
+    public function test_failures_are_superseded_by_a_success_at_the_same_instant(): void
+    {
+        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000.500000Z')]);
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.500000Z'))));
+    }
+
+    public function test_a_success_a_microsecond_before_the_failure_does_not_supersede(): void
+    {
+        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000.500000Z')]);
+
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.499999Z'))));
+    }
+
     public function test_empty_local_state_is_always_superseded(): void
     {
         self::assertTrue((new UserPasswordState())->isSupersededBy(new UserPasswordState()));

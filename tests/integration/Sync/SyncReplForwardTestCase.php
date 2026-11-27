@@ -406,6 +406,39 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         self::assertFalse($this->providerHasLock($dn));
     }
 
+    public function test_a_forwarded_failure_at_the_instant_of_a_provider_success_is_dropped(): void
+    {
+        $dn = 'cn=atsuccess,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        $this->bindOnProvider(
+            $dn,
+            'oldpass',
+        );
+        $success = $this->timeOnProvider(
+            $dn,
+            self::PWD_LAST_SUCCESS,
+        );
+        self::assertNotNull($success);
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $success,
+                $success->modify('+1 microsecond'),
+            ],
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($success->modify('+1 microsecond'))],
+            $this->failureTimesOnProvider($dn),
+        );
+        self::assertFalse($this->providerHasLock($dn));
+    }
+
     /**
      * A policy whose failure count interval is far shorter than its lockout, governing everything below ou=brief.
      */

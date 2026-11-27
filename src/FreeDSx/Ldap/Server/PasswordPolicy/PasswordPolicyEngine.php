@@ -330,7 +330,7 @@ final readonly class PasswordPolicyEngine
     }
 
     /**
-     * Drop failures a successful bind at the given instant supersedes; a boundary-equal failure is kept (fail-safe).
+     * Drop failures a successful bind at the given instant supersedes, including one at that very instant.
      *
      * @param list<DateTimeImmutable> $failures
      * @return list<DateTimeImmutable>
@@ -345,7 +345,7 @@ final readonly class PasswordPolicyEngine
 
         return array_values(array_filter(
             $failures,
-            static fn(DateTimeImmutable $t): bool => $t >= $success,
+            static fn(DateTimeImmutable $t): bool => $t > $success,
         ));
     }
 
@@ -379,7 +379,7 @@ final readonly class PasswordPolicyEngine
     }
 
     /**
-     * A forward ends a lock that has lapsed or that a successful bind has since followed, never one still in force
+     * A forward ends a lock that has lapsed or that a successful bind has met or followed, never one still in force
      * only because its failures aged out of pwdFailureCountInterval.
      */
     private function forwardMayEndLock(
@@ -395,7 +395,7 @@ final readonly class PasswordPolicyEngine
         }
 
         return $observedSuccess !== null
-            && $observedSuccess > $state->accountLockedAt;
+            && $observedSuccess >= $state->accountLockedAt;
     }
 
     /**

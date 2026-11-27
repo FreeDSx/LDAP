@@ -103,7 +103,7 @@ final readonly class UserPasswordState
      *
      *   - is authoritatively locked, or
      *   - holds a different password than the one this state was recorded against, or
-     *   - records a success past our newest failure.
+     *   - records a success at or after our newest failure.
      */
     public function isSupersededBy(self $authoritative): bool
     {
@@ -124,8 +124,8 @@ final readonly class UserPasswordState
             return !$this->isLocked();
         }
 
-        // A success past our newest failure means the primary reset the counter and any lock.
-        return self::isAfter(
+        // A success at or after our newest failure means the primary reset the counter and any lock.
+        return self::isAtOrAfter(
             $authoritative->lastSuccess,
             $newestFailure,
         );
@@ -220,12 +220,12 @@ final readonly class UserPasswordState
         return $newest;
     }
 
-    private static function isAfter(
+    private static function isAtOrAfter(
         ?DateTimeImmutable $candidate,
         DateTimeImmutable $threshold,
     ): bool {
         return $candidate !== null
-            && $candidate > $threshold;
+            && $candidate >= $threshold;
     }
 
     private static function readLockedAt(Entry $entry): ?DateTimeImmutable
