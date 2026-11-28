@@ -16,12 +16,15 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -39,6 +42,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         private PasswordPolicyEngine $engine,
         private ReplicaPasswordStateStoreInterface $store,
         private ReadBackendInterface $backend,
+        private ClockInterface $clock,
     ) {}
 
     /**
@@ -59,15 +63,15 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         $local = $this->store->load($attempt->uuid);
         $current = $this->currentState($attempt);
 
-        if ($local->isRecordedAgainst(self::versionOf($current, $attempt))) {
-            $localOutcome = $this->engine->evaluateLocalLockout(
+        $localOutcome = $local->isRecordedAgainst(self::versionOf($current, $attempt))
+            ? $this->engine->evaluateLocalLockout(
                 $local->toUserPasswordState($attempt->dn),
                 $attempt->policy,
-            );
+            )
+            : PasswordPolicyOutcome::allow();
 
-            if ($localOutcome->denied) {
-                return $localOutcome;
-            }
+        if ($localOutcome->denied) {
+            return $localOutcome;
         }
 
         return $current === null
@@ -92,22 +96,75 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
                 $attempt,
             ),
             function (ReplicaPasswordState $local) use ($attempt, $current, $decide, &$recorded): OperationalChanges {
-                $recorded = $decide($this->combine(
+                $recorded = $this->recordAgainst(
                     $attempt,
                     $current,
+                    $decide,
                     $local,
-                ));
+                );
 
                 return $recorded->changes;
             },
         );
 
-        // Nothing is merged when the entry is gone or the write was dropped, and the bind still gets its decision.
+        // The bind is decided without the local state when the entry is gone or the write was dropped.
         return $recorded ?? $decide($this->combine(
-            $attempt,
-            $current,
-            ReplicaPasswordState::empty(),
+            $current ?? $attempt->state,
+            new UserPasswordState(),
+            $attempt->policy,
         ))->unstored();
+    }
+
+    /**
+     * Decide against the entry read after the local state, storing only this replica's own failures and grace logins.
+     *
+     * @param callable(UserPasswordState): RecordedOutcome $decide
+     */
+    private function recordAgainst(
+        PasswordBindAttempt $attempt,
+        ?UserPasswordState $current,
+        callable $decide,
+        ReplicaPasswordState $localState,
+    ): RecordedOutcome {
+        // The entry is read again after the local state, as pre-bind reads them.
+        $entry = $this->currentState($attempt) ?? $current ?? $attempt->state;
+        $local = $localState->toUserPasswordState($attempt->dn);
+        $decided = $decide($this->combine(
+            $entry,
+            $local,
+            $attempt->policy,
+        ));
+
+        return $decided->withChanges(self::ownChanges(
+            $decided->changes,
+            $entry,
+            $local,
+        ));
+    }
+
+    /**
+     * The changes without the failures and grace logins only the entry holds.
+     */
+    private static function ownChanges(
+        OperationalChanges $changes,
+        UserPasswordState $entry,
+        UserPasswordState $local,
+    ): OperationalChanges {
+        return $changes
+            ->withoutTimes(
+                PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+                UserPasswordState::timesWithout(
+                    $entry->failureTimes,
+                    $local->failureTimes,
+                ),
+            )
+            ->withoutTimes(
+                PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+                UserPasswordState::timesWithout(
+                    $entry->graceUseTimes,
+                    $local->graceUseTimes,
+                ),
+            );
     }
 
     /**
@@ -158,23 +215,23 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
     }
 
     /**
-     * Combine the latest read of the primary-authored entry fields (expiry / validity / must-change) with the
-     * replica-local volatile state so the engine decides against the worst of both, counting grace logins from both.
+     * The entry's state with this replica's lock and the failures and grace logins of both.
      */
     private function combine(
-        PasswordBindAttempt $attempt,
-        ?UserPasswordState $current,
-        ReplicaPasswordState $localState,
+        UserPasswordState $entry,
+        UserPasswordState $local,
+        PasswordPolicy $policy,
     ): UserPasswordState {
-        // Decide against the entry as last read, as a writable server decides against the entry it updates.
-        $entry = $current ?? $attempt->state;
-        $local = $localState->toUserPasswordState($attempt->dn);
-
         return new UserPasswordState(
             changedAt: $entry->changedAt,
             accountLockedAt: $local->accountLockedAt,
             permanentlyLocked: $local->permanentlyLocked,
-            failureTimes: $local->failureTimes,
+            // Failures count as the primary will hold them once it merges this replica's own.
+            failureTimes: $this->engine->mergedFailures(
+                $this->withoutFutureSuccess($entry),
+                $policy,
+                $local,
+            ),
             // The entry holds the grace logins a replicated change has retired from the local state.
             graceUseTimes: UserPasswordState::unionTimes(
                 $entry->graceUseTimes,
@@ -186,5 +243,15 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             endTime: $entry->endTime,
             lastSuccess: $local->lastSuccess,
         );
+    }
+
+    /**
+     * The entry without a success this replica's clock has yet to reach, as a clock running ahead stamps one.
+     */
+    private function withoutFutureSuccess(UserPasswordState $entry): UserPasswordState
+    {
+        return $entry->lastSuccess !== null && $entry->lastSuccess > $this->clock->now()
+            ? $entry->withoutLastSuccess()
+            : $entry;
     }
 }

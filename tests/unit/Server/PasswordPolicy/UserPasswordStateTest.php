@@ -16,11 +16,14 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 use DateTimeImmutable;
 use DateTimeZone;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -231,6 +234,55 @@ final class UserPasswordStateTest extends TestCase
         $local = new UserPasswordState(failureTimes: [$this->at('20250105080000Z')]);
 
         self::assertTrue($local->isSupersededBy(new UserPasswordState(accountLockedAt: $this->at('20250105080100Z'))));
+    }
+
+    public function test_is_superseded_by_an_authoritative_lock_at_its_newest_failure(): void
+    {
+        $local = new UserPasswordState(failureTimes: [
+            $this->at('20250105080000Z'),
+            $this->at('20250105080200Z'),
+        ]);
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(accountLockedAt: $this->at('20250105080200Z'))));
+    }
+
+    public function test_is_not_superseded_by_an_authoritative_lock_that_lapsed_before_its_newest_failure(): void
+    {
+        $local = new UserPasswordState(
+            accountLockedAt: $this->at('20250105080200Z'),
+            failureTimes: [
+                $this->at('20250105080000Z'),
+                $this->at('20250105080200Z'),
+            ],
+        );
+
+        self::assertFalse($local->isSupersededBy(
+            new UserPasswordState(accountLockedAt: $this->at('20250105080100Z')),
+            new PasswordLockoutRules(duration: 60),
+        ));
+    }
+
+    public function test_is_superseded_by_an_authoritative_lock_in_force_at_its_newest_failure(): void
+    {
+        $local = new UserPasswordState(failureTimes: [
+            $this->at('20250105080000Z'),
+            $this->at('20250105080130Z'),
+        ]);
+
+        self::assertTrue($local->isSupersededBy(
+            new UserPasswordState(accountLockedAt: $this->at('20250105080100Z')),
+            new PasswordLockoutRules(duration: 60),
+        ));
+    }
+
+    public function test_is_superseded_by_an_authoritative_lock_without_a_duration_whatever_its_age(): void
+    {
+        $local = new UserPasswordState(failureTimes: [$this->at('20250105090000Z')]);
+
+        self::assertTrue($local->isSupersededBy(
+            new UserPasswordState(accountLockedAt: $this->at('20250105080000Z')),
+            new PasswordLockoutRules(duration: 0),
+        ));
     }
 
     public function test_local_lock_is_superseded_by_a_password_change(): void
@@ -446,6 +498,52 @@ final class UserPasswordStateTest extends TestCase
                     $this->at('20250105090000Z'),
                 ],
             ),
+        );
+    }
+
+    public function test_times_without_keeps_the_instants_the_others_do_not_hold(): void
+    {
+        self::assertEquals(
+            [
+                $this->at('20250105080000.250001Z'),
+            ],
+            UserPasswordState::timesWithout(
+                [
+                    $this->at('20250105080000.250000Z'),
+                    $this->at('20250105080000.250001Z'),
+                ],
+                [
+                    $this->at('20250105080000.250000Z'),
+                    $this->at('20250105090000Z'),
+                ],
+            ),
+        );
+    }
+
+    public function test_a_state_without_its_last_success_keeps_everything_else(): void
+    {
+        $fields = [
+            'changedAt' => $this->at('20250105080000.000001Z'),
+            'accountLockedAt' => $this->at('20250105080000.000002Z'),
+            'permanentlyLocked' => true,
+            'failureTimes' => [$this->at('20250105080000.000003Z')],
+            'history' => [HistoryEntry::forStoredPassword(
+                $this->at('20250105080000.000004Z'),
+                '{SSHA}stored',
+            )],
+            'graceUseTimes' => [$this->at('20250105080000.000005Z')],
+            'mustChange' => true,
+            'policySubentry' => new Dn('cn=policy,dc=example,dc=com'),
+            'startTime' => $this->at('20250105080000.000006Z'),
+            'endTime' => $this->at('20250105080000.000007Z'),
+        ];
+
+        self::assertEquals(
+            new UserPasswordState(...$fields),
+            (new UserPasswordState(
+                ...$fields,
+                lastSuccess: $this->at('20250105080000.000008Z'),
+            ))->withoutLastSuccess(),
         );
     }
 

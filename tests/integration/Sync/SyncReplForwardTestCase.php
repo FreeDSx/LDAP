@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use FreeDSx\Asn1\Asn1;
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -33,6 +34,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\LdapServerCommand;
+use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -41,6 +43,8 @@ use Throwable;
  */
 abstract class SyncReplForwardTestCase extends ServerTestCase
 {
+    use RawClientQueueTrait;
+
     private const PWD_LOCKED_TIME = 'pwdAccountLockedTime';
 
     private const PWD_FAILURE_TIME = 'pwdFailureTime';
@@ -79,6 +83,61 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         self::assertTrue(
             $this->pollUntil(fn(): bool => $this->providerHasLock($dn)),
             'The replica failures should forward and lock the account on the provider.',
+        );
+    }
+
+    public function test_failures_on_a_replica_count_with_those_the_provider_holds(): void
+    {
+        $dn = 'cn=failreplica,ou=failreplica,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'failreplica',
+            [
+                'pwdLockout' => 'TRUE',
+                'pwdMaxFailure' => '3',
+            ],
+        );
+        $this->createAccountOnProvider($dn);
+        self::assertNotNull($this->waitForReplica($dn));
+
+        $this->tryReplicaBind(
+            $dn,
+            'wrong',
+        );
+        $this->tryReplicaBind(
+            $dn,
+            'wrong',
+        );
+        self::assertTrue($this->pollUntil(fn(): bool => count($this->valuesOnProvider(
+            $dn,
+            self::PWD_FAILURE_TIME,
+        )) === 2));
+        self::assertTrue($this->waitForReplicaToCatchUp($dn));
+
+        self::assertSame(
+            [
+                ResultCode::INVALID_CREDENTIALS,
+                'Invalid credentials.',
+                PwdPolicyError::ACCOUNT_LOCKED,
+            ],
+            $this->policyBind(
+                $dn,
+                'wrong',
+            ),
+        );
+        self::assertSame(
+            '49 (Unable to bind to LDAP. Invalid credentials.)',
+            $this->replicaBindFailure(
+                $dn,
+                'oldpass',
+            ),
+        );
+        self::assertTrue($this->pollUntil(fn(): bool => $this->providerHasLock($dn)));
+        self::assertCount(
+            3,
+            $this->valuesOnProvider(
+                $dn,
+                self::PWD_FAILURE_TIME,
+            ),
         );
     }
 
@@ -1229,6 +1288,24 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         } while (microtime(true) < $deadline);
 
         return null;
+    }
+
+    private function waitForReplicaToCatchUp(string $dn): bool
+    {
+        $marker = 'caught up ' . bin2hex(random_bytes(4));
+        $this->writeToProvider(static function (LdapClient $provider) use ($dn, $marker): void {
+            $provider->sendAndReceive(Operations::modify(
+                $dn,
+                Change::replace(
+                    'description',
+                    $marker,
+                ),
+            ));
+        });
+
+        return $this->pollUntil(
+            fn(): bool => $this->tryReadFromReplica($dn)?->get('description')?->firstValue() === $marker,
+        );
     }
 
     private function tryReadFromReplica(string $dn): ?Entry

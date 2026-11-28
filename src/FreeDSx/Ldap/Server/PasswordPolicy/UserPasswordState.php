@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 
 /**
  * Immutable snapshot of a user entry's draft-behera password-policy operational attributes.
@@ -82,6 +83,25 @@ final readonly class UserPasswordState
         }
     }
 
+    /**
+     * The same state without its last successful bind.
+     */
+    public function withoutLastSuccess(): self
+    {
+        return new self(
+            changedAt: $this->changedAt,
+            accountLockedAt: $this->accountLockedAt,
+            permanentlyLocked: $this->permanentlyLocked,
+            failureTimes: $this->failureTimes,
+            history: $this->history,
+            graceUseTimes: $this->graceUseTimes,
+            mustChange: $this->mustChange,
+            policySubentry: $this->policySubentry,
+            startTime: $this->startTime,
+            endTime: $this->endTime,
+        );
+    }
+
     public function isLocked(): bool
     {
         return $this->accountLockedAt !== null
@@ -103,11 +123,15 @@ final readonly class UserPasswordState
      *
      *   - holds a different password than the one this state was recorded against, or
      *   - is permanently locked, or
-     *   - holds every grace login and success this state still owes it, and is locked or records a success at or
-     *     after our newest failure.
+     *   - holds every grace login and success this state still owes it, and had a lock in force at our newest failure
+     *     or records a success at or after it (any lock when this state holds no failure).
+     *
+     * @param PasswordLockoutRules $lockout The entry's lockout rules, without which its lock never lapses.
      */
-    public function isSupersededBy(self $authoritative): bool
-    {
+    public function isSupersededBy(
+        self $authoritative,
+        PasswordLockoutRules $lockout = new PasswordLockoutRules(),
+    ): bool {
         // A state counts only against the password it was recorded under; a reset since then retires it.
         if (!self::isSameVersion($this->changedAt, $authoritative->changedAt)) {
             return true;
@@ -122,20 +146,18 @@ final readonly class UserPasswordState
             return false;
         }
 
-        if ($authoritative->isLocked()) {
-            return true;
-        }
-
         $newestFailure = $this->newestFailureTime();
-
         if ($newestFailure === null) {
-            // No local failures to weigh a success against
-            // Drop only when there is also no local lock left to enforce.
-            return !$this->isLocked();
+            // With no local failures to weigh, drop unless a local lock is left to enforce.
+            return $authoritative->isLocked() || !$this->isLocked();
         }
 
-        // A success at or after our newest failure means the primary reset the counter and any lock.
-        return self::isAtOrAfter(
+        // The primary has every failure we hold once its lock was in force at our newest or a success followed it.
+        return self::isLockedAt(
+            $authoritative->accountLockedAt,
+            $newestFailure,
+            $lockout,
+        ) || self::isAtOrAfter(
             $authoritative->lastSuccess,
             $newestFailure,
         );
@@ -170,6 +192,23 @@ final readonly class UserPasswordState
             ...$times,
             ...$others,
         ]));
+    }
+
+    /**
+     * The instants of $times that $others does not hold.
+     *
+     * @param list<DateTimeImmutable> $times
+     * @param list<DateTimeImmutable> $others
+     * @return list<DateTimeImmutable>
+     */
+    public static function timesWithout(
+        array $times,
+        array $others,
+    ): array {
+        return array_values(array_diff_key(
+            self::byInstant($times),
+            self::byInstant($others),
+        ));
     }
 
     /**
@@ -289,6 +328,18 @@ final readonly class UserPasswordState
     ): bool {
         return $candidate !== null
             && $candidate >= $threshold;
+    }
+
+    private static function isLockedAt(
+        ?DateTimeImmutable $lockedAt,
+        DateTimeImmutable $instant,
+        PasswordLockoutRules $lockout,
+    ): bool {
+        return $lockedAt !== null
+            && $lockout->isLockInForce(
+                $lockedAt,
+                $instant,
+            );
     }
 
     private static function readLockedAt(Entry $entry): ?DateTimeImmutable

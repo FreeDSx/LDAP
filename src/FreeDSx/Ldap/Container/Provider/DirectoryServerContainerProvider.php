@@ -148,6 +148,7 @@ use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSender;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\LongLivedTask;
@@ -983,6 +984,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new ReconcilingChangeApplier(
                     $applier,
                     $container->get(ReplicaPasswordStateStoreInterface::class),
+                    $container->get(PasswordPolicyResolver::class),
+                    $options->getLogger(),
                 ),
                 $config->getCheckpoint(),
                 $options->getLogger(),

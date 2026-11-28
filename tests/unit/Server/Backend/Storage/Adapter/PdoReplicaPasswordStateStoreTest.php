@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaForwardState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -318,6 +319,33 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         self::assertTrue($this->subject->load(self::UUID)->isEmpty());
     }
 
+    public function test_discard_keeps_a_local_lock_newer_than_a_lapsed_lock_the_entry_still_holds(): void
+    {
+        $this->applyFailure('20260520120200Z');
+        $this->applyChanges($this->lockAt('20260520120200Z'));
+
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120003Z')),
+            new PasswordLockoutRules(duration: 60),
+        );
+
+        self::assertTrue($this->subject->load(self::UUID)->toUserPasswordState(new Dn(self::DN))->isLocked());
+    }
+
+    public function test_discard_drops_failures_recorded_while_the_entrys_lock_was_in_force(): void
+    {
+        $this->applyFailure('20260520120030Z');
+
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120003Z')),
+            new PasswordLockoutRules(duration: 60),
+        );
+
+        self::assertTrue($this->subject->load(self::UUID)->isEmpty());
+    }
+
     public function test_discard_drops_local_state_when_a_success_is_newer_than_the_failure(): void
     {
         $this->applyFailure('20260520120000Z');
@@ -367,6 +395,33 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         );
     }
 
+    public function test_a_failure_after_a_second_discard_stays_pending_through_a_late_acknowledgement(): void
+    {
+        $this->applyFailure('20260520120000Z');
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+        );
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+        );
+        $this->applyFailure('20260520120600Z');
+
+        $this->subject->markForwarded(
+            self::UUID,
+            1,
+        );
+
+        self::assertSame(
+            [2],
+            array_map(
+                static fn(ReplicaForwardState $pending): int => $pending->sequence,
+                $this->subject->listUnforwarded(),
+            ),
+        );
+    }
+
     public function test_a_discard_after_the_forward_was_acknowledged_lets_the_subject_start_afresh(): void
     {
         $this->applyFailure('20260520120000Z');
@@ -388,6 +443,59 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
                 $this->subject->listUnforwarded(),
             ),
         );
+    }
+
+    public function test_discard_drops_an_acknowledged_lock_the_entry_does_not_hold(): void
+    {
+        $this->applyFailure('20260520120000Z');
+        $this->applyChanges($this->lockAt('20260520120000Z'));
+        $this->subject->markForwarded(
+            self::UUID,
+            2,
+        );
+
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(),
+        );
+
+        self::assertTrue($this->subject->load(self::UUID)->isEmpty());
+    }
+
+    public function test_discard_drops_an_acknowledged_grace_login_the_entry_does_not_hold(): void
+    {
+        $this->applyChanges(OperationalChanges::of(Change::replace(
+            PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+            '20260520120000.250000Z',
+        )));
+        $this->subject->markForwarded(
+            self::UUID,
+            1,
+        );
+
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(),
+        );
+
+        self::assertTrue($this->subject->load(self::UUID)->isEmpty());
+    }
+
+    public function test_discard_keeps_state_written_after_the_acknowledged_forward(): void
+    {
+        $this->applyFailure('20260520120000Z');
+        $this->subject->markForwarded(
+            self::UUID,
+            1,
+        );
+        $this->applyFailure('20260520120500Z');
+
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(),
+        );
+
+        self::assertFalse($this->subject->load(self::UUID)->isEmpty());
     }
 
     public function test_a_discard_leaves_nothing_to_forward(): void

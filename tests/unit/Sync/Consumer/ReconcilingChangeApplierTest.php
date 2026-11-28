@@ -20,7 +20,11 @@ use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Result\EntryResult;
+use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
@@ -30,6 +34,8 @@ use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LogLevel;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
 final class ReconcilingChangeApplierTest extends TestCase
 {
@@ -37,9 +43,15 @@ final class ReconcilingChangeApplierTest extends TestCase
 
     private const UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
+    private const POLICY_DN = 'cn=policy,dc=example,dc=com';
+
     private ChangeApplierInterface&MockObject $baseApplier;
 
     private ReplicaPasswordStateStoreInterface&MockObject $passwordStateStore;
+
+    private ReadBackendInterface&MockObject $backend;
+
+    private RecordingLogger $logger;
 
     private ReconcilingChangeApplier $subject;
 
@@ -47,9 +59,17 @@ final class ReconcilingChangeApplierTest extends TestCase
     {
         $this->baseApplier = $this->createMock(ChangeApplierInterface::class);
         $this->passwordStateStore = $this->createMock(ReplicaPasswordStateStoreInterface::class);
+        $this->backend = $this->createMock(ReadBackendInterface::class);
+        $this->logger = new RecordingLogger();
         $this->subject = new ReconcilingChangeApplier(
             $this->baseApplier,
             $this->passwordStateStore,
+            new PasswordPolicyResolver(
+                $this->backend,
+                null,
+                new PasswordPolicy(lockout: new PasswordLockoutRules(duration: 60)),
+            ),
+            $this->logger,
         );
     }
 
@@ -136,6 +156,92 @@ final class ReconcilingChangeApplierTest extends TestCase
         );
     }
 
+    public function test_a_locked_entry_is_reconciled_with_the_lockout_rules_of_its_policy(): void
+    {
+        $this->passwordStateStore
+            ->expects(self::once())
+            ->method('discardIfSuperseded')
+            ->with(
+                self::UUID,
+                self::isInstanceOf(UserPasswordState::class),
+                self::callback(static fn(PasswordLockoutRules $lockout): bool => $lockout->duration === 60),
+            );
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_MODIFY,
+                $this->lockedEntry(),
+            ),
+            $this->session(),
+        );
+    }
+
+    public function test_a_locked_entry_whose_policy_cannot_be_read_is_reconciled_as_never_lapsing(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn($this->notAPolicy());
+        $this->passwordStateStore
+            ->expects(self::once())
+            ->method('discardIfSuperseded')
+            ->with(
+                self::UUID,
+                self::isInstanceOf(UserPasswordState::class),
+                self::callback(static fn(PasswordLockoutRules $lockout): bool => $lockout->duration === null),
+            );
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_MODIFY,
+                $this->lockedEntryUnderPolicy(),
+            ),
+            $this->session(),
+        );
+    }
+
+    public function test_a_locked_entry_whose_policy_cannot_be_read_logs_a_warning(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn($this->notAPolicy());
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_MODIFY,
+                $this->lockedEntryUnderPolicy(),
+            ),
+            $this->session(),
+        );
+
+        self::assertSame(
+            [LogLevel::WARNING],
+            array_column(
+                $this->logger->records,
+                'level',
+            ),
+        );
+    }
+
+    public function test_an_entry_without_a_lock_is_reconciled_without_its_policy(): void
+    {
+        $this->passwordStateStore
+            ->expects(self::once())
+            ->method('discardIfSuperseded')
+            ->with(
+                self::UUID,
+                self::isInstanceOf(UserPasswordState::class),
+                self::callback(static fn(PasswordLockoutRules $lockout): bool => $lockout->duration === null),
+            );
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_MODIFY,
+                $this->entry(),
+            ),
+            $this->session(),
+        );
+    }
+
     public function test_a_present_marker_does_not_reconcile(): void
     {
         $this->passwordStateStore
@@ -207,6 +313,25 @@ final class ReconcilingChangeApplierTest extends TestCase
             new Attribute(
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
                 '20260520120000Z',
+            ),
+        );
+    }
+
+    private function lockedEntryUnderPolicy(): Entry
+    {
+        return $this->lockedEntry()->set(
+            PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
+            self::POLICY_DN,
+        );
+    }
+
+    private function notAPolicy(): Entry
+    {
+        return new Entry(
+            self::POLICY_DN,
+            new Attribute(
+                'cn',
+                'policy',
             ),
         );
     }

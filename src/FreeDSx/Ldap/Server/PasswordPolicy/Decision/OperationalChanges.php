@@ -13,7 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Decision;
 
+use DateTimeImmutable;
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 
 /**
  * Bookkeeping deltas emitted by {@see PasswordPolicyEngine} "record" methods.
@@ -38,5 +41,59 @@ final readonly class OperationalChanges
     public function isEmpty(): bool
     {
         return $this->changes === [];
+    }
+
+    /**
+     * The changes with the given instants left out of any replace of the attribute.
+     *
+     * @param list<DateTimeImmutable> $times
+     */
+    public function withoutTimes(
+        string $attribute,
+        array $times,
+    ): self {
+        $dropped = array_flip(array_map(
+            GeneralizedTime::formatWithFraction(...),
+            $times,
+        ));
+        $name = Attribute::normalizeName($attribute);
+
+        return new self(array_map(
+            static fn(Change $change): Change => self::withoutInstants(
+                $change,
+                $name,
+                $dropped,
+            ),
+            $this->changes,
+        ));
+    }
+
+    /**
+     * @param array<string, int> $dropped
+     */
+    private static function withoutInstants(
+        Change $change,
+        string $name,
+        array $dropped,
+    ): Change {
+        if (!$change->isReplace() || Attribute::normalizeName($change->getAttribute()->getName()) !== $name) {
+            return $change;
+        }
+
+        return Change::replace(
+            $change->getAttribute()->getName(),
+            ...array_values(array_filter(
+                $change->getAttribute()->getValues(),
+                static fn(string $value): bool => !isset($dropped[self::instantKey($value)]),
+            )),
+        );
+    }
+
+    /**
+     * One key for every spelling of the same instant.
+     */
+    private static function instantKey(string $value): string
+    {
+        return GeneralizedTime::formatWithFraction(GeneralizedTime::parse($value));
     }
 }

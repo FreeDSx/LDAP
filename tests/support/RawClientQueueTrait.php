@@ -15,7 +15,10 @@ namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Control\PwdPolicyResponseControl;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Operation\LdapResult;
+use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Decoder\ResponseMessageDecoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
@@ -68,6 +71,39 @@ trait RawClientQueueTrait
         $queue->getMessage(1);
 
         return $queue;
+    }
+
+    /**
+     * A bind sent with the password policy control, as its result code, diagnostic and the policy error it reports.
+     *
+     * @return array{int, string, ?int}
+     */
+    private function policyBind(
+        string $dn,
+        string $password,
+    ): array {
+        $queue = $this->rawQueue();
+        $queue->sendMessage(new LdapMessageRequest(
+            1,
+            Operations::bind(
+                $dn,
+                $password,
+            ),
+            Controls::pwdPolicy(),
+        ));
+        $message = $queue->getMessage(1);
+        $queue->close();
+        $response = $message->getResponse();
+        self::assertInstanceOf(
+            BindResponse::class,
+            $response,
+        );
+
+        return [
+            $response->getResultCode(),
+            $response->getDiagnosticMessage(),
+            $message->controls()->getByClass(PwdPolicyResponseControl::class)?->getError(),
+        ];
     }
 
     /**
