@@ -725,12 +725,11 @@ final class EntryWriterTest extends TestCase
         ];
     }
 
-    /**
-     * Its only stored attribute type lives in the password policy schema, so this one needs both sources merged.
-     */
-    public function test_a_generalized_time_value_matches_an_assertion_naming_the_same_instant(): void
-    {
-        // The policy schema is added for pwdChangedTime, whose syntax decides how the value is indexed.
+    #[DataProvider('sameInstantProvider')]
+    public function test_a_generalized_time_value_matches_an_assertion_naming_the_same_instant(
+        string $stored,
+        string $asserted,
+    ): void {
         $options = TestServerOptions::sqlite();
         $options->getSchemaConfig()
             ->addSource(SchemaResource::PasswordPolicy);
@@ -745,16 +744,45 @@ final class EntryWriterTest extends TestCase
         $container->get(EntryWriter::class)->store(EntryFixture::withUuid(new Entry(
             new Dn('cn=stamped,dc=example,dc=com'),
             new Attribute('cn', 'stamped'),
-            new Attribute('pwdChangedTime', '20260101070000-0500'),
+            new Attribute(
+                'pwdChangedTime',
+                $stored,
+            ),
         )));
 
         self::assertSame(
             ['cn=stamped,dc=example,dc=com'],
             $this->dnsMatchingWith(
                 $container->get(EntryLister::class),
-                Filters::equal('pwdChangedTime', '20260101120000Z'),
+                Filters::equal(
+                    'pwdChangedTime',
+                    $asserted,
+                ),
             ),
         );
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function sameInstantProvider(): iterable
+    {
+        yield 'a local time and its UTC form' => [
+            '20260101070000-0500',
+            '20260101120000Z',
+        ];
+        yield 'a fraction of an hour and the minutes it names' => [
+            '2026010112.5Z',
+            '20260101123000Z',
+        ];
+        yield 'a fraction of a minute and the seconds it names' => [
+            '202601011230,25Z',
+            '20260101123015Z',
+        ];
+        yield 'seven fraction digits and the microseconds they hold' => [
+            '20260101120000.1234567Z',
+            '20260101120000.123456Z',
+        ];
     }
 
     public function test_a_value_naming_a_missing_entry_is_parked_rather_than_refused(): void
