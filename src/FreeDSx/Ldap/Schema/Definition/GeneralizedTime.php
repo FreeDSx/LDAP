@@ -44,6 +44,13 @@ final class GeneralizedTime
      */
     private const LEAP_SECOND = '60';
 
+    private const ISO_FORMAT = 'Y-m-d\\TH:i:sO';
+
+    /**
+     * The fraction digits read, enough to place an hour's fraction to the microsecond without overflowing an integer.
+     */
+    private const FRACTION_DIGITS = 15;
+
     private function __construct() {}
 
     /**
@@ -60,7 +67,7 @@ final class GeneralizedTime
 
         $iso = self::componentsToIso8601($matches);
         $parsed = DateTimeImmutable::createFromFormat(
-            self::isoFormat($matches),
+            self::ISO_FORMAT,
             $iso,
         );
         $errors = DateTimeImmutable::getLastErrors();
@@ -73,8 +80,15 @@ final class GeneralizedTime
             ));
         }
 
-        return self::applyLeapSecond($parsed, $matches)
-            ->setTimezone(new DateTimeZone('UTC'));
+        $instant = self::applyLeapSecond(
+            $parsed,
+            $matches,
+        );
+
+        return self::applyFraction(
+            $instant,
+            $matches,
+        )->setTimezone(new DateTimeZone('UTC'));
     }
 
     /**
@@ -114,6 +128,52 @@ final class GeneralizedTime
     }
 
     /**
+     * RFC 4517 3.3.13 applies a fraction to the last unit present, here truncated to the microsecond.
+     *
+     * @param array<int|string, string> $components named capture groups
+     */
+    private static function applyFraction(
+        DateTimeImmutable $instant,
+        array $components,
+    ): DateTimeImmutable {
+        $fraction = $components['fraction'] ?? '';
+        if ($fraction === '') {
+            return $instant;
+        }
+
+        $digits = str_pad(
+            substr(
+                $fraction,
+                0,
+                self::FRACTION_DIGITS,
+            ),
+            self::FRACTION_DIGITS,
+            '0',
+        );
+        $microseconds = intdiv(
+            self::secondsInLastUnit($components) * (int) $digits,
+            10 ** (self::FRACTION_DIGITS - 6),
+        );
+
+        return $instant->modify(sprintf(
+            '+%d microseconds',
+            $microseconds,
+        ));
+    }
+
+    /**
+     * @param array<int|string, string> $components named capture groups
+     */
+    private static function secondsInLastUnit(array $components): int
+    {
+        return match (true) {
+            ($components['minute'] ?? '') === '' => 3600,
+            ($components['second'] ?? '') === '' => 60,
+            default => 1,
+        };
+    }
+
+    /**
      * @param array<int|string, string> $components named capture groups
      */
     private static function componentsToIso8601(array $components): string
@@ -122,32 +182,20 @@ final class GeneralizedTime
         $second = ($components['second'] ?? '') !== '' ? $components['second'] : '00';
         // No calendar holds :60, so it is parsed as :59 and stepped forward once the instant exists.
         $second = $second === self::LEAP_SECOND ? '59' : $second;
-        $fraction = ($components['fraction'] ?? '') !== '' ? '.' . $components['fraction'] : '';
         $zone = $components['zone'] === 'Z'
             ? '+0000'
             : self::normalizeZone($components['zone']);
 
         return sprintf(
-            '%s-%s-%sT%s:%s:%s%s%s',
+            '%s-%s-%sT%s:%s:%s%s',
             $components['year'],
             $components['month'],
             $components['day'],
             $components['hour'],
             $minute,
             $second,
-            $fraction,
             $zone,
         );
-    }
-
-    /**
-     * @param array<int|string, string> $components named capture groups
-     */
-    private static function isoFormat(array $components): string
-    {
-        $fraction = ($components['fraction'] ?? '') !== '' ? '.u' : '';
-
-        return 'Y-m-d\\TH:i:s' . $fraction . 'O';
     }
 
     private static function normalizeZone(string $zone): string

@@ -90,6 +90,54 @@ final class GeneralizedTimeTest extends TestCase
         );
     }
 
+    public function test_a_fraction_after_the_hour_is_a_fraction_of_an_hour(): void
+    {
+        self::assertSame(
+            '2025-04-15 10:30:00.000000',
+            GeneralizedTime::parse('2025041510.5Z')->format('Y-m-d H:i:s.u'),
+        );
+    }
+
+    public function test_a_fraction_after_the_minute_is_a_fraction_of_a_minute(): void
+    {
+        self::assertSame(
+            '2025-04-15 10:30:15.000000',
+            GeneralizedTime::parse('202504151030,25Z')->format('Y-m-d H:i:s.u'),
+        );
+    }
+
+    public function test_a_fraction_of_an_hour_is_placed_to_the_microsecond(): void
+    {
+        self::assertSame(
+            '2025-04-15 10:00:00.000360',
+            GeneralizedTime::parse('2025041510.0000001Z')->format('Y-m-d H:i:s.u'),
+        );
+    }
+
+    public function test_a_fraction_beyond_the_microsecond_is_truncated(): void
+    {
+        self::assertSame(
+            '2025-04-15 10:30:00.123456',
+            GeneralizedTime::parse('20250415103000.1234567Z')->format('Y-m-d H:i:s.u'),
+        );
+    }
+
+    public function test_an_eight_digit_fraction_of_an_hour_is_placed_to_the_microsecond(): void
+    {
+        self::assertSame(
+            '2026-01-01 12:07:24.444408',
+            GeneralizedTime::parse('2026010112.12345678Z')->format('Y-m-d H:i:s.u'),
+        );
+    }
+
+    public function test_a_fraction_longer_than_an_integer_holds_is_truncated(): void
+    {
+        self::assertSame(
+            '2025-04-15 10:59:59.999999',
+            GeneralizedTime::parse('2025041510.99999999999999999999999999999999Z')->format('Y-m-d H:i:s.u'),
+        );
+    }
+
     /**
      * @return array<string, array{0: string, 1: string}>
      */
