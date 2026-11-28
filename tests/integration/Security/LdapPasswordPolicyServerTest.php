@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
@@ -460,37 +459,6 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
             [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', null],
             $refused,
         );
-    }
-
-    /**
-     * @return array{int, string, ?int}
-     */
-    private function policyBind(
-        string $dn,
-        string $password,
-    ): array {
-        $queue = $this->rawQueue();
-        $queue->sendMessage(new LdapMessageRequest(
-            1,
-            Operations::bind(
-                $dn,
-                $password,
-            ),
-            Controls::pwdPolicy(),
-        ));
-        $message = $queue->getMessage(1);
-        $queue->close();
-        $response = $message->getResponse();
-        self::assertInstanceOf(
-            BindResponse::class,
-            $response,
-        );
-
-        return [
-            $response->getResultCode(),
-            $response->getDiagnosticMessage(),
-            $message->controls()->getByClass(PwdPolicyResponseControl::class)?->getError(),
-        ];
     }
 
     /**

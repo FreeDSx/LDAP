@@ -1807,6 +1807,62 @@ final class PasswordPolicyEngineTest extends TestCase
         );
     }
 
+    public function test_merged_failures_are_the_entrys_and_the_replicas_since_the_latest_success(): void
+    {
+        self::assertEquals(
+            [
+                $this->clock->now()->modify('-20 seconds'),
+                $this->clock->now()->modify('-10 seconds'),
+            ],
+            $this->subject->mergedFailures(
+                new UserPasswordState(failureTimes: [
+                    $this->clock->now()->modify('-40 seconds'),
+                    $this->clock->now()->modify('-20 seconds'),
+                ]),
+                new PasswordPolicy(lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 5,
+                )),
+                new UserPasswordState(
+                    failureTimes: [
+                        $this->clock->now()->modify('-10 seconds'),
+                    ],
+                    lastSuccess: $this->clock->now()->modify('-30 seconds'),
+                ),
+            ),
+        );
+    }
+
+    public function test_merged_failures_drop_those_before_the_entrys_later_success(): void
+    {
+        self::assertEquals(
+            [
+                $this->clock->now()->modify('-20 seconds'),
+                $this->clock->now()->modify('-10 seconds'),
+            ],
+            $this->subject->mergedFailures(
+                new UserPasswordState(
+                    failureTimes: [
+                        $this->clock->now()->modify('-40 seconds'),
+                        $this->clock->now()->modify('-28 seconds'),
+                        $this->clock->now()->modify('-20 seconds'),
+                    ],
+                    lastSuccess: $this->clock->now()->modify('-25 seconds'),
+                ),
+                new PasswordPolicy(lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 5,
+                )),
+                new UserPasswordState(
+                    failureTimes: [
+                        $this->clock->now()->modify('-10 seconds'),
+                    ],
+                    lastSuccess: $this->clock->now()->modify('-30 seconds'),
+                ),
+            ),
+        );
+    }
+
     public function test_a_forward_without_a_success_keeps_a_lock_older_than_the_entry_success(): void
     {
         $changes = $this->subject->recordForwardedState(

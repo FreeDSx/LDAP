@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -105,6 +106,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
                 $engine,
                 $container->get(ReplicaPasswordStateStoreInterface::class),
                 $container->get(ReadBackendInterface::class),
+                $container->get(ClockInterface::class),
             );
         }
 

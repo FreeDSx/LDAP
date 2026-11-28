@@ -17,6 +17,7 @@ use Closure;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -69,10 +70,12 @@ final readonly class SerializingReplicaPasswordStateStore implements ReplicaPass
     public function discardIfSuperseded(
         string $uuid,
         UserPasswordState $authoritative,
+        PasswordLockoutRules $lockout = new PasswordLockoutRules(),
     ): void {
         $this->submit(fn() => $this->store->discardIfSuperseded(
             $uuid,
             $authoritative,
+            $lockout,
         ));
     }
 

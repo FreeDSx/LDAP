@@ -192,22 +192,10 @@ final readonly class PasswordPolicyEngine
         }
 
         $lastSuccess = $forwarded->lastSuccess;
-        $counted = $this->countedFailures(
+        $counted = $this->mergedFailures(
+            $state,
             $policy,
-            $this->afterSuccess(
-                UserPasswordState::unionTimes(
-                    $this->priorFailures(
-                        $state,
-                        $policy,
-                        $lastSuccess,
-                    ),
-                    $forwarded->failureTimes,
-                ),
-                $this->latestOf(
-                    $state->lastSuccess,
-                    $lastSuccess,
-                ),
-            ),
+            $forwarded,
         );
 
         $changes = [Change::replace(
@@ -246,6 +234,35 @@ final readonly class PasswordPolicyEngine
         );
 
         return OperationalChanges::of(...$changes);
+    }
+
+    /**
+     * The failures one server would count once the entry takes in what a replica observed under the same password.
+     *
+     * @return list<DateTimeImmutable>
+     */
+    public function mergedFailures(
+        UserPasswordState $state,
+        PasswordPolicy $policy,
+        UserPasswordState $observed,
+    ): array {
+        return $this->countedFailures(
+            $policy,
+            $this->afterSuccess(
+                UserPasswordState::unionTimes(
+                    $this->priorFailures(
+                        $state,
+                        $policy,
+                        $observed->lastSuccess,
+                    ),
+                    $observed->failureTimes,
+                ),
+                $this->latestOf(
+                    $state->lastSuccess,
+                    $observed->lastSuccess,
+                ),
+            ),
+        );
     }
 
     /**
@@ -494,7 +511,7 @@ final readonly class PasswordPolicyEngine
         );
         foreach ($failures as $failure) {
             // A failure after a lock lapses starts the count again, as one server would.
-            if ($lockedAt !== null && !$this->isLockInForce($lockedAt, $failure, $policy)) {
+            if ($lockedAt !== null && !$policy->lockout->isLockInForce($lockedAt, $failure)) {
                 $first = count($counted);
                 $lockedAt = null;
             }
@@ -514,7 +531,7 @@ final readonly class PasswordPolicyEngine
         }
 
         // Nothing counts toward a lock that has lapsed by now.
-        if ($lockedAt !== null && !$this->isLockInForce($lockedAt, $this->clock->now(), $policy)) {
+        if ($lockedAt !== null && !$policy->lockout->isLockInForce($lockedAt, $this->clock->now())) {
             return [];
         }
 
@@ -657,28 +674,10 @@ final readonly class PasswordPolicyEngine
         }
 
         return $state->accountLockedAt !== null
-            && $this->isLockInForce(
+            && $policy->lockout->isLockInForce(
                 $state->accountLockedAt,
                 $this->clock->now(),
-                $policy,
             );
-    }
-
-    /**
-     * Whether a lock set at one instant is still in force at another, always true without a pwdLockoutDuration.
-     */
-    private function isLockInForce(
-        DateTimeImmutable $lockedAt,
-        DateTimeImmutable $at,
-        PasswordPolicy $policy,
-    ): bool {
-        $duration = $policy->lockout->duration;
-
-        if ($duration === null || $duration === 0) {
-            return true;
-        }
-
-        return ($at->getTimestamp() - $lockedAt->getTimestamp()) < $duration;
     }
 
     /**

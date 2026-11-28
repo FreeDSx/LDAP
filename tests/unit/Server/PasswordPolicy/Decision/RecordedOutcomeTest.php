@@ -71,4 +71,33 @@ final class RecordedOutcomeTest extends TestCase
             ],
         );
     }
+
+    public function test_a_copy_with_other_changes_keeps_the_decision_its_delay_and_whether_it_was_stored(): void
+    {
+        $outcome = PasswordPolicyOutcome::allowWithGraceWarning(2);
+        $changes = OperationalChanges::of(Change::reset(PasswordPolicyOid::NAME_PWD_FAILURE_TIME));
+        $recorded = new RecordedOutcome(
+            $outcome,
+            OperationalChanges::none(),
+            1.5,
+            false,
+        );
+
+        $copy = $recorded->withChanges($changes);
+
+        self::assertSame(
+            [
+                $outcome,
+                $changes,
+                1.5,
+                false,
+            ],
+            [
+                $copy->outcome,
+                $copy->changes,
+                $copy->delaySeconds,
+                $copy->stored,
+            ],
+        );
+    }
 }

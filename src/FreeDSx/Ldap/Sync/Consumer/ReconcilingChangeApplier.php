@@ -13,11 +13,18 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\PasswordPolicyException;
+use FreeDSx\Ldap\Server\Logging\ExceptionLogging;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
+use Psr\Log\LoggerInterface;
 
 /**
  * Wraps an applier to drop a subject's replica-local password-policy state once the primary's authoritative entry
@@ -31,6 +38,8 @@ readonly class ReconcilingChangeApplier implements ChangeApplierInterface
     public function __construct(
         private ChangeApplierInterface $baseApplier,
         private ReplicaPasswordStateStoreInterface $passwordStateStore,
+        private PasswordPolicyResolver $policyResolver,
+        private ?LoggerInterface $logger = null,
     ) {}
 
     public function beginRefresh(): void
@@ -56,9 +65,16 @@ readonly class ReconcilingChangeApplier implements ChangeApplierInterface
             return;
         }
 
+        $entry = $result->getEntry();
+        $authoritative = UserPasswordState::fromEntry($entry);
+
         $this->passwordStateStore->discardIfSuperseded(
             $result->getDecodedEntryUuid(),
-            UserPasswordState::fromEntry($result->getEntry()),
+            $authoritative,
+            $this->lockoutRulesFor(
+                $entry,
+                $authoritative,
+            ),
         );
     }
 
@@ -85,5 +101,30 @@ readonly class ReconcilingChangeApplier implements ChangeApplierInterface
     public function settle(): void
     {
         $this->baseApplier->settle();
+    }
+
+    /**
+     * The rules deciding when the entry's lock lapses, resolved only when the entry holds a timed lock.
+     */
+    private function lockoutRulesFor(
+        Entry $entry,
+        UserPasswordState $authoritative,
+    ): PasswordLockoutRules {
+        if ($authoritative->accountLockedAt === null) {
+            return new PasswordLockoutRules();
+        }
+
+        try {
+            return $this->policyResolver->resolveFor($entry)->lockout
+                ?? new PasswordLockoutRules();
+        } catch (OperationException|PasswordPolicyException $e) {
+            // An unreadable policy must not stall replication; its lock is then judged as never lapsing.
+            $this->logger?->warning(
+                'The password policy of a replicated entry could not be read; its lock is treated as never lapsing.',
+                ExceptionLogging::makeLogContext($e) + ['dn' => $entry->getDn()->toString()],
+            );
+
+            return new PasswordLockoutRules();
+        }
     }
 }

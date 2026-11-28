@@ -40,4 +40,17 @@ final readonly class RecordedOutcome
             false,
         );
     }
+
+    /**
+     * The same decision carrying the given changes in place of its own.
+     */
+    public function withChanges(OperationalChanges $changes): self
+    {
+        return new self(
+            $this->outcome,
+            $changes,
+            $this->delaySeconds,
+            $this->stored,
+        );
+    }
 }

@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Rules;
 
+use DateTimeImmutable;
+
 /**
  * Rules governing account lockout from failed binds (draft-behera-10 §5.2.9-5.2.10, §5.2.17-5.2.18).
  *
@@ -37,4 +39,18 @@ final readonly class PasswordLockoutRules
         public ?int $minDelay = null,
         public ?int $maxDelay = null,
     ) {}
+
+    /**
+     * Whether a lock set at $lockedAt is still in force at $at, always true without a pwdLockoutDuration.
+     */
+    public function isLockInForce(
+        DateTimeImmutable $lockedAt,
+        DateTimeImmutable $at,
+    ): bool {
+        if ($this->duration === null || $this->duration === 0) {
+            return true;
+        }
+
+        return ($at->getTimestamp() - $lockedAt->getTimestamp()) < $this->duration;
+    }
 }

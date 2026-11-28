@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -77,6 +78,8 @@ final class ReplicaBindStrategyTest extends TestCase
 
     private RecordingSleeper $sleeper;
 
+    private FrozenClock $clock;
+
     private PasswordPolicyBindGuard $subject;
 
     private PasswordPolicyBindGuard $storedEntrySubject;
@@ -94,10 +97,12 @@ final class ReplicaBindStrategyTest extends TestCase
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->context = new PasswordPolicyContext();
         $this->sleeper = new RecordingSleeper();
+        $this->clock = FrozenClock::fromString(self::NOW);
 
         $engine = new PasswordPolicyEngine(
-            clock: FrozenClock::fromString(self::NOW),
+            clock: $this->clock,
             changeConstraints: new PasswordChangeConstraintChain([]),
+            uniqueTimes: UniquePolicyTimeFactory::atClock($this->clock),
         );
         $this->subject = $this->guardOver(
             $engine,
@@ -327,6 +332,39 @@ final class ReplicaBindStrategyTest extends TestCase
         self::assertTrue($this->store->load(self::UUID)->isRecordedAgainst(GeneralizedTime::parse(self::PASSWORD_TWO)));
     }
 
+    public function test_a_failure_whose_write_was_dropped_counts_the_entrys_failures_toward_the_delay(): void
+    {
+        $held = $this->entryWithPassword(self::PASSWORD_TWO);
+        $this->serveHeld($held);
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            $this->lockoutPolicy(5),
+        ));
+        $held = $this->failedEntry()->set(
+            'pwdChangedTime',
+            self::PASSWORD_ONE,
+        );
+
+        $this->subject->recordFailure($this->attempt(
+            UserPasswordState::fromEntry($held),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 5,
+                minDelay: 2,
+                maxDelay: 16,
+            )),
+        ));
+
+        self::assertSame(
+            [
+                0.0,
+                8.0,
+            ],
+            $this->sleeper->durations,
+        );
+        self::assertTrue($this->store->load(self::UUID)->isRecordedAgainst(GeneralizedTime::parse(self::PASSWORD_TWO)));
+    }
+
     public function test_a_failure_is_recorded_against_the_version_the_stored_entry_holds(): void
     {
         $this->fromContainer(WriteEntryInterface::class)
@@ -409,6 +447,181 @@ final class ReplicaBindStrategyTest extends TestCase
         self::assertNull($this->context->getOutcome());
     }
 
+    public function test_the_entrys_failures_count_toward_the_lock_on_a_replica(): void
+    {
+        $held = $this->failedEntry();
+        $this->serveHeld($held);
+
+        $this->subject->recordFailure($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->lockoutPolicy(3),
+        ));
+
+        self::assertTrue($this->localState()->isLocked());
+    }
+
+    public function test_the_entrys_failures_count_toward_the_failed_bind_delay_on_a_replica(): void
+    {
+        $held = $this->failedEntry();
+        $this->serveHeld($held);
+
+        $this->subject->recordFailure($this->attempt(
+            UserPasswordState::fromEntry($held),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 5,
+                minDelay: 2,
+                maxDelay: 16,
+            )),
+        ));
+
+        self::assertSame(
+            [8.0],
+            $this->sleeper->durations,
+        );
+    }
+
+    public function test_failures_count_from_the_entry_as_read_when_the_bind_is_recorded(): void
+    {
+        $held = $this->entryWithFailures(
+            $this->secondsAgo(20),
+            $this->secondsAgo(10),
+        );
+        $this->serveHeld($held);
+
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $this->lockoutPolicy(3),
+        ));
+
+        self::assertTrue($this->localState()->isLocked());
+    }
+
+    public function test_a_replica_row_keeps_its_own_failures_and_not_the_entrys(): void
+    {
+        $held = $this->entryWithFailures();
+        $this->serveHeld($held);
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $this->lockoutPolicy(5),
+        ));
+        $own = $this->localState()->failureTimes[0];
+        $held = $this->entryWithFailures(
+            $this->secondsAgo(20),
+            $own,
+        );
+
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $this->lockoutPolicy(5),
+        ));
+
+        self::assertEquals(
+            [
+                $own,
+                $own->modify('+1 microsecond'),
+            ],
+            $this->localState()->failureTimes,
+        );
+    }
+
+    public function test_a_replica_behind_the_entrys_newest_failure_stamps_its_own_at_its_clock(): void
+    {
+        $held = $this->entryWithFailures($this->secondsAhead(5));
+        $this->serveHeld($held);
+
+        $this->subject->recordFailure($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->lockoutPolicy(5),
+        ));
+
+        self::assertEquals(
+            [new DateTimeImmutable(self::NOW)],
+            $this->localState()->failureTimes,
+        );
+    }
+
+    public function test_a_lapsed_entry_lock_restarts_the_count_on_a_replica(): void
+    {
+        $held = $this->entryWithFailures(
+            $this->secondsAgo(130),
+            $this->secondsAgo(125),
+        )->set(
+            'pwdAccountLockedTime',
+            GeneralizedTime::formatWithFraction($this->secondsAgo(120)),
+        );
+        $this->serveHeld($held);
+        $attempt = $this->attempt(
+            UserPasswordState::fromEntry($held),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 60,
+                maxFailure: 3,
+            )),
+        );
+
+        $this->subject->recordFailure($attempt);
+        $this->subject->recordFailure($attempt);
+        self::assertFalse($this->localState()->isLocked());
+
+        $this->subject->recordFailure($attempt);
+        self::assertTrue($this->localState()->isLocked());
+    }
+
+    public function test_a_success_another_clock_stamped_ahead_leaves_the_lockout_on_a_replica_in_force(): void
+    {
+        $held = $this->entryWithFailures()->set(
+            'pwdLastSuccess',
+            GeneralizedTime::formatWithFraction($this->secondsAhead(30)),
+        );
+        $this->serveHeld($held);
+        $attempt = $this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->lockoutPolicy(3),
+        );
+
+        $this->subject->recordFailure($attempt);
+        $this->subject->recordFailure($attempt);
+        $this->subject->recordFailure($attempt);
+
+        self::assertTrue($this->localState()->isLocked());
+    }
+
+    public function test_a_success_elsewhere_the_replica_has_reached_clears_its_earlier_failures(): void
+    {
+        $held = $this->entryWithFailures();
+        $this->serveHeld($held);
+        $attempt = $this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->lockoutPolicy(3),
+        );
+        $this->subject->recordFailure($attempt);
+        $this->subject->recordFailure($attempt);
+        $this->clock->setTo($this->secondsAhead(10));
+        $held = $this->entryWithFailures()->set(
+            'pwdLastSuccess',
+            GeneralizedTime::formatWithFraction($this->secondsAhead(10)),
+        );
+
+        $this->subject->recordFailure($attempt);
+
+        self::assertFalse($this->localState()->isLocked());
+    }
+
+    public function test_a_success_on_a_replica_clears_the_entrys_earlier_failures(): void
+    {
+        $held = $this->failedEntry();
+        $this->serveHeld($held);
+        $this->subject->recordSuccess($this->attempt(UserPasswordState::fromEntry($held)));
+
+        $this->subject->recordFailure($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->lockoutPolicy(3),
+        ));
+
+        self::assertFalse($this->localState()->isLocked());
+    }
+
     public function test_the_entrys_grace_logins_count_against_the_limit_on_a_replica(): void
     {
         $this->expectException(OperationException::class);
@@ -486,6 +699,25 @@ final class ReplicaBindStrategyTest extends TestCase
         ));
     }
 
+    public function test_a_replica_row_keeps_its_own_grace_logins_and_not_the_entrys(): void
+    {
+        $held = $this->entryWithPassword(self::PASSWORD_ONE)->set(
+            'pwdGraceUseTime',
+            self::GRACE_ONE,
+        );
+        $this->serveHeld($held);
+
+        $this->subject->recordSuccess($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->gracePolicy(),
+        ));
+
+        self::assertEquals(
+            [new DateTimeImmutable(self::NOW)],
+            $this->localState()->graceUseTimes,
+        );
+    }
+
     public function test_a_bind_is_decided_against_the_password_the_entry_holds_when_it_is_recorded(): void
     {
         $this->backend
@@ -523,6 +755,7 @@ final class ReplicaBindStrategyTest extends TestCase
                 $engine,
                 $this->store,
                 $backend,
+                $this->clock,
             ),
             $this->context,
             new EventLogger(
@@ -587,6 +820,42 @@ final class ReplicaBindStrategyTest extends TestCase
             changedAt: GeneralizedTime::parse(self::PASSWORD_ONE),
             graceUseTimes: array_values($graceLogins),
         );
+    }
+
+    private function entryWithFailures(DateTimeImmutable ...$failures): Entry
+    {
+        return new Entry(
+            new Dn(self::DN),
+            new Attribute(
+                'entryUUID',
+                self::UUID,
+            ),
+            new Attribute(
+                'pwdFailureTime',
+                ...array_map(
+                    GeneralizedTime::formatWithFraction(...),
+                    $failures,
+                ),
+            ),
+        );
+    }
+
+    private function failedEntry(): Entry
+    {
+        return $this->entryWithFailures(
+            $this->secondsAgo(20),
+            $this->secondsAgo(10),
+        );
+    }
+
+    private function secondsAgo(int $seconds): DateTimeImmutable
+    {
+        return (new DateTimeImmutable(self::NOW))->modify("-$seconds seconds");
+    }
+
+    private function secondsAhead(int $seconds): DateTimeImmutable
+    {
+        return (new DateTimeImmutable(self::NOW))->modify("+$seconds seconds");
     }
 
     private function gracePolicy(): PasswordPolicy

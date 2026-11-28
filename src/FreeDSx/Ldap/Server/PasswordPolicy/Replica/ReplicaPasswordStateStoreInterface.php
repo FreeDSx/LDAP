@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Replica;
 
 use DateTimeImmutable;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -59,11 +60,14 @@ interface ReplicaPasswordStateStoreInterface
     ): void;
 
     /**
-     * Drop a subject's local state when the replicated $authoritative entry supersedes it, so the entry becomes the
-     * single source of truth. It's a no-op while the local state still enforces something the entry has not yet reflected.
+     * Drop a subject's local state once the primary has acknowledged all of it, or when the replicated $authoritative
+     * entry supersedes it.
+     *
+     * @param PasswordLockoutRules $lockout The entry's lockout rules, deciding when its lock lapses.
      */
     public function discardIfSuperseded(
         string $uuid,
         UserPasswordState $authoritative,
+        PasswordLockoutRules $lockout = new PasswordLockoutRules(),
     ): void;
 }

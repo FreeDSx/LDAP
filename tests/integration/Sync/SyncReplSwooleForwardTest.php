@@ -29,7 +29,7 @@ final class SyncReplSwooleForwardTest extends SyncReplForwardTestCase
         static::initSharedServer(
             'ldap-replica',
             'tcp',
-            ['--forward', '--runner=swoole'],
+            ['--forward', '--report-account-lock', '--runner=swoole'],
         );
     }
 

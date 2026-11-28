@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaForwardState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 use function is_array;
@@ -64,7 +65,6 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
             $this->lockStateRow($uuid);
 
             $record = $this->recordFor($uuid);
-
             if ($record === null || $record->state->isNewerThan($version)) {
                 return;
             }
@@ -150,8 +150,9 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
     public function discardIfSuperseded(
         string $uuid,
         UserPasswordState $authoritative,
+        PasswordLockoutRules $lockout = new PasswordLockoutRules(),
     ): void {
-        $this->connection->atomic(function () use ($uuid, $authoritative): void {
+        $this->connection->atomic(function () use ($uuid, $authoritative, $lockout): void {
             $this->lockStateRow($uuid);
 
             $record = $this->recordFor($uuid);
@@ -160,19 +161,20 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
                 return;
             }
 
-            $local = $record->state->toUserPasswordState($record->dn);
-            if (!$local->isSupersededBy($authoritative)) {
-                return;
-            }
-
-            // A fully acknowledged row has nothing left in flight and can go.
+            // The primary has merged all a fully acknowledged row holds: the entry it sends back is its verdict.
             if ($record->forwarded === $record->sequence) {
                 $this->deleteRow($uuid);
 
                 return;
             }
 
-            // Otherwise the row stays, or a late acknowledgement could mark the next write as sent.
+            $local = $record->state->toUserPasswordState($record->dn);
+
+            if (!$local->isSupersededBy($authoritative, $lockout)) {
+                return;
+            }
+
+            // The row stays, or a late acknowledgement could mark the next write as sent.
             $this->upsert($record->discarded());
         });
     }

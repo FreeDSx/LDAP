@@ -60,6 +60,12 @@ final class LdapReplicaCommand extends Command
             ->addOption('runner', null, InputOption::VALUE_REQUIRED, 'The server runner (pcntl/swoole).', 'pcntl')
             ->addOption('forward', null, InputOption::VALUE_NONE, 'Enable ppolicy-state forwarding to the provider.')
             ->addOption(
+                'report-account-lock',
+                null,
+                InputOption::VALUE_NONE,
+                'Report a locked account in the password policy response control.',
+            )
+            ->addOption(
                 'keep-replica-db',
                 null,
                 InputOption::VALUE_NONE,
@@ -134,7 +140,9 @@ final class LdapReplicaCommand extends Command
                 networkConfig: $network,
                 runnerConfig: new RunnerConfig($runner === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl),
                 replicationConfig: ReplicationConfig::forReplica($consumerConfig),
-                passwordConfig: (new PasswordConfig())->setPolicy($policy),
+                passwordConfig: (new PasswordConfig())
+                    ->setPolicy($policy)
+                    ->setReportAccountLock($input->getOption('report-account-lock') === true),
             ))
                 ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL)),
         );
