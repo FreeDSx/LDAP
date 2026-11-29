@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
-use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
@@ -34,9 +33,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\EntryValueSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterEvaluation;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlan;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlanner;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\OrGrouping;
-use Closure;
 use WeakMap;
 
 use function array_merge;
@@ -45,8 +43,6 @@ use function spl_object_id;
 
 /**
  * Pure-PHP FilterEvaluatorInterface using RFC 4511 §4.5.1 three-valued logic.
- *
- * Uses schema-driven comparators with CaseIgnoreComparator as the default fallback per RFC 4511 §4.5.1.
  *
  * Note: A filter must not be changed once it has been evaluated, as what its items need is planned once per filter.
  *
@@ -64,9 +60,8 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
     private WeakMap $plans;
 
     public function __construct(
-        private EqualityComparatorResolver $equalityResolver,
         private AssertionPreconditions $preconditions,
-        private ItemRules $rules,
+        private FilterPlanner $planner,
         private EntryValueSelector $selector,
     ) {
         $this->plans = new WeakMap();
@@ -226,8 +221,7 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         PresentFilter $filter,
     ): FilterResult {
-        $isRecognized = $evaluation->plan->recognized[spl_object_id($filter)]
-            ??= $this->preconditions->attributeIsRecognized($filter);
+        $isRecognized = $evaluation->plan->recognized[spl_object_id($filter)] ??= $this->planner->presence($filter);
 
         if (!$isRecognized) {
             return FilterResult::Undefined;
@@ -248,7 +242,7 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         EqualityFilter|ApproximateFilter $filter,
     ): FilterResult {
-        $prepared = $evaluation->plan->equalities[spl_object_id($filter)] ??= $this->prepareEquality($filter);
+        $prepared = $evaluation->plan->equalities[spl_object_id($filter)] ??= $this->planner->equality($filter);
 
         if ($prepared === false) {
             return FilterResult::Undefined;
@@ -295,26 +289,11 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         return FilterResult::False;
     }
 
-    /**
-     * The assertion's canonical key, true when its rule compares without one, or false when the item is Undefined.
-     */
-    private function prepareEquality(EqualityFilter|ApproximateFilter $filter): string|bool
-    {
-        if (!$this->preconditions->attributeIsRecognized($filter) || !$this->preconditions->assertionIsValid($filter)) {
-            return false;
-        }
-        $comparator = $this->equalityResolver->for($filter->getAttribute());
-
-        return $comparator instanceof CanonicalIndexKeyInterface
-            ? $comparator->indexKey($filter->getValue()) ?? true
-            : true;
-    }
-
     private function equalityRuleOf(
         FilterPlan $plan,
         string $description,
     ): MatchingRuleComparatorInterface {
-        return $plan->equalityRules[$description] ??= $this->equalityResolver->for($description);
+        return $plan->equalityRules[$description] ??= $this->planner->equalityRule($description);
     }
 
     /**
@@ -421,53 +400,13 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         if ($grouping === false) {
-            return $plan->orGroups[$id] = $this->groupEqualities(
+            return $plan->orGroups[$id] = $this->planner->grouping(
                 $plan,
                 $filter,
             );
         }
 
         return $grouping;
-    }
-
-    /**
-     * Equality items that share a description and a canonical rule merge into one set of the keys already prepared.
-     */
-    private function groupEqualities(
-        FilterPlan $plan,
-        OrFilter $filter,
-    ): OrGrouping {
-        $children = $filter->get();
-        $asserted = [];
-
-        foreach ($children as $child) {
-            if ($child instanceof EqualityFilter || $child instanceof ApproximateFilter) {
-                $description = $child->getAttribute();
-                $asserted[$description] = ($asserted[$description] ?? 0) + 1;
-            }
-        }
-        $keySets = [];
-        $ungrouped = [];
-
-        foreach ($children as $child) {
-            $isShared = ($child instanceof EqualityFilter || $child instanceof ApproximateFilter)
-                && $asserted[$child->getAttribute()] > 1;
-            $key = $isShared
-                ? $plan->equalities[spl_object_id($child)] ?? $this->prepareEquality($child)
-                : false;
-
-            if (!is_string($key)) {
-                $ungrouped[] = $child;
-
-                continue;
-            }
-            $keySets[$child->getAttribute()][$key] = true;
-        }
-
-        return new OrGrouping(
-            $keySets,
-            $ungrouped,
-        );
     }
 
     private function evaluateSubstring(
@@ -477,11 +416,7 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         $id = spl_object_id($filter);
         $plan = $evaluation->plan;
 
-        // RFC 4511 4.5.1.7: the rule a substring item applies is the type's SUBSTR, so a type declaring none has
-        // no way to answer the assertion and the item is Undefined.
-        $prepared = $plan->substrings[$id] ??= $this->preconditions->attributeIsRecognized($filter)
-            ? $this->rules->substringRuleOid($filter->getAttribute()) ?? false
-            : false;
+        $prepared = $plan->substrings[$id] ??= $this->planner->substring($filter);
 
         if ($prepared === false) {
             return FilterResult::Undefined;
@@ -498,7 +433,7 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         if (is_string($prepared)) {
-            $prepared = $plan->substrings[$id] = $this->rules->prepareSubstring(
+            $prepared = $plan->substrings[$id] = $this->planner->substringAssertion(
                 $filter,
                 $prepared,
             );
@@ -528,8 +463,7 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         $id = spl_object_id($filter);
         $plan = $evaluation->plan;
         /** @var MatchingRuleComparatorInterface|bool $comparator */
-        $comparator = $plan->orderings[$id] ??= $this->preconditions->attributeIsRecognized($filter)
-            && $this->preconditions->assertionSyntaxIsValid($filter);
+        $comparator = $plan->orderings[$id] ??= $this->planner->ordering($filter);
 
         if ($comparator === false) {
             return FilterResult::Undefined;
@@ -546,7 +480,7 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         if (!$comparator instanceof MatchingRuleComparatorInterface) {
-            $comparator = $plan->orderings[$id] = $this->rules->orderingComparator($filter->getAttribute());
+            $comparator = $plan->orderings[$id] = $this->planner->orderingComparator($filter);
         }
 
         $filterValue = $filter->getValue();
@@ -567,7 +501,7 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         MatchingRuleFilter $filter,
     ): FilterResult {
-        $matcher = $evaluation->plan->matchers[spl_object_id($filter)] ??= $this->prepareMatcher($filter);
+        $matcher = $evaluation->plan->matchers[spl_object_id($filter)] ??= $this->planner->matcher($filter);
 
         if ($matcher === false) {
             return FilterResult::Undefined;
@@ -590,30 +524,6 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         return FilterResult::False;
-    }
-
-    /**
-     * The rule's matcher, or false when the item is Undefined because the rule cannot be applied or the value is invalid.
-     *
-     * @return (Closure(string, string): bool)|false
-     */
-    private function prepareMatcher(MatchingRuleFilter $filter): Closure|false
-    {
-        if (!$this->preconditions->attributeIsRecognized($filter)) {
-            return false;
-        }
-
-        // RFC 4511 4.5.1.7: an unrecognized rule makes the item Undefined, and a server must not answer with an error.
-        $matcher = $this->rules->ruleMatcher(
-            $filter->getMatchingRule(),
-            $filter->getAttribute(),
-        );
-
-        if ($matcher === null || !$this->preconditions->ruleAssertionIsValid($filter)) {
-            return false;
-        }
-
-        return $matcher;
     }
 
     /**
