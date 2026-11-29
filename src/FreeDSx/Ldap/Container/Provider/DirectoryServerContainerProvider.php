@@ -65,6 +65,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluator;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
@@ -197,6 +198,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             BindNameResolverInterface::class => $this->makeIdentityResolverChain(...),
             PasswordAuthenticatableInterface::class => $this->makePasswordAuthenticator(...),
             FilterEvaluatorInterface::class => $this->makeFilterEvaluator(...),
+            AssertionPreconditions::class => $this->makeAssertionPreconditions(...),
             DerivedResolver::class => $this->makeDerivedResolver(...),
             BacklinkReader::class => $this->makeBacklinkReader(...),
             SchemaValidator::class => $this->buildSchemaValidator(...),
@@ -324,6 +326,14 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ServerOptions::class)->getSchema(),
             $container->get(DerivedResolver::class),
             $container->get(EqualityComparatorResolver::class),
+            $container->get(AssertionPreconditions::class),
+        );
+    }
+
+    private function makeAssertionPreconditions(Container $container): AssertionPreconditions
+    {
+        return new AssertionPreconditions(
+            $container->get(ServerOptions::class)->getSchema(),
             $this->makeAttributeSyntaxResolver($container),
         );
     }
