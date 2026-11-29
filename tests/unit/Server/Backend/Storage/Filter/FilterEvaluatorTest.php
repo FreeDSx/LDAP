@@ -1367,6 +1367,160 @@ final class FilterEvaluatorTest extends TestCase
         }
     }
 
+    #[DataProvider('orOnOneUndefinedDescriptionProvider')]
+    public function test_a_reused_or_on_one_undefined_description_stays_undefined_in_both_polarities(
+        FilterInterface $filter,
+    ): void {
+        $negated = Filters::not($filter);
+
+        for ($pass = 0; $pass < 3; $pass++) {
+            self::assertFalse($this->subject->evaluate(
+                $this->entry,
+                $filter,
+            ));
+            self::assertFalse($this->subject->evaluate(
+                $this->entry,
+                $negated,
+            ));
+        }
+    }
+
+    public static function orOnOneUndefinedDescriptionProvider(): Generator
+    {
+        yield 'a type the schema does not define' => [
+            Filters::or(
+                Filters::equal(
+                    'bogus',
+                    'a',
+                ),
+                Filters::equal(
+                    'bogus',
+                    'b',
+                ),
+            ),
+        ];
+        yield 'values the syntax rejects' => [
+            Filters::or(
+                Filters::equal(
+                    'mail',
+                    'bé@example.com',
+                ),
+                Filters::equal(
+                    'mail',
+                    'cé@example.com',
+                ),
+            ),
+        ];
+        yield 'a malformed description' => [
+            Filters::or(
+                Filters::equal(
+                    'cn;',
+                    'a',
+                ),
+                Filters::equal(
+                    'cn;',
+                    'b',
+                ),
+            ),
+        ];
+    }
+
+    #[DataProvider('reusedFilterProvider')]
+    public function test_a_reused_filter_matches_only_the_entry_holding_its_value(
+        FilterInterface $filter,
+        Entry $holding,
+        Entry $lacking,
+    ): void {
+        for ($pass = 0; $pass < 3; $pass++) {
+            self::assertFalse($this->subject->evaluate(
+                $lacking,
+                $filter,
+            ));
+            self::assertTrue($this->subject->evaluate(
+                $holding,
+                $filter,
+            ));
+        }
+    }
+
+    public static function reusedFilterProvider(): Generator
+    {
+        yield 'an or of equalities on a description with options' => [
+            Filters::or(
+                Filters::equal(
+                    'cn;lang-en',
+                    'Alice',
+                ),
+                Filters::equal(
+                    'cn;lang-en',
+                    'Ally',
+                ),
+            ),
+            self::entryHolding(
+                'cn;lang-en',
+                'ally',
+            ),
+            self::entryHolding(
+                'cn',
+                'Alice',
+            ),
+        ];
+        yield 'an or of equalities on entryDN' => [
+            Filters::or(
+                Filters::equal(
+                    'entryDN',
+                    'cn=Alice,dc=example,dc=com',
+                ),
+                Filters::equal(
+                    'entryDN',
+                    'cn=Ally,dc=example,dc=com',
+                ),
+            ),
+            new Entry(
+                new Dn('CN=Alice,DC=example,DC=com'),
+                new Attribute(
+                    'cn',
+                    'Alice',
+                ),
+            ),
+            new Entry(
+                new Dn('cn=Bob,dc=example,dc=com'),
+                new Attribute(
+                    'cn',
+                    'Bob',
+                ),
+            ),
+        ];
+        yield 'a greaterThanOrEqual first seen on an entry lacking the type' => [
+            Filters::greaterThanOrEqual(
+                'uidNumber',
+                '200',
+            ),
+            self::entryHolding(
+                'uidNumber',
+                '1001',
+            ),
+            self::entryHolding(
+                'sn',
+                'Smith',
+            ),
+        ];
+        yield 'a substring first seen on an entry lacking the type' => [
+            Filters::startsWith(
+                'cn',
+                'Al',
+            ),
+            self::entryHolding(
+                'cn',
+                'Alice',
+            ),
+            self::entryHolding(
+                'sn',
+                'Smith',
+            ),
+        ];
+    }
+
     public function test_a_reused_filter_with_an_invalid_assertion_is_undefined_for_every_entry(): void
     {
         $filter = Filters::not(Filters::equal(
@@ -1762,6 +1916,31 @@ final class FilterEvaluatorTest extends TestCase
                 null,
             ),
         ];
+        yield 'an empty option on an extensible match with a rule' => [
+            Filters::extensible(
+                'cn;',
+                'Alice',
+                MatchingRuleOid::OID_CASE_IGNORE_MATCH,
+            ),
+        ];
+        yield 'an empty option on a greaterThanOrEqual' => [
+            Filters::greaterThanOrEqual(
+                'cn;',
+                'Alice',
+            ),
+        ];
+        yield 'an empty option on a lessThanOrEqual' => [
+            Filters::lessThanOrEqual(
+                'cn;',
+                'Alice',
+            ),
+        ];
+        yield 'an empty option on an approximate' => [
+            Filters::approximate(
+                'cn;',
+                'Alice',
+            ),
+        ];
         yield 'a space in the type' => [
             Filters::equal(
                 'c n',
@@ -2138,6 +2317,19 @@ final class FilterEvaluatorTest extends TestCase
         self::assertSame(
             $expected,
             $this->subject->undefinedCause($filter),
+        );
+    }
+
+    private static function entryHolding(
+        string $description,
+        string $value,
+    ): Entry {
+        return new Entry(
+            new Dn('cn=x,dc=example,dc=com'),
+            new Attribute(
+                $description,
+                $value,
+            ),
         );
     }
 
