@@ -136,6 +136,7 @@ readonly class ItemRules
         }
 
         $schemaComparator = $this->schema->getComparator($rule);
+
         if ($schemaComparator !== null) {
             return $this->schemaRuleMatcher(
                 $rule,
@@ -144,10 +145,14 @@ readonly class ItemRules
         }
 
         return match ($rule) {
-            MatchingRuleOid::OID_CASE_IGNORE_MATCH => static fn(string $v, string $a): bool
-                => strtolower($v) === strtolower($a),
-            MatchingRuleOid::OID_CASE_EXACT_MATCH => static fn(string $v, string $a): bool
-                => $v === $a,
+            MatchingRuleOid::OID_CASE_IGNORE_MATCH => static fn(
+                string $v,
+                string $a,
+            ): bool => strtolower($v) === strtolower($a),
+            MatchingRuleOid::OID_CASE_EXACT_MATCH => static fn(
+                string $v,
+                string $a,
+            ): bool => $v === $a,
             MatchingRuleOid::OID_BIT_AND_MATCH => $this->bitAndComparator->equals(...),
             MatchingRuleOid::OID_BIT_OR_MATCH => $this->bitOrComparator->equals(...),
             default => null,
@@ -167,7 +172,10 @@ readonly class ItemRules
 
         // RFC 4517: an ordering rule is TRUE when the attribute value is less than the assertion value.
         if ($this->schema->isOrderingRule($rule)) {
-            return static fn(string $value, string $assertion): bool => $comparator->compare(
+            return static fn(
+                string $value,
+                string $assertion,
+            ): bool => $comparator->compare(
                 $value,
                 $assertion,
             ) < 0;

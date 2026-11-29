@@ -14,13 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
-use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
@@ -32,27 +30,18 @@ use FreeDSx\Ldap\Search\Filter\NotFilter;
 use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
-use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
-use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\EntryValueSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterEvaluation;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlan;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\OrGrouping;
-use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
-use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
 use Closure;
 use WeakMap;
 
-use function array_filter;
-use function array_map;
 use function array_merge;
-use function array_push;
 use function is_string;
 use function spl_object_id;
-use function str_contains;
-use function strcasecmp;
-use function strtolower;
 
 /**
  * Pure-PHP FilterEvaluatorInterface using RFC 4511 §4.5.1 three-valued logic.
@@ -65,38 +54,21 @@ use function strtolower;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class FilterEvaluator implements FilterEvaluatorInterface
+readonly class FilterEvaluator implements FilterEvaluatorInterface
 {
-    use DerivedAttributeTrait;
-
-    private const MAX_REMEMBERED_DESCRIPTIONS = 1024;
-
-    /**
-     * The derived attribute each description names, with false standing for one that names none.
-     *
-     * @var BoundedMemo<string, string|false>
-     */
-    private readonly BoundedMemo $derivedNames;
-
     /**
      * The plan of each filter being evaluated, kept by the filter itself and dropped with it.
      *
      * @var WeakMap<FilterInterface, FilterPlan>
      */
-    private readonly WeakMap $plans;
+    private WeakMap $plans;
 
     public function __construct(
-        private readonly Schema $schema,
-        private readonly DerivedResolver $derivedResolver,
-        private readonly EqualityComparatorResolver $equalityResolver,
-        private readonly AssertionPreconditions $preconditions,
-        private readonly ItemRules $rules,
+        private EqualityComparatorResolver $equalityResolver,
+        private AssertionPreconditions $preconditions,
+        private ItemRules $rules,
+        private EntryValueSelector $selector,
     ) {
-        $this->derivedNames = new BoundedMemo(
-            self::MAX_REMEMBERED_DESCRIPTIONS,
-            MemoScope::Process,
-            static fn(string $description): string|false => self::derivedTypeName($description) ?? false,
-        );
         $this->plans = new WeakMap();
     }
 
@@ -652,27 +624,18 @@ class FilterEvaluator implements FilterEvaluatorInterface
         MatchingRuleFilter $filter,
     ): array {
         $filterAttributeName = $filter->getAttribute();
-        $values = [];
-
-        if ($filterAttributeName !== null) {
-            $values = $this->valuesOf(
+        $values = $filterAttributeName !== null
+            ? $this->valuesOf(
                 $evaluation,
                 $filterAttributeName,
-            );
-        } else {
-            foreach ($evaluation->entry->getAttributes() as $attribute) {
-                array_push(
-                    $values,
-                    ...$attribute->getValues(),
-                );
-            }
-        }
+            )
+            : $this->selector->allValues($evaluation);
 
         if ($filter->getUseDnAttributes()) {
             $values = array_merge(
                 $values,
-                $this->collectDnValues(
-                    $evaluation->entry,
+                $this->selector->dnValues(
+                    $evaluation,
                     $filterAttributeName,
                 ),
             );
@@ -682,111 +645,17 @@ class FilterEvaluator implements FilterEvaluatorInterface
     }
 
     /**
-     * Collects attribute values from all RDN components of the entry's DN.
+     * The values a description selects from the entry, kept for each description the filter asserts on.
      *
-     * @return array<string>
-     */
-    private function collectDnValues(
-        Entry $entry,
-        ?string $filterAttributeName,
-    ): array {
-        $components = array_merge(
-            ...array_map(
-                fn($rdn) => $rdn->getAll(),
-                $entry->getDn()->toArray(),
-            ),
-        );
-
-        if ($filterAttributeName !== null) {
-            $components = array_filter(
-                $components,
-                fn($component) => strcasecmp($component->getName(), $filterAttributeName) === 0,
-            );
-        }
-
-        // RDN values carry their escaping, which is a property of the DN string rather than of the value asserted.
-        return array_map(
-            fn($component) => Rdn::unescape($component->getValue()),
-            $components,
-        );
-    }
-
-    /**
      * @return array<string>
      */
     private function valuesOf(
         FilterEvaluation $evaluation,
         string $description,
     ): array {
-        return $evaluation->values[$description] ??= $this->valuesForAssertion(
-            $evaluation->entry,
+        return $evaluation->values[$description] ??= $this->selector->select(
+            $evaluation,
             $description,
         );
-    }
-
-    /**
-     * Every value an assertion on this description must be tested against.
-     *
-     * RFC 4512 2.5.2.1 makes an assertion cover every description whose type descends from the asserted one and
-     * whose options include the asserted ones.
-     *
-     * @return array<string>
-     */
-    private function valuesForAssertion(
-        Entry $entry,
-        string $filterAttributeName,
-    ): array {
-        // The filter may spell the type as a name or an OID, so it is canonicalized before being resolved.
-        $derivedName = $this->derivedNames->for($filterAttributeName);
-
-        if ($derivedName !== false) {
-            return [
-                $this->derivedResolver->resolve(
-                    $derivedName,
-                    $entry,
-                ),
-            ];
-        }
-        // With no options asserted, one set of type names answers for every stored attribute.
-        if (!str_contains($filterAttributeName, ';')) {
-            return $this->valuesUnderTypes(
-                $entry,
-                $this->schema->typeAndSubtypeNames($filterAttributeName),
-            );
-        }
-        $values = [];
-
-        foreach ($entry->getAttributes() as $attribute) {
-            if ($this->schema->isDescriptionSubtypeOf($attribute->getDescription(), $filterAttributeName)) {
-                array_push(
-                    $values,
-                    ...$attribute->getValues(),
-                );
-            }
-        }
-
-        return $values;
-    }
-
-    /**
-     * @param array<string, true> $names Lowercased type names and OIDs.
-     * @return array<string>
-     */
-    private function valuesUnderTypes(
-        Entry $entry,
-        array $names,
-    ): array {
-        $values = [];
-
-        foreach ($entry->getAttributes() as $attribute) {
-            if (isset($names[strtolower($attribute->getName())])) {
-                array_push(
-                    $values,
-                    ...$attribute->getValues(),
-                );
-            }
-        }
-
-        return $values;
     }
 }

@@ -69,6 +69,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\EntryValueSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluator;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
@@ -204,6 +205,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             FilterEvaluatorInterface::class => $this->makeFilterEvaluator(...),
             AssertionPreconditions::class => $this->makeAssertionPreconditions(...),
             ItemRules::class => $this->makeItemRules(...),
+            EntryValueSelector::class => $this->makeEntryValueSelector(...),
             DerivedResolver::class => $this->makeDerivedResolver(...),
             BacklinkReader::class => $this->makeBacklinkReader(...),
             SchemaValidator::class => $this->buildSchemaValidator(...),
@@ -328,11 +330,18 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeFilterEvaluator(Container $container): FilterEvaluator
     {
         return new FilterEvaluator(
-            $container->get(ServerOptions::class)->getSchema(),
-            $container->get(DerivedResolver::class),
             $container->get(EqualityComparatorResolver::class),
             $container->get(AssertionPreconditions::class),
             $container->get(ItemRules::class),
+            $container->get(EntryValueSelector::class),
+        );
+    }
+
+    private function makeEntryValueSelector(Container $container): EntryValueSelector
+    {
+        return new EntryValueSelector(
+            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(DerivedResolver::class),
         );
     }
 
