@@ -18,6 +18,9 @@ use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
+use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Check\AllowedAttributesCheck;
@@ -66,6 +69,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluator;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
@@ -199,6 +203,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             PasswordAuthenticatableInterface::class => $this->makePasswordAuthenticator(...),
             FilterEvaluatorInterface::class => $this->makeFilterEvaluator(...),
             AssertionPreconditions::class => $this->makeAssertionPreconditions(...),
+            ItemRules::class => $this->makeItemRules(...),
             DerivedResolver::class => $this->makeDerivedResolver(...),
             BacklinkReader::class => $this->makeBacklinkReader(...),
             SchemaValidator::class => $this->buildSchemaValidator(...),
@@ -327,6 +332,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(DerivedResolver::class),
             $container->get(EqualityComparatorResolver::class),
             $container->get(AssertionPreconditions::class),
+            $container->get(ItemRules::class),
         );
     }
 
@@ -335,6 +341,18 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new AssertionPreconditions(
             $container->get(ServerOptions::class)->getSchema(),
             $this->makeAttributeSyntaxResolver($container),
+        );
+    }
+
+    private function makeItemRules(Container $container): ItemRules
+    {
+        return new ItemRules(
+            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(EqualityComparatorResolver::class),
+            new CaseIgnoreComparator(),
+            new IntegerComparator(),
+            new BitMaskComparator(requireAllBits: true),
+            new BitMaskComparator(requireAllBits: false),
         );
     }
 
