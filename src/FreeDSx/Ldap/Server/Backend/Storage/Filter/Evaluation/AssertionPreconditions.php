@@ -35,7 +35,7 @@ use Closure;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class AssertionPreconditions
+readonly class AssertionPreconditions
 {
     use DerivedAttributeTrait;
 
@@ -53,32 +53,32 @@ class AssertionPreconditions
      *
      * @var BoundedMemo<string, bool>
      */
-    private readonly BoundedMemo $recognizedDescriptions;
+    private BoundedMemo $recognizedDescriptions;
 
     /**
      * Whether each assertion value conforms to its attribute's syntax, by description then value.
      *
      * @var BoundedMemo<string, BoundedMemo<string, bool>>
      */
-    private readonly BoundedMemo $conformingValues;
+    private BoundedMemo $conformingValues;
 
     /**
      * Whether each equality assertion value is valid for its attribute, by description then value.
      *
      * @var BoundedMemo<string, BoundedMemo<string, bool>>
      */
-    private readonly BoundedMemo $validAssertions;
+    private BoundedMemo $validAssertions;
 
     /**
      * Whether each extensible match value conforms to its rule's syntax, by rule then value.
      *
      * @var BoundedMemo<string, BoundedMemo<string, bool>>
      */
-    private readonly BoundedMemo $ruleConformingValues;
+    private BoundedMemo $ruleConformingValues;
 
     public function __construct(
-        private readonly Schema $schema,
-        private readonly AttributeSyntaxResolver $syntaxResolver,
+        private Schema $schema,
+        private AttributeSyntaxResolver $syntaxResolver,
     ) {
         $this->recognizedDescriptions = new BoundedMemo(
             self::MAX_REMEMBERED_DESCRIPTIONS,

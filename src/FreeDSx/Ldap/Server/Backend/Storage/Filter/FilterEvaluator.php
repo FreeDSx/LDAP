@@ -13,19 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter;
 
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
-use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
-use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
-use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
-use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
@@ -43,8 +37,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterEvaluation;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlan;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\OrGrouping;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\PreparedSubstring;
 use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
 use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
 use Closure;
@@ -54,7 +48,6 @@ use function array_filter;
 use function array_map;
 use function array_merge;
 use function array_push;
-use function array_values;
 use function is_string;
 use function spl_object_id;
 use function str_contains;
@@ -76,14 +69,6 @@ class FilterEvaluator implements FilterEvaluatorInterface
 {
     use DerivedAttributeTrait;
 
-    private const MATCHING_RULE_CASE_IGNORE = '2.5.13.2';
-
-    private const MATCHING_RULE_CASE_EXACT = '2.5.13.5';
-
-    private const MATCHING_RULE_BIT_AND = '1.2.840.113556.1.4.803';
-
-    private const MATCHING_RULE_BIT_OR = '1.2.840.113556.1.4.804';
-
     private const MAX_REMEMBERED_DESCRIPTIONS = 1024;
 
     /**
@@ -92,13 +77,6 @@ class FilterEvaluator implements FilterEvaluatorInterface
      * @var BoundedMemo<string, string|false>
      */
     private readonly BoundedMemo $derivedNames;
-
-    /**
-     * The SUBSTR rule OID each description's type resolves to, with false standing for a type that declares none.
-     *
-     * @var BoundedMemo<string, string|false>
-     */
-    private readonly BoundedMemo $substringRules;
 
     /**
      * The plan of each filter being evaluated, kept by the filter itself and dropped with it.
@@ -112,20 +90,12 @@ class FilterEvaluator implements FilterEvaluatorInterface
         private readonly DerivedResolver $derivedResolver,
         private readonly EqualityComparatorResolver $equalityResolver,
         private readonly AssertionPreconditions $preconditions,
-        private readonly CaseIgnoreComparator $defaultComparator = new CaseIgnoreComparator(),
-        private readonly IntegerComparator $integerComparator = new IntegerComparator(),
+        private readonly ItemRules $rules,
     ) {
         $this->derivedNames = new BoundedMemo(
             self::MAX_REMEMBERED_DESCRIPTIONS,
             MemoScope::Process,
             static fn(string $description): string|false => self::derivedTypeName($description) ?? false,
-        );
-        $this->substringRules = new BoundedMemo(
-            self::MAX_REMEMBERED_DESCRIPTIONS,
-            MemoScope::Process,
-            fn(string $description): string|false => $this->schema->getSubstringRuleOid(
-                Attribute::normalizeName($description),
-            ) ?? false,
         );
         $this->plans = new WeakMap();
     }
@@ -538,7 +508,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
         // RFC 4511 4.5.1.7: the rule a substring item applies is the type's SUBSTR, so a type declaring none has
         // no way to answer the assertion and the item is Undefined.
         $prepared = $plan->substrings[$id] ??= $this->preconditions->attributeIsRecognized($filter)
-            ? $this->substringRules->for($filter->getAttribute())
+            ? $this->rules->substringRuleOid($filter->getAttribute()) ?? false
             : false;
 
         if ($prepared === false) {
@@ -556,7 +526,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         if (is_string($prepared)) {
-            $prepared = $plan->substrings[$id] = $this->prepareSubstring(
+            $prepared = $plan->substrings[$id] = $this->rules->prepareSubstring(
                 $filter,
                 $prepared,
             );
@@ -574,20 +544,6 @@ class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         return FilterResult::False;
-    }
-
-    private function prepareSubstring(
-        SubstringFilter $filter,
-        string $ruleOid,
-    ): PreparedSubstring {
-        return new PreparedSubstring(
-            $this->schema->getComparator($ruleOid) ?? $this->defaultComparator,
-            new SubstringAssertion(
-                initial: $filter->getStartsWith(),
-                any: array_values($filter->getContains()),
-                final: $filter->getEndsWith(),
-            ),
-        );
     }
 
     /**
@@ -618,7 +574,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         if (!$comparator instanceof MatchingRuleComparatorInterface) {
-            $comparator = $plan->orderings[$id] = $this->resolveOrderingComparator($filter->getAttribute());
+            $comparator = $plan->orderings[$id] = $this->rules->orderingComparator($filter->getAttribute());
         }
 
         $filterValue = $filter->getValue();
@@ -676,7 +632,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         // RFC 4511 4.5.1.7: an unrecognized rule makes the item Undefined, and a server must not answer with an error.
-        $matcher = $this->resolveRuleMatcher(
+        $matcher = $this->rules->ruleMatcher(
             $filter->getMatchingRule(),
             $filter->getAttribute(),
         );
@@ -753,90 +709,6 @@ class FilterEvaluator implements FilterEvaluatorInterface
             fn($component) => Rdn::unescape($component->getValue()),
             $components,
         );
-    }
-
-    /**
-     * Resolve the assertion for a rule or null when the rule cannot be applied, so the item is Undefined.
-     *
-     * @return null|(Closure(string, string): bool)
-     */
-    private function resolveRuleMatcher(
-        ?string $rule,
-        ?string $attribute,
-    ): ?Closure {
-        // RFC 4511 4.5.1.7.7: an absent matchingRule means the EQUALITY rule of the attribute type.
-        if ($rule === null) {
-            $comparator = $attribute !== null
-                ? $this->equalityResolver->for($attribute)
-                : $this->defaultComparator;
-
-            return $comparator->equals(...);
-        }
-
-        $schemaComparator = $this->schema->getComparator($rule);
-        if ($schemaComparator !== null) {
-            return $this->schemaRuleMatcher(
-                $rule,
-                $schemaComparator,
-            );
-        }
-
-        return match ($rule) {
-            self::MATCHING_RULE_CASE_IGNORE => static fn(string $v, string $a): bool
-                => strtolower($v) === strtolower($a),
-            self::MATCHING_RULE_CASE_EXACT => static fn(string $v, string $a): bool
-                => $v === $a,
-            self::MATCHING_RULE_BIT_AND => (new BitMaskComparator(requireAllBits: true))->equals(...),
-            self::MATCHING_RULE_BIT_OR => (new BitMaskComparator(requireAllBits: false))->equals(...),
-            default => null,
-        };
-    }
-
-    /**
-     * @return null|(Closure(string, string): bool)
-     */
-    private function schemaRuleMatcher(
-        string $rule,
-        MatchingRuleComparatorInterface $comparator,
-    ): ?Closure {
-        if ($this->schema->isSubstringRule($rule)) {
-            return null;
-        }
-
-        // RFC 4517: an ordering rule is TRUE when the attribute value is less than the assertion value.
-        if ($this->schema->isOrderingRule($rule)) {
-            return static fn(string $value, string $assertion): bool => $comparator->compare(
-                $value,
-                $assertion,
-            ) < 0;
-        }
-
-        return $comparator->equals(...);
-    }
-
-    /**
-     * Implementations disagree on whether a missing rule is undefined, so the permissive reading is taken.
-     */
-    private function resolveOrderingComparator(string $attrName): MatchingRuleComparatorInterface
-    {
-        if ($this->schema->getAttributeType($attrName) === null) {
-            return $this->defaultComparator;
-        }
-
-        // An explicit, registered ordering rule wins
-        $orderingOid = $this->schema->getOrderingRuleOid($attrName);
-        $comparator = $orderingOid !== null
-            ? $this->schema->getComparator($orderingOid)
-            : null;
-
-        if ($comparator !== null) {
-            return $comparator;
-        }
-
-        // Otherwise infer numeric ordering from an INTEGER syntax, else order as a string.
-        return $this->schema->getSyntaxOid($attrName) === SyntaxOid::OID_INTEGER
-            ? $this->integerComparator
-            : $this->defaultComparator;
     }
 
     /**
