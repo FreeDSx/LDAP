@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
+use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
+use Closure;
 
 /**
  * What a filter's items need for every entry it is evaluated against.
@@ -34,11 +36,25 @@ class FilterPlan
     public array $equalities = [];
 
     /**
-     * Whether each ordered or extensible match item's assertion is valid, by object id.
+     * Each substring item's rule and assertion by object id, its rule OID until first needed, or false when it is Undefined.
      *
-     * @var array<int, bool>
+     * @var array<int, PreparedSubstring|string|false>
      */
-    public array $validItems = [];
+    public array $substrings = [];
+
+    /**
+     * Each ordered item's comparator by object id, true until first needed, or false when it is Undefined.
+     *
+     * @var array<int, MatchingRuleComparatorInterface|bool>
+     */
+    public array $orderings = [];
+
+    /**
+     * Each extensible match item's matcher by object id, or false when it is Undefined.
+     *
+     * @var array<int, (Closure(string, string): bool)|false>
+     */
+    public array $matchers = [];
 
     /**
      * The keys each OR's equality items merge into per attribute by the OR's object id, or false until it is grouped.

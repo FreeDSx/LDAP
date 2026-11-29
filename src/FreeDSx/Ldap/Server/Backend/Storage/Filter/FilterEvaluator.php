@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterEvaluation;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlan;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\PreparedSubstring;
 use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
 use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
 use Closure;
@@ -605,11 +606,14 @@ class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         SubstringFilter $filter,
     ): FilterResult {
+        $id = spl_object_id($filter);
+        $plan = $evaluation->plan;
+
         // RFC 4511 4.5.1.7: the rule a substring item applies is the type's SUBSTR, so a type declaring none has
         // no way to answer the assertion and the item is Undefined.
-        $substringRuleOid = $this->substringRuleOid($filter);
+        $prepared = $plan->substrings[$id] ??= $this->substringRules->for($filter->getAttribute());
 
-        if ($substringRuleOid === null) {
+        if ($prepared === false) {
             return FilterResult::Undefined;
         }
 
@@ -623,17 +627,39 @@ class FilterEvaluator implements FilterEvaluatorInterface
             return FilterResult::False;
         }
 
-        $comparator = $this->schema->getComparator($substringRuleOid)
-            ?? $this->defaultComparator;
-        $assertion = $this->buildSubstringAssertion($filter);
+        if (is_string($prepared)) {
+            $prepared = $plan->substrings[$id] = $this->prepareSubstring(
+                $filter,
+                $prepared,
+            );
+        }
 
         foreach ($values as $value) {
-            if ($comparator->substringMatches($value, $assertion)) {
+            $matches = $prepared->comparator->substringMatches(
+                $value,
+                $prepared->assertion,
+            );
+
+            if ($matches) {
                 return FilterResult::True;
             }
         }
 
         return FilterResult::False;
+    }
+
+    private function prepareSubstring(
+        SubstringFilter $filter,
+        string $ruleOid,
+    ): PreparedSubstring {
+        return new PreparedSubstring(
+            $this->schema->getComparator($ruleOid) ?? $this->defaultComparator,
+            new SubstringAssertion(
+                initial: $filter->getStartsWith(),
+                any: array_values($filter->getContains()),
+                final: $filter->getEndsWith(),
+            ),
+        );
     }
 
     /**
@@ -643,9 +669,11 @@ class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         GreaterThanOrEqualFilter|LessThanOrEqualFilter $filter,
     ): FilterResult {
-        $isValid = $evaluation->plan->validItems[spl_object_id($filter)] ??= $this->assertionSyntaxIsValid($filter);
+        $id = spl_object_id($filter);
+        $plan = $evaluation->plan;
+        $comparator = $plan->orderings[$id] ??= $this->assertionSyntaxIsValid($filter);
 
-        if (!$isValid) {
+        if ($comparator === false) {
             return FilterResult::Undefined;
         }
 
@@ -659,8 +687,11 @@ class FilterEvaluator implements FilterEvaluatorInterface
             return FilterResult::False;
         }
 
+        if (!$comparator instanceof MatchingRuleComparatorInterface) {
+            $comparator = $plan->orderings[$id] = $this->resolveOrderingComparator($filter->getAttribute());
+        }
+
         $filterValue = $filter->getValue();
-        $comparator = $this->resolveOrderingComparator($filter->getAttribute());
         $atLeast = $filter instanceof GreaterThanOrEqualFilter;
 
         foreach ($values as $value) {
@@ -678,19 +709,9 @@ class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         MatchingRuleFilter $filter,
     ): FilterResult {
-        // RFC 4511 4.5.1.7: an unrecognized rule makes the item Undefined, and a server must not answer with an error.
-        $matcher = $this->resolveRuleMatcher(
-            $filter->getMatchingRule(),
-            $filter->getAttribute(),
-        );
+        $matcher = $evaluation->plan->matchers[spl_object_id($filter)] ??= $this->prepareMatcher($filter);
 
-        if ($matcher === null) {
-            return FilterResult::Undefined;
-        }
-
-        $isValid = $evaluation->plan->validItems[spl_object_id($filter)] ??= $this->ruleAssertionIsValid($filter);
-
-        if (!$isValid) {
+        if ($matcher === false) {
             return FilterResult::Undefined;
         }
 
@@ -711,6 +732,26 @@ class FilterEvaluator implements FilterEvaluatorInterface
         }
 
         return FilterResult::False;
+    }
+
+    /**
+     * The rule's matcher, or false when the item is Undefined because the rule cannot be applied or the value is invalid.
+     *
+     * @return (Closure(string, string): bool)|false
+     */
+    private function prepareMatcher(MatchingRuleFilter $filter): Closure|false
+    {
+        // RFC 4511 4.5.1.7: an unrecognized rule makes the item Undefined, and a server must not answer with an error.
+        $matcher = $this->resolveRuleMatcher(
+            $filter->getMatchingRule(),
+            $filter->getAttribute(),
+        );
+
+        if ($matcher === null || !$this->ruleAssertionIsValid($filter)) {
+            return false;
+        }
+
+        return $matcher;
     }
 
     /**
@@ -783,12 +824,12 @@ class FilterEvaluator implements FilterEvaluatorInterface
     /**
      * Resolve the assertion for a rule or null when the rule cannot be applied, so the item is Undefined.
      *
-     * @return null|callable(string, string): bool
+     * @return null|(Closure(string, string): bool)
      */
     private function resolveRuleMatcher(
         ?string $rule,
         ?string $attribute,
-    ): ?callable {
+    ): ?Closure {
         // RFC 4511 4.5.1.7.7: an absent matchingRule means the EQUALITY rule of the attribute type.
         if ($rule === null) {
             $comparator = $attribute !== null
@@ -818,12 +859,12 @@ class FilterEvaluator implements FilterEvaluatorInterface
     }
 
     /**
-     * @return null|callable(string, string): bool
+     * @return null|(Closure(string, string): bool)
      */
     private function schemaRuleMatcher(
         string $rule,
         MatchingRuleComparatorInterface $comparator,
-    ): ?callable {
+    ): ?Closure {
         if ($this->schema->isSubstringRule($rule)) {
             return null;
         }
@@ -862,15 +903,6 @@ class FilterEvaluator implements FilterEvaluatorInterface
         return $this->schema->getSyntaxOid($attrName) === SyntaxOid::OID_INTEGER
             ? $this->integerComparator
             : $this->defaultComparator;
-    }
-
-    private function buildSubstringAssertion(SubstringFilter $filter): SubstringAssertion
-    {
-        return new SubstringAssertion(
-            initial: $filter->getStartsWith(),
-            any: array_values($filter->getContains()),
-            final: $filter->getEndsWith(),
-        );
     }
 
     /**
@@ -1048,18 +1080,6 @@ class FilterEvaluator implements FilterEvaluatorInterface
 
         return OidSyntaxValidator::isNumericForm($value)
             || $this->schema->oidFor($value) !== null;
-    }
-
-    /**
-     * The SUBSTR rule the filter's type resolves to, or null when it declares none.
-     */
-    private function substringRuleOid(SubstringFilter $filter): ?string
-    {
-        $ruleOid = $this->substringRules->for($filter->getAttribute());
-
-        return $ruleOid === false
-            ? null
-            : $ruleOid;
     }
 
     /**
