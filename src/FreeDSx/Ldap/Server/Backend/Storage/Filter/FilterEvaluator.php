@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterEvaluation;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlan;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\OrGrouping;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\PreparedSubstring;
 use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
 use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
@@ -217,10 +218,6 @@ class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         FilterInterface $filter,
     ): FilterResult {
-        if ($filter instanceof FilterAttributeInterface && !$this->attributeIsRecognized($filter)) {
-            return FilterResult::Undefined;
-        }
-
         return match (true) {
             $filter instanceof AndFilter => $this->evaluateAnd(
                 $evaluation,
@@ -257,6 +254,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
                 $evaluation,
                 $filter,
             ),
+            // The decoder produces only the kinds above, so any other is an error rather than an Undefined item.
             default => throw new OperationException(
                 'Unrecognized filter type.',
                 ResultCode::PROTOCOL_ERROR,
@@ -292,28 +290,22 @@ class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         OrFilter $filter,
     ): FilterResult {
-        $id = spl_object_id($filter);
-        $plan = $evaluation->plan;
-        $keySets = $this->keySetsOf(
-            $plan,
-            $id,
+        $grouping = $this->groupingOf(
+            $evaluation->plan,
             $filter,
         );
 
-        foreach ($keySets as $description => $keys) {
-            $holdsAny = $this->holdsAnyKey(
-                $evaluation,
-                $description,
-                $keys,
-            );
+        $holdsGroupedKey = $grouping !== null && $this->holdsAnyGroupedKey(
+            $evaluation,
+            $grouping,
+        );
 
-            if ($holdsAny) {
-                return FilterResult::True;
-            }
+        if ($holdsGroupedKey) {
+            return FilterResult::True;
         }
         $hasUndefined = false;
 
-        foreach ($plan->ungrouped[$id] ?? $filter->get() as $child) {
+        foreach ($grouping->ungrouped ?? $filter->get() as $child) {
             $result = $this->evaluateFilter(
                 $evaluation,
                 $child,
@@ -351,6 +343,12 @@ class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         PresentFilter $filter,
     ): FilterResult {
+        $isRecognized = $evaluation->plan->recognized[spl_object_id($filter)] ??= $this->attributeIsRecognized($filter);
+
+        if (!$isRecognized) {
+            return FilterResult::Undefined;
+        }
+
         // RFC 4511 4.5.1.7.5: true when the type or a subtype of it is present.
         $values = $this->valuesOf(
             $evaluation,
@@ -377,11 +375,14 @@ class FilterEvaluator implements FilterEvaluatorInterface
             $description,
         );
 
-        // A type the schema defines but the entry lacks is False; an undefined type was answered upstream.
+        // A type the schema defines but the entry lacks is False; an undefined one was answered above.
         if ($values === []) {
             return FilterResult::False;
         }
-        $comparator = $this->equalityResolver->for($description);
+        $comparator = $this->equalityRuleOf(
+            $evaluation->plan,
+            $description,
+        );
 
         if (is_string($prepared) && $comparator instanceof CanonicalIndexKeyInterface) {
             $holdsKey = $this->holdsKey(
@@ -415,7 +416,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
      */
     private function prepareEquality(EqualityFilter|ApproximateFilter $filter): string|bool
     {
-        if (!$this->assertionIsValid($filter)) {
+        if (!$this->attributeIsRecognized($filter) || !$this->assertionIsValid($filter)) {
             return false;
         }
         $comparator = $this->equalityResolver->for($filter->getAttribute());
@@ -423,6 +424,13 @@ class FilterEvaluator implements FilterEvaluatorInterface
         return $comparator instanceof CanonicalIndexKeyInterface
             ? $comparator->indexKey($filter->getValue()) ?? true
             : true;
+    }
+
+    private function equalityRuleOf(
+        FilterPlan $plan,
+        string $description,
+    ): MatchingRuleComparatorInterface {
+        return $plan->equalityRules[$description] ??= $this->equalityResolver->for($description);
     }
 
     /**
@@ -458,22 +466,20 @@ class FilterEvaluator implements FilterEvaluatorInterface
         return false;
     }
 
-    /**
-     * @param array<int|string, true> $keys
-     */
-    private function holdsAnyKey(
+    private function holdsAnyGroupedKey(
         FilterEvaluation $evaluation,
-        string $description,
-        array $keys,
+        OrGrouping $grouping,
     ): bool {
-        $held = $evaluation->keys[$description] ?? $this->heldKeys(
-            $evaluation,
-            $description,
-        );
+        foreach ($grouping->keySets as $description => $keys) {
+            $held = $evaluation->keys[$description] ?? $this->heldKeys(
+                $evaluation,
+                $description,
+            );
 
-        foreach ($held as $key => $_) {
-            if (isset($keys[$key])) {
-                return true;
+            foreach ($held as $key => $_) {
+                if (isset($keys[$key])) {
+                    return true;
+                }
             }
         }
 
@@ -489,7 +495,14 @@ class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         string $description,
     ): array {
-        $comparator = $this->equalityResolver->for($description);
+        $comparator = $this->equalityRuleOf(
+            $evaluation->plan,
+            $description,
+        );
+
+        if (!$comparator instanceof CanonicalIndexKeyInterface) {
+            return $evaluation->keys[$description] = [];
+        }
         $keys = [];
         $values = $this->valuesOf(
             $evaluation,
@@ -497,9 +510,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
         );
 
         foreach ($values as $value) {
-            $key = $comparator instanceof CanonicalIndexKeyInterface
-                ? $comparator->indexKey($value)
-                : null;
+            $key = $comparator->indexKey($value);
 
             if ($key !== null) {
                 $keys[$key] = true;
@@ -511,43 +522,37 @@ class FilterEvaluator implements FilterEvaluatorInterface
 
     /**
      * A filter evaluated only once never pays for grouping, which starts on an OR's second evaluation.
-     *
-     * @return array<string, array<int|string, true>>
      */
-    private function keySetsOf(
+    private function groupingOf(
         FilterPlan $plan,
-        int $id,
         OrFilter $filter,
-    ): array {
-        $keySets = $plan->keySets[$id] ?? null;
+    ): ?OrGrouping {
+        $id = spl_object_id($filter);
+        $grouping = $plan->orGroups[$id] ?? null;
 
-        if ($keySets === null) {
-            $plan->keySets[$id] = false;
+        if ($grouping === null) {
+            $plan->orGroups[$id] = false;
 
-            return [];
+            return null;
         }
 
-        if ($keySets === false) {
-            return $plan->keySets[$id] = $this->groupEqualities(
+        if ($grouping === false) {
+            return $plan->orGroups[$id] = $this->groupEqualities(
                 $plan,
-                $id,
                 $filter,
             );
         }
 
-        return $keySets;
+        return $grouping;
     }
 
     /**
-     * Equality items that share an attribute and a canonical rule merge into one set of keys.
-     *
-     * @return array<string, array<int|string, true>>
+     * Equality items that share a description and a canonical rule merge into one set of the keys already prepared.
      */
     private function groupEqualities(
         FilterPlan $plan,
-        int $id,
         OrFilter $filter,
-    ): array {
+    ): OrGrouping {
         $children = $filter->get();
         $asserted = [];
 
@@ -564,13 +569,10 @@ class FilterEvaluator implements FilterEvaluatorInterface
             $isShared = ($child instanceof EqualityFilter || $child instanceof ApproximateFilter)
                 && $asserted[$child->getAttribute()] > 1;
             $key = $isShared
-                ? $this->groupableKey(
-                    $plan,
-                    $child,
-                )
-                : null;
+                ? $plan->equalities[spl_object_id($child)] ?? $this->prepareEquality($child)
+                : false;
 
-            if ($key === null) {
+            if (!is_string($key)) {
                 $ungrouped[] = $child;
 
                 continue;
@@ -578,28 +580,10 @@ class FilterEvaluator implements FilterEvaluatorInterface
             $keySets[$child->getAttribute()][$key] = true;
         }
 
-        if ($keySets !== []) {
-            $plan->ungrouped[$id] = $ungrouped;
-        }
-
-        return $keySets;
-    }
-
-    /**
-     * The item's canonical key, or null when it is Undefined or its rule compares without one.
-     */
-    private function groupableKey(
-        FilterPlan $plan,
-        EqualityFilter|ApproximateFilter $item,
-    ): ?string {
-        if (!$this->attributeIsRecognized($item)) {
-            return null;
-        }
-        $prepared = $plan->equalities[spl_object_id($item)] ??= $this->prepareEquality($item);
-
-        return is_string($prepared)
-            ? $prepared
-            : null;
+        return new OrGrouping(
+            $keySets,
+            $ungrouped,
+        );
     }
 
     private function evaluateSubstring(
@@ -611,7 +595,9 @@ class FilterEvaluator implements FilterEvaluatorInterface
 
         // RFC 4511 4.5.1.7: the rule a substring item applies is the type's SUBSTR, so a type declaring none has
         // no way to answer the assertion and the item is Undefined.
-        $prepared = $plan->substrings[$id] ??= $this->substringRules->for($filter->getAttribute());
+        $prepared = $plan->substrings[$id] ??= $this->attributeIsRecognized($filter)
+            ? $this->substringRules->for($filter->getAttribute())
+            : false;
 
         if ($prepared === false) {
             return FilterResult::Undefined;
@@ -622,7 +608,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
             $filter->getAttribute(),
         );
 
-        // A type the schema defines but the entry lacks is False; an undefined type was answered upstream.
+        // A type the schema defines but the entry lacks is False; an undefined one was answered above.
         if ($values === []) {
             return FilterResult::False;
         }
@@ -671,7 +657,9 @@ class FilterEvaluator implements FilterEvaluatorInterface
     ): FilterResult {
         $id = spl_object_id($filter);
         $plan = $evaluation->plan;
-        $comparator = $plan->orderings[$id] ??= $this->assertionSyntaxIsValid($filter);
+        /** @var MatchingRuleComparatorInterface|bool $comparator */
+        $comparator = $plan->orderings[$id] ??= $this->attributeIsRecognized($filter)
+            && $this->assertionSyntaxIsValid($filter);
 
         if ($comparator === false) {
             return FilterResult::Undefined;
@@ -682,7 +670,7 @@ class FilterEvaluator implements FilterEvaluatorInterface
             $filter->getAttribute(),
         );
 
-        // A type the schema defines but the entry lacks is False; an undefined type was answered upstream.
+        // A type the schema defines but the entry lacks is False; an undefined one was answered above.
         if ($values === []) {
             return FilterResult::False;
         }
@@ -741,6 +729,10 @@ class FilterEvaluator implements FilterEvaluatorInterface
      */
     private function prepareMatcher(MatchingRuleFilter $filter): Closure|false
     {
+        if (!$this->attributeIsRecognized($filter)) {
+            return false;
+        }
+
         // RFC 4511 4.5.1.7: an unrecognized rule makes the item Undefined, and a server must not answer with an error.
         $matcher = $this->resolveRuleMatcher(
             $filter->getMatchingRule(),

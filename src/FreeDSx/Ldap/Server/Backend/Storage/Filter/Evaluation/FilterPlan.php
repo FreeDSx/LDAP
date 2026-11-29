@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
-use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use Closure;
 
 /**
@@ -29,11 +28,25 @@ use Closure;
 class FilterPlan
 {
     /**
+     * Whether each presence item's description is recognized, by object id.
+     *
+     * @var array<int, bool>
+     */
+    public array $recognized = [];
+
+    /**
      * Each equality item's canonical key by object id, true when its rule has no key, or false when it is Undefined.
      *
      * @var array<int, string|bool>
      */
     public array $equalities = [];
+
+    /**
+     * The equality rule of each asserted description, shared by every item naming it.
+     *
+     * @var array<string, MatchingRuleComparatorInterface>
+     */
+    public array $equalityRules = [];
 
     /**
      * Each substring item's rule and assertion by object id, its rule OID until first needed, or false when it is Undefined.
@@ -57,16 +70,9 @@ class FilterPlan
     public array $matchers = [];
 
     /**
-     * The keys each OR's equality items merge into per attribute by the OR's object id, or false until it is grouped.
+     * Each OR's equality items merged per description by the OR's object id, or false until it is grouped.
      *
-     * @var array<int, array<string, array<int|string, true>>|false>
+     * @var array<int, OrGrouping|false>
      */
-    public array $keySets = [];
-
-    /**
-     * The children each grouped OR still evaluates one by one, by the OR's object id.
-     *
-     * @var array<int, list<FilterInterface>>
-     */
-    public array $ungrouped = [];
+    public array $orGroups = [];
 }
