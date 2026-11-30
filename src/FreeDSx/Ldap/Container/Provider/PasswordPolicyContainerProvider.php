@@ -35,8 +35,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\MinAgeConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\QualityConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\SafeModifyConstraint;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyComponentFactory;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -48,7 +48,7 @@ use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Registers the password-policy engine and its write/replica collaborators.
+ * Registers the password-policy bind, change and replica decisions and their write collaborators.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -57,7 +57,8 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
     public function factories(): array
     {
         return [
-            PasswordPolicyEngine::class => $this->makePasswordPolicyEngine(...),
+            PasswordChangeConstraintChain::class => $this->makePasswordChangeConstraints(...),
+            PasswordChangeRecorder::class => $this->makePasswordChangeRecorder(...),
             FailureLockout::class => static fn(Container $container): FailureLockout => new FailureLockout(
                 $container->get(ClockInterface::class),
             ),
@@ -77,23 +78,24 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         ];
     }
 
-    private function makePasswordPolicyEngine(Container $container): PasswordPolicyEngine
+    private function makePasswordChangeConstraints(Container $container): PasswordChangeConstraintChain
     {
         $options = $container->get(ServerOptions::class);
         $clock = $container->get(ClockInterface::class);
 
-        $chain = new PasswordChangeConstraintChain([
+        // The first check to refuse decides the error a client sees.
+        return new PasswordChangeConstraintChain([
             new AllowUserChangeConstraint(),
             new SafeModifyConstraint(),
             new MinAgeConstraint($clock),
             new QualityConstraint($options->getPasswordConfig()->getQualityChecker()),
             new HistoryConstraint($container->get(PasswordHashService::class)),
         ]);
+    }
 
-        return new PasswordPolicyEngine(
-            clock: $clock,
-            changeConstraints: $chain,
-        );
+    private function makePasswordChangeRecorder(Container $container): PasswordChangeRecorder
+    {
+        return new PasswordChangeRecorder($container->get(ClockInterface::class));
     }
 
     private function makeBindFailureRecorder(Container $container): BindFailureRecorder
@@ -202,7 +204,8 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new PasswordPolicyComponentFactory(
             backend: $container->get(ReadBackendInterface::class),
             writeDispatcher: $container->get(WriteOperationDispatcher::class),
-            passwordPolicyEngine: $container->get(PasswordPolicyEngine::class),
+            changeConstraints: $container->get(PasswordChangeConstraintChain::class),
+            changeRecorder: $container->get(PasswordChangeRecorder::class),
             policyResolver: $container->get(PasswordPolicyResolver::class),
             hashService: $container->get(PasswordHashService::class),
         );

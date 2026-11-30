@@ -25,7 +25,7 @@ final readonly class PasswordChangeConstraintChain
      */
     public function __construct(private array $constraints) {}
 
-    public function evaluate(PasswordChangeAttempt $attempt): ?PasswordPolicyOutcome
+    public function evaluate(PasswordChangeAttempt $attempt): PasswordPolicyOutcome
     {
         foreach ($this->constraints as $constraint) {
             $outcome = $constraint->check($attempt);
@@ -34,6 +34,6 @@ final readonly class PasswordChangeConstraintChain
             }
         }
 
-        return null;
+        return PasswordPolicyOutcome::allow();
     }
 }

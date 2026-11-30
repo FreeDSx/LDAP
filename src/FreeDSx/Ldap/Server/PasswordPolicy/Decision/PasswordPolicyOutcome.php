@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Decision;
 use FreeDSx\Ldap\Operation\ResultCode;
 
 /**
- * Decision returned by {@see PasswordPolicyEngine} methods.
+ * The password-policy decision on a bind or a password change.
  *
  * @api
  */

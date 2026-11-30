@@ -18,29 +18,17 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
-use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 
 /**
- * Core decision / tracking engine for draft-behera-10 password policy.
+ * Records an accepted password change against the account, clearing the state the old password carried.
+ *
+ * @internal
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class PasswordPolicyEngine
+readonly class PasswordChangeRecorder
 {
-    public function __construct(
-        private ClockInterface $clock,
-        private PasswordChangeConstraintChain $changeConstraints,
-    ) {}
-
-    /**
-     * Evaluate a password change against the configured constraint chain.
-     */
-    public function evaluatePasswordChange(PasswordChangeAttempt $attempt): PasswordPolicyOutcome
-    {
-        return $this->changeConstraints->evaluate($attempt)
-            ?? PasswordPolicyOutcome::allow();
-    }
+    public function __construct(private ClockInterface $clock) {}
 
     /**
      * Stamp pwdChangedTime, rotate pwdHistory, set/clear pwdReset, and clear pwdFailureTime / pwdAccountLockedTime /
@@ -48,7 +36,7 @@ final readonly class PasswordPolicyEngine
      *
      * @param list<string> $replacedPasswords stored values the entry held before this change, empty when it held none
      */
-    public function recordPasswordChange(
+    public function record(
         array $replacedPasswords,
         UserPasswordState $state,
         PasswordPolicy $policy,

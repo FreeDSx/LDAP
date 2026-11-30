@@ -56,7 +56,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     private const PWD_GRACE_USE_TIME = 'pwdGraceUseTime';
 
     /**
-     * What the engine keeps when the policy names no maximum of its own.
+     * What the server keeps when the policy names no maximum of its own.
      */
     private const RETAINED_FAILURES = 16;
 
@@ -299,7 +299,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             $this->quietUnbind($client);
         }
 
-        // The policy names no maximum, so retention falls to the engine's own bound.
+        // With no maximum in the policy, retention falls to the server's own bound.
         self::assertCount(
             self::RETAINED_FAILURES,
             $this->valuesOnProvider(

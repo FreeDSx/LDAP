@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Decision;
 
 /**
- * Result of an engine "record" method: the bookkeeping deltas plus the outcome to surface.
+ * Result of recording a bind: the bookkeeping deltas plus the outcome to surface.
  */
 final readonly class RecordedOutcome
 {

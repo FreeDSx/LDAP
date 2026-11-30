@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Control\PwdPolicyResponseControl;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 
 /**
- * Per-connection holder that bridges the engine and the protocol handler.
+ * Per-connection holder that bridges the password-policy decisions and the protocol handler.
  */
 final class PasswordPolicyContext
 {

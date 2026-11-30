@@ -22,10 +22,11 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
+use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
@@ -36,7 +37,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 final readonly class PasswordPolicyChangeGuard
 {
     public function __construct(
-        private PasswordPolicyEngine $engine,
+        private PasswordChangeConstraintChain $changeConstraints,
+        private PasswordChangeRecorder $changeRecorder,
         private PasswordPolicyResolver $resolver,
         private PasswordPolicyContext $context,
         private EventLogger $eventLogger,
@@ -73,7 +75,7 @@ final readonly class PasswordPolicyChangeGuard
             : array_values($primary->target->get($policy->pwdAttribute)?->getValues() ?? []);
 
         foreach ($attempts as $attempt) {
-            $outcome = $this->engine->evaluatePasswordChange(new PasswordChangeAttempt(
+            $outcome = $this->changeConstraints->evaluate(new PasswordChangeAttempt(
                 newPassword: $attempt->newPassword,
                 oldPassword: $attempt->oldPassword,
                 state: $state,
@@ -95,7 +97,7 @@ final readonly class PasswordPolicyChangeGuard
             $primary,
         );
 
-        return $this->engine->recordPasswordChange(
+        return $this->changeRecorder->record(
             $replaced,
             $state,
             $policy,
