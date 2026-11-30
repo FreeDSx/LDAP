@@ -21,10 +21,10 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
@@ -42,9 +42,12 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class PasswordPolicyBindGuardTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private const NOW = '2026-05-20T12:00:00Z';
 
     private const DN = 'cn=foo,dc=example,dc=com';
@@ -74,9 +77,9 @@ final class PasswordPolicyBindGuardTest extends TestCase
         $this->context = new PasswordPolicyContext();
         $this->sleeper = new RecordingSleeper();
         $this->recordedChanges = OperationalChanges::none();
-        $this->engine = new PasswordPolicyEngine(
-            clock: $this->clock,
-            changeConstraints: new PasswordChangeConstraintChain([]),
+        $this->engine = $this->fromContainer(
+            PasswordPolicyEngine::class,
+            [ClockInterface::class => $this->clock],
         );
 
         // Fake the strategy's persistence: run the engine decision against the attempt state and capture its changes,

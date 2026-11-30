@@ -25,8 +25,8 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
@@ -39,9 +39,12 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class PasswordPolicyAwareAuthenticatorTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private const DN = 'cn=foo,dc=example,dc=com';
 
     private PasswordAuthenticatableInterface&MockObject $inner;
@@ -273,9 +276,9 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 $this->writes[] = true;
             },
         );
-        $engine = new PasswordPolicyEngine(
-            clock: FrozenClock::fromString('2026-05-20T12:00:00Z'),
-            changeConstraints: new PasswordChangeConstraintChain([]),
+        $engine = $this->fromContainer(
+            PasswordPolicyEngine::class,
+            [ClockInterface::class => FrozenClock::fromString('2026-05-20T12:00:00Z')],
         );
         $guard = new PasswordPolicyBindGuard(
             $engine,

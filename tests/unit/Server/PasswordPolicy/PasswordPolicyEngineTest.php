@@ -21,6 +21,8 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
@@ -39,14 +41,19 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\RecordingPasswordChangeConstraint;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class PasswordPolicyEngineTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private const NOW = '2026-05-20T12:00:00Z';
 
     private FrozenClock $clock;
 
     private UniquePolicyTimeFactory&MockObject $uniqueTimes;
+
+    private FailureLockout $lockout;
 
     private PasswordPolicyEngine $subject;
 
@@ -54,6 +61,10 @@ final class PasswordPolicyEngineTest extends TestCase
     {
         $this->clock = FrozenClock::fromString(self::NOW);
         $this->uniqueTimes = $this->createMock(UniquePolicyTimeFactory::class);
+        $this->lockout = $this->fromContainer(
+            FailureLockout::class,
+            [ClockInterface::class => $this->clock],
+        );
 
         // Return the plain frozen instant so generated failure/grace values are the second stamped with .000000.
         $this->uniqueTimes
@@ -64,6 +75,7 @@ final class PasswordPolicyEngineTest extends TestCase
             clock: $this->clock,
             changeConstraints: new PasswordChangeConstraintChain([]),
             uniqueTimes: $this->uniqueTimes,
+            lockout: $this->lockout,
         );
     }
 
@@ -286,6 +298,7 @@ final class PasswordPolicyEngineTest extends TestCase
             clock: $this->clock,
             changeConstraints: new PasswordChangeConstraintChain([]),
             uniqueTimes: UniquePolicyTimeFactory::afterNewest($this->clock),
+            lockout: $this->lockout,
         );
 
         $result = $engine->recordBindFailure(
@@ -313,6 +326,7 @@ final class PasswordPolicyEngineTest extends TestCase
             clock: $this->clock,
             changeConstraints: new PasswordChangeConstraintChain([]),
             uniqueTimes: UniquePolicyTimeFactory::afterNewest($this->clock),
+            lockout: $this->lockout,
         );
 
         $result = $engine->recordBindFailure(
@@ -2177,6 +2191,7 @@ final class PasswordPolicyEngineTest extends TestCase
             clock: $this->clock,
             changeConstraints: new PasswordChangeConstraintChain([$constraint]),
             uniqueTimes: $this->uniqueTimes,
+            lockout: $this->lockout,
         );
     }
 
