@@ -32,7 +32,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -276,13 +278,23 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 $this->writes[] = true;
             },
         );
-        $engine = $this->fromContainer(
-            PasswordPolicyEngine::class,
-            [ClockInterface::class => FrozenClock::fromString('2026-05-20T12:00:00Z')],
-        );
+        $clock = FrozenClock::fromString('2026-05-20T12:00:00Z');
         $guard = new PasswordPolicyBindGuard(
-            $engine,
-            new EntryBindStrategy($engine, $updates),
+            $this->fromContainer(
+                BindFailureRecorder::class,
+                [ClockInterface::class => $clock],
+            ),
+            $this->fromContainer(
+                BindSuccessRecorder::class,
+                [ClockInterface::class => $clock],
+            ),
+            new EntryBindStrategy(
+                $this->fromContainer(
+                    PreBindEvaluator::class,
+                    [ClockInterface::class => $clock],
+                ),
+                $updates,
+            ),
             $this->context,
             new EventLogger(null),
             new BlockingSleeper(),

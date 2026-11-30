@@ -20,12 +20,13 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -34,7 +35,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 final readonly class PasswordPolicyBindGuard
 {
     public function __construct(
-        private PasswordPolicyEngine $engine,
+        private BindFailureRecorder $failureRecorder,
+        private BindSuccessRecorder $successRecorder,
         private PasswordPolicyBindStrategyInterface $strategy,
         private PasswordPolicyContext $context,
         private EventLogger $eventLogger,
@@ -58,7 +60,7 @@ final readonly class PasswordPolicyBindGuard
             $this->subjectFor($attempt),
         );
         // Otherwise a refused account answers measurably faster than a name that does not exist.
-        $this->sleeper->sleep($this->engine->initialFailureDelay($attempt->policy));
+        $this->sleeper->sleep($this->failureRecorder->initialDelay($attempt->policy));
 
         throw new OperationException(
             $outcome->diagnostic,
@@ -76,7 +78,7 @@ final readonly class PasswordPolicyBindGuard
             return;
         }
 
-        $this->sleeper->sleep($this->engine->initialFailureDelay($policy));
+        $this->sleeper->sleep($this->failureRecorder->initialDelay($policy));
     }
 
     /**
@@ -86,7 +88,7 @@ final readonly class PasswordPolicyBindGuard
     {
         $recorded = $this->strategy->record(
             $attempt,
-            fn(UserPasswordState $state): RecordedOutcome => $this->engine->recordBindFailure(
+            fn(UserPasswordState $state): RecordedOutcome => $this->failureRecorder->record(
                 $state,
                 $attempt->policy,
             ),
@@ -115,7 +117,7 @@ final readonly class PasswordPolicyBindGuard
             function (UserPasswordState $current) use ($attempt, &$state): RecordedOutcome {
                 $state = $current;
 
-                return $this->engine->recordBindSuccess(
+                return $this->successRecorder->record(
                     $current,
                     $attempt->policy,
                 );

@@ -82,6 +82,19 @@ final readonly class PasswordPolicyOutcome
     }
 
     /**
+     * A refusal that answers exactly as a wrong password does, whatever the account's reason.
+     */
+    public static function refused(?int $errorCode): self
+    {
+        return new self(
+            denied: true,
+            ldapResultCode: ResultCode::INVALID_CREDENTIALS,
+            errorCode: $errorCode,
+            diagnostic: 'Invalid credentials.',
+        );
+    }
+
+    /**
      * The same decision without its error, for a client that is not told why it was refused.
      */
     public function withoutError(): self

@@ -104,6 +104,16 @@ final class PasswordPolicyOutcomeTest extends TestCase
         self::assertTrue($outcome->hasResponseControlPayload());
     }
 
+    public function test_refused_answers_like_a_wrong_password_with_the_given_error(): void
+    {
+        $outcome = PasswordPolicyOutcome::refused(PwdPolicyError::PASSWORD_EXPIRED);
+
+        self::assertSame(
+            [true, ResultCode::INVALID_CREDENTIALS, PwdPolicyError::PASSWORD_EXPIRED, 'Invalid credentials.'],
+            [$outcome->denied, $outcome->ldapResultCode, $outcome->errorCode, $outcome->diagnostic],
+        );
+    }
+
     public function test_without_error_keeps_the_decision_but_drops_the_error(): void
     {
         $outcome = PasswordPolicyOutcome::deny(

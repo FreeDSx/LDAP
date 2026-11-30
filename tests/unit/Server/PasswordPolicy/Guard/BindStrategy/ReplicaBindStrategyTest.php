@@ -27,11 +27,13 @@ use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -101,24 +103,37 @@ final class ReplicaBindStrategyTest extends TestCase
         $this->clock = FrozenClock::fromString(self::NOW);
 
         // These options are not read-only, so the replica's stamping is pinned rather than left to the container.
-        $engine = $this->fromContainer(
-            PasswordPolicyEngine::class,
-            [
-                ClockInterface::class => $this->clock,
-                UniquePolicyTimeFactory::class => UniquePolicyTimeFactory::atClock($this->clock),
-            ],
+        $replicaStamping = [
+            ClockInterface::class => $this->clock,
+            UniquePolicyTimeFactory::class => UniquePolicyTimeFactory::atClock($this->clock),
+        ];
+        $failureRecorder = $this->fromContainer(
+            BindFailureRecorder::class,
+            $replicaStamping,
+        );
+        $successRecorder = $this->fromContainer(
+            BindSuccessRecorder::class,
+            $replicaStamping,
+        );
+        $preBind = $this->fromContainer(
+            PreBindEvaluator::class,
+            [ClockInterface::class => $this->clock],
         );
         $merger = $this->fromContainer(
             ForwardedStateMerger::class,
             [ClockInterface::class => $this->clock],
         );
         $this->subject = $this->guardOver(
-            $engine,
+            $failureRecorder,
+            $successRecorder,
+            $preBind,
             $merger,
             $this->backend,
         );
         $this->storedEntrySubject = $this->guardOver(
-            $engine,
+            $failureRecorder,
+            $successRecorder,
+            $preBind,
             $merger,
             $this->fromContainer(ReadBackendInterface::class),
         );
@@ -756,14 +771,17 @@ final class ReplicaBindStrategyTest extends TestCase
     }
 
     private function guardOver(
-        PasswordPolicyEngine $engine,
+        BindFailureRecorder $failureRecorder,
+        BindSuccessRecorder $successRecorder,
+        PreBindEvaluator $preBind,
         ForwardedStateMerger $merger,
         ReadBackendInterface $backend,
     ): PasswordPolicyBindGuard {
         return new PasswordPolicyBindGuard(
-            $engine,
+            $failureRecorder,
+            $successRecorder,
             new ReplicaBindStrategy(
-                $engine,
+                $preBind,
                 $merger,
                 $this->store,
                 $backend,

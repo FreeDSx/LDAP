@@ -23,9 +23,9 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Token\SystemToken;
 
@@ -37,14 +37,14 @@ use FreeDSx\Ldap\Server\Token\SystemToken;
 final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInterface
 {
     public function __construct(
-        private PasswordPolicyEngine $engine,
+        private PreBindEvaluator $preBind,
         private WriteHandlerInterface $writes,
         private EventLogger $eventLogger = new EventLogger(null),
     ) {}
 
     public function preBindOutcome(PasswordBindAttempt $attempt): PasswordPolicyOutcome
     {
-        return $this->engine->evaluatePreBind(
+        return $this->preBind->evaluate(
             $attempt->state,
             $attempt->policy,
         );
