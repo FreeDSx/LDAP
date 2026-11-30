@@ -23,10 +23,10 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -99,10 +99,13 @@ final class ReplicaBindStrategyTest extends TestCase
         $this->sleeper = new RecordingSleeper();
         $this->clock = FrozenClock::fromString(self::NOW);
 
-        $engine = new PasswordPolicyEngine(
-            clock: $this->clock,
-            changeConstraints: new PasswordChangeConstraintChain([]),
-            uniqueTimes: UniquePolicyTimeFactory::atClock($this->clock),
+        // These options are not read-only, so the replica's stamping is pinned rather than left to the container.
+        $engine = $this->fromContainer(
+            PasswordPolicyEngine::class,
+            [
+                ClockInterface::class => $this->clock,
+                UniquePolicyTimeFactory::class => UniquePolicyTimeFactory::atClock($this->clock),
+            ],
         );
         $this->subject = $this->guardOver(
             $engine,

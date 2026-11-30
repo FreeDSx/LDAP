@@ -21,12 +21,12 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Command\ComputeUpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
@@ -38,9 +38,12 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class EntryBindStrategyTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private const DN = 'cn=foo,dc=example,dc=com';
 
     private WriteHandlerInterface&MockObject $writes;
@@ -54,9 +57,9 @@ final class EntryBindStrategyTest extends TestCase
         $this->writes = $this->createMock(WriteHandlerInterface::class);
         $this->logger = new RecordingLogger();
         $this->subject = new EntryBindStrategy(
-            new PasswordPolicyEngine(
-                clock: FrozenClock::fromString('2026-05-20T12:00:00Z'),
-                changeConstraints: new PasswordChangeConstraintChain([]),
+            $this->fromContainer(
+                PasswordPolicyEngine::class,
+                [ClockInterface::class => FrozenClock::fromString('2026-05-20T12:00:00Z')],
             ),
             $this->writes,
             new EventLogger(

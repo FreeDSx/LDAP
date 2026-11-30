@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
@@ -32,28 +33,16 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 final readonly class PasswordPolicyEngine
 {
     /**
-     * Failure timestamps kept when a policy names no limit.
-     *
-     * Enough for the delay to keep doubling to any sane pwdMaxDelay.
-     */
-    private const DEFAULT_MAX_RECORDED_FAILURE = 16;
-
-    /**
      * The diagnostic for a refused account, identical to a wrong password's.
      */
     private const REFUSED = 'Invalid credentials.';
 
-    private UniquePolicyTimeFactory $uniqueTimes;
-
     public function __construct(
         private ClockInterface $clock,
         private PasswordChangeConstraintChain $changeConstraints,
-        ?UniquePolicyTimeFactory $uniqueTimes = null,
-    ) {
-        // The Container injects the configured factory; the fallback reuses this engine's clock so tests stay in sync.
-        $this->uniqueTimes = $uniqueTimes
-            ?? UniquePolicyTimeFactory::afterNewest($this->clock);
-    }
+        private UniquePolicyTimeFactory $uniqueTimes,
+        private FailureLockout $lockout,
+    ) {}
 
     /**
      * Lockout check applied before the inner authenticator verifies credentials.
@@ -64,7 +53,7 @@ final readonly class PasswordPolicyEngine
     ): PasswordPolicyOutcome {
         return $this->evaluateValidityWindow($state)
             ?? $this->evaluateIdleLockout($state, $policy)
-            ?? ($this->isLockoutEffective($state, $policy)
+            ?? ($this->lockout->isLockoutEffective($state, $policy)
                 ? self::denyLocked()
                 : PasswordPolicyOutcome::allow());
     }
@@ -76,7 +65,7 @@ final readonly class PasswordPolicyEngine
         UserPasswordState $state,
         PasswordPolicy $policy,
     ): PasswordPolicyOutcome {
-        return $this->isLockoutEffective($state, $policy)
+        return $this->lockout->isLockoutEffective($state, $policy)
             ? self::denyLocked()
             : PasswordPolicyOutcome::allow();
     }
@@ -90,16 +79,19 @@ final readonly class PasswordPolicyEngine
         UserPasswordState $state,
         PasswordPolicy $policy,
     ): RecordedOutcome {
-        $expired = $this->hasExpiredLock($state, $policy);
+        $expired = $this->lockout->hasExpiredLock(
+            $state,
+            $policy,
+        );
         $priorFailures = $expired ? [] : $state->failureTimes;
 
-        $retained = $this->trimFailuresToInterval(
+        $retained = $this->lockout->trimFailuresToInterval(
             $priorFailures,
             $policy,
         );
         $failedAt = $this->uniqueTimes->next($retained);
         $retained[] = $failedAt;
-        $retained = $this->trimFailuresToRecordLimit(
+        $retained = $this->lockout->trimFailuresToRecordLimit(
             $retained,
             $policy,
         );
@@ -200,8 +192,8 @@ final readonly class PasswordPolicyEngine
 
         $changes = [Change::replace(
             PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-            ...self::formatTimes($this->trimFailuresToRecordLimit(
-                $this->trimFailuresToInterval(
+            ...self::formatTimes($this->lockout->trimFailuresToRecordLimit(
+                $this->lockout->trimFailuresToInterval(
                     $counted,
                     $policy,
                 ),
@@ -369,7 +361,11 @@ final readonly class PasswordPolicyEngine
         ?DateTimeImmutable $trippedAt,
         ?DateTimeImmutable $forwardedSuccess,
     ): array {
-        if ($this->isLockoutEffective($state, $policy) && !$this->successEndsLock($state, $policy, $forwardedSuccess)) {
+        $locked = $this->lockout->isLockoutEffective(
+            $state,
+            $policy,
+        );
+        if ($locked && !$this->successEndsLock($state, $policy, $forwardedSuccess)) {
             return $changes;
         }
 
@@ -443,7 +439,7 @@ final readonly class PasswordPolicyEngine
 
         // Failures after a success within the count interval cannot have aged out; the success alone left them short.
         return $success >= $state->accountLockedAt
-            || $this->isWithinFailureCountInterval(
+            || $this->lockout->isWithinFailureCountInterval(
                 $success,
                 $this->clock->now(),
                 $policy,
@@ -480,7 +476,7 @@ final readonly class PasswordPolicyEngine
         PasswordPolicy $policy,
         ?DateTimeImmutable $forwardedSuccess,
     ): array {
-        if (!$this->hasExpiredLock($state, $policy)) {
+        if (!$this->lockout->hasExpiredLock($state, $policy)) {
             return $state->failureTimes;
         }
         if ($forwardedSuccess !== null && $this->successUndoesLock($state, $forwardedSuccess)) {
@@ -552,7 +548,7 @@ final readonly class PasswordPolicyEngine
         DateTimeImmutable $at,
         PasswordPolicy $policy,
     ): int {
-        while ($first < count($run) && !$this->isWithinFailureCountInterval($run[$first], $at, $policy)) {
+        while ($first < count($run) && !$this->lockout->isWithinFailureCountInterval($run[$first], $at, $policy)) {
             $first++;
         }
 
@@ -663,103 +659,6 @@ final readonly class PasswordPolicyEngine
     }
 
     /**
-     * Whether the account is currently locked: permanently, or within an unexpired pwdLockoutDuration window.
-     */
-    private function isLockoutEffective(
-        UserPasswordState $state,
-        PasswordPolicy $policy,
-    ): bool {
-        if ($state->permanentlyLocked) {
-            return true;
-        }
-
-        return $state->accountLockedAt !== null
-            && $policy->lockout->isLockInForce(
-                $state->accountLockedAt,
-                $this->clock->now(),
-            );
-    }
-
-    /**
-     * A timed lock whose pwdLockoutDuration has elapsed (such a lock must be cleared so failure counting restarts).
-     */
-    private function hasExpiredLock(
-        UserPasswordState $state,
-        PasswordPolicy $policy,
-    ): bool {
-        return $state->accountLockedAt !== null
-            && !$state->permanentlyLocked
-            && !$this->isLockoutEffective($state, $policy);
-    }
-
-    /**
-     * @param list<DateTimeImmutable> $failures
-     * @return list<DateTimeImmutable>
-     */
-    private function trimFailuresToInterval(
-        array $failures,
-        PasswordPolicy $policy,
-    ): array {
-        $now = $this->clock->now();
-
-        return array_values(array_filter(
-            $failures,
-            fn(DateTimeImmutable $t): bool => $this->isWithinFailureCountInterval(
-                $t,
-                $now,
-                $policy,
-            ),
-        ));
-    }
-
-    /**
-     * Whether pwdFailureCountInterval still counts a failure at one instant from another, always true without one.
-     */
-    private function isWithinFailureCountInterval(
-        DateTimeImmutable $instant,
-        DateTimeImmutable $at,
-        PasswordPolicy $policy,
-    ): bool {
-        $interval = $policy->lockout->failureCountInterval;
-
-        if ($interval === null || $interval === 0) {
-            return true;
-        }
-
-        return ($at->getTimestamp() - $instant->getTimestamp()) < $interval;
-    }
-
-    /**
-     * The newest timestamps only.
-     *
-     * @param list<DateTimeImmutable> $failures
-     * @return list<DateTimeImmutable>
-     */
-    private function trimFailuresToRecordLimit(
-        array $failures,
-        PasswordPolicy $policy,
-    ): array {
-        // Never below the lockout threshold, which is counted from what is kept.
-        $limit = max(
-            $policy->lockout->maxRecordedFailure ?: self::DEFAULT_MAX_RECORDED_FAILURE,
-            $policy->lockout->maxFailure ?? 0,
-        );
-
-        if (count($failures) <= $limit) {
-            return $failures;
-        }
-        usort(
-            $failures,
-            static fn(DateTimeImmutable $a, DateTimeImmutable $b): int => $a <=> $b,
-        );
-
-        return array_slice(
-            $failures,
-            -$limit,
-        );
-    }
-
-    /**
      * @param list<DateTimeImmutable> $retained
      */
     private function shouldTripLockout(
@@ -771,7 +670,7 @@ final readonly class PasswordPolicyEngine
             $policy->lockout->enabled !== true,
             $policy->lockout->maxFailure === null,
             $policy->lockout->maxFailure === 0,
-            $this->isLockoutEffective($state, $policy) => false,
+            $this->lockout->isLockoutEffective($state, $policy) => false,
             default => count($retained) >= $policy->lockout->maxFailure,
         };
     }

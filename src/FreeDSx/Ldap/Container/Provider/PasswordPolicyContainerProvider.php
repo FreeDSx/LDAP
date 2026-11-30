@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\AllowUserChangeConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\HistoryConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\MinAgeConstraint;
@@ -53,6 +54,10 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
     {
         return [
             PasswordPolicyEngine::class => $this->makePasswordPolicyEngine(...),
+            FailureLockout::class => static fn(Container $container): FailureLockout => new FailureLockout(
+                $container->get(ClockInterface::class),
+            ),
+            UniquePolicyTimeFactory::class => $this->makeUniquePolicyTimeFactory(...),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
             PasswordModifyTargetResolver::class => $this->makePasswordModifyTargetResolver(...),
             PasswordHashService::class => $this->makePasswordHashService(...),
@@ -77,11 +82,19 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new PasswordPolicyEngine(
             clock: $clock,
             changeConstraints: $chain,
-            // A replica's entries carry other servers' stamps, so it stamps at its own clock rather than after theirs.
-            uniqueTimes: $options->isReadOnly()
-                ? UniquePolicyTimeFactory::atClock($clock)
-                : UniquePolicyTimeFactory::afterNewest($clock),
+            uniqueTimes: $container->get(UniquePolicyTimeFactory::class),
+            lockout: $container->get(FailureLockout::class),
         );
+    }
+
+    private function makeUniquePolicyTimeFactory(Container $container): UniquePolicyTimeFactory
+    {
+        $clock = $container->get(ClockInterface::class);
+
+        // A replica's entries carry other servers' stamps, so it stamps at its own clock rather than after theirs.
+        return $container->get(ServerOptions::class)->isReadOnly()
+            ? UniquePolicyTimeFactory::atClock($clock)
+            : UniquePolicyTimeFactory::afterNewest($clock);
     }
 
     /**

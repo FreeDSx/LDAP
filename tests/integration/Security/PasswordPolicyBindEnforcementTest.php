@@ -27,10 +27,10 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
@@ -751,9 +751,9 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $this->backend = $container->get(StorageReadBackend::class);
 
         $nameResolver = $container->get(BindNameResolverInterface::class);
-        $engine = new PasswordPolicyEngine(
-            clock: $this->clock,
-            changeConstraints: new PasswordChangeConstraintChain([]),
+        $engine = $this->fromContainer(
+            PasswordPolicyEngine::class,
+            [ClockInterface::class => $this->clock],
         );
         $eventLogger = new EventLogger(
             $this->logger,

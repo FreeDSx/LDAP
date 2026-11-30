@@ -34,7 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -45,9 +45,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class ServerPasswordPolicyForwardHandlerTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private const NOW = '2026-05-20T12:00:00Z';
 
     private const DN = 'cn=user,dc=foo,dc=bar';
@@ -66,12 +69,18 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
 
     private AccessControlInterface&MockObject $accessControl;
 
+    private PasswordPolicyEngine $engine;
+
     protected function setUp(): void
     {
         $this->storage = new InMemoryStorage();
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->writes = $this->createMock(WriteHandlerInterface::class);
         $this->accessControl = $this->createMock(AccessControlInterface::class);
+        $this->engine = $this->fromContainer(
+            PasswordPolicyEngine::class,
+            [ClockInterface::class => FrozenClock::fromString(self::NOW)],
+        );
         $this->subject = new ServerPasswordPolicyForwardHandler(
             $this->storage,
             $this->writes,
@@ -82,10 +91,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                     maxFailure: 3,
                 ),
             )),
-            new PasswordPolicyEngine(
-                FrozenClock::fromString(self::NOW),
-                new PasswordChangeConstraintChain([]),
-            ),
+            $this->engine,
             $this->accessControl,
             FrozenClock::fromString(self::NOW),
         );
@@ -229,10 +235,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->storage,
             $this->writes,
             $this->resolverWith(null),
-            new PasswordPolicyEngine(
-                FrozenClock::fromString(self::NOW),
-                new PasswordChangeConstraintChain([]),
-            ),
+            $this->engine,
             $this->accessControl,
         );
 
@@ -503,10 +506,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->storage,
             $this->writes,
             $this->resolverWith($policy),
-            new PasswordPolicyEngine(
-                FrozenClock::fromString(self::NOW),
-                new PasswordChangeConstraintChain([]),
-            ),
+            $this->engine,
             $this->accessControl,
             FrozenClock::fromString(self::NOW),
         );
