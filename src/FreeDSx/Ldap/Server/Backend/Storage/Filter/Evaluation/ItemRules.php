@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
 use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
 use Closure;
+use WeakMap;
 
 use function array_values;
 use function strtolower;
@@ -42,12 +43,35 @@ readonly class ItemRules
 {
     private const MAX_REMEMBERED_DESCRIPTIONS = 1024;
 
+    private const MAX_REMEMBERED_RULES = 256;
+
     /**
      * The SUBSTR rule OID each description's type resolves to, with false standing for a type that declares none.
      *
      * @var BoundedMemo<string, string|false>
      */
     private BoundedMemo $substringRules;
+
+    /**
+     * The matcher each named rule applies, with false for a rule that cannot be applied.
+     *
+     * @var BoundedMemo<string, (Closure(string, string): bool)|false>
+     */
+    private BoundedMemo $ruleMatchers;
+
+    /**
+     * The equality matcher of each comparator, shared by every item it applies to however the item spells its rule or type.
+     *
+     * @var WeakMap<MatchingRuleComparatorInterface, Closure(string, string): bool>
+     */
+    private WeakMap $equalsMatchers;
+
+    /**
+     * The less-than matcher of each ordering comparator, shared by every item it applies to.
+     *
+     * @var WeakMap<MatchingRuleComparatorInterface, Closure(string, string): bool>
+     */
+    private WeakMap $lessThanMatchers;
 
     public function __construct(
         private Schema $schema,
@@ -64,6 +88,13 @@ readonly class ItemRules
                 Attribute::normalizeName($description),
             ) ?? false,
         );
+        $this->ruleMatchers = new BoundedMemo(
+            self::MAX_REMEMBERED_RULES,
+            MemoScope::Process,
+            fn(string $rule): Closure|false => $this->namedRuleMatcher($rule) ?? false,
+        );
+        $this->equalsMatchers = new WeakMap();
+        $this->lessThanMatchers = new WeakMap();
     }
 
     /**
@@ -132,9 +163,28 @@ readonly class ItemRules
                 ? $this->equalityResolver->for($attribute)
                 : $this->defaultComparator;
 
-            return $comparator->equals(...);
+            return $this->equalsMatcher($comparator);
         }
+        $matcher = $this->ruleMatchers->for($rule);
 
+        return $matcher === false
+            ? null
+            : $matcher;
+    }
+
+    /**
+     * @return Closure(string, string): bool
+     */
+    private function equalsMatcher(MatchingRuleComparatorInterface $comparator): Closure
+    {
+        return $this->equalsMatchers[$comparator] ??= $comparator->equals(...);
+    }
+
+    /**
+     * @return null|(Closure(string, string): bool)
+     */
+    private function namedRuleMatcher(string $rule): ?Closure
+    {
         $schemaComparator = $this->schema->getComparator($rule);
 
         if ($schemaComparator !== null) {
@@ -153,8 +203,8 @@ readonly class ItemRules
                 string $v,
                 string $a,
             ): bool => $v === $a,
-            MatchingRuleOid::OID_BIT_AND_MATCH => $this->bitAndComparator->equals(...),
-            MatchingRuleOid::OID_BIT_OR_MATCH => $this->bitOrComparator->equals(...),
+            MatchingRuleOid::OID_BIT_AND_MATCH => $this->equalsMatcher($this->bitAndComparator),
+            MatchingRuleOid::OID_BIT_OR_MATCH => $this->equalsMatcher($this->bitOrComparator),
             default => null,
         };
     }
@@ -172,7 +222,7 @@ readonly class ItemRules
 
         // RFC 4517: an ordering rule is TRUE when the attribute value is less than the assertion value.
         if ($this->schema->isOrderingRule($rule)) {
-            return static fn(
+            return $this->lessThanMatchers[$comparator] ??= static fn(
                 string $value,
                 string $assertion,
             ): bool => $comparator->compare(
@@ -181,6 +231,6 @@ readonly class ItemRules
             ) < 0;
         }
 
-        return $comparator->equals(...);
+        return $this->equalsMatcher($comparator);
     }
 }

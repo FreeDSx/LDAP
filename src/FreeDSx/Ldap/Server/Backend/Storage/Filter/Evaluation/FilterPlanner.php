@@ -175,9 +175,10 @@ readonly class FilterPlanner
             $keySets[$child->getAttribute()][$key] = true;
         }
 
+        // An OR with nothing to group keeps the filter's own children, which are shared rather than copied.
         return new OrGrouping(
             $keySets,
-            $ungrouped,
+            $keySets === [] ? $children : $ungrouped,
         );
     }
 }
