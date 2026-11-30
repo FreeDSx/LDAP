@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
@@ -774,10 +775,12 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 $container->get(WriteOperationDispatcher::class),
                 $eventLogger,
             ),
-            $this->context,
-            $eventLogger,
+            new BindOutcomeReporter(
+                $this->context,
+                $eventLogger,
+                reportAccountLock: true,
+            ),
             $this->sleeper,
-            reportAccountLock: true,
         );
 
         return new PasswordPolicyAwareAuthenticator(

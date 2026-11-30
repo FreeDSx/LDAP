@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -787,13 +788,15 @@ final class ReplicaBindStrategyTest extends TestCase
                 $backend,
                 $this->clock,
             ),
-            $this->context,
-            new EventLogger(
-                new RecordingLogger(),
-                EventLogPolicy::all(),
+            new BindOutcomeReporter(
+                $this->context,
+                new EventLogger(
+                    new RecordingLogger(),
+                    EventLogPolicy::all(),
+                ),
+                reportAccountLock: true,
             ),
             $this->sleeper,
-            reportAccountLock: true,
         );
     }
 

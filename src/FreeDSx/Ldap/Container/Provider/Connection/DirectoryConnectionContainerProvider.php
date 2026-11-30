@@ -86,6 +86,7 @@ use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
@@ -114,6 +115,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ServerQueue::class => $this->makeServerQueue(...),
             SessionTeardownInterface::class => static fn(): NoSessionTeardown => new NoSessionTeardown(),
             PasswordPolicyContext::class => static fn(): PasswordPolicyContext => new PasswordPolicyContext(),
+            BindOutcomeReporter::class => $this->makeBindOutcomeReporter(...),
             PasswordPolicyBindGuard::class => $this->makePasswordPolicyBindGuard(...),
             PasswordPolicyAwareAuthenticator::class => $this->makePasswordPolicyAwareAuthenticator(...),
             ManagerAwareAuthenticator::class => $this->makeManagerAwareAuthenticator(...),
@@ -176,16 +178,23 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         return $interceptors;
     }
 
+    private function makeBindOutcomeReporter(Container $container): BindOutcomeReporter
+    {
+        return new BindOutcomeReporter(
+            $container->get(PasswordPolicyContext::class),
+            $container->get(EventLogger::class),
+            $container->get(ServerOptions::class)->getPasswordConfig()->isReportAccountLock(),
+        );
+    }
+
     private function makePasswordPolicyBindGuard(Container $container): PasswordPolicyBindGuard
     {
         return new PasswordPolicyBindGuard(
             $container->get(BindFailureRecorder::class),
             $container->get(BindSuccessRecorder::class),
             $container->get(PasswordPolicyBindStrategyInterface::class),
-            $container->get(PasswordPolicyContext::class),
-            $container->get(EventLogger::class),
+            $container->get(BindOutcomeReporter::class),
             $container->get(SleeperInterface::class),
-            $container->get(ServerOptions::class)->getPasswordConfig()->isReportAccountLock(),
         );
     }
 

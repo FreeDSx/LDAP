@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
@@ -110,14 +111,23 @@ final class PasswordPolicyBindGuardTest extends TestCase
             },
         );
 
+        $eventLogger = new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        );
+        $lockReporter = new BindOutcomeReporter(
+            $this->context,
+            $eventLogger,
+            reportAccountLock: true,
+        );
+
         $this->subject = new PasswordPolicyBindGuard(
             $failureRecorder,
             $successRecorder,
             $strategy,
-            $this->context,
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::all(),
+            new BindOutcomeReporter(
+                $this->context,
+                $eventLogger,
             ),
             $this->sleeper,
         );
@@ -125,13 +135,8 @@ final class PasswordPolicyBindGuardTest extends TestCase
             $failureRecorder,
             $successRecorder,
             $strategy,
-            $this->context,
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::all(),
-            ),
+            $lockReporter,
             $this->sleeper,
-            reportAccountLock: true,
         );
 
         $unstoring = $this->createMock(PasswordPolicyBindStrategyInterface::class);
@@ -153,13 +158,8 @@ final class PasswordPolicyBindGuardTest extends TestCase
             $failureRecorder,
             $successRecorder,
             $unstoring,
-            $this->context,
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::all(),
-            ),
+            $lockReporter,
             $this->sleeper,
-            reportAccountLock: true,
         );
     }
 

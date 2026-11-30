@@ -89,6 +89,7 @@ use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
@@ -918,6 +919,7 @@ class ContainerTest extends TestCase
             [ServerProtocolHandler::class],
             [SessionTeardownInterface::class],
             [PasswordPolicyContext::class],
+            [BindOutcomeReporter::class],
             [PasswordPolicyBindGuard::class],
             [PasswordPolicyAwareAuthenticator::class],
             [AuthzIdResolver::class],
