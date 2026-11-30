@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\SafeModifyConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyComponentFactory;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
@@ -58,6 +59,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
                 $container->get(ClockInterface::class),
             ),
             UniquePolicyTimeFactory::class => $this->makeUniquePolicyTimeFactory(...),
+            ForwardedStateMerger::class => $this->makeForwardedStateMerger(...),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
             PasswordModifyTargetResolver::class => $this->makePasswordModifyTargetResolver(...),
             PasswordHashService::class => $this->makePasswordHashService(...),
@@ -95,6 +97,14 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return $container->get(ServerOptions::class)->isReadOnly()
             ? UniquePolicyTimeFactory::atClock($clock)
             : UniquePolicyTimeFactory::afterNewest($clock);
+    }
+
+    private function makeForwardedStateMerger(Container $container): ForwardedStateMerger
+    {
+        return new ForwardedStateMerger(
+            $container->get(ClockInterface::class),
+            $container->get(FailureLockout::class),
+        );
     }
 
     /**

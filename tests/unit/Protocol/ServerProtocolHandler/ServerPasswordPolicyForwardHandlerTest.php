@@ -36,8 +36,8 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -69,7 +69,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
 
     private AccessControlInterface&MockObject $accessControl;
 
-    private PasswordPolicyEngine $engine;
+    private ForwardedStateMerger $merger;
 
     protected function setUp(): void
     {
@@ -77,8 +77,8 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->writes = $this->createMock(WriteHandlerInterface::class);
         $this->accessControl = $this->createMock(AccessControlInterface::class);
-        $this->engine = $this->fromContainer(
-            PasswordPolicyEngine::class,
+        $this->merger = $this->fromContainer(
+            ForwardedStateMerger::class,
             [ClockInterface::class => FrozenClock::fromString(self::NOW)],
         );
         $this->subject = new ServerPasswordPolicyForwardHandler(
@@ -91,7 +91,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                     maxFailure: 3,
                 ),
             )),
-            $this->engine,
+            $this->merger,
             $this->accessControl,
             FrozenClock::fromString(self::NOW),
         );
@@ -235,7 +235,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->storage,
             $this->writes,
             $this->resolverWith(null),
-            $this->engine,
+            $this->merger,
             $this->accessControl,
         );
 
@@ -506,7 +506,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->storage,
             $this->writes,
             $this->resolverWith($policy),
-            $this->engine,
+            $this->merger,
             $this->accessControl,
             FrozenClock::fromString(self::NOW),
         );

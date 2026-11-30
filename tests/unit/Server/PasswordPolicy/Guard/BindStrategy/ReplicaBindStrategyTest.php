@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -107,12 +108,18 @@ final class ReplicaBindStrategyTest extends TestCase
                 UniquePolicyTimeFactory::class => UniquePolicyTimeFactory::atClock($this->clock),
             ],
         );
+        $merger = $this->fromContainer(
+            ForwardedStateMerger::class,
+            [ClockInterface::class => $this->clock],
+        );
         $this->subject = $this->guardOver(
             $engine,
+            $merger,
             $this->backend,
         );
         $this->storedEntrySubject = $this->guardOver(
             $engine,
+            $merger,
             $this->fromContainer(ReadBackendInterface::class),
         );
     }
@@ -750,12 +757,14 @@ final class ReplicaBindStrategyTest extends TestCase
 
     private function guardOver(
         PasswordPolicyEngine $engine,
+        ForwardedStateMerger $merger,
         ReadBackendInterface $backend,
     ): PasswordPolicyBindGuard {
         return new PasswordPolicyBindGuard(
             $engine,
             new ReplicaBindStrategy(
                 $engine,
+                $merger,
                 $this->store,
                 $backend,
                 $this->clock,
