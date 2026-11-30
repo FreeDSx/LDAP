@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -260,10 +261,15 @@ final class SaslBindPolicyEnforcerTest extends TestCase
                 ),
                 $container->get(WriteOperationDispatcher::class),
             ),
-            $this->context,
-            new EventLogger(null, EventLogPolicy::all()),
+            new BindOutcomeReporter(
+                $this->context,
+                new EventLogger(
+                    null,
+                    EventLogPolicy::all(),
+                ),
+                reportAccountLock: true,
+            ),
             $this->sleeper,
-            reportAccountLock: true,
         );
 
         return new SaslBindPolicyEnforcer(

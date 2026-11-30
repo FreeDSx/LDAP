@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
@@ -295,8 +296,10 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 ),
                 $updates,
             ),
-            $this->context,
-            new EventLogger(null),
+            new BindOutcomeReporter(
+                $this->context,
+                new EventLogger(null),
+            ),
             new BlockingSleeper(),
         );
 

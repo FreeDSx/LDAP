@@ -13,20 +13,14 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
-use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Logging\EventContext;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
-use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -38,10 +32,8 @@ final readonly class PasswordPolicyBindGuard
         private BindFailureRecorder $failureRecorder,
         private BindSuccessRecorder $successRecorder,
         private PasswordPolicyBindStrategyInterface $strategy,
-        private PasswordPolicyContext $context,
-        private EventLogger $eventLogger,
+        private BindOutcomeReporter $reporter,
         private SleeperInterface $sleeper,
-        private bool $reportAccountLock = false,
     ) {}
 
     /**
@@ -54,10 +46,9 @@ final readonly class PasswordPolicyBindGuard
             return;
         }
 
-        $this->context->setOutcome($this->lockAsReported($outcome));
-        $this->eventLogger->record(
-            ServerEvent::PasswordPolicyAccountLocked,
-            $this->subjectFor($attempt),
+        $this->reporter->locked(
+            $attempt,
+            $outcome,
         );
         // Otherwise a refused account answers measurably faster than a name that does not exist.
         $this->sleeper->sleep($this->failureRecorder->initialDelay($attempt->policy));
@@ -96,10 +87,9 @@ final readonly class PasswordPolicyBindGuard
 
         // A lock that was not stored is not reported as one.
         if ($recorded->outcome->denied && $recorded->stored) {
-            $this->context->setOutcome($this->lockAsReported($recorded->outcome));
-            $this->eventLogger->record(
-                ServerEvent::PasswordPolicyAccountLocked,
-                $this->subjectFor($attempt),
+            $this->reporter->locked(
+                $attempt,
+                $recorded->outcome,
             );
         }
 
@@ -126,10 +116,9 @@ final readonly class PasswordPolicyBindGuard
         $outcome = $recorded->outcome;
 
         if ($outcome->denied) {
-            $this->context->setOutcome($outcome);
-            $this->eventLogger->record(
-                ServerEvent::PasswordPolicyExpired,
-                $this->subjectFor($attempt),
+            $this->reporter->expired(
+                $attempt,
+                $outcome,
             );
 
             throw new OperationException(
@@ -138,66 +127,10 @@ final readonly class PasswordPolicyBindGuard
             );
         }
 
-        // A grace login or unlock that was not stored is not reported as one.
-        if (!$recorded->stored) {
-            $outcome = $outcome->withoutGraceRemaining();
-        }
-
-        $this->context->setOutcome($outcome);
-        $this->emitSuccessEvents(
+        $this->reporter->succeeded(
             $attempt,
             $state ?? $attempt->state,
-            $outcome,
-            $recorded->stored,
+            $recorded,
         );
-    }
-
-    private function emitSuccessEvents(
-        PasswordBindAttempt $attempt,
-        UserPasswordState $state,
-        PasswordPolicyOutcome $outcome,
-        bool $stored,
-    ): void {
-        $subject = $this->subjectFor($attempt);
-
-        if ($stored && $state->isLocked() && !$state->permanentlyLocked) {
-            $this->eventLogger->record(
-                ServerEvent::PasswordPolicyAccountUnlocked,
-                $subject,
-            );
-        }
-        if ($outcome->graceRemaining !== null) {
-            $this->eventLogger->record(
-                ServerEvent::PasswordPolicyGraceLogin,
-                $subject,
-            );
-        }
-        if ($outcome->errorCode === PwdPolicyError::CHANGE_AFTER_RESET) {
-            $this->eventLogger->record(
-                ServerEvent::PasswordPolicyMustChange,
-                $subject,
-            );
-        }
-    }
-
-    /**
-     * A refusal before the password is proven reaches the response control without its reason unless reporting it.
-     */
-    private function lockAsReported(PasswordPolicyOutcome $outcome): PasswordPolicyOutcome
-    {
-        return $this->reportAccountLock
-            ? $outcome
-            : $outcome->withoutError();
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function subjectFor(PasswordBindAttempt $attempt): array
-    {
-        return [
-            EventContext::USERNAME => $attempt->name,
-            EventContext::DN => $attempt->dn->toString(),
-        ];
     }
 }

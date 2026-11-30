@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard;
+
+use DateTimeImmutable;
+use FreeDSx\Ldap\Control\PwdPolicyError;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
+use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
+use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
+use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+
+final class BindOutcomeReporterTest extends TestCase
+{
+    private const DN = 'cn=foo,dc=example,dc=com';
+
+    private RecordingLogger $logger;
+
+    private PasswordPolicyContext $context;
+
+    private BindOutcomeReporter $subject;
+
+    private BindOutcomeReporter $reportingSubject;
+
+    protected function setUp(): void
+    {
+        $this->logger = new RecordingLogger();
+        $this->context = new PasswordPolicyContext();
+        $eventLogger = new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        );
+
+        $this->subject = new BindOutcomeReporter(
+            $this->context,
+            $eventLogger,
+        );
+        $this->reportingSubject = new BindOutcomeReporter(
+            $this->context,
+            $eventLogger,
+            reportAccountLock: true,
+        );
+    }
+
+    public function test_a_lock_reaches_the_response_without_its_reason(): void
+    {
+        $this->subject->locked(
+            $this->attempt(),
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+        );
+
+        self::assertEquals(
+            PasswordPolicyOutcome::refused(null),
+            $this->context->getOutcome(),
+        );
+    }
+
+    public function test_a_lock_reaches_the_response_with_its_reason_when_configured(): void
+    {
+        $this->reportingSubject->locked(
+            $this->attempt(),
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+        );
+
+        self::assertEquals(
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+            $this->context->getOutcome(),
+        );
+    }
+
+    public function test_a_lock_is_logged_against_the_bind_name_and_dn(): void
+    {
+        $this->subject->locked(
+            $this->attempt(),
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+        );
+
+        self::assertSame(
+            [ServerEvent::PasswordPolicyAccountLocked->value],
+            $this->logger->events(),
+        );
+        self::assertSame(
+            ['foo', self::DN],
+            [
+                $this->logger->records[0]['context'][EventContext::USERNAME] ?? null,
+                $this->logger->records[0]['context'][EventContext::DN] ?? null,
+            ],
+        );
+    }
+
+    public function test_an_expiry_reaches_the_response_with_its_reason_and_is_logged(): void
+    {
+        $expired = PasswordPolicyOutcome::deny(
+            PwdPolicyError::PASSWORD_EXPIRED,
+            ResultCode::INVALID_CREDENTIALS,
+            'Password has expired.',
+        );
+
+        $this->subject->expired(
+            $this->attempt(),
+            $expired,
+        );
+
+        self::assertSame(
+            $expired,
+            $this->context->getOutcome(),
+        );
+        self::assertSame(
+            [ServerEvent::PasswordPolicyExpired->value],
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_stored_success_logs_the_unlock_of_a_locked_account(): void
+    {
+        $this->subject->succeeded(
+            $this->attempt(),
+            new UserPasswordState(accountLockedAt: new DateTimeImmutable('2026-05-20T10:00:00Z')),
+            $this->recorded(PasswordPolicyOutcome::allow()),
+        );
+
+        self::assertSame(
+            [ServerEvent::PasswordPolicyAccountUnlocked->value],
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_success_logs_no_unlock_of_a_permanently_locked_account(): void
+    {
+        $this->subject->succeeded(
+            $this->attempt(),
+            new UserPasswordState(permanentlyLocked: true),
+            $this->recorded(PasswordPolicyOutcome::allow()),
+        );
+
+        self::assertSame(
+            [],
+            $this->logger->events(),
+        );
+    }
+
+    public function test_an_unstored_success_reports_neither_its_grace_login_nor_its_unlock(): void
+    {
+        $this->subject->succeeded(
+            $this->attempt(),
+            new UserPasswordState(accountLockedAt: new DateTimeImmutable('2026-05-20T10:00:00Z')),
+            $this->recorded(PasswordPolicyOutcome::allowWithGraceWarning(2))->unstored(),
+        );
+
+        self::assertEquals(
+            PasswordPolicyOutcome::allow(),
+            $this->context->getOutcome(),
+        );
+        self::assertSame(
+            [],
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_grace_login_is_reported_and_logged(): void
+    {
+        $this->subject->succeeded(
+            $this->attempt(),
+            new UserPasswordState(),
+            $this->recorded(PasswordPolicyOutcome::allowWithGraceWarning(2)),
+        );
+
+        self::assertSame(
+            2,
+            $this->context->getOutcome()?->graceRemaining,
+        );
+        self::assertSame(
+            [ServerEvent::PasswordPolicyGraceLogin->value],
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_required_change_is_reported_and_logged(): void
+    {
+        $this->subject->succeeded(
+            $this->attempt(),
+            new UserPasswordState(),
+            $this->recorded(PasswordPolicyOutcome::allowWithError(PwdPolicyError::CHANGE_AFTER_RESET)),
+        );
+
+        self::assertSame(
+            PwdPolicyError::CHANGE_AFTER_RESET,
+            $this->context->getOutcome()?->errorCode,
+        );
+        self::assertSame(
+            [ServerEvent::PasswordPolicyMustChange->value],
+            $this->logger->events(),
+        );
+    }
+
+    private function attempt(): PasswordBindAttempt
+    {
+        return new PasswordBindAttempt(
+            name: 'foo',
+            dn: new Dn(self::DN),
+            uuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            state: new UserPasswordState(),
+            policy: new PasswordPolicy(),
+        );
+    }
+
+    private function recorded(PasswordPolicyOutcome $outcome): RecordedOutcome
+    {
+        return new RecordedOutcome(
+            $outcome,
+            OperationalChanges::none(),
+        );
+    }
+}
