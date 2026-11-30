@@ -114,7 +114,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_appends_failure_time(): void
+    public function test_appends_failure_time(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(),
@@ -137,7 +137,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_trims_failures_outside_interval(): void
+    public function test_trims_failures_outside_interval(): void
     {
         $stale = $this->minutesAgo(120);
         $recent = $this->minutesAgo(2);
@@ -169,7 +169,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_keeps_only_the_newest_failures_when_nothing_else_bounds_them(): void
+    public function test_keeps_only_the_newest_failures_when_nothing_else_bounds_them(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: $this->failuresMinutesAgo(40)),
@@ -194,7 +194,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_keeps_enough_failures_for_a_lockout_threshold_above_the_default(): void
+    public function test_keeps_enough_failures_for_a_lockout_threshold_above_the_default(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: $this->failuresMinutesAgo(40)),
@@ -215,7 +215,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_keeps_what_the_policy_asks_it_to_record(): void
+    public function test_keeps_what_the_policy_asks_it_to_record(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: $this->failuresMinutesAgo(40)),
@@ -233,7 +233,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_at_threshold_trips_lockout(): void
+    public function test_at_threshold_trips_lockout(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: [
@@ -263,7 +263,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_below_threshold_does_not_lock(): void
+    public function test_below_threshold_does_not_lock(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: [$this->minutesAgo(2)]),
@@ -282,7 +282,7 @@ final class BindFailureRecorderTest extends TestCase
         ));
     }
 
-    public function test_recordBindFailure_lockout_disabled_never_trips(): void
+    public function test_lockout_disabled_never_trips(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: [
@@ -304,7 +304,7 @@ final class BindFailureRecorderTest extends TestCase
         ));
     }
 
-    public function test_recordBindFailure_already_locked_does_not_re_lock(): void
+    public function test_already_locked_does_not_re_lock(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(
@@ -329,7 +329,7 @@ final class BindFailureRecorderTest extends TestCase
         ));
     }
 
-    public function test_recordBindFailure_first_failure_delays_by_min_delay(): void
+    public function test_first_failure_delays_by_min_delay(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(),
@@ -347,7 +347,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_delay_doubles_with_each_failure(): void
+    public function test_delay_doubles_with_each_failure(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: [
@@ -368,7 +368,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_delay_is_capped_at_max_delay(): void
+    public function test_delay_is_capped_at_max_delay(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(failureTimes: [
@@ -392,7 +392,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_no_delay_when_delays_unset(): void
+    public function test_no_delay_when_delays_unset(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(),
@@ -410,7 +410,7 @@ final class BindFailureRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindFailure_no_delay_when_max_delay_unset(): void
+    public function test_no_delay_when_max_delay_unset(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(),

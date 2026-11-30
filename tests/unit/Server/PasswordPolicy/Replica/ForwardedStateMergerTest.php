@@ -50,7 +50,7 @@ final class ForwardedStateMergerTest extends TestCase
         );
     }
 
-    public function test_record_forwarded_state_unions_failures_and_derives_lockout(): void
+    public function test_a_forward_unions_failures_and_derives_lockout(): void
     {
         $existing = $this->clock->now()->modify('-1 minute');
         $forwarded = $this->clock->now();
@@ -172,7 +172,7 @@ final class ForwardedStateMergerTest extends TestCase
         );
     }
 
-    public function test_record_forwarded_state_dedups_a_resent_value(): void
+    public function test_a_forward_dedups_a_resent_value(): void
     {
         $existing = $this->clock->now()->modify('-1 minute');
         $changes = $this->subject->merge(

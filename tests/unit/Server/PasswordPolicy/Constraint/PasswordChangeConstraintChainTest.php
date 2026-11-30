@@ -109,7 +109,7 @@ final class PasswordChangeConstraintChainTest extends TestCase
         );
     }
 
-    public function test_evaluatePasswordChange_passes_attempt_through(): void
+    public function test_passes_attempt_through(): void
     {
         $state = new UserPasswordState();
         $policy = new PasswordPolicy();

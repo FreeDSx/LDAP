@@ -50,7 +50,7 @@ final class PreBindEvaluatorTest extends TestCase
         );
     }
 
-    public function test_evaluatePreBind_unlocked_account_allows(): void
+    public function test_unlocked_account_allows(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(),
@@ -60,7 +60,7 @@ final class PreBindEvaluatorTest extends TestCase
         self::assertFalse($outcome->denied);
     }
 
-    public function test_evaluatePreBind_permanently_locked_denies(): void
+    public function test_permanently_locked_denies(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(permanentlyLocked: true),
@@ -83,7 +83,7 @@ final class PreBindEvaluatorTest extends TestCase
         );
     }
 
-    public function test_evaluatePreBind_locked_without_duration_denies(): void
+    public function test_locked_without_duration_denies(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(accountLockedAt: $this->minutesAgo(5)),
@@ -99,7 +99,7 @@ final class PreBindEvaluatorTest extends TestCase
         );
     }
 
-    public function test_evaluatePreBind_locked_within_duration_denies(): void
+    public function test_locked_within_duration_denies(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(accountLockedAt: $this->minutesAgo(5)),
@@ -114,7 +114,7 @@ final class PreBindEvaluatorTest extends TestCase
         self::assertTrue($outcome->denied);
     }
 
-    public function test_evaluatePreBind_locked_exactly_the_duration_ago_allows(): void
+    public function test_locked_exactly_the_duration_ago_allows(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(accountLockedAt: $this->clock->now()->modify('-3600 seconds')),
@@ -129,7 +129,7 @@ final class PreBindEvaluatorTest extends TestCase
         self::assertFalse($outcome->denied);
     }
 
-    public function test_evaluatePreBind_locked_past_duration_allows(): void
+    public function test_locked_past_duration_allows(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(accountLockedAt: $this->minutesAgo(120)),
@@ -144,7 +144,7 @@ final class PreBindEvaluatorTest extends TestCase
         self::assertFalse($outcome->denied);
     }
 
-    public function test_evaluatePreBind_idle_account_is_locked(): void
+    public function test_idle_account_is_locked(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(
@@ -163,7 +163,7 @@ final class PreBindEvaluatorTest extends TestCase
         );
     }
 
-    public function test_evaluatePreBind_idle_locks_exactly_at_max_idle(): void
+    public function test_idle_locks_exactly_at_max_idle(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(lastSuccess: $this->minutesAgo(60)),
@@ -210,7 +210,7 @@ final class PreBindEvaluatorTest extends TestCase
         }
     }
 
-    public function test_evaluatePreBind_denies_exactly_at_the_end_time(): void
+    public function test_denies_exactly_at_the_end_time(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(endTime: $this->clock->now()),
@@ -224,7 +224,7 @@ final class PreBindEvaluatorTest extends TestCase
         );
     }
 
-    public function test_evaluatePreBind_idle_baseline_ignores_a_recent_password_change(): void
+    public function test_idle_baseline_ignores_a_recent_password_change(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(
@@ -239,7 +239,7 @@ final class PreBindEvaluatorTest extends TestCase
         self::assertTrue($outcome->denied);
     }
 
-    public function test_evaluatePreBind_idle_baseline_falls_back_to_the_change_time(): void
+    public function test_idle_baseline_falls_back_to_the_change_time(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(changedAt: $this->minutesAgo(1)),

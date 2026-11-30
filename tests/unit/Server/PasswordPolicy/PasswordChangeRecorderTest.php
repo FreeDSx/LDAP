@@ -44,7 +44,7 @@ final class PasswordChangeRecorderTest extends TestCase
         $this->subject = new PasswordChangeRecorder($this->clock);
     }
 
-    public function test_recordPasswordChange_stamps_changed_time(): void
+    public function test_stamps_changed_time(): void
     {
         $changes = $this->subject->record(
             ['{BCRYPT}hashed'],
@@ -62,7 +62,7 @@ final class PasswordChangeRecorderTest extends TestCase
         );
     }
 
-    public function test_recordPasswordChange_stamps_changed_time_to_the_microsecond(): void
+    public function test_stamps_changed_time_to_the_microsecond(): void
     {
         $this->clock->setTo(new DateTimeImmutable('2026-05-20T12:00:00.123456Z'));
 
@@ -81,7 +81,7 @@ final class PasswordChangeRecorderTest extends TestCase
         );
     }
 
-    public function test_recordPasswordChange_zero_history_emits_no_history_change(): void
+    public function test_zero_history_emits_no_history_change(): void
     {
         $changes = $this->subject->record(
             ['{BCRYPT}hashed'],
@@ -97,7 +97,7 @@ final class PasswordChangeRecorderTest extends TestCase
         ));
     }
 
-    public function test_recordPasswordChange_prepends_and_trims_history(): void
+    public function test_prepends_and_trims_history(): void
     {
         $oldest = $this->historyEntry(
             $this->minutesAgo(180),
@@ -138,7 +138,7 @@ final class PasswordChangeRecorderTest extends TestCase
         );
     }
 
-    public function test_recordPasswordChange_clears_must_change_failure_and_lock(): void
+    public function test_clears_must_change_failure_and_lock(): void
     {
         $changes = $this->subject->record(
             ['{BCRYPT}hashed'],
@@ -169,7 +169,7 @@ final class PasswordChangeRecorderTest extends TestCase
         )->isReset());
     }
 
-    public function test_recordPasswordChange_clean_state_emits_only_changed_time(): void
+    public function test_clean_state_emits_only_changed_time(): void
     {
         $changes = $this->subject->record(
             ['{BCRYPT}hashed'],
