@@ -140,6 +140,89 @@ final class ItemRulesTest extends TestCase
         ));
     }
 
+    #[DataProvider('ruleSpellingProvider')]
+    public function test_items_naming_the_same_rule_share_one_matcher_however_it_is_spelled(
+        string $rule,
+        string $spelledAs,
+    ): void {
+        self::assertSame(
+            $this->subject->ruleMatcher(
+                $rule,
+                'cn',
+            ),
+            $this->subject->ruleMatcher(
+                $spelledAs,
+                'sn',
+            ),
+        );
+    }
+
+    public static function ruleSpellingProvider(): Generator
+    {
+        yield 'the same OID' => [
+            MatchingRuleOid::OID_CASE_EXACT_MATCH,
+            MatchingRuleOid::OID_CASE_EXACT_MATCH,
+        ];
+        yield 'its name in another case' => [
+            MatchingRuleOid::OID_CASE_EXACT_MATCH,
+            'CASEEXACTMATCH',
+        ];
+        yield 'an ordering rule by name' => [
+            MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
+            MatchingRuleOid::NAME_INTEGER_ORDERING_MATCH,
+        ];
+    }
+
+    #[DataProvider('typeSpellingProvider')]
+    public function test_items_naming_the_same_type_without_a_rule_share_one_matcher_however_it_is_spelled(
+        string $spelledAs,
+    ): void {
+        self::assertSame(
+            $this->subject->ruleMatcher(
+                null,
+                'cn',
+            ),
+            $this->subject->ruleMatcher(
+                null,
+                $spelledAs,
+            ),
+        );
+    }
+
+    public static function typeSpellingProvider(): Generator
+    {
+        yield 'with options' => ['cn;x-option'];
+        yield 'by another name' => ['commonName'];
+        yield 'by OID' => ['2.5.4.3'];
+    }
+
+    public function test_an_ordering_rule_keeps_its_own_matcher_when_its_comparator_also_serves_an_equality_rule(): void
+    {
+        $equality = $this->subject->ruleMatcher(
+            MatchingRuleOid::OID_INTEGER_MATCH,
+            'uidNumber',
+        );
+        $ordering = $this->subject->ruleMatcher(
+            MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
+            'uidNumber',
+        );
+
+        self::assertNotNull($equality);
+        self::assertNotNull($ordering);
+        self::assertTrue($equality(
+            '10',
+            '10',
+        ));
+        self::assertTrue($ordering(
+            '5',
+            '10',
+        ));
+        self::assertFalse($ordering(
+            '10',
+            '10',
+        ));
+    }
+
     #[DataProvider('builtinRuleProvider')]
     public function test_a_rule_the_schema_lacks_falls_back_to_its_builtin_meaning(
         string $rule,

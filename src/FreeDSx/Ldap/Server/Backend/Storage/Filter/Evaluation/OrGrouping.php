@@ -26,7 +26,7 @@ readonly class OrGrouping
 {
     /**
      * @param array<string, array<int|string, true>> $keySets
-     * @param list<FilterInterface> $ungrouped
+     * @param array<FilterInterface> $ungrouped
      */
     public function __construct(
         public array $keySets,
