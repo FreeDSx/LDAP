@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -205,12 +206,12 @@ class SaslBind implements BindInterface
             $this->queue->sendMessage($this->responseFactory->getStandardResponse(
                 $message,
                 ResultCode::INVALID_CREDENTIALS,
-                'Invalid credentials.',
+                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
             ));
 
             // The response was sent here, so signal the dispatcher not to send a second one.
             throw new ResponseAlreadySentException(
-                'Invalid credentials.',
+                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                 ResultCode::INVALID_CREDENTIALS,
             );
         }
@@ -229,7 +230,7 @@ class SaslBind implements BindInterface
 
             if ($resolvedDn === null) {
                 throw new OperationException(
-                    'Invalid credentials.',
+                    PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                     ResultCode::INVALID_CREDENTIALS,
                 );
             }
@@ -293,7 +294,7 @@ class SaslBind implements BindInterface
         // An identity that must change its password may not act as another until it has.
         if ($token->getAuthorizingDn() !== null && $this->policyEnforcer?->mustChangePassword() === true) {
             throw new OperationException(
-                'Invalid credentials.',
+                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                 ResultCode::INVALID_CREDENTIALS,
             );
         }

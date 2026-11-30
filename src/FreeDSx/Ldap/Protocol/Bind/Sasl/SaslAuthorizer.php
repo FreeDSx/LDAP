@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\Bind\Sasl;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -56,7 +57,7 @@ readonly class SaslAuthorizer
         } catch (OperationException $e) {
             // RFC 4513 5 refuses the bind with invalidCredentials when the authzid may not be assumed.
             throw new OperationException(
-                'Invalid credentials.',
+                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                 ResultCode::INVALID_CREDENTIALS,
                 $e,
             );
