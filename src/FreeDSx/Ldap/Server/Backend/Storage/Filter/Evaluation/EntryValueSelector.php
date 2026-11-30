@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
-use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
@@ -25,7 +24,7 @@ use function array_filter;
 use function array_map;
 use function array_merge;
 use function array_push;
-use function is_array;
+use function is_string;
 use function str_contains;
 use function strcasecmp;
 use function strtolower;
@@ -76,26 +75,45 @@ readonly class EntryValueSelector
     ): array {
         $selection = $this->selections->for($description);
 
-        if (is_array($selection)) {
-            return $this->valuesUnderTypes(
-                $evaluation->entry,
-                $selection,
-            );
+        if (is_string($selection)) {
+            return [
+                $this->derivedResolver->resolve(
+                    $selection,
+                    $evaluation->entry,
+                ),
+            ];
         }
+        $values = [];
 
+        // Both walks stay inline, since this runs for every description of every entry tested.
         if ($selection === false) {
-            return $this->valuesUnderDescription(
-                $evaluation->entry,
-                $description,
-            );
+            foreach ($evaluation->entry->getAttributes() as $attribute) {
+                $isSubtype = $this->schema->isDescriptionSubtypeOf(
+                    $attribute->getDescription(),
+                    $description,
+                );
+
+                if ($isSubtype) {
+                    array_push(
+                        $values,
+                        ...$attribute->getValues(),
+                    );
+                }
+            }
+
+            return $values;
         }
 
-        return [
-            $this->derivedResolver->resolve(
-                $selection,
-                $evaluation->entry,
-            ),
-        ];
+        foreach ($evaluation->entry->getAttributes() as $attribute) {
+            if (isset($selection[strtolower($attribute->getName())])) {
+                array_push(
+                    $values,
+                    ...$attribute->getValues(),
+                );
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -171,53 +189,5 @@ readonly class EntryValueSelector
         return $hasOptions
             ? false
             : $this->schema->typeAndSubtypeNames($description);
-    }
-
-    /**
-     * @param array<string, true> $names Lowercased type names and OIDs.
-     * @return array<string>
-     */
-    private function valuesUnderTypes(
-        Entry $entry,
-        array $names,
-    ): array {
-        $values = [];
-
-        foreach ($entry->getAttributes() as $attribute) {
-            if (isset($names[strtolower($attribute->getName())])) {
-                array_push(
-                    $values,
-                    ...$attribute->getValues(),
-                );
-            }
-        }
-
-        return $values;
-    }
-
-    /**
-     * @return array<string>
-     */
-    private function valuesUnderDescription(
-        Entry $entry,
-        string $description,
-    ): array {
-        $values = [];
-
-        foreach ($entry->getAttributes() as $attribute) {
-            $isSubtype = $this->schema->isDescriptionSubtypeOf(
-                $attribute->getDescription(),
-                $description,
-            );
-
-            if ($isSubtype) {
-                array_push(
-                    $values,
-                    ...$attribute->getValues(),
-                );
-            }
-        }
-
-        return $values;
     }
 }
