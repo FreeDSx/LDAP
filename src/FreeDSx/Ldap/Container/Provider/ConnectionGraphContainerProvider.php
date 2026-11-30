@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
@@ -104,6 +105,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
         if ($options->isReadOnly()) {
             return new ReplicaBindStrategy(
                 $engine,
+                $container->get(ForwardedStateMerger::class),
                 $container->get(ReplicaPasswordStateStoreInterface::class),
                 $container->get(ReadBackendInterface::class),
                 $container->get(ClockInterface::class),

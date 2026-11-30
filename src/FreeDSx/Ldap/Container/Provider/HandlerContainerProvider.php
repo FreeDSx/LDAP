@@ -62,7 +62,7 @@ use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyComponentFactory;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
@@ -167,7 +167,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             entries: $container->get(ReadEntryInterface::class),
             writes: $container->get(WriteOperationDispatcher::class),
             policyResolver: $container->get(PasswordPolicyResolver::class),
-            engine: $container->get(PasswordPolicyEngine::class),
+            merger: $container->get(ForwardedStateMerger::class),
             accessControl: $container->get(AccessControlInterface::class),
         );
     }

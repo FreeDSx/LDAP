@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
@@ -40,6 +41,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
 {
     public function __construct(
         private PasswordPolicyEngine $engine,
+        private ForwardedStateMerger $merger,
         private ReplicaPasswordStateStoreInterface $store,
         private ReadBackendInterface $backend,
         private ClockInterface $clock,
@@ -227,7 +229,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             accountLockedAt: $local->accountLockedAt,
             permanentlyLocked: $local->permanentlyLocked,
             // Failures count as the primary will hold them once it merges this replica's own.
-            failureTimes: $this->engine->mergedFailures(
+            failureTimes: $this->merger->mergedFailures(
                 $this->withoutFutureSuccess($entry),
                 $policy,
                 $local,

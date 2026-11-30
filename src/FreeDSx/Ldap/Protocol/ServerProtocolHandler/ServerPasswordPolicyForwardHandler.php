@@ -34,8 +34,8 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Token\SystemToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -57,7 +57,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         private ReadEntryInterface $entries,
         private WriteHandlerInterface $writes,
         private PasswordPolicyResolver $policyResolver,
-        private PasswordPolicyEngine $engine,
+        private ForwardedStateMerger $merger,
         private AccessControlInterface $accessControl,
         private ClockInterface $clock = new SystemClock(),
     ) {}
@@ -161,7 +161,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
                         return [];
                     }
 
-                    $changes = $this->engine->recordForwardedState(
+                    $changes = $this->merger->merge(
                         UserPasswordState::fromEntry($entry),
                         $policy,
                         self::observedState($request),
