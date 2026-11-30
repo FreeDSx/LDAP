@@ -64,13 +64,11 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         // Local state is read before the entry: applying a replicated entry drops the state it supersedes.
         $local = $this->store->load($attempt->uuid);
         $current = $this->currentState($attempt);
-
-        $localOutcome = $local->isRecordedAgainst(self::versionOf($current, $attempt))
-            ? $this->preBind->evaluateLocalLockout(
-                $local->toUserPasswordState($attempt->dn),
-                $attempt->policy,
-            )
-            : PasswordPolicyOutcome::allow();
+        $localOutcome = $this->localLockoutOutcome(
+            $attempt,
+            $local,
+            $current,
+        );
 
         if ($localOutcome->denied) {
             return $localOutcome;
@@ -88,8 +86,51 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         PasswordBindAttempt $attempt,
         callable $decide,
     ): RecordedOutcome {
-        $recorded = null;
         $current = $this->currentState($attempt);
+        $recorded = $this->recordLocally(
+            $attempt,
+            $current,
+            $decide,
+        );
+
+        // The bind is decided without the local state when the entry is gone or the write was dropped.
+        return $recorded ?? $decide($this->combine(
+            $current ?? $attempt->state,
+            new UserPasswordState(),
+            $attempt->policy,
+        ))->unstored();
+    }
+
+    /**
+     * The replica-local failure lock, counted only when recorded against the password the entry holds now.
+     */
+    private function localLockoutOutcome(
+        PasswordBindAttempt $attempt,
+        ReplicaPasswordState $local,
+        ?UserPasswordState $current,
+    ): PasswordPolicyOutcome {
+        if (!$local->isRecordedAgainst(self::versionOf($current, $attempt))) {
+            return PasswordPolicyOutcome::allow();
+        }
+
+        return $this->preBind->evaluateLocalLockout(
+            $local->toUserPasswordState($attempt->dn),
+            $attempt->policy,
+        );
+    }
+
+    /**
+     * Decide and store the bind under the local state's lock, or null when the entry is gone or its local state
+     * belongs to a newer password.
+     *
+     * @param callable(UserPasswordState): RecordedOutcome $decide
+     */
+    private function recordLocally(
+        PasswordBindAttempt $attempt,
+        ?UserPasswordState $current,
+        callable $decide,
+    ): ?RecordedOutcome {
+        $recorded = null;
 
         $this->store->atomicMutate(
             $attempt->uuid,
@@ -109,12 +150,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             },
         );
 
-        // The bind is decided without the local state when the entry is gone or the write was dropped.
-        return $recorded ?? $decide($this->combine(
-            $current ?? $attempt->state,
-            new UserPasswordState(),
-            $attempt->policy,
-        ))->unstored();
+        return $recorded;
     }
 
     /**
