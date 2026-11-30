@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
@@ -216,7 +217,7 @@ final readonly class PasswordModifyService
         }
 
         throw new OperationException(
-            'Invalid credentials.',
+            PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
             ResultCode::INVALID_CREDENTIALS,
         );
     }

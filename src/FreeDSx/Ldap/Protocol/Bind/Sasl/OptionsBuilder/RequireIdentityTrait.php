@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 
 /**
@@ -46,7 +47,7 @@ trait RequireIdentityTrait
     {
         if ($identity === null) {
             throw new OperationException(
-                'Invalid credentials.',
+                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                 ResultCode::INVALID_CREDENTIALS,
             );
         }

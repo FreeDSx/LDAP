@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Decision;
 
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 
 /**
  * The password-policy decision on a bind or a password change.
@@ -90,7 +91,7 @@ final readonly class PasswordPolicyOutcome
             denied: true,
             ldapResultCode: ResultCode::INVALID_CREDENTIALS,
             errorCode: $errorCode,
-            diagnostic: 'Invalid credentials.',
+            diagnostic: PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
         );
     }
 

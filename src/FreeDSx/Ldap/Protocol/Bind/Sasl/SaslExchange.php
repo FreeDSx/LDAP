@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactory;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\UsernameExtractor\SaslUsernameExtractorFactory;
 use FreeDSx\Ldap\Protocol\DecodeFailureOutcome;
@@ -86,7 +87,7 @@ final class SaslExchange
             } catch (SaslException $e) {
                 // Re-thrown so it carries a bind result code.
                 throw new OperationException(
-                    'Invalid credentials.',
+                    PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                     ResultCode::INVALID_CREDENTIALS,
                     $e,
                 );

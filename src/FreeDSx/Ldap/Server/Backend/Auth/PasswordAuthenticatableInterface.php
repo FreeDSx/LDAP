@@ -26,6 +26,11 @@ use SensitiveParameter;
 interface PasswordAuthenticatableInterface
 {
     /**
+     * The diagnostic every credential refusal answers with, whatever its cause.
+     */
+    public const INVALID_CREDENTIALS = 'Invalid credentials.';
+
+    /**
      * Authenticate $name with $password and return a token representing the bound identity.
      *
      * @throws OperationException on invalid credentials or unresolvable bind name

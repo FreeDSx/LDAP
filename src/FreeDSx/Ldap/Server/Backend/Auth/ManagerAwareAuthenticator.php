@@ -54,7 +54,7 @@ final readonly class ManagerAwareAuthenticator implements PasswordAuthenticatabl
         // to a colliding directory entry, and never touching password-policy lockout.
         if (!$this->hashService->verify($password, $this->manager->hashedPassword(), $this->manager->dn())) {
             throw new OperationException(
-                'Invalid credentials.',
+                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                 ResultCode::INVALID_CREDENTIALS,
             );
         }

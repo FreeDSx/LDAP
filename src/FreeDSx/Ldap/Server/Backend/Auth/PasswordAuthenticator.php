@@ -125,7 +125,7 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
     private function denyCredentials(): never
     {
         throw new OperationException(
-            'Invalid credentials.',
+            PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
             ResultCode::INVALID_CREDENTIALS,
         );
     }
