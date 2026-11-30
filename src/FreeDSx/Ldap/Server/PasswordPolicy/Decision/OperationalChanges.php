@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 
 /**
- * Bookkeeping deltas emitted by {@see PasswordPolicyEngine} "record" methods.
+ * Bookkeeping deltas a password-policy decision makes to an account's operational attributes.
  */
 final readonly class OperationalChanges
 {

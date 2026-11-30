@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 
 /**
@@ -31,7 +32,8 @@ final readonly class PasswordPolicyComponentFactory
     public function __construct(
         private ReadBackendInterface $backend,
         private WriteHandlerInterface $writeDispatcher,
-        private PasswordPolicyEngine $passwordPolicyEngine,
+        private PasswordChangeConstraintChain $changeConstraints,
+        private PasswordChangeRecorder $changeRecorder,
         private PasswordPolicyResolver $policyResolver,
         private PasswordHashService $hashService,
     ) {}
@@ -79,7 +81,8 @@ final readonly class PasswordPolicyComponentFactory
         }
 
         return new PasswordPolicyChangeGuard(
-            $this->passwordPolicyEngine,
+            $this->changeConstraints,
+            $this->changeRecorder,
             $this->policyResolver,
             $passwordPolicyContext,
             $eventLogger,

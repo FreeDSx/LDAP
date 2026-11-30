@@ -30,7 +30,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
- * Applies the engine's bind-time decisions against the state supplied by the configured bind strategy.
+ * Applies the bind-time password-policy decisions against the state supplied by the configured bind strategy.
  */
 final readonly class PasswordPolicyBindGuard
 {

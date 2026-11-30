@@ -26,14 +26,17 @@ use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\RecordingPasswordChangeCons
 
 final class PasswordChangeConstraintChainTest extends TestCase
 {
-    public function test_empty_chain_returns_null(): void
+    public function test_empty_chain_returns_allow(): void
     {
         $chain = new PasswordChangeConstraintChain([]);
 
-        self::assertNull($chain->evaluate($this->attempt()));
+        self::assertEquals(
+            PasswordPolicyOutcome::allow(),
+            $chain->evaluate($this->attempt()),
+        );
     }
 
-    public function test_all_passing_constraints_return_null(): void
+    public function test_all_passing_constraints_return_allow(): void
     {
         $passing = $this->stubConstraint(null);
 
@@ -43,7 +46,10 @@ final class PasswordChangeConstraintChainTest extends TestCase
             $passing,
         ]);
 
-        self::assertNull($chain->evaluate($this->attempt()));
+        self::assertEquals(
+            PasswordPolicyOutcome::allow(),
+            $chain->evaluate($this->attempt()),
+        );
     }
 
     public function test_first_denying_constraint_short_circuits(): void
@@ -70,7 +76,6 @@ final class PasswordChangeConstraintChainTest extends TestCase
 
         $outcome = $chain->evaluate($this->attempt());
 
-        self::assertNotNull($outcome);
         self::assertSame(
             PwdPolicyError::PASSWORD_TOO_SHORT,
             $outcome->errorCode,
@@ -104,14 +109,40 @@ final class PasswordChangeConstraintChainTest extends TestCase
         );
     }
 
-    private function attempt(): PasswordChangeAttempt
+    public function test_evaluatePasswordChange_passes_attempt_through(): void
     {
+        $state = new UserPasswordState();
+        $policy = new PasswordPolicy();
+        $constraint = new RecordingPasswordChangeConstraint();
+
+        $given = $this->attempt(
+            state: $state,
+            policy: $policy,
+            oldPassword: 'oldpw',
+            isSelf: false,
+        );
+
+        $chain = new PasswordChangeConstraintChain([$constraint]);
+        $chain->evaluate($given);
+
+        self::assertSame(
+            [$given],
+            $constraint->invocations,
+        );
+    }
+
+    private function attempt(
+        ?UserPasswordState $state = null,
+        ?PasswordPolicy $policy = null,
+        ?string $oldPassword = null,
+        bool $isSelf = true,
+    ): PasswordChangeAttempt {
         return new PasswordChangeAttempt(
             newPassword: 'newpw',
-            oldPassword: null,
-            state: new UserPasswordState(),
-            policy: new PasswordPolicy(),
-            isSelf: true,
+            oldPassword: $oldPassword,
+            state: $state ?? new UserPasswordState(),
+            policy: $policy ?? new PasswordPolicy(),
+            isSelf: $isSelf,
         );
     }
 

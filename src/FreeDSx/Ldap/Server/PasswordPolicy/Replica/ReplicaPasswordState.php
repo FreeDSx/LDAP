@@ -93,7 +93,7 @@ final readonly class ReplicaPasswordState
     }
 
     /**
-     * Apply engine-emitted operational deltas (replace / reset) and return the resulting state.
+     * Apply a policy decision's operational deltas (replace / reset) and return the resulting state.
      */
     public function withChanges(OperationalChanges $changes): self
     {

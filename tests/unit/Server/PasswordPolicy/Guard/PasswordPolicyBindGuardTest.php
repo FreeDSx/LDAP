@@ -90,8 +90,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
             [ClockInterface::class => $this->clock],
         );
 
-        // Fake the strategy's persistence: run the engine decision against the attempt state and capture its changes,
-        // so this test stays focused on the guard's orchestration (the atomic persistence is covered by strategy tests).
+        // Stands in for the strategy's storage, running the decision on the attempt's state and keeping its changes.
         $strategy = $this->createMock(PasswordPolicyBindStrategyInterface::class);
         $strategy->method('preBindOutcome')->willReturnCallback(
             fn(PasswordBindAttempt $attempt): PasswordPolicyOutcome => $preBind->evaluate(
