@@ -25,7 +25,10 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\AllowUserChangeConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\HistoryConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\MinAgeConstraint;
@@ -58,6 +61,12 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             FailureLockout::class => static fn(Container $container): FailureLockout => new FailureLockout(
                 $container->get(ClockInterface::class),
             ),
+            PreBindEvaluator::class => static fn(Container $container): PreBindEvaluator => new PreBindEvaluator(
+                $container->get(ClockInterface::class),
+                $container->get(FailureLockout::class),
+            ),
+            BindFailureRecorder::class => $this->makeBindFailureRecorder(...),
+            BindSuccessRecorder::class => $this->makeBindSuccessRecorder(...),
             UniquePolicyTimeFactory::class => $this->makeUniquePolicyTimeFactory(...),
             ForwardedStateMerger::class => $this->makeForwardedStateMerger(...),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
@@ -84,8 +93,23 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new PasswordPolicyEngine(
             clock: $clock,
             changeConstraints: $chain,
-            uniqueTimes: $container->get(UniquePolicyTimeFactory::class),
-            lockout: $container->get(FailureLockout::class),
+        );
+    }
+
+    private function makeBindFailureRecorder(Container $container): BindFailureRecorder
+    {
+        return new BindFailureRecorder(
+            $container->get(ClockInterface::class),
+            $container->get(FailureLockout::class),
+            $container->get(UniquePolicyTimeFactory::class),
+        );
+    }
+
+    private function makeBindSuccessRecorder(Container $container): BindSuccessRecorder
+    {
+        return new BindSuccessRecorder(
+            $container->get(ClockInterface::class),
+            $container->get(UniquePolicyTimeFactory::class),
         );
     }
 

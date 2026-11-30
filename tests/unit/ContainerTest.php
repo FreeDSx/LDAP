@@ -16,7 +16,10 @@ namespace Tests\Unit\FreeDSx\Ldap;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Entry\Attribute;
@@ -168,11 +171,13 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\FindsPolicyChangesTrait;
 
 use function str_repeat;
 
 class ContainerTest extends TestCase
 {
+    use FindsPolicyChangesTrait;
     use RequiresExtensionsTrait;
 
     private Container $subject;
@@ -458,15 +463,15 @@ class ContainerTest extends TestCase
 
     public function test_a_replica_stamps_a_failure_at_its_own_clock(): void
     {
-        $engine = Container::forServer(TestServerOptions::defaults()->setReplicationConfig(
+        $recorder = Container::forServer(TestServerOptions::defaults()->setReplicationConfig(
             ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())),
-        ))->get(PasswordPolicyEngine::class);
+        ))->get(BindFailureRecorder::class);
         $later = (new DateTimeImmutable())->modify('+1 hour');
 
         self::assertLessThan(
             GeneralizedTime::formatWithFraction($later),
             $this->stampedFailure(
-                $engine,
+                $recorder,
                 $later,
             ),
         );
@@ -479,7 +484,36 @@ class ContainerTest extends TestCase
         self::assertGreaterThan(
             GeneralizedTime::formatWithFraction($later),
             $this->stampedFailure(
-                $this->subject->get(PasswordPolicyEngine::class),
+                $this->subject->get(BindFailureRecorder::class),
+                $later,
+            ),
+        );
+    }
+
+    public function test_a_replica_stamps_a_grace_login_at_its_own_clock(): void
+    {
+        $recorder = Container::forServer(TestServerOptions::defaults()->setReplicationConfig(
+            ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())),
+        ))->get(BindSuccessRecorder::class);
+        $later = (new DateTimeImmutable())->modify('+1 hour');
+
+        self::assertLessThan(
+            GeneralizedTime::formatWithFraction($later),
+            $this->stampedGraceLogin(
+                $recorder,
+                $later,
+            ),
+        );
+    }
+
+    public function test_a_writable_server_stamps_a_grace_login_after_the_newest_it_holds(): void
+    {
+        $later = (new DateTimeImmutable())->modify('+1 hour');
+
+        self::assertGreaterThan(
+            GeneralizedTime::formatWithFraction($later),
+            $this->stampedGraceLogin(
+                $this->subject->get(BindSuccessRecorder::class),
                 $later,
             ),
         );
@@ -1532,19 +1566,46 @@ class ContainerTest extends TestCase
     }
 
     private function stampedFailure(
-        PasswordPolicyEngine $engine,
+        BindFailureRecorder $recorder,
         DateTimeImmutable $existing,
     ): string {
         return implode(
             '',
             array_diff(
-                $engine->recordBindFailure(
+                $recorder->record(
                     new UserPasswordState(failureTimes: [$existing]),
                     new PasswordPolicy(lockout: new PasswordLockoutRules(
                         enabled: true,
                         maxFailure: 5,
                     )),
                 )->changes->changes[0]->getAttribute()->getValues(),
+                [GeneralizedTime::formatWithFraction($existing)],
+            ),
+        );
+    }
+
+    private function stampedGraceLogin(
+        BindSuccessRecorder $recorder,
+        DateTimeImmutable $existing,
+    ): string {
+        $recorded = $recorder->record(
+            new UserPasswordState(
+                changedAt: (new DateTimeImmutable())->modify('-1 day'),
+                graceUseTimes: [$existing],
+            ),
+            new PasswordPolicy(expiration: new PasswordExpirationRules(
+                maxAge: 60,
+                graceAuthnLimit: 5,
+            )),
+        );
+
+        return implode(
+            '',
+            array_diff(
+                $this->findChange(
+                    $recorded->changes->changes,
+                    PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+                )->getAttribute()->getValues(),
                 [GeneralizedTime::formatWithFraction($existing)],
             ),
         );

@@ -36,7 +36,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
@@ -751,18 +753,24 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $this->backend = $container->get(StorageReadBackend::class);
 
         $nameResolver = $container->get(BindNameResolverInterface::class);
-        $engine = $this->fromContainer(
-            PasswordPolicyEngine::class,
-            [ClockInterface::class => $this->clock],
-        );
         $eventLogger = new EventLogger(
             $this->logger,
             EventLogPolicy::all(),
         );
         $guard = new PasswordPolicyBindGuard(
-            $engine,
+            $this->fromContainer(
+                BindFailureRecorder::class,
+                [ClockInterface::class => $this->clock],
+            ),
+            $this->fromContainer(
+                BindSuccessRecorder::class,
+                [ClockInterface::class => $this->clock],
+            ),
             new EntryBindStrategy(
-                $engine,
+                $this->fromContainer(
+                    PreBindEvaluator::class,
+                    [ClockInterface::class => $this->clock],
+                ),
                 $container->get(WriteOperationDispatcher::class),
                 $eventLogger,
             ),

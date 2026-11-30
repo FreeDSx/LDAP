@@ -47,10 +47,10 @@ use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
@@ -99,12 +99,12 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
      */
     private function makeBindStrategy(Container $container): PasswordPolicyBindStrategyInterface
     {
-        $engine = $container->get(PasswordPolicyEngine::class);
+        $preBind = $container->get(PreBindEvaluator::class);
         $options = $container->get(ServerOptions::class);
 
         if ($options->isReadOnly()) {
             return new ReplicaBindStrategy(
-                $engine,
+                $preBind,
                 $container->get(ForwardedStateMerger::class),
                 $container->get(ReplicaPasswordStateStoreInterface::class),
                 $container->get(ReadBackendInterface::class),
@@ -113,7 +113,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
         }
 
         return new EntryBindStrategy(
-            $engine,
+            $preBind,
             $container->get(WriteOperationDispatcher::class),
             new EventLogger(
                 $options->getLogger(),

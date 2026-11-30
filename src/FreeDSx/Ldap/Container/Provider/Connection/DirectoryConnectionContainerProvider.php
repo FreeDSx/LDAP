@@ -84,11 +84,12 @@ use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordResetGate;
 use FreeDSx\Ldap\ServerOptions;
@@ -178,7 +179,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makePasswordPolicyBindGuard(Container $container): PasswordPolicyBindGuard
     {
         return new PasswordPolicyBindGuard(
-            $container->get(PasswordPolicyEngine::class),
+            $container->get(BindFailureRecorder::class),
+            $container->get(BindSuccessRecorder::class),
             $container->get(PasswordPolicyBindStrategyInterface::class),
             $container->get(PasswordPolicyContext::class),
             $container->get(EventLogger::class),

@@ -25,6 +25,9 @@ use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
@@ -33,7 +36,6 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyEngine;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -60,8 +62,6 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
     private RecordingSleeper $sleeper;
 
-    private PasswordPolicyEngine $engine;
-
     private OperationalChanges $recordedChanges;
 
     private PasswordPolicyBindGuard $subject;
@@ -77,8 +77,16 @@ final class PasswordPolicyBindGuardTest extends TestCase
         $this->context = new PasswordPolicyContext();
         $this->sleeper = new RecordingSleeper();
         $this->recordedChanges = OperationalChanges::none();
-        $this->engine = $this->fromContainer(
-            PasswordPolicyEngine::class,
+        $preBind = $this->fromContainer(
+            PreBindEvaluator::class,
+            [ClockInterface::class => $this->clock],
+        );
+        $failureRecorder = $this->fromContainer(
+            BindFailureRecorder::class,
+            [ClockInterface::class => $this->clock],
+        );
+        $successRecorder = $this->fromContainer(
+            BindSuccessRecorder::class,
             [ClockInterface::class => $this->clock],
         );
 
@@ -86,7 +94,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
         // so this test stays focused on the guard's orchestration (the atomic persistence is covered by strategy tests).
         $strategy = $this->createMock(PasswordPolicyBindStrategyInterface::class);
         $strategy->method('preBindOutcome')->willReturnCallback(
-            fn(PasswordBindAttempt $attempt): PasswordPolicyOutcome => $this->engine->evaluatePreBind(
+            fn(PasswordBindAttempt $attempt): PasswordPolicyOutcome => $preBind->evaluate(
                 $attempt->state,
                 $attempt->policy,
             ),
@@ -104,7 +112,8 @@ final class PasswordPolicyBindGuardTest extends TestCase
         );
 
         $this->subject = new PasswordPolicyBindGuard(
-            $this->engine,
+            $failureRecorder,
+            $successRecorder,
             $strategy,
             $this->context,
             new EventLogger(
@@ -114,7 +123,8 @@ final class PasswordPolicyBindGuardTest extends TestCase
             $this->sleeper,
         );
         $this->reportingSubject = new PasswordPolicyBindGuard(
-            $this->engine,
+            $failureRecorder,
+            $successRecorder,
             $strategy,
             $this->context,
             new EventLogger(
@@ -141,7 +151,8 @@ final class PasswordPolicyBindGuardTest extends TestCase
             },
         );
         $this->unstoredSubject = new PasswordPolicyBindGuard(
-            $this->engine,
+            $failureRecorder,
+            $successRecorder,
             $unstoring,
             $this->context,
             new EventLogger(
