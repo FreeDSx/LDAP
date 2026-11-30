@@ -62,20 +62,10 @@ readonly class ForwardedStateMerger
             $forwarded,
         );
 
-        $changes = [Change::replace(
-            PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-            ...array_map(
-                GeneralizedTime::formatWithFraction(...),
-                $this->lockout->trimFailuresToRecordLimit(
-                    $this->lockout->trimFailuresToInterval(
-                        $counted,
-                        $policy,
-                    ),
-                    $policy,
-                ),
-            ),
+        $changes = [$this->failureTimeChange(
+            $counted,
+            $policy,
         )];
-
         $changes = $this->appendForwardedLockChange(
             $changes,
             $state,
@@ -86,13 +76,11 @@ readonly class ForwardedStateMerger
             ),
             $lastSuccess,
         );
-        if ($lastSuccess !== null && ($state->lastSuccess === null || $lastSuccess > $state->lastSuccess)) {
-            $changes[] = Change::replace(
-                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-                GeneralizedTime::formatWithFraction($lastSuccess),
-            );
-        }
-
+        $changes = $this->appendForwardedLastSuccess(
+            $changes,
+            $state,
+            $lastSuccess,
+        );
         $changes = $this->appendForwardedGraceUses(
             $changes,
             $state,
@@ -153,6 +141,30 @@ readonly class ForwardedStateMerger
     }
 
     /**
+     * The failures the entry keeps: those counted, within pwdFailureCountInterval and the record limit.
+     *
+     * @param list<DateTimeImmutable> $counted
+     */
+    private function failureTimeChange(
+        array $counted,
+        PasswordPolicy $policy,
+    ): Change {
+        return Change::replace(
+            PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+            ...array_map(
+                GeneralizedTime::formatWithFraction(...),
+                $this->lockout->trimFailuresToRecordLimit(
+                    $this->lockout->trimFailuresToInterval(
+                        $counted,
+                        $policy,
+                    ),
+                    $policy,
+                ),
+            ),
+        );
+    }
+
+    /**
      * Keep a lock no forwarded success undoes, otherwise lock at the failure that trips one or clear the lock.
      *
      * @param list<Change> $changes
@@ -187,6 +199,27 @@ readonly class ForwardedStateMerger
     }
 
     /**
+     * Take the replica's last successful bind when it is newer than the entry's.
+     *
+     * @param list<Change> $changes
+     * @return list<Change>
+     */
+    private function appendForwardedLastSuccess(
+        array $changes,
+        UserPasswordState $state,
+        ?DateTimeImmutable $lastSuccess,
+    ): array {
+        if ($lastSuccess !== null && ($state->lastSuccess === null || $lastSuccess > $state->lastSuccess)) {
+            $changes[] = Change::replace(
+                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+                GeneralizedTime::formatWithFraction($lastSuccess),
+            );
+        }
+
+        return $changes;
+    }
+
+    /**
      * @param list<Change> $changes
      * @param list<DateTimeImmutable> $forwarded
      * @return list<Change>
@@ -198,21 +231,14 @@ readonly class ForwardedStateMerger
         array $forwarded,
     ): array {
         $room = ($policy->expiration->graceAuthnLimit ?? 0) - count($state->graceUseTimes);
-        $added = array_slice(
-            UserPasswordState::unionTimes(
-                $state->graceUseTimes,
-                $forwarded,
-            ),
-            count($state->graceUseTimes),
+        $added = $this->missingGraceUses(
+            $state,
+            $forwarded,
         );
 
         if ($room <= 0 || $added === []) {
             return $changes;
         }
-        usort(
-            $added,
-            static fn(DateTimeImmutable $a, DateTimeImmutable $b): int => $a <=> $b,
-        );
 
         $changes[] = Change::replace(
             PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
@@ -230,6 +256,31 @@ readonly class ForwardedStateMerger
         );
 
         return $changes;
+    }
+
+    /**
+     * The forwarded grace logins the entry does not hold, oldest first.
+     *
+     * @param list<DateTimeImmutable> $forwarded
+     * @return list<DateTimeImmutable>
+     */
+    private function missingGraceUses(
+        UserPasswordState $state,
+        array $forwarded,
+    ): array {
+        $added = array_slice(
+            UserPasswordState::unionTimes(
+                $state->graceUseTimes,
+                $forwarded,
+            ),
+            count($state->graceUseTimes),
+        );
+        usort(
+            $added,
+            static fn(DateTimeImmutable $a, DateTimeImmutable $b): int => $a <=> $b,
+        );
+
+        return $added;
     }
 
     /**
@@ -303,6 +354,29 @@ readonly class ForwardedStateMerger
         PasswordPolicy $policy,
         array $failures,
     ): array {
+        [$counted, $lockedAt] = $this->walkFailures(
+            $policy,
+            $failures,
+        );
+
+        // Nothing counts toward a lock that has lapsed by now.
+        if ($lockedAt !== null && !$policy->lockout->isLockInForce($lockedAt, $this->clock->now())) {
+            return [];
+        }
+
+        return $counted;
+    }
+
+    /**
+     * Walk the failures oldest first as one server would, returning those still counted and the failure that locked.
+     *
+     * @param list<DateTimeImmutable> $failures
+     * @return array{list<DateTimeImmutable>, ?DateTimeImmutable}
+     */
+    private function walkFailures(
+        PasswordPolicy $policy,
+        array $failures,
+    ): array {
         $maxFailure = self::lockoutThreshold($policy);
         $counted = [];
         $first = 0;
@@ -333,15 +407,13 @@ readonly class ForwardedStateMerger
             }
         }
 
-        // Nothing counts toward a lock that has lapsed by now.
-        if ($lockedAt !== null && !$policy->lockout->isLockInForce($lockedAt, $this->clock->now())) {
-            return [];
-        }
-
-        return array_slice(
-            $counted,
-            $first,
-        );
+        return [
+            array_slice(
+                $counted,
+                $first,
+            ),
+            $lockedAt,
+        ];
     }
 
     /**
