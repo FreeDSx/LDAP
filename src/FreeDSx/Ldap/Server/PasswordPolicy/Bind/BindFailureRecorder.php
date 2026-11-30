@@ -41,9 +41,8 @@ readonly class BindFailureRecorder
     ) {}
 
     /**
-     * Record a failed bind: append the current time to pwdFailureTime, and trip the lockout if the retained failure count meets pwdMaxFailure.
-     *
-     * Note: pwdFailureTime accumulates regardless of pwdLockout. Only the lock transition requires pwdLockout=TRUE (draft-behera-10 §5.2.9, §5.3.2).
+     * Record a failed bind in pwdFailureTime whether or not pwdLockout is set, and lock the account under it once the
+     * retained failures reach pwdMaxFailure (draft-behera-10 §5.2.9, §5.3.2).
      */
     public function record(
         UserPasswordState $state,
@@ -53,41 +52,26 @@ readonly class BindFailureRecorder
             $state,
             $policy,
         );
-        $priorFailures = $expired ? [] : $state->failureTimes;
-
-        $retained = $this->lockout->trimFailuresToInterval(
-            $priorFailures,
+        [$retained, $failedAt] = $this->retainedFailures(
+            $expired ? [] : $state->failureTimes,
             $policy,
         );
-        $failedAt = $this->uniqueTimes->next($retained);
-        $retained[] = $failedAt;
-        $retained = $this->lockout->trimFailuresToRecordLimit(
+        $locks = $this->shouldTripLockout(
+            $state,
+            $policy,
             $retained,
-            $policy,
         );
-
-        $changes = [Change::replace(
-            PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-            ...array_map(
-                GeneralizedTime::formatWithFraction(...),
-                $retained,
-            ),
-        )];
-
-        $outcome = PasswordPolicyOutcome::allow();
-
-        if ($this->shouldTripLockout($state, $policy, $retained)) {
-            $changes[] = Change::replace(
-                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-                GeneralizedTime::formatWithFraction($this->lockTime($failedAt)),
-            );
-            $outcome = PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
-        } elseif ($expired) {
-            $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
-        }
+        $changes = $this->appendLockChange(
+            [$this->failureTimeChange($retained)],
+            $locks,
+            $expired,
+            $failedAt,
+        );
 
         return new RecordedOutcome(
-            $outcome,
+            $locks
+                ? PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED)
+                : PasswordPolicyOutcome::allow(),
             OperationalChanges::of(...$changes),
             $this->bindFailureDelay(
                 $policy,
@@ -105,6 +89,70 @@ readonly class BindFailureRecorder
             $policy,
             1,
         );
+    }
+
+    /**
+     * Stamp this failure and keep it with the prior failures still within pwdFailureCountInterval and the record limit.
+     *
+     * @param list<DateTimeImmutable> $priorFailures
+     * @return array{list<DateTimeImmutable>, DateTimeImmutable}
+     */
+    private function retainedFailures(
+        array $priorFailures,
+        PasswordPolicy $policy,
+    ): array {
+        $retained = $this->lockout->trimFailuresToInterval(
+            $priorFailures,
+            $policy,
+        );
+        $failedAt = $this->uniqueTimes->next($retained);
+        $retained[] = $failedAt;
+
+        return [
+            $this->lockout->trimFailuresToRecordLimit(
+                $retained,
+                $policy,
+            ),
+            $failedAt,
+        ];
+    }
+
+    /**
+     * @param list<DateTimeImmutable> $retained
+     */
+    private function failureTimeChange(array $retained): Change
+    {
+        return Change::replace(
+            PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+            ...array_map(
+                GeneralizedTime::formatWithFraction(...),
+                $retained,
+            ),
+        );
+    }
+
+    /**
+     * Lock at the failure that trips the lockout, or clear a lock that has lapsed.
+     *
+     * @param list<Change> $changes
+     * @return list<Change>
+     */
+    private function appendLockChange(
+        array $changes,
+        bool $locks,
+        bool $expired,
+        DateTimeImmutable $failedAt,
+    ): array {
+        if ($locks) {
+            $changes[] = Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                GeneralizedTime::formatWithFraction($this->lockTime($failedAt)),
+            );
+        } elseif ($expired) {
+            $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+        }
+
+        return $changes;
     }
 
     /**

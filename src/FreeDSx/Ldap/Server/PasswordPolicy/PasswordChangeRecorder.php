@@ -68,17 +68,33 @@ readonly class PasswordChangeRecorder
         if ($resetChange !== null) {
             $changes[] = $resetChange;
         }
+
+        return OperationalChanges::of(
+            ...$changes,
+            ...$this->clearedStateResets($state),
+        );
+    }
+
+    /**
+     * The failures, lock and grace logins the old password carried, which the change clears.
+     *
+     * @return list<Change>
+     */
+    private function clearedStateResets(UserPasswordState $state): array
+    {
+        $resets = [];
+
         if ($state->failureTimes !== []) {
-            $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_FAILURE_TIME);
+            $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_FAILURE_TIME);
         }
         if ($state->isLocked()) {
-            $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+            $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
         }
         if ($state->graceUseTimes !== []) {
-            $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME);
+            $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME);
         }
 
-        return OperationalChanges::of(...$changes);
+        return $resets;
     }
 
     /**
@@ -103,8 +119,7 @@ readonly class PasswordChangeRecorder
     }
 
     /**
-     * draft-behera-11 §8.2.7 retains the password being replaced, not the one being set, so the window holds
-     * pwdInHistory superseded values alongside the current one.
+     * The pwdHistory change, or null when the policy keeps no history.
      *
      * @param list<string> $replacedPasswords
      */
@@ -119,6 +134,33 @@ readonly class PasswordChangeRecorder
             return null;
         }
 
+        return Change::replace(
+            PasswordPolicyOid::NAME_PWD_HISTORY,
+            ...array_map(
+                static fn(HistoryEntry $entry): string => $entry->encode(),
+                $this->retainedHistory(
+                    $replacedPasswords,
+                    $state,
+                    $depth,
+                    $now,
+                ),
+            ),
+        );
+    }
+
+    /**
+     * draft-behera-11 §8.2.7 retains the password being replaced, not the one being set, so the window holds
+     * pwdInHistory superseded values alongside the current one.
+     *
+     * @param list<string> $replacedPasswords
+     * @return list<HistoryEntry>
+     */
+    private function retainedHistory(
+        array $replacedPasswords,
+        UserPasswordState $state,
+        int $depth,
+        DateTimeImmutable $now,
+    ): array {
         $newest = array_map(
             static fn(string $hash): HistoryEntry => HistoryEntry::forStoredPassword(
                 $now,
@@ -126,18 +168,11 @@ readonly class PasswordChangeRecorder
             ),
             $replacedPasswords,
         );
-        $retained = array_slice(
+
+        return array_slice(
             [...$newest, ...$state->history],
             0,
             $depth,
-        );
-
-        return Change::replace(
-            PasswordPolicyOid::NAME_PWD_HISTORY,
-            ...array_map(
-                static fn(HistoryEntry $entry): string => $entry->encode(),
-                $retained,
-            ),
         );
     }
 }

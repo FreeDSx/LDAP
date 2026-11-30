@@ -56,14 +56,7 @@ readonly class BindSuccessRecorder
         $isExpired = $secondsRemaining !== null && $secondsRemaining <= 0;
 
         if ($isExpired && !$this->graceAvailable($state, $policy, $secondsRemaining)) {
-            return new RecordedOutcome(
-                PasswordPolicyOutcome::deny(
-                    PwdPolicyError::PASSWORD_EXPIRED,
-                    ResultCode::INVALID_CREDENTIALS,
-                    'Password has expired.',
-                ),
-                OperationalChanges::none(),
-            );
+            return self::expiredWithoutGrace();
         }
 
         $changes = $this->buildSuccessChanges(
@@ -85,10 +78,23 @@ readonly class BindSuccessRecorder
     }
 
     /**
-     * Seconds remaining until pwdChangedTime + pwdMaxAge; null when expiration isn't configured or pwdChangedTime is
-     * missing.
-     *
-     * Note: negative means already expired.
+     * A bind on an expired password with no grace login left is refused and records nothing.
+     */
+    private static function expiredWithoutGrace(): RecordedOutcome
+    {
+        return new RecordedOutcome(
+            PasswordPolicyOutcome::deny(
+                PwdPolicyError::PASSWORD_EXPIRED,
+                ResultCode::INVALID_CREDENTIALS,
+                'Password has expired.',
+            ),
+            OperationalChanges::none(),
+        );
+    }
+
+    /**
+     * Seconds remaining until pwdChangedTime + pwdMaxAge, negative once expired, or null when expiration isn't
+     * configured or pwdChangedTime is missing.
      */
     private function secondsUntilExpiration(
         UserPasswordState $state,
