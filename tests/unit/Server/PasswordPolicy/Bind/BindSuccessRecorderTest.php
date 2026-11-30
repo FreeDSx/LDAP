@@ -55,7 +55,7 @@ final class BindSuccessRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindSuccess_stamps_last_success_to_the_microsecond(): void
+    public function test_stamps_last_success_to_the_microsecond(): void
     {
         $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));
 
@@ -74,7 +74,7 @@ final class BindSuccessRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindSuccess_clears_prior_failures_and_lock(): void
+    public function test_clears_prior_failures_and_lock(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(
@@ -99,7 +99,7 @@ final class BindSuccessRecorderTest extends TestCase
         )->isReset());
     }
 
-    public function test_recordBindSuccess_does_not_clear_permanent_lock(): void
+    public function test_does_not_clear_permanent_lock(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(permanentlyLocked: true),
@@ -112,7 +112,7 @@ final class BindSuccessRecorderTest extends TestCase
         ));
     }
 
-    public function test_recordBindSuccess_expired_with_no_grace_denies(): void
+    public function test_expired_with_no_grace_denies(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(changedAt: $this->minutesAgo(120)),
@@ -129,7 +129,7 @@ final class BindSuccessRecorderTest extends TestCase
         self::assertTrue($result->changes->isEmpty());
     }
 
-    public function test_recordBindSuccess_expired_within_grace_returns_remaining(): void
+    public function test_expired_within_grace_returns_remaining(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(changedAt: $this->minutesAgo(120)),
@@ -156,7 +156,7 @@ final class BindSuccessRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindSuccess_within_warning_returns_seconds_remaining(): void
+    public function test_within_warning_returns_seconds_remaining(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(changedAt: $this->minutesAgo(50)),
@@ -175,7 +175,7 @@ final class BindSuccessRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindSuccess_outside_warning_window_returns_null(): void
+    public function test_outside_warning_window_returns_null(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(changedAt: $this->minutesAgo(10)),
@@ -190,7 +190,7 @@ final class BindSuccessRecorderTest extends TestCase
         self::assertNull($result->outcome->timeBeforeExpiration);
     }
 
-    public function test_recordBindSuccess_must_change_propagates_error_code(): void
+    public function test_must_change_propagates_error_code(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(mustChange: true),
@@ -206,7 +206,7 @@ final class BindSuccessRecorderTest extends TestCase
         );
     }
 
-    public function test_recordBindSuccess_ignores_pwd_reset_when_the_policy_does_not_require_a_change(): void
+    public function test_ignores_pwd_reset_when_the_policy_does_not_require_a_change(): void
     {
         $result = $this->subject->record(
             new UserPasswordState(mustChange: true),
