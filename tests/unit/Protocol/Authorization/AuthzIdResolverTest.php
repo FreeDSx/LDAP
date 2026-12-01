@@ -211,6 +211,72 @@ final class AuthzIdResolverTest extends TestCase
         );
     }
 
+    public function test_assume_returns_the_authenticated_token_when_a_username_names_the_entry_bound_by_dn(): void
+    {
+        $this->identityResolver
+            ->method('resolve')
+            ->with(
+                'admin',
+                $this->backend,
+            )
+            ->willReturn(new Entry(new Dn(self::ADMIN_DN)));
+        $this->accessControl
+            ->expects(self::never())
+            ->method('mayUseControl');
+
+        $token = $this->subject->assume(
+            $this->boundToken,
+            AuthzId::fromString('u:admin'),
+        );
+
+        self::assertSame(
+            $this->boundToken,
+            $token,
+        );
+    }
+
+    public function test_assume_returns_the_authenticated_token_when_the_username_differs_only_in_case(): void
+    {
+        $boundToken = new BindToken(
+            AuthzId::fromDn(new Dn(self::PROXIED_DN)),
+            'alice',
+        );
+        $this->identityResolver
+            ->method('resolve')
+            ->willReturn(new Entry(new Dn(self::PROXIED_DN)));
+        $this->accessControl
+            ->expects(self::never())
+            ->method('mayUseControl');
+
+        $token = $this->subject->assume(
+            $boundToken,
+            AuthzId::fromString('u:ALICE'),
+        );
+
+        self::assertSame(
+            $boundToken,
+            $token,
+        );
+    }
+
+    public function test_assume_is_denied_without_the_proxy_grant_when_a_username_names_another_entry(): void
+    {
+        $this->identityResolver
+            ->method('resolve')
+            ->willReturn(new Entry(new Dn(self::PROXIED_DN)));
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(false);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
+
+        $this->subject->assume(
+            $this->boundToken,
+            AuthzId::fromString('u:alice'),
+        );
+    }
+
     public function test_assume_anonymous_returns_an_anonymous_token(): void
     {
         $this->accessControl
