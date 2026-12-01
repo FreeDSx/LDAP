@@ -651,11 +651,11 @@ It handles all password-based bind authentication through two methods:
 
 * `authenticate(string $name, string $password): AuthenticatedTokenInterface` — called for simple binds
 * `getSaslIdentity(string $username, MechanismName $mechanism): ?SaslIdentity` — called for all SASL mechanisms
-  (PLAIN, CRAM-MD5, SCRAM-*). Returns the stored password and resolved DN, or `null` to reject.
+  (PLAIN, CRAM-MD5, SCRAM-*). Returns the stored passwords and resolved DN, or `null` to reject.
 
-Every mechanism except PLAIN uses the returned value as the shared secret, so a hash would become the password. The
-built-in authenticator returns `null` for those mechanisms when the stored value is hashed, and a custom one should
-do the same.
+PLAIN accepts a match against any of the returned passwords. Every other mechanism uses the first as the shared
+secret. A hash stored there would act as the password itself. The built-in authenticator returns `null` for those
+mechanisms when the first stored value is hashed, and a custom one should do the same.
 
 The server resolves an authenticator in this order:
 

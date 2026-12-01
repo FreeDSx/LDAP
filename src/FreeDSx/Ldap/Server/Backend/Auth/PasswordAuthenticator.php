@@ -81,21 +81,22 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
             return null;
         }
 
-        $password = $this->storedCredentials($entry)[0] ?? null;
-        if ($password === null) {
+        $credentials = $this->storedCredentials($entry);
+        if ($credentials === []) {
             return null;
         }
+        $identity = new SaslIdentity(
+            $credentials,
+            $entry->getDn(),
+        );
 
         // Only PLAIN verifies the presented password against the stored value. Every other mechanism keys on
         // it directly, so a stored hash would stand in as the shared secret and authenticate whoever holds it.
-        if ($mechanism !== MechanismName::PLAIN && $this->hashService->isHashed($password)) {
+        if ($mechanism !== MechanismName::PLAIN && $this->hashService->isHashed($identity->sharedSecret())) {
             return null;
         }
 
-        return new SaslIdentity(
-            $password,
-            $entry->getDn(),
-        );
+        return $identity;
     }
 
     /**

@@ -55,7 +55,7 @@ final class CramMD5MechanismOptionsBuilderTest extends TestCase
     public function test_the_password_callable_returns_an_hmac_of_the_challenge(): void
     {
         $identity = new SaslIdentity(
-            '12345',
+            ['12345'],
             new Dn('cn=user,dc=foo,dc=bar'),
         );
 
@@ -76,6 +76,42 @@ final class CramMD5MechanismOptionsBuilderTest extends TestCase
         self::assertSame(
             hash_hmac('md5', '<challenge@example.com>', '12345'),
             $result,
+        );
+    }
+
+    public function test_the_password_callable_keys_on_the_first_stored_password(): void
+    {
+        $this->mockHandler
+            ->method('getSaslIdentity')
+            ->willReturn(new SaslIdentity(
+                [
+                    'first',
+                    'second',
+                ],
+                new Dn('cn=user,dc=foo,dc=bar'),
+            ));
+
+        $options = $this->subject->buildOptions(
+            'some-bytes',
+            MechanismName::CRAM_MD5,
+        );
+        self::assertInstanceOf(
+            CramMD5Options::class,
+            $options,
+        );
+        $callback = $options->getPasswordCallback();
+        assert(is_callable($callback));
+
+        self::assertSame(
+            hash_hmac(
+                'md5',
+                '<challenge@example.com>',
+                'first',
+            ),
+            $callback(
+                'cn=user,dc=foo,dc=bar',
+                '<challenge@example.com>',
+            ),
         );
     }
 
@@ -102,7 +138,7 @@ final class CramMD5MechanismOptionsBuilderTest extends TestCase
     public function test_get_resolved_dn_is_populated_after_successful_callback(): void
     {
         $identity = new SaslIdentity(
-            '12345',
+            ['12345'],
             new Dn('cn=user,dc=foo,dc=bar'),
         );
 

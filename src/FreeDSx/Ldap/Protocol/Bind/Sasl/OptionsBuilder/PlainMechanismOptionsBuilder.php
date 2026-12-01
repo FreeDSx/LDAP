@@ -15,9 +15,11 @@ namespace FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
 use FreeDSx\Sasl\Options\PlainOptions;
+use SensitiveParameter;
 
 /**
  * Builds options for the PLAIN SASL mechanism on the server side.
@@ -54,7 +56,7 @@ class PlainMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
                     return false;
                 }
 
-                if (!$this->hashService->verify($password, $identity->password, $identity->resolvedDn)) {
+                if (!$this->matchesAny($password, $identity)) {
                     return false;
                 }
 
@@ -63,5 +65,19 @@ class PlainMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
                 return true;
             },
         );
+    }
+
+    private function matchesAny(
+        #[SensitiveParameter]
+        string $password,
+        SaslIdentity $identity,
+    ): bool {
+        foreach ($identity->passwords as $stored) {
+            if ($this->hashService->verify($password, $stored, $identity->resolvedDn)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

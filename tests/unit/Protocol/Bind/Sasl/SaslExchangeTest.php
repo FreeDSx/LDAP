@@ -763,7 +763,7 @@ final class SaslExchangeTest extends TestCase
         $authenticator = $this->createMock(PasswordAuthenticatableInterface::class);
         $authenticator->method('getSaslIdentity')
             ->willReturn(new SaslIdentity(
-                $password,
+                [$password],
                 new Dn('cn=user,dc=foo,dc=bar'),
             ));
 

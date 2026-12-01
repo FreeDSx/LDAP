@@ -299,8 +299,38 @@ final class PasswordAuthenticatorTest extends TestCase
         $identity = $this->subject($entry)->getSaslIdentity('alice', MechanismName::SCRAM_SHA256);
 
         self::assertInstanceOf(SaslIdentity::class, $identity);
-        self::assertSame('secret', $identity->password);
+        self::assertSame(
+            ['secret'],
+            $identity->passwords,
+        );
         self::assertSame('cn=Alice,dc=example,dc=com', $identity->resolvedDn->toString());
+    }
+
+    public function test_get_sasl_identity_carries_every_usable_stored_password(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'userPassword',
+                'first',
+                '',
+                'second',
+            ),
+        );
+
+        $identity = $this->subject($entry)->getSaslIdentity(
+            'alice',
+            MechanismName::PLAIN,
+        );
+
+        self::assertInstanceOf(
+            SaslIdentity::class,
+            $identity,
+        );
+        self::assertSame(
+            ['first', 'second'],
+            $identity->passwords,
+        );
     }
 
     /**
@@ -354,8 +384,8 @@ final class PasswordAuthenticatorTest extends TestCase
 
         self::assertInstanceOf(SaslIdentity::class, $identity);
         self::assertSame(
-            $hashed,
-            $identity->password,
+            [$hashed],
+            $identity->passwords,
         );
     }
 
@@ -385,8 +415,8 @@ final class PasswordAuthenticatorTest extends TestCase
 
         self::assertInstanceOf(SaslIdentity::class, $identity);
         self::assertSame(
-            'secret',
-            $identity->password,
+            ['secret'],
+            $identity->passwords,
         );
     }
 
@@ -401,8 +431,8 @@ final class PasswordAuthenticatorTest extends TestCase
 
         self::assertInstanceOf(SaslIdentity::class, $identity);
         self::assertSame(
-            ' ',
-            $identity->password,
+            [' '],
+            $identity->passwords,
         );
     }
 

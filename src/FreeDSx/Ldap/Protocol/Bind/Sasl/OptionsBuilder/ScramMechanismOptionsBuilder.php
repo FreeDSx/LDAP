@@ -61,7 +61,7 @@ class ScramMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
                 $mechanism,
             ));
 
-            return (new ScramOptions())->setPassword($identity->password);
+            return (new ScramOptions())->setPassword($identity->sharedSecret());
         }
 
         // Client-first-message: extract and store the username for the next round.
