@@ -82,12 +82,12 @@ final readonly class AuthzIdResolver
             );
         }
 
-        // Authorizing as the already-authenticated identity needs no proxy grant (RFC 4513 section 3.2).
+        // Authorizing as the already-authenticated identity needs no proxy grant (RFC 4513 section 5).
         if ($this->isAuthenticatedIdentity($authzId, $token)) {
             return $token;
         }
 
-        // Acting as any other identity is a proxy request and requires the grant (checked before resolving).
+        // A proxy request for any other identity needs the grant before its target is resolved.
         if (!$this->accessControl->mayUseControl($token, Control::OID_PROXY_AUTHORIZATION)) {
             $this->deny(
                 $token,
@@ -178,11 +178,25 @@ final readonly class AuthzIdResolver
         AuthenticatedTokenInterface $token,
     ): bool {
         if ($authzId->isType(AuthzIdType::Username)) {
-            return $authzId->getValue() === $token->getUsername();
+            return $authzId->getValue() === $token->getUsername()
+                || $this->resolvesTo(
+                    $authzId,
+                    $token->getResolvedDn(),
+                );
         }
 
         return $authzId->isType(AuthzIdType::Dn)
             && $this->isSameDn($authzId->getValue(), $token->getResolvedDn());
+    }
+
+    /**
+     * Whether a username resolves to the bound entry, whatever its case or the name bound with.
+     */
+    private function resolvesTo(
+        AuthzId $authzId,
+        Dn $resolvedDn,
+    ): bool {
+        return $this->resolve($authzId)?->getDn()->normalizedString() === $resolvedDn->normalizedString();
     }
 
     private function isSameDn(
