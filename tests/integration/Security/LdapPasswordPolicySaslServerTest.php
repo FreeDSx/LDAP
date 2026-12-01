@@ -151,6 +151,33 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         );
     }
 
+    public function testASaslBindUnderAPolicyThatCannotBeReadIsRefusedAsAWrongPasswordIs(): void
+    {
+        $right = $this->failedPlainBind(
+            'unusable-policy-user',
+            '12345',
+        );
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $right[0],
+        );
+        self::assertSame(
+            $right,
+            $this->failedPlainBind(
+                'unusable-policy-user',
+                'not-the-password',
+            ),
+        );
+        self::assertSame(
+            $right,
+            $this->failedPlainBind(
+                'user',
+                'not-the-password',
+            ),
+        );
+    }
+
     public function testAProxiedSaslBindByALockedIdentityIsRefusedAsAWrongPassword(): void
     {
         $this->useSubentryPolicyServer();

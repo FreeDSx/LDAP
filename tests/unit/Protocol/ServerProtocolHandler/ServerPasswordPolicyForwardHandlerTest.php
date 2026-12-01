@@ -526,6 +526,33 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         );
     }
 
+    public function test_a_forward_for_an_entry_whose_policy_cannot_be_read_is_refused_with_other(): void
+    {
+        $this->storeTarget([
+            'cn' => ['user'],
+            'pwdPolicySubentry' => ['dc=foo,dc=bar'],
+        ]);
+        $this->backend
+            ->method('get')
+            ->willReturn(Entry::fromArray(
+                'dc=foo,dc=bar',
+                ['objectClass' => ['domain']],
+            ));
+        $this->writes
+            ->expects(self::never())
+            ->method('handle');
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::OTHER);
+
+        $this->subject->handleRequest(
+            $this->messageFor(new ForwardPasswordPolicyStateRequest(
+                self::UUID,
+                [new DateTimeImmutable(self::NOW)],
+            )),
+            $this->createMock(TokenInterface::class),
+        );
+    }
+
     public function test_it_refuses_a_time_from_the_future(): void
     {
         $this->writes

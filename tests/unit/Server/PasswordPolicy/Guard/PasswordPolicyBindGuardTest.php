@@ -19,6 +19,7 @@ use LogicException;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -190,6 +191,66 @@ final class PasswordPolicyBindGuardTest extends TestCase
         self::assertTrue($this->context->getOutcome()?->denied);
         self::assertNull($this->context->getOutcome()->errorCode);
         $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
+    }
+
+    public function test_refuseUnreadablePolicy_answers_as_a_wrong_password_and_reports_it(): void
+    {
+        try {
+            $this->subject->refuseUnreadablePolicy(
+                'foo',
+                new Dn(self::DN),
+                new UnreadablePasswordPolicyException(new Dn('dc=example,dc=com')),
+                new PasswordPolicy(),
+            );
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+
+        $this->assertEventRecorded(ServerEvent::PasswordPolicyUnreadable);
+    }
+
+    public function test_refuseUnreadablePolicy_waits_the_delay_an_unknown_name_waits(): void
+    {
+        try {
+            $this->subject->refuseUnreadablePolicy(
+                'foo',
+                new Dn(self::DN),
+                new UnreadablePasswordPolicyException(new Dn('dc=example,dc=com')),
+                new PasswordPolicy(
+                    lockout: new PasswordLockoutRules(
+                        minDelay: 2,
+                        maxDelay: 4,
+                    ),
+                ),
+            );
+        } catch (OperationException) {
+        }
+
+        self::assertSame(
+            [2.0],
+            $this->sleeper->durations,
+        );
+    }
+
+    public function test_refuseUnreadablePolicy_waits_nothing_when_the_default_policy_cannot_be_read(): void
+    {
+        try {
+            $this->subject->refuseUnreadablePolicy(
+                'foo',
+                new Dn(self::DN),
+                new UnreadablePasswordPolicyException(new Dn('dc=example,dc=com')),
+                null,
+            );
+        } catch (OperationException) {
+        }
+
+        self::assertSame(
+            [],
+            $this->sleeper->durations,
+        );
     }
 
     public function test_preBind_waits_the_first_failure_delay_before_refusing(): void

@@ -17,10 +17,12 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Control\PwdPolicyResponseControl;
 use FreeDSx\Ldap\Controls;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
@@ -40,6 +42,8 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
     private const PASSWORD = '12345';
 
     private const WRONG_PASSWORD = 'nope';
+
+    private const UNUSABLE_POLICY_DN = 'cn=unusable-policy-user,dc=foo,dc=bar';
 
     public function setUp(): void
     {
@@ -458,6 +462,78 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         self::assertSame(
             [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', null],
             $refused,
+        );
+    }
+
+    public function testABindUnderAPolicyThatCannotBeReadIsRefusedAsAWrongPasswordIs(): void
+    {
+        foreach ([self::PASSWORD, self::WRONG_PASSWORD] as $password) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', null],
+                $this->policyBind(
+                    self::UNUSABLE_POLICY_DN,
+                    $password,
+                ),
+            );
+        }
+    }
+
+    public function testAPasswordWriteUnderAPolicyThatCannotBeReadIsRefusedWithOther(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::ADMIN_DN,
+            self::PASSWORD,
+        );
+        $writes = [
+            Operations::modify(
+                self::UNUSABLE_POLICY_DN,
+                Change::replace(
+                    'userPassword',
+                    'a-fresh-password',
+                ),
+            ),
+            new PasswordModifyRequest(
+                userIdentity: self::UNUSABLE_POLICY_DN,
+                newPassword: 'a-fresh-password',
+            ),
+        ];
+
+        foreach ($writes as $write) {
+            try {
+                $client->send($write);
+                $this->fail('Expected the password write to be refused.');
+            } catch (OperationException $e) {
+                $this->assertSame(
+                    [ResultCode::OTHER, 'The password policy governing the entry could not be read.'],
+                    [$e->getCode(), $e->getMessage()],
+                );
+            }
+        }
+    }
+
+    public function testAWriteThatSetsNoPasswordUnderAPolicyThatCannotBeReadSucceeds(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::ADMIN_DN,
+            self::PASSWORD,
+        );
+
+        $client->send(Operations::modify(
+            self::UNUSABLE_POLICY_DN,
+            Change::replace(
+                'description',
+                'still writable',
+            ),
+        ));
+
+        $this->assertSame(
+            ['still writable'],
+            $client->read(
+                self::UNUSABLE_POLICY_DN,
+                ['description'],
+            )?->get('description')?->getValues(),
         );
     }
 

@@ -58,6 +58,7 @@ enum ServerEvent: string
     case PasswordPolicyGraceLogin       = 'ldap.password_policy.grace_login';
     case PasswordPolicyChangeRejected   = 'ldap.password_policy.change_rejected';
     case PasswordPolicyStateNotRecorded = 'ldap.password_policy.state_not_recorded';
+    case PasswordPolicyUnreadable       = 'ldap.password_policy.unreadable';
     case EntrySkipped                   = 'storage.import.entry_skipped';
     case BulkImportCompleted            = 'storage.import.completed';
     case BulkImportFailed               = 'storage.import.failed';
@@ -112,6 +113,7 @@ enum ServerEvent: string
             self::MetricsSnapshotFailed,
             self::PasswordHashOverLimits,
             self::PasswordPolicyStateNotRecorded,
+            self::PasswordPolicyUnreadable,
             self::ConcurrencyLimited => LogLevel::WARNING,
             self::BindFailure,
             self::StartTlsFailed,
@@ -173,6 +175,7 @@ enum ServerEvent: string
             self::PasswordPolicyGraceLogin => 'A bind used one of an expired password\'s grace logins.',
             self::PasswordPolicyChangeRejected => 'A password change was rejected by the password policy.',
             self::PasswordPolicyStateNotRecorded => 'A bind\'s password policy state was not written to its entry.',
+            self::PasswordPolicyUnreadable => 'A bind was refused because the password policy governing its entry could not be read.',
             self::EntrySkipped => 'Seeding left an entry that already exists untouched.',
             self::BulkImportCompleted => 'Seeding committed.',
             self::BulkImportFailed => 'Seeding failed and was rolled back.',

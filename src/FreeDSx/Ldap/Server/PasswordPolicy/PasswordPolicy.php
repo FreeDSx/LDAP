@@ -182,9 +182,8 @@ final readonly class PasswordPolicy
 
         if (!ctype_digit($value)) {
             throw new PasswordPolicyException(sprintf(
-                'pwdPolicy entry "%s" has invalid value "%s" for %s; expected a non-negative integer.',
+                'pwdPolicy entry "%s" has an invalid value for %s; expected a non-negative integer.',
                 $entry->getDn()->toString(),
-                $value,
                 $name,
             ));
         }
@@ -208,9 +207,8 @@ final readonly class PasswordPolicy
             'TRUE' => true,
             'FALSE' => false,
             default => throw new PasswordPolicyException(sprintf(
-                'pwdPolicy entry "%s" has non-boolean value "%s" for %s.',
+                'pwdPolicy entry "%s" has a non-boolean value for %s.',
                 $entry->getDn()->toString(),
-                $value,
                 $name,
             )),
         };

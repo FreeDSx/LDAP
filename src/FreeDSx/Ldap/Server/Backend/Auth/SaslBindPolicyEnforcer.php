@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
@@ -118,11 +119,25 @@ readonly class SaslBindPolicyEnforcer
         return $this->context->getOutcome()?->errorCode === PwdPolicyError::CHANGE_AFTER_RESET;
     }
 
+    /**
+     * An unusable policy is refused as a wrong password is, the exchange having already checked the password.
+     *
+     * @throws OperationException
+     */
     private function attemptFor(
         string $username,
         Entry $entry,
     ): ?PasswordBindAttempt {
-        $policy = $this->resolver->resolveFor($entry);
+        try {
+            $policy = $this->resolver->resolveFor($entry);
+        } catch (UnreadablePasswordPolicyException $cause) {
+            $this->guard->refuseUnreadablePolicy(
+                $username,
+                $entry->getDn(),
+                $cause,
+                $this->resolver->resolveDefault(),
+            );
+        }
         if ($policy === null) {
             return null;
         }

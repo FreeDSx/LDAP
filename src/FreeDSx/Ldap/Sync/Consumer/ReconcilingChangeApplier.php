@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Server\Logging\ExceptionLogging;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -117,7 +116,7 @@ readonly class ReconcilingChangeApplier implements ChangeApplierInterface
         try {
             return $this->policyResolver->resolveFor($entry)->lockout
                 ?? new PasswordLockoutRules();
-        } catch (OperationException|PasswordPolicyException $e) {
+        } catch (OperationException $e) {
             // An unreadable policy must not stall replication; its lock is then judged as never lapsing.
             $this->logger?->warning(
                 'The password policy of a replicated entry could not be read; its lock is treated as never lapsing.',
