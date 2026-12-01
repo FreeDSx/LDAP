@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Write;
 
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzIdType;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -92,11 +93,16 @@ final readonly class WriteContext
     }
 
     /**
-     * Bound DN of the authenticated user, or null for anonymous.
+     * DN of the identity the write is made as, or null when it has none.
      */
     public function getBoundDn(): ?string
     {
-        return $this->token->getUsername();
+        $authzId = $this->token->getAuthzId();
+
+        // The name a client bound with may be a username, or an unproven claim when it bound without a password.
+        return $authzId->isType(AuthzIdType::Dn)
+            ? $authzId->getValue()
+            : null;
     }
 
     /**

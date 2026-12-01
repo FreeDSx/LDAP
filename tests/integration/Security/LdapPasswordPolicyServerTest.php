@@ -700,6 +700,96 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testAWriteAfterABindByUidIsStampedWithTheUsersDn(): void
+    {
+        $this->useSubentryPolicyServer();
+        $dn = 'cn=inside-user,ou=secure,dc=foo,dc=bar';
+        $this->ldapClient()->bind(
+            'inside-user',
+            self::PASSWORD,
+        );
+        $this->ldapClient()->send(Operations::modify(
+            $dn,
+            Change::replace(
+                'description',
+                'changed',
+            ),
+        ));
+
+        $this->assertSame(
+            [$dn],
+            $this->modifyMetadataOf($dn)[1],
+        );
+    }
+
+    public function testAnAccountWrittenAfterABindByUidStillLocksOut(): void
+    {
+        $this->useSubentryPolicyServer();
+        $dn = 'cn=inside-user,ou=secure,dc=foo,dc=bar';
+        $this->ldapClient()->bind(
+            'inside-user',
+            self::PASSWORD,
+        );
+        $this->ldapClient()->send(Operations::modify(
+            $dn,
+            Change::replace(
+                'description',
+                'changed',
+            ),
+        ));
+        $this->failBinds(
+            $dn,
+            self::MAX_FAILURE,
+        );
+
+        $this->expectException(BindException::class);
+
+        $this->ldapClient()->bind(
+            $dn,
+            self::PASSWORD,
+        );
+    }
+
+    public function testAnEntryAddedAfterABindByUidIsStampedWithTheCreatorsDn(): void
+    {
+        $this->useSubentryPolicyServer();
+        $dn = 'cn=added,dc=foo,dc=bar';
+        $this->ldapClient()->bind(
+            'admin',
+            self::PASSWORD,
+        );
+        $this->ldapClient()->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'added',
+                'sn' => 'Added',
+            ],
+        ));
+        $this->ldapClient()->bind(
+            'cn=outside-user,dc=foo,dc=bar',
+            self::PASSWORD,
+        );
+        $entry = $this->ldapClient()->read(
+            $dn,
+            [
+                'creatorsName',
+                'modifiersName',
+            ],
+        );
+
+        $this->assertSame(
+            [
+                [self::ADMIN_DN],
+                [self::ADMIN_DN],
+            ],
+            [
+                $entry?->get('creatorsName')?->getValues(),
+                $entry?->get('modifiersName')?->getValues(),
+            ],
+        );
+    }
+
     public function testAFailingCompanionChangeDoesNotRevealWhetherAPasswordWasUsed(): void
     {
         $client = $this->ldapClient();

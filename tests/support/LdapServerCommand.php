@@ -260,6 +260,12 @@ final class LdapServerCommand extends Command
                 'Allow anonymous bind',
             )
             ->addOption(
+                'allow-anonymous-writes',
+                null,
+                InputOption::VALUE_NONE,
+                'Let an anonymous session write below dc=foo,dc=bar',
+            )
+            ->addOption(
                 'require-confidentiality',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -529,6 +535,15 @@ final class LdapServerCommand extends Command
                     Control::OID_PROXY_AUTHORIZATION,
                 )),
             );
+        }
+
+        if ($input->getOption('allow-anonymous-writes') === true) {
+            $options
+                ->setRequireAuthentication(false)
+                ->setAclRules($options->getAclRules()->withFullAccess(
+                    Subject::anonymous(),
+                    Target::subtree('dc=foo,dc=bar'),
+                ));
         }
 
         if ($input->getOption('allow-sync') === true) {

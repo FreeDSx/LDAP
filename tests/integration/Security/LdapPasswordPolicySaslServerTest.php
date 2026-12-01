@@ -128,6 +128,31 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         }
     }
 
+    public function testAWriteAfterASaslBindByUsernameIsStampedWithTheUsersDn(): void
+    {
+        $client = $this->ldapClient();
+        $client->bindSasl(
+            (new PlainOptions())->setUsername('user')->setPassword('12345'),
+            MechanismName::PLAIN,
+        );
+        $client->send(Operations::modify(
+            'cn=user,dc=foo,dc=bar',
+            Change::replace(
+                'description',
+                'changed',
+            ),
+        ));
+        $entry = $client->read(
+            'cn=user,dc=foo,dc=bar',
+            ['modifiersName'],
+        );
+
+        self::assertSame(
+            ['cn=user,dc=foo,dc=bar'],
+            $entry?->get('modifiersName')?->getValues(),
+        );
+    }
+
     public function testCleanSaslBindCarriesNoControl(): void
     {
         $response = $this->ldapClient()->bindSasl(
