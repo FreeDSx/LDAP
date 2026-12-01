@@ -335,6 +335,35 @@ final class SaslIntegrationTest extends ServerTestCase
         );
     }
 
+    #[DataProvider('upperCaseAuthzIdsNamingTheUser')]
+    public function testAnAuthzIdPrefixIsAcceptedInAnyCase(string $authzId): void
+    {
+        $response = $this->sendRawBind(new SaslBindRequest(
+            'PLAIN',
+            $authzId . "\x00user\x0012345",
+        ));
+
+        self::assertInstanceOf(
+            BindResponse::class,
+            $response,
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $response->getResultCode(),
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function upperCaseAuthzIdsNamingTheUser(): array
+    {
+        return [
+            'DN:' => ['DN:cn=user,dc=foo,dc=bar'],
+            'U:' => ['U:user'],
+        ];
+    }
+
     #[DataProvider('extendedOperationsMidNegotiation')]
     public function testAnExtendedOperationMidNegotiationIsAnsweredWithAnOperationsError(string $requestName): void
     {

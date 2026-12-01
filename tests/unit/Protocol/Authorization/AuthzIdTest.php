@@ -51,6 +51,28 @@ final class AuthzIdTest extends TestCase
         );
     }
 
+    public function test_it_parses_the_dn_form_in_any_case(): void
+    {
+        $authzId = AuthzId::fromString('DN:cn=foo,dc=example,dc=com');
+
+        self::assertTrue($authzId->isType(AuthzIdType::Dn));
+        self::assertSame(
+            'dn:cn=foo,dc=example,dc=com',
+            $authzId->toString(),
+        );
+    }
+
+    public function test_it_parses_the_username_form_in_any_case(): void
+    {
+        $authzId = AuthzId::fromString('U:bob');
+
+        self::assertTrue($authzId->isType(AuthzIdType::Username));
+        self::assertSame(
+            'u:bob',
+            $authzId->toString(),
+        );
+    }
+
     public function test_an_empty_string_is_the_anonymous_identity(): void
     {
         $authzId = AuthzId::fromString('');

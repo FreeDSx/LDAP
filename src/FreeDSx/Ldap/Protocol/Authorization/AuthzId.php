@@ -17,8 +17,8 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 
 use function sprintf;
-use function str_starts_with;
 use function strlen;
+use function strncasecmp;
 use function substr;
 
 /**
@@ -47,11 +47,11 @@ final readonly class AuthzId
     {
         return match (true) {
             $authzId === '' => new self(AuthzIdType::Anonymous),
-            str_starts_with($authzId, AuthzIdType::Dn->value) => new self(
+            self::hasPrefix($authzId, AuthzIdType::Dn) => new self(
                 AuthzIdType::Dn,
                 substr($authzId, strlen(AuthzIdType::Dn->value)),
             ),
-            str_starts_with($authzId, AuthzIdType::Username->value) => new self(
+            self::hasPrefix($authzId, AuthzIdType::Username) => new self(
                 AuthzIdType::Username,
                 substr($authzId, strlen(AuthzIdType::Username->value)),
             ),
@@ -99,5 +99,19 @@ final readonly class AuthzId
     public function toString(): string
     {
         return $this->type->value . $this->value;
+    }
+
+    /**
+     * ABNF literals such as the RFC 4513 5.2.1.8 prefixes match in any case (RFC 5234 2.3).
+     */
+    private static function hasPrefix(
+        string $authzId,
+        AuthzIdType $type,
+    ): bool {
+        return strncasecmp(
+            $authzId,
+            $type->value,
+            strlen($type->value),
+        ) === 0;
     }
 }
