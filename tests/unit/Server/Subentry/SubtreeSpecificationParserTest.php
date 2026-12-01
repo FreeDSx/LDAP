@@ -233,6 +233,11 @@ final class SubtreeSpecificationParserTest extends TestCase
         yield 'trailing content' => ['{ } trailing'];
         yield 'missing refinement colon' => ['{ specificationFilter item person }'];
         yield 'unterminated refinement set' => ['{ specificationFilter and:{ item:a }'];
+        yield 'base that is not a dn' => ['{ base "%%%" }'];
+        yield 'base that is a path' => ['{ base "../.." }'];
+        yield 'base without an attribute type' => ['{ base "no-equals-sign" }'];
+        yield 'chop before that is not a dn' => ['{ specificExclusions { chopBefore:"%%%" } }'];
+        yield 'chop after that is not a dn' => ['{ specificExclusions { chopAfter:"../.." } }'];
     }
 
     #[DataProvider('malformedProvider')]
@@ -241,6 +246,14 @@ final class SubtreeSpecificationParserTest extends TestCase
         $this->expectException(SubtreeSpecificationParseException::class);
 
         $this->subject->parse($specification);
+    }
+
+    public function test_an_empty_base_names_the_administrative_point_itself(): void
+    {
+        self::assertSame(
+            '',
+            $this->subject->parse('{ base "" }')->base->toString(),
+        );
     }
 
     public function test_a_failure_carries_the_source_and_offset(): void

@@ -95,7 +95,7 @@ final class SubtreeSpecificationParser
             $this->claim($reader, $seen, $identifier, $at);
 
             match ($identifier) {
-                self::BASE => $base = new Dn($reader->readString()),
+                self::BASE => $base = $this->readDn($reader),
                 self::SPECIFIC_EXCLUSIONS => [$chopBefore, $chopAfter] = $this->readExclusions($reader),
                 self::MINIMUM => $minimum = $reader->readInteger(),
                 self::MAXIMUM => $maximum = $reader->readInteger(),
@@ -146,8 +146,8 @@ final class SubtreeSpecificationParser
             $reader->expect(':');
 
             match ($keyword) {
-                self::CHOP_BEFORE => $before[] = new Dn($reader->readString()),
-                self::CHOP_AFTER => $after[] = new Dn($reader->readString()),
+                self::CHOP_BEFORE => $before[] = $this->readDn($reader),
+                self::CHOP_AFTER => $after[] = $this->readDn($reader),
                 default => $reader->error(
                     sprintf('Unknown exclusion "%s"', $keyword),
                     $at,
@@ -162,6 +162,25 @@ final class SubtreeSpecificationParser
         $reader->expect('}');
 
         return [$before, $after];
+    }
+
+    /**
+     * A base or chop point is a LocalName, a sequence of RDNs (RFC 3672 2.1.1).
+     *
+     * @throws SubtreeSpecificationParseException
+     */
+    private function readDn(SubtreeSpecificationReader $reader): Dn
+    {
+        $at = $reader->offset();
+        $value = $reader->readString();
+        if (!Dn::isValid($value)) {
+            $reader->error(
+                'Expected a distinguished name',
+                $at,
+            );
+        }
+
+        return new Dn($value);
     }
 
     /**
