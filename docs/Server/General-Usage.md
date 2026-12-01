@@ -662,6 +662,9 @@ Where `seed()` takes content records in one transaction, `applyChanges()` replay
 the full request pipeline. Supported changetypes: `add`, `delete`, `modify` (`add:`/`delete:`/`replace:` mod-specs), and
 `modrdn`/`moddn` (rename or move; supports optional `newsuperior:` for moving across subtrees).
 
+Replayed changes are made as `cn=system`, a name with no entry behind it. An added entry carries it as `creatorsName`
+and `modifiersName`, and a modified one as `modifiersName`. `seed()` stamps its creator DN instead.
+
 ### Dumping the Directory
 
 `LdapServer::dump()` streams the configured storage backend's entries to an LDIF output as RFC 2849 content records.

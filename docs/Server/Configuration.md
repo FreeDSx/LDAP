@@ -805,7 +805,9 @@ memory times passes of 1 GiB and 4 threads, and passwords of 512 bytes
 #### PasswordConfig:setAllowPreHashedPasswords
 
 Whether any writer may store a pre-hashed `userPassword` value, one starting with a `{SCHEME}` prefix. When off, only
-[administrators](Access-Control.md#administrators), the manager and server writes (such as seeding) may.
+[administrators](Access-Control.md#administrators), the manager and server writes (such as seeding) may. A pre-hashed
+value the server cannot verify, such as one with an unknown scheme or a malformed hash, is still stored, and no password
+binds to it.
 
 **Default**: `false`
 
@@ -813,9 +815,9 @@ Whether any writer may store a pre-hashed `userPassword` value, one starting wit
 #### PasswordConfig:setReportAccountLock
 
 Whether a refused bind reports its reason in the password policy response control. That covers a bind to an account
-that is locked or idle (`accountLocked`) or past its `pwdEndTime` (`passwordExpired`), and the failed bind that locks
-the account (`accountLocked`). A bind before `pwdStartTime` has no reason to report either way. The diagnostic message
-is the same as for a wrong password regardless, and the server logs every refusal.
+that is locked, idle or outside its `pwdStartTime` / `pwdEndTime` window, and the failed bind that locks the account,
+each reported as `accountLocked`. The diagnostic message is the same as for a wrong password regardless, and the
+server logs every refusal.
 
 It is off by default because the reason goes to any client that asks, before its password is checked. With it on,
 anyone can learn that a name belongs to a real account and that the account is locked, which confirms that an attempt
