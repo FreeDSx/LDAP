@@ -1021,7 +1021,8 @@ $generated = $response->getGeneratedPassword(); // 16-character random string
 ### Admin password reset
 
 An admin may reset another user's password by supplying a `userIdentity`. The identity is resolved using the same
-chain as bind operations — a full DN, or any name your configured `setIdentityResolver()` understands:
+chain as bind operations: a full DN, or any name your configured `setIdentityResolver()` understands. It may also
+carry an RFC 4513 `dn:` or `u:` prefix in any case. The prefix is removed before the name is resolved:
 
 ```php
 $client->sendAndReceive(

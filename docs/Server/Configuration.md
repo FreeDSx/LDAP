@@ -720,7 +720,8 @@ The resolver is consulted in three places:
 
 - **Simple bind** — translates the raw bind name to an entry for password verification
 - **SASL bind** — translates the SASL username to an entry for identity resolution
-- **Password Modify** — translates the `userIdentity` field in an RFC 3062 request to the target entry
+- **Password Modify** — translates the `userIdentity` field in an RFC 3062 request to the target entry, after
+  removing any `dn:` or `u:` prefix
 
 The server always tries `DnBindNameResolver` first (treats the name as a literal DN). It
 falls back to the configured resolver or (if none is set) `AttributeSearchBindNameResolver` (searches for an
