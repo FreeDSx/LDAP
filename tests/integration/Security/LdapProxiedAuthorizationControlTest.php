@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\ProxyAuthorizationControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
@@ -86,6 +87,33 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
         $response = $this->ldapClient()->send(
             Operations::whoami(),
             Controls::proxyAuthorization(AuthzId::fromString('dn:commonName=alice,ou=people,dc=foo,dc=bar')),
+        );
+
+        self::assertNotNull($response);
+        $extended = $response->getResponse();
+        self::assertInstanceOf(
+            ExtendedResponse::class,
+            $extended,
+        );
+        self::assertSame(
+            'dn:' . self::PROXIED_DN,
+            $extended->getValue(),
+        );
+    }
+
+    public function test_an_upper_case_dn_prefix_names_the_proxied_identity(): void
+    {
+        $this->ldapClient()->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+
+        $response = $this->ldapClient()->send(
+            Operations::whoami(),
+            ProxyAuthorizationControl::unparsed(
+                'DN:' . self::PROXIED_DN,
+                true,
+            ),
         );
 
         self::assertNotNull($response);
