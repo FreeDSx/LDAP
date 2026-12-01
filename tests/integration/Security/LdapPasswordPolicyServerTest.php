@@ -49,6 +49,11 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const RESET_DN = 'cn=reset-user,dc=foo,dc=bar';
 
+    private const OUTSIDE_THE_WINDOW_DNS = [
+        'cn=not-yet-valid-user,dc=foo,dc=bar',
+        'cn=no-longer-valid-user,dc=foo,dc=bar',
+    ];
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-password-policy');
@@ -539,6 +544,42 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 ['description'],
             )?->get('description')?->getValues(),
         );
+    }
+
+    public function testABindOutsideTheValidityWindowIsRefusedAsLocked(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--report-account-lock'],
+        );
+
+        foreach (self::OUTSIDE_THE_WINDOW_DNS as $dn) {
+            foreach ([self::PASSWORD, self::WRONG_PASSWORD] as $password) {
+                self::assertSame(
+                    [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', PwdPolicyError::ACCOUNT_LOCKED],
+                    $this->policyBind(
+                        $dn,
+                        $password,
+                    ),
+                    $dn,
+                );
+            }
+        }
+    }
+
+    public function testABindOutsideTheValidityWindowCarriesNoReasonUnlessLocksAreReported(): void
+    {
+        foreach (self::OUTSIDE_THE_WINDOW_DNS as $dn) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', null],
+                $this->policyBind(
+                    $dn,
+                    self::PASSWORD,
+                ),
+                $dn,
+            );
+        }
     }
 
     public function testAnAdministratorMayResetAPasswordToTheCurrentOrAPreviousOne(): void

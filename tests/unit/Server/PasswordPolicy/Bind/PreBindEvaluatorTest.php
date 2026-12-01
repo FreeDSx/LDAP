@@ -210,7 +210,7 @@ final class PreBindEvaluatorTest extends TestCase
         }
     }
 
-    public function test_denies_exactly_at_the_end_time(): void
+    public function test_denies_as_locked_exactly_at_the_end_time(): void
     {
         $outcome = $this->subject->evaluate(
             new UserPasswordState(endTime: $this->clock->now()),
@@ -219,7 +219,21 @@ final class PreBindEvaluatorTest extends TestCase
 
         self::assertTrue($outcome->denied);
         self::assertSame(
-            PwdPolicyError::PASSWORD_EXPIRED,
+            PwdPolicyError::ACCOUNT_LOCKED,
+            $outcome->errorCode,
+        );
+    }
+
+    public function test_denies_as_locked_before_the_start_time(): void
+    {
+        $outcome = $this->subject->evaluate(
+            new UserPasswordState(startTime: $this->clock->now()->add(new DateInterval('PT1S'))),
+            new PasswordPolicy(),
+        );
+
+        self::assertTrue($outcome->denied);
+        self::assertSame(
+            PwdPolicyError::ACCOUNT_LOCKED,
             $outcome->errorCode,
         );
     }

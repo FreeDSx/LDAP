@@ -553,7 +553,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         );
     }
 
-    public function test_bind_rejected_before_password_start_time(): void
+    public function test_bind_rejected_as_locked_before_password_start_time(): void
     {
         $authenticator = $this->authenticatorFor(
             $this->user([
@@ -565,13 +565,20 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
 
-        $authenticator->authenticate(
-            self::USER_DN,
-            self::PASSWORD,
-        );
+        try {
+            $authenticator->authenticate(
+                self::USER_DN,
+                self::PASSWORD,
+            );
+        } finally {
+            self::assertSame(
+                PwdPolicyError::ACCOUNT_LOCKED,
+                $this->context->getOutcome()?->errorCode,
+            );
+        }
     }
 
-    public function test_bind_rejected_after_password_end_time(): void
+    public function test_bind_rejected_as_locked_after_password_end_time(): void
     {
         $authenticator = $this->authenticatorFor(
             $this->user([
@@ -590,7 +597,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             );
         } finally {
             self::assertSame(
-                PwdPolicyError::PASSWORD_EXPIRED,
+                PwdPolicyError::ACCOUNT_LOCKED,
                 $this->context->getOutcome()?->errorCode,
             );
         }
