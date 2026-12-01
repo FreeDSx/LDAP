@@ -203,13 +203,17 @@ When a check denies an operation, the server returns the appropriate LDAP result
 - `2`: Check the password; **reject** it when it cannot be inspected (for example, a pre-hashed value).
 
 A too-short password returns `passwordTooShort`. Other quality failure returns `insufficientPasswordQuality`. Both
-map to `CONSTRAINT_VIOLATION`.
+map to `CONSTRAINT_VIOLATION`. A `pwdMinLength` above 16 refuses every password Password Modify generates, since they
+are 16 characters long.
 
 ### History
 
 With `pwdInHistory` set, the server retains that many superseded values in `pwdHistory` and rejects a new password that
 matches any of them, or the current password, with `passwordInHistory` (`CONSTRAINT_VIOLATION`). The value recorded is
 the one being replaced, so the window is the current password plus that many previous ones.
+
+History is checked only when users change their own password, as section 3 of the draft lets administrators be exempt.
+A reset of another entry's password is not checked, though the value it replaces is still recorded.
 
 `pwdHistory` carries the same protection as `userPassword`, as section 12 of the draft requires. It is confidential in
 the schema and readable by no one under the secure default. See
@@ -299,8 +303,8 @@ sets `pwdReset` and nothing enforces it.
 ### Validity Window
 
 `pwdStartTime` and `pwdEndTime` on a user entry bound the period the password may be used to authenticate. A bind before
-`pwdStartTime` or after `pwdEndTime` fails as a locked account does (the latter reports `passwordExpired` where a lock
-is reported).
+`pwdStartTime` or after `pwdEndTime` fails as a locked account does, and reports `accountLocked` where a lock is
+reported.
 
 ## Custom Quality Checker
 
