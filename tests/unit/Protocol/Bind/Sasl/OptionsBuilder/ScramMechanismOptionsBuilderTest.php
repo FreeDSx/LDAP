@@ -51,7 +51,10 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
 
     public function test_it_extracts_username_from_client_first_and_provides_password_on_client_final(): void
     {
-        $identity = new SaslIdentity('secret', new Dn('cn=testuser,dc=example,dc=com'));
+        $identity = new SaslIdentity(
+            ['secret'],
+            new Dn('cn=testuser,dc=example,dc=com'),
+        );
 
         $this->mockHandler
             ->expects(self::once())
@@ -68,7 +71,10 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
 
     public function test_it_passes_the_mechanism_name_to_the_handler(): void
     {
-        $identity = new SaslIdentity('pw', new Dn('cn=user,dc=example,dc=com'));
+        $identity = new SaslIdentity(
+            ['pw'],
+            new Dn('cn=user,dc=example,dc=com'),
+        );
 
         $this->mockHandler
             ->expects(self::once())
@@ -105,7 +111,10 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
 
     public function test_it_decodes_rfc5802_encoded_username(): void
     {
-        $identity = new SaslIdentity('pw', new Dn('cn=user,dc=example,dc=com'));
+        $identity = new SaslIdentity(
+            ['pw'],
+            new Dn('cn=user,dc=example,dc=com'),
+        );
 
         $this->mockHandler
             ->expects(self::once())
@@ -120,7 +129,10 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
 
     public function test_it_handles_channel_binding_gs2_header(): void
     {
-        $identity = new SaslIdentity('pw', new Dn('cn=user,dc=example,dc=com'));
+        $identity = new SaslIdentity(
+            ['pw'],
+            new Dn('cn=user,dc=example,dc=com'),
+        );
 
         $this->mockHandler
             ->method('getSaslIdentity')
@@ -135,7 +147,10 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
 
     public function test_it_parses_username_from_client_first_without_gs2_header(): void
     {
-        $identity = new SaslIdentity('pw', new Dn('cn=user,dc=example,dc=com'));
+        $identity = new SaslIdentity(
+            ['pw'],
+            new Dn('cn=user,dc=example,dc=com'),
+        );
 
         $this->mockHandler
             ->expects(self::once())
@@ -161,7 +176,10 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
 
     public function test_get_resolved_dn_is_populated_after_successful_client_final(): void
     {
-        $identity = new SaslIdentity('pw', new Dn('cn=testuser,dc=example,dc=com'));
+        $identity = new SaslIdentity(
+            ['pw'],
+            new Dn('cn=testuser,dc=example,dc=com'),
+        );
 
         $this->mockHandler
             ->method('getSaslIdentity')

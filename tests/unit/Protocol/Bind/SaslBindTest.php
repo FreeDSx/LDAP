@@ -140,7 +140,10 @@ final class SaslBindTest extends TestCase
     {
         // PLAIN credential format: "authzid\x00authcid\x00passwd", with an explicit authzid naming the same identity.
         $credentials = "cn=user,dc=foo,dc=bar\x00cn=user,dc=foo,dc=bar\x0012345";
-        $identity = new SaslIdentity('12345', new Dn('cn=user,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['12345'],
+            new Dn('cn=user,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->expects(self::once())
@@ -171,7 +174,10 @@ final class SaslBindTest extends TestCase
     {
         // PLAIN authzid (dn:) distinct from the authenticated identity: a proxy request.
         $credentials = "dn:cn=alice,dc=foo,dc=bar\x00cn=admin,dc=foo,dc=bar\x0012345";
-        $identity = new SaslIdentity('12345', new Dn('cn=admin,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['12345'],
+            new Dn('cn=admin,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->expects(self::once())
@@ -324,7 +330,10 @@ final class SaslBindTest extends TestCase
     public function test_a_proxy_authz_id_without_the_grant_is_refused_as_invalid_credentials(): void
     {
         $credentials = "dn:cn=alice,dc=foo,dc=bar\x00cn=admin,dc=foo,dc=bar\x0012345";
-        $identity = new SaslIdentity('12345', new Dn('cn=admin,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['12345'],
+            new Dn('cn=admin,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->method('getSaslIdentity')
@@ -353,7 +362,10 @@ final class SaslBindTest extends TestCase
     {
         // 'bogus' is neither empty, a dn:, nor a u: form, and differs from the authcid.
         $credentials = "bogus\x00cn=admin,dc=foo,dc=bar\x0012345";
-        $identity = new SaslIdentity('12345', new Dn('cn=admin,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['12345'],
+            new Dn('cn=admin,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->method('getSaslIdentity')
@@ -408,7 +420,10 @@ final class SaslBindTest extends TestCase
 
         // Return a real identity so the HMAC callable runs; the client digest is wrong so
         // the challenge will set isAuthenticated=false and isComplete=true.
-        $identity = new SaslIdentity('correctpassword', new Dn('cn=user,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['correctpassword'],
+            new Dn('cn=user,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->method('getSaslIdentity')
@@ -459,7 +474,7 @@ final class SaslBindTest extends TestCase
         $this->mockAuthenticator
             ->method('getSaslIdentity')
             ->willReturn(new SaslIdentity(
-                'correctpassword',
+                ['correctpassword'],
                 new Dn('cn=user,dc=foo,dc=bar'),
             ));
         $this->mockQueue
@@ -622,7 +637,7 @@ final class SaslBindTest extends TestCase
         $this->mockAuthenticator
             ->method('getSaslIdentity')
             ->willReturn(new SaslIdentity(
-                '12345',
+                ['12345'],
                 new Dn('cn=admin,dc=foo,dc=bar'),
             ));
 
@@ -661,7 +676,7 @@ final class SaslBindTest extends TestCase
         $this->mockAuthenticator
             ->method('getSaslIdentity')
             ->willReturn(new SaslIdentity(
-                '12345',
+                ['12345'],
                 new Dn('cn=admin,dc=foo,dc=bar'),
             ));
         $accessControl = $this->createMock(AccessControlInterface::class);

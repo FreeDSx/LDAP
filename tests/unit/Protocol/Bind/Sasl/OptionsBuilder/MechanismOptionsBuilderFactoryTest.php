@@ -96,11 +96,13 @@ final class MechanismOptionsBuilderFactoryTest extends TestCase
         $this->mockAuthenticator
             ->method('getSaslIdentity')
             ->willReturn(new SaslIdentity(
-                '{BCRYPT}' . password_hash(
-                    'secret',
-                    PASSWORD_BCRYPT,
-                    ['cost' => 5],
-                ),
+                [
+                    '{BCRYPT}' . password_hash(
+                        'secret',
+                        PASSWORD_BCRYPT,
+                        ['cost' => 5],
+                    ),
+                ],
                 new Dn('cn=user,dc=foo,dc=bar'),
             ));
         $options = TestServerOptions::cheaplyHashed();

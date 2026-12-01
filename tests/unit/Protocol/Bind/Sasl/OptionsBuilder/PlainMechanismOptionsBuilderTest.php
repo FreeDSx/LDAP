@@ -55,7 +55,10 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
     public function test_the_validate_callable_returns_true_for_correct_credentials(): void
     {
-        $identity = new SaslIdentity('12345', new Dn('cn=user,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['12345'],
+            new Dn('cn=user,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->expects(self::once())
@@ -70,6 +73,36 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
         $result = $validate('authzid', 'cn=user,dc=foo,dc=bar', '12345');
 
         self::assertTrue($result);
+    }
+
+    public function test_the_validate_callable_accepts_a_later_stored_password(): void
+    {
+        $this->mockAuthenticator
+            ->method('getSaslIdentity')
+            ->willReturn(new SaslIdentity(
+                [
+                    'first',
+                    'second',
+                ],
+                new Dn('cn=user,dc=foo,dc=bar'),
+            ));
+
+        $options = $this->subject->buildOptions(
+            null,
+            MechanismName::PLAIN,
+        );
+        self::assertInstanceOf(
+            PlainOptions::class,
+            $options,
+        );
+        $validate = $options->getValidate();
+        assert(is_callable($validate));
+
+        self::assertTrue($validate(
+            null,
+            'cn=user,dc=foo,dc=bar',
+            'second',
+        ));
     }
 
     public function test_the_validate_callable_returns_false_when_identity_is_not_found(): void
@@ -89,7 +122,10 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
     public function test_the_validate_callable_returns_false_for_wrong_password(): void
     {
-        $identity = new SaslIdentity('correct', new Dn('cn=user,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['correct'],
+            new Dn('cn=user,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->method('getSaslIdentity')
@@ -115,7 +151,10 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
     public function test_get_resolved_dn_is_populated_after_successful_validation(): void
     {
-        $identity = new SaslIdentity('12345', new Dn('cn=user,dc=foo,dc=bar'));
+        $identity = new SaslIdentity(
+            ['12345'],
+            new Dn('cn=user,dc=foo,dc=bar'),
+        );
 
         $this->mockAuthenticator
             ->method('getSaslIdentity')
@@ -171,7 +210,7 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
         $this->mockAuthenticator
             ->method('getSaslIdentity')
             ->willReturn(new SaslIdentity(
-                'correct',
+                ['correct'],
                 new Dn('cn=user,dc=foo,dc=bar'),
             ));
 

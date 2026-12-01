@@ -50,7 +50,7 @@ class CramMD5MechanismOptionsBuilder implements MechanismOptionsBuilderInterface
                 return hash_hmac(
                     'md5',
                     $challenge,
-                    $identity->password,
+                    $identity->sharedSecret(),
                 );
             },
         );

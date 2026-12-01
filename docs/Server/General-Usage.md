@@ -159,7 +159,7 @@ class MyAuthenticator implements PasswordAuthenticatableInterface
         $dn = $this->lookupDn($username);
 
         return $password !== null && $dn !== null
-            ? new SaslIdentity($password, $dn)
+            ? new SaslIdentity([$password], $dn)
             : null;
     }
 }
@@ -755,7 +755,7 @@ interface PasswordAuthenticatableInterface
     ): AuthenticatedTokenInterface;
 
     // Called for all SASL mechanisms (PLAIN, CRAM-MD5, SCRAM-*).
-    // Return a SaslIdentity with the stored password and resolved DN, or null to reject.
+    // Return a SaslIdentity with the stored passwords and resolved DN, or null to reject.
     public function getSaslIdentity(
         string $username,
         MechanismName $mechanism,
@@ -828,7 +828,7 @@ class MyAuthenticator implements PasswordAuthenticatableInterface
         string $username,
         MechanismName $mechanism,
     ): ?SaslIdentity {
-        // Return a SaslIdentity with the stored password and resolved DN, or null to reject.
+        // Return a SaslIdentity with the stored passwords and resolved DN, or null to reject.
         // Challenge mechanisms require a plaintext or recoverable password.
     }
 }

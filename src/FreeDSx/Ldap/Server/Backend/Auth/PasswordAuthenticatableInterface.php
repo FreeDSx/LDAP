@@ -42,7 +42,7 @@ interface PasswordAuthenticatableInterface
     ): AuthenticatedTokenInterface;
 
     /**
-     * Resolve $username to a directory entry and return its stored password and DN, or null to reject the bind.
+     * Resolve $username to a directory entry and return its stored passwords and DN, or null to reject the bind.
      *
      * RFC 5803 pre-computed StoredKey/ServerKey is not supported.
      */
