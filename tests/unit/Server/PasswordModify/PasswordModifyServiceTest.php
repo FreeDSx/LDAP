@@ -147,6 +147,49 @@ final class PasswordModifyServiceTest extends TestCase
         );
     }
 
+    #[DataProvider('authzIdFormProvider')]
+    public function test_a_named_identity_in_an_authorization_id_form_is_resolved_by_its_value(
+        string $userIdentity,
+        string $name,
+    ): void {
+        $this->resolver
+            ->expects(self::once())
+            ->method('resolve')
+            ->with(
+                $name,
+                $this->backend,
+            )
+            ->willReturn($this->userEntry);
+
+        $result = $this->subject->change(
+            new PasswordModifyRequest(
+                $userIdentity,
+                null,
+                'reset123',
+            ),
+            BindToken::fromDn(
+                'cn=admin,dc=foo,dc=bar',
+            ),
+            new ControlBag(),
+        );
+
+        self::assertSame(
+            self::USER_DN,
+            $result->targetDn->toString(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function authzIdFormProvider(): iterable
+    {
+        yield 'dn:' => ['dn:' . self::USER_DN, self::USER_DN];
+        yield 'DN:' => ['DN:' . self::USER_DN, self::USER_DN];
+        yield 'u:' => ['u:user', 'user'];
+        yield 'U:' => ['U:user', 'user'];
+    }
+
     public function test_missing_self_target_throws_no_such_object(): void
     {
         $this->backend

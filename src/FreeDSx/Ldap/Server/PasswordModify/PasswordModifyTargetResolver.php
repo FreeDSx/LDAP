@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordModify;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -43,8 +45,20 @@ final readonly class PasswordModifyTargetResolver
         }
 
         return $this->identityResolver->resolve(
-            $userIdentity,
+            $this->nameIn($userIdentity),
             $this->backend,
         );
+    }
+
+    /**
+     * The userIdentity without an RFC 4513 authorization ID prefix (RFC 3062 leaves the form to the server).
+     */
+    private function nameIn(string $userIdentity): string
+    {
+        try {
+            return AuthzId::fromString($userIdentity)->getValue();
+        } catch (InvalidArgumentException) {
+            return $userIdentity;
+        }
     }
 }

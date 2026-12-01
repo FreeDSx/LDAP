@@ -469,6 +469,65 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
         $this->assertStoredPasswordIsHashed();
     }
 
+    #[DataProvider('dnFormIdentityProvider')]
+    public function testExplicitIdentityPasswordChangeNamedInTheDnForm(string $userIdentity): void
+    {
+        $this->ldapClient()->bind(
+            self::USER_DN,
+            self::USER_PASSWORD,
+        );
+
+        $this->ldapClient()->sendAndReceive(new PasswordModifyRequest(
+            $userIdentity,
+            null,
+            'dnformpass',
+        ));
+
+        $this->assertSame(
+            ResultCode::SUCCESS,
+            $this->bindResultCode('dnformpass'),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function dnFormIdentityProvider(): iterable
+    {
+        yield 'dn:' => ['dn:' . self::USER_DN];
+        yield 'DN:' => ['DN:' . self::USER_DN];
+    }
+
+    #[DataProvider('usernameFormIdentityProvider')]
+    public function testExplicitIdentityPasswordChangeNamedInTheUsernameForm(string $userIdentity): void
+    {
+        $this->restartWithUsernames();
+        $this->ldapClient()->bind(
+            self::USER_DN,
+            self::USER_PASSWORD,
+        );
+
+        $this->ldapClient()->sendAndReceive(new PasswordModifyRequest(
+            $userIdentity,
+            null,
+            'uformpass',
+        ));
+
+        $this->assertSame(
+            ResultCode::SUCCESS,
+            $this->bindResultCode('uformpass'),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function usernameFormIdentityProvider(): iterable
+    {
+        yield 'u:' => ['u:user'];
+        yield 'U:' => ['U:user'];
+    }
+
     public function testWrongOldPasswordReturnsInvalidCredentials(): void
     {
         $this->ldapClient()->bind(
@@ -565,6 +624,18 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
                 '--manager',
                 '--hash-scheme=bcrypt',
             ],
+        );
+    }
+
+    /**
+     * Serves the SASL seed, where cn=user holds the uid user.
+     */
+    private function restartWithUsernames(): void
+    {
+        $this->setServerMode('ldap-server');
+        $this->createServerProcess(
+            'tcp',
+            ['--sasl'],
         );
     }
 
