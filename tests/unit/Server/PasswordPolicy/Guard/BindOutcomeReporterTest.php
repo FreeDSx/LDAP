@@ -16,6 +16,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\PasswordPolicyException;
+use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -106,6 +108,33 @@ final class BindOutcomeReporterTest extends TestCase
             [
                 $this->logger->records[0]['context'][EventContext::USERNAME] ?? null,
                 $this->logger->records[0]['context'][EventContext::DN] ?? null,
+            ],
+        );
+    }
+
+    public function test_an_unreadable_policy_is_logged_with_the_bind_the_policy_and_why(): void
+    {
+        $this->subject->unreadable(
+            'foo',
+            new Dn(self::DN),
+            new UnreadablePasswordPolicyException(
+                new Dn('dc=example,dc=com'),
+                new PasswordPolicyException('The entry "dc=example,dc=com" is not a pwdPolicy entry.'),
+            ),
+        );
+
+        self::assertSame(
+            [ServerEvent::PasswordPolicyUnreadable->value],
+            $this->logger->events(),
+        );
+        $context = $this->logger->records[0]['context'];
+        self::assertSame(
+            ['foo', self::DN, [EventContext::DN => 'dc=example,dc=com'], PasswordPolicyException::class],
+            [
+                $context[EventContext::USERNAME] ?? null,
+                $context[EventContext::DN] ?? null,
+                $context[EventContext::TARGET] ?? null,
+                $context[EventContext::EXCEPTION_CLASS] ?? null,
             ],
         );
     }

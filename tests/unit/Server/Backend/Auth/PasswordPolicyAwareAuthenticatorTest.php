@@ -50,6 +50,8 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
 
     private const DN = 'cn=foo,dc=example,dc=com';
 
+    private const NOT_A_POLICY_DN = 'dc=example,dc=com';
+
     private PasswordAuthenticatableInterface&MockObject $inner;
 
     private BindNameResolverInterface&MockObject $nameResolver;
@@ -134,6 +136,97 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             [],
             $this->writes,
         );
+    }
+
+    public function test_an_account_whose_policy_cannot_be_read_is_refused_after_its_password_is_checked(): void
+    {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn($this->entry([PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => self::NOT_A_POLICY_DN]));
+        $this->inner
+            ->expects(self::once())
+            ->method('authenticate')
+            ->willReturn(BindToken::fromDn(self::DN));
+
+        try {
+            $this->authenticator(
+                new PasswordPolicy(),
+                $this->notAPolicy(),
+            )->authenticate(
+                'foo',
+                'secret',
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+    }
+
+    public function test_a_wrong_password_for_an_account_whose_policy_cannot_be_read_is_refused_alike(): void
+    {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn($this->entry([PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => self::NOT_A_POLICY_DN]));
+        $this->inner
+            ->method('authenticate')
+            ->willThrowException(new OperationException(
+                'Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+            ));
+
+        try {
+            $this->authenticator(
+                new PasswordPolicy(),
+                $this->notAPolicy(),
+            )->authenticate(
+                'foo',
+                'wrong',
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+
+        self::assertSame(
+            [],
+            $this->writes,
+        );
+    }
+
+    public function test_an_unknown_name_is_refused_as_invalid_credentials_when_the_default_policy_cannot_be_read(): void
+    {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn(null);
+        $this->inner
+            ->method('authenticate')
+            ->willThrowException(new OperationException(
+                'Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+            ));
+
+        try {
+            $this->authenticator(
+                null,
+                $this->notAPolicy(),
+                new Dn(self::NOT_A_POLICY_DN),
+            )->authenticate(
+                'foo',
+                'wrong',
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
     }
 
     public function test_a_wrong_password_for_a_locked_account_is_refused_without_recording_a_failure(): void
@@ -270,9 +363,18 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
         );
     }
 
-    private function authenticator(?PasswordPolicy $policy): PasswordPolicyAwareAuthenticator
-    {
+    /**
+     * @param array<string, Entry> $stored Entries the backend serves, keyed by DN.
+     */
+    private function authenticator(
+        ?PasswordPolicy $policy,
+        array $stored = [],
+        ?Dn $defaultPolicyDn = null,
+    ): PasswordPolicyAwareAuthenticator {
         $backend = $this->createMock(ReadBackendInterface::class);
+        $backend->method('get')->willReturnCallback(
+            static fn(Dn $dn): ?Entry => $stored[$dn->toString()] ?? null,
+        );
         $updates = $this->createMock(WriteHandlerInterface::class);
         $updates->method('handle')->willReturnCallback(
             function (WriteRequestInterface $request, WriteContext $context): void {
@@ -309,11 +411,24 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             $backend,
             new PasswordPolicyResolver(
                 $backend,
-                null,
+                $defaultPolicyDn,
                 $policy,
             ),
             $guard,
         );
+    }
+
+    /**
+     * @return array<string, Entry>
+     */
+    private function notAPolicy(): array
+    {
+        return [
+            self::NOT_A_POLICY_DN => Entry::fromArray(
+                self::NOT_A_POLICY_DN,
+                ['objectClass' => 'domain'],
+            ),
+        ];
     }
 
     private function expectInnerReturnsToken(): BindToken

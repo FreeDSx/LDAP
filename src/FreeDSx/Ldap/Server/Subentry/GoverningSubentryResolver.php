@@ -18,14 +18,14 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubtreeSpecificationParseException;
+use FreeDSx\Ldap\Exception\UnreadableSubentryException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use SensitiveParameter;
 
 use function iterator_to_array;
-use function sprintf;
 
 /**
  * Finds the subentries that govern an entry, by walking its ancestry for administrative points. RFC 3672.
@@ -41,32 +41,63 @@ final readonly class GoverningSubentryResolver
     ) {}
 
     /**
-     * The subentries whose specification covers the entry, nearest administrative point first.
+     * The subentries of the given object class covering the entry, at the nearest administrative point that has any.
      *
      * @return list<Entry>
      *
+     * @throws UnreadableSubentryException
      * @throws OperationException
      */
-    public function govern(Entry $entry): array
-    {
-        $governing = [];
-
+    public function nearest(
+        Entry $entry,
+        string $objectClass,
+    ): array {
         // The entry may itself be an administrative point, so the walk starts at its own DN.
         for ($current = $entry->getDn(); $current !== null; $current = $current->getParent()) {
-            $administrativePoint = $current->normalize();
+            $covering = $this->coveringAt(
+                $current->normalize(),
+                $objectClass,
+                $entry,
+            );
 
-            foreach ($this->subentriesUnder($administrativePoint) as $subentry) {
-                if ($this->covers($subentry, $administrativePoint, $entry)) {
-                    $governing[] = $subentry;
-                }
+            if ($covering !== []) {
+                return $covering;
             }
         }
 
-        return $governing;
+        return [];
     }
 
     /**
+     * Every candidate under the point is parsed, as an unreadable one could be the one that covers the entry.
+     *
+     * @return list<Entry>
+     *
+     * @throws UnreadableSubentryException
      * @throws OperationException
+     */
+    private function coveringAt(
+        Dn $administrativePoint,
+        string $objectClass,
+        Entry $entry,
+    ): array {
+        $covering = [];
+
+        foreach ($this->subentriesUnder($administrativePoint) as $subentry) {
+            if (!$this->isOfClass($subentry, $objectClass)) {
+                continue;
+            }
+
+            if ($this->covers($subentry, $administrativePoint, $entry)) {
+                $covering[] = $subentry;
+            }
+        }
+
+        return $covering;
+    }
+
+    /**
+     * @throws UnreadableSubentryException
      */
     private function covers(
         Entry $subentry,
@@ -82,27 +113,29 @@ final readonly class GoverningSubentryResolver
         }
 
         return $this->evaluator->covers(
-            $this->parse($value),
+            $this->parse(
+                $subentry,
+                $value,
+            ),
             $administrativePoint,
             $entry,
         );
     }
 
     /**
-     * @throws OperationException
+     * @throws UnreadableSubentryException
      */
-    private function parse(string $value): SubtreeSpecification
-    {
+    private function parse(
+        Entry $subentry,
+        #[SensitiveParameter]
+        string $value,
+    ): SubtreeSpecification {
         try {
             return $this->parser->parse($value);
         } catch (SubtreeSpecificationParseException $e) {
             // Declining to guess: a stored value that cannot be read leaves the governing set undecidable.
-            throw new OperationException(
-                sprintf(
-                    'A stored "%s" value could not be parsed.',
-                    AttributeTypeOid::NAME_SUBTREE_SPECIFICATION,
-                ),
-                ResultCode::OTHER,
+            throw new UnreadableSubentryException(
+                $subentry->getDn(),
                 $e,
             );
         }
@@ -142,5 +175,17 @@ final readonly class GoverningSubentryResolver
     private function isAdministrativePoint(Entry $entry): bool
     {
         return ($entry->get(AttributeTypeOid::NAME_ADMINISTRATIVE_ROLE)?->getValues() ?? []) !== [];
+    }
+
+    private function isOfClass(
+        Entry $subentry,
+        string $objectClass,
+    ): bool {
+        return $subentry
+            ->get(AttributeTypeOid::NAME_OBJECT_CLASS)
+            ?->has(
+                $objectClass,
+                caseSensitive: false,
+            ) === true;
     }
 }

@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -44,6 +45,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
+use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -61,7 +64,11 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
+    private const PEOPLE_USER_DN = 'cn=user,ou=people,dc=foo,dc=bar';
+
     private const PASSWORD = '12345';
+
+    private const UNPARSABLE_SPECIFICATION = '{ nonsense "ou=people" }';
 
     private FrozenClock $clock;
 
@@ -589,6 +596,248 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         }
     }
 
+    public function test_a_bind_under_an_unparsable_specification_is_refused_as_a_wrong_password_is(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(),
+            $this->subentry(
+                'cn=policy,dc=foo,dc=bar',
+                self::UNPARSABLE_SPECIFICATION,
+            ),
+        );
+        $answers = [];
+
+        foreach ([self::PASSWORD, 'wrong'] as $password) {
+            try {
+                $authenticator->authenticate(
+                    self::USER_DN,
+                    $password,
+                );
+            } catch (OperationException $e) {
+                $answers[$password] = [
+                    $e->getCode(),
+                    $e->getMessage(),
+                ];
+            }
+        }
+
+        self::assertSame(
+            [
+                self::PASSWORD => [
+                    ResultCode::INVALID_CREDENTIALS,
+                    'Invalid credentials.',
+                ],
+                'wrong' => [
+                    ResultCode::INVALID_CREDENTIALS,
+                    'Invalid credentials.',
+                ],
+            ],
+            $answers,
+        );
+        $this->assertEventRecorded(ServerEvent::PasswordPolicyUnreadable);
+    }
+
+    public function test_a_bind_refused_under_an_unparsable_specification_waits_as_an_unknown_name_does(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 3,
+                    minDelay: 2,
+                    maxDelay: 8,
+                ),
+            ),
+            $this->subentry(
+                'cn=policy,dc=foo,dc=bar',
+                self::UNPARSABLE_SPECIFICATION,
+            ),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            self::PASSWORD,
+        );
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+            'cn=nobody,dc=foo,dc=bar',
+        );
+
+        self::assertSame(
+            [2.0, 2.0, 2.0],
+            $this->sleeper->durations,
+        );
+    }
+
+    public function test_an_unparsable_specification_stays_out_of_the_logged_trace(): void
+    {
+        $ignoreArgs = (string) ini_get('zend.exception_ignore_args');
+        $paramMaxLen = (string) ini_get('zend.exception_string_param_max_len');
+        ini_set(
+            'zend.exception_ignore_args',
+            '0',
+        );
+        ini_set(
+            'zend.exception_string_param_max_len',
+            '1000000',
+        );
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(),
+            $this->subentry(
+                'cn=policy,dc=foo,dc=bar',
+                self::UNPARSABLE_SPECIFICATION,
+            ),
+        );
+
+        try {
+            $this->attemptBind(
+                $authenticator,
+                self::PASSWORD,
+            );
+        } finally {
+            ini_set(
+                'zend.exception_ignore_args',
+                $ignoreArgs,
+            );
+            ini_set(
+                'zend.exception_string_param_max_len',
+                $paramMaxLen,
+            );
+        }
+
+        $logged = json_encode(
+            $this->logger->records,
+            JSON_THROW_ON_ERROR,
+        );
+        self::assertSame(
+            [true, false],
+            [
+                str_contains(
+                    $logged,
+                    "'pwdPolicy'",
+                ),
+                str_contains(
+                    $logged,
+                    'nonsense',
+                ),
+            ],
+        );
+    }
+
+    public function test_an_unparsable_subentry_holding_no_policy_does_not_refuse_a_bind(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(),
+            $this->subentry(
+                'cn=other,dc=foo,dc=bar',
+                self::UNPARSABLE_SPECIFICATION,
+                policy: false,
+            ),
+        );
+
+        $token = $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            self::USER_DN,
+            $token->getResolvedDn()->toString(),
+        );
+    }
+
+    public function test_an_unparsable_outer_policy_does_not_refuse_a_bind_a_nearer_policy_governs(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(dn: self::PEOPLE_USER_DN),
+            new PasswordPolicy(),
+            $this->subentry(
+                'cn=policy,dc=foo,dc=bar',
+                self::UNPARSABLE_SPECIFICATION,
+            ),
+            Entry::fromArray(
+                'ou=people,dc=foo,dc=bar',
+                [
+                    'objectClass' => ['organizationalUnit'],
+                    'ou' => ['people'],
+                    'administrativeRole' => ['2.5.23.4'],
+                ],
+            ),
+            $this->subentry(
+                'cn=policy,ou=people,dc=foo,dc=bar',
+                '{ }',
+            ),
+        );
+
+        $token = $authenticator->authenticate(
+            self::PEOPLE_USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            self::PEOPLE_USER_DN,
+            $token->getResolvedDn()->toString(),
+        );
+    }
+
+    public function test_an_unparsable_policy_beside_one_that_covers_the_user_refuses_the_bind(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(),
+            $this->subentry(
+                'cn=policy,dc=foo,dc=bar',
+                '{ }',
+            ),
+            $this->subentry(
+                'cn=broken,dc=foo,dc=bar',
+                self::UNPARSABLE_SPECIFICATION,
+            ),
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+    }
+
+    public function test_a_policy_with_an_unreadable_setting_beside_a_readable_one_refuses_the_bind(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(),
+            $this->subentry(
+                'cn=policy,dc=foo,dc=bar',
+                '{ }',
+            ),
+            $this->subentry(
+                'cn=broken,dc=foo,dc=bar',
+                '{ }',
+                extra: ['pwdMaxFailure' => ['many']],
+            ),
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+    }
+
     public function test_pwd_reset_surfaces_change_after_reset(): void
     {
         $authenticator = $this->authenticatorFor(
@@ -724,10 +973,12 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     /**
      * @param array<string, string|list<string>> $extra
      */
-    private function user(array $extra = []): Entry
-    {
+    private function user(
+        array $extra = [],
+        string $dn = self::USER_DN,
+    ): Entry {
         return Entry::fromArray(
-            self::USER_DN,
+            $dn,
             [
                 'objectClass' => ['inetOrgPerson'],
                 'cn' => ['user'],
@@ -740,23 +991,18 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     private function authenticatorFor(
         Entry $user,
         PasswordPolicy $policy,
+        Entry ...$administration,
     ): PasswordPolicyAwareAuthenticator {
-        $container = $this->containerFor(EntryFixture::inMemoryStorage(
-            Entry::fromArray(
-                'dc=foo,dc=bar',
-                [
-                    'objectClass' => ['domain'],
-                    'dc' => ['foo'],
-                ],
-            ),
+        $container = $this->containerFor(EntryFixture::inMemoryStorage(...$this->directoryHolding(
             $user,
-        ));
+            ...$administration,
+        )));
         $this->backend = $container->get(StorageReadBackend::class);
 
         $nameResolver = $container->get(BindNameResolverInterface::class);
         $eventLogger = new EventLogger(
             $this->logger,
-            EventLogPolicy::all(),
+            EventLogPolicy::all()->withExceptionTraces(),
         );
         $guard = new PasswordPolicyBindGuard(
             $this->fromContainer(
@@ -795,8 +1041,64 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 $this->backend,
                 null,
                 $policy,
+                new GoverningSubentryResolver(
+                    $this->backend,
+                    new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),
+                ),
             ),
             $guard,
+        );
+    }
+
+    /**
+     * The user below dc=foo,dc=bar, which is an administrative point when any administrative entries are given.
+     *
+     * @return list<Entry>
+     */
+    private function directoryHolding(
+        Entry $user,
+        Entry ...$administration,
+    ): array {
+        $base = [
+            'objectClass' => ['domain'],
+            'dc' => ['foo'],
+        ];
+        if ($administration !== []) {
+            $base['administrativeRole'] = ['2.5.23.4'];
+        }
+
+        return [
+            Entry::fromArray(
+                'dc=foo,dc=bar',
+                $base,
+            ),
+            ...array_values($administration),
+            $user,
+        ];
+    }
+
+    /**
+     * @param array<string, list<string>> $extra
+     */
+    private function subentry(
+        string $dn,
+        string $specification,
+        bool $policy = true,
+        array $extra = [],
+    ): Entry {
+        $attributes = [
+            'objectClass' => ['subentry'],
+            'cn' => [(new Dn($dn))->getRdn()->getValue()],
+            'subtreeSpecification' => [$specification],
+        ];
+        if ($policy) {
+            $attributes['objectClass'][] = 'pwdPolicy';
+            $attributes['pwdAttribute'] = ['userPassword'];
+        }
+
+        return Entry::fromArray(
+            $dn,
+            $attributes + $extra,
         );
     }
 

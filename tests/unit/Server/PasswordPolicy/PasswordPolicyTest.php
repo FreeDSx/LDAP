@@ -237,7 +237,7 @@ final class PasswordPolicyTest extends TestCase
         );
 
         $this->expectException(PasswordPolicyException::class);
-        $this->expectExceptionMessage('expected a non-negative integer');
+        $this->expectExceptionMessage('has an invalid value for pwdMinLength; expected a non-negative integer.');
 
         PasswordPolicy::fromEntry($entry);
     }
@@ -269,7 +269,7 @@ final class PasswordPolicyTest extends TestCase
         );
 
         $this->expectException(PasswordPolicyException::class);
-        $this->expectExceptionMessage('non-boolean value');
+        $this->expectExceptionMessage('has a non-boolean value for pwdLockout.');
 
         PasswordPolicy::fromEntry($entry);
     }

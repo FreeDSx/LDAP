@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
 use FreeDSx\Ldap\Control\PwdPolicyError;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -48,6 +50,25 @@ readonly class BindOutcomeReporter
         $this->eventLogger->record(
             ServerEvent::PasswordPolicyAccountLocked,
             $this->subjectFor($attempt),
+        );
+    }
+
+    /**
+     * Reports a bind refused because the policy governing its entry cannot be used, naming that policy and why.
+     */
+    public function unreadable(
+        string $name,
+        Dn $dn,
+        UnreadablePasswordPolicyException $cause,
+    ): void {
+        $this->eventLogger->record(
+            ServerEvent::PasswordPolicyUnreadable,
+            [
+                EventContext::USERNAME => $name,
+                EventContext::DN => $dn->toString(),
+                EventContext::TARGET => [EventContext::DN => $cause->getPolicyDn()->toString()],
+            ],
+            cause: $cause->getPrevious(),
         );
     }
 

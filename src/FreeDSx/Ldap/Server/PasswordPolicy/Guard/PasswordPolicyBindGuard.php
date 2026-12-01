@@ -13,7 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -56,6 +60,31 @@ final readonly class PasswordPolicyBindGuard
         throw new OperationException(
             $outcome->diagnostic,
             $outcome->ldapResultCode,
+        );
+    }
+
+    /**
+     * Refuses a bind whose governing policy cannot be used, answering as a wrong password does.
+     *
+     * @throws OperationException
+     */
+    public function refuseUnreadablePolicy(
+        string $name,
+        Dn $dn,
+        UnreadablePasswordPolicyException $cause,
+        ?PasswordPolicy $defaultPolicy,
+    ): never {
+        $this->reporter->unreadable(
+            $name,
+            $dn,
+            $cause,
+        );
+        // Otherwise the refusal answers measurably faster than a name that does not exist.
+        $this->delayUnknownIdentity($defaultPolicy);
+
+        throw new OperationException(
+            PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+            ResultCode::INVALID_CREDENTIALS,
         );
     }
 

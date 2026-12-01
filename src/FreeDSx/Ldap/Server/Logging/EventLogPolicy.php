@@ -77,6 +77,7 @@ final readonly class EventLogPolicy
             ServerEvent::PasswordPolicyGraceLogin,
             ServerEvent::PasswordPolicyChangeRejected,
             ServerEvent::PasswordPolicyStateNotRecorded,
+            ServerEvent::PasswordPolicyUnreadable,
             ServerEvent::EntrySkipped,
             ServerEvent::BulkImportCompleted,
             ServerEvent::BulkImportFailed,

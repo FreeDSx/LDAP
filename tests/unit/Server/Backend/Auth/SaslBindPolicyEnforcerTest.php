@@ -147,6 +147,77 @@ final class SaslBindPolicyEnforcerTest extends TestCase
         );
     }
 
+    public function test_a_failed_exchange_on_an_account_whose_policy_cannot_be_read_is_refused_as_a_wrong_password(): void
+    {
+        $enforcer = $this->enforcer(
+            $this->lockoutPolicy(),
+            [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => 'dc=foo,dc=bar'],
+        );
+
+        try {
+            $enforcer->recordFailure(self::USER_DN);
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+
+        self::assertNull(
+            $this->backend
+                ->get(new Dn(self::USER_DN))
+                ?->get(PasswordPolicyOid::NAME_PWD_FAILURE_TIME),
+        );
+    }
+
+    public function test_a_completed_exchange_on_an_account_whose_policy_cannot_be_read_is_refused_as_a_wrong_password(): void
+    {
+        $enforcer = $this->enforcer(
+            $this->lockoutPolicy(),
+            [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => 'dc=foo,dc=bar'],
+        );
+
+        try {
+            $enforcer->preBind(
+                self::USER_DN,
+                new Dn(self::USER_DN),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+    }
+
+    public function test_an_account_whose_policy_cannot_be_read_waits_as_an_unknown_name_does(): void
+    {
+        $enforcer = $this->enforcer(
+            $this->delayPolicy(),
+            [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => 'dc=foo,dc=bar'],
+        );
+
+        try {
+            $enforcer->recordFailure(self::USER_DN);
+        } catch (OperationException) {
+        }
+        try {
+            $enforcer->preBind(
+                self::USER_DN,
+                new Dn(self::USER_DN),
+            );
+        } catch (OperationException) {
+        }
+        $enforcer->recordFailure('cn=nobody,dc=foo,dc=bar');
+
+        self::assertSame(
+            [2.0, 2.0, 2.0],
+            $this->sleeper->durations,
+        );
+    }
+
     public function test_a_locked_account_is_refused_once_the_exchange_completes(): void
     {
         $enforcer = $this->enforcer(

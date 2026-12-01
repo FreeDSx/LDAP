@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -63,7 +65,16 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
             }
         }
 
-        $policy = $this->policyResolver->resolveFor($entry);
+        try {
+            $policy = $this->policyResolver->resolveFor($entry);
+        } catch (UnreadablePasswordPolicyException $cause) {
+            $this->refuseUnderUnreadablePolicy(
+                $name,
+                $password,
+                $entry,
+                $cause,
+            );
+        }
         if ($policy === null) {
             return $this->decoratedAuthenticator->authenticate(
                 $name,
@@ -111,6 +122,35 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         return $this->decoratedAuthenticator->getSaslIdentity(
             $username,
             $mechanism,
+        );
+    }
+
+    /**
+     * Checks the password anyway, keeping the refusal as costly as a wrong password.
+     *
+     * @throws OperationException
+     */
+    private function refuseUnderUnreadablePolicy(
+        string $name,
+        #[SensitiveParameter]
+        string $password,
+        Entry $entry,
+        UnreadablePasswordPolicyException $cause,
+    ): never {
+        try {
+            $this->decoratedAuthenticator->authenticate(
+                $name,
+                $password,
+            );
+        } catch (OperationException) {
+            // The answer is the same whatever the password.
+        }
+
+        $this->guard->refuseUnreadablePolicy(
+            $name,
+            $entry->getDn(),
+            $cause,
+            $this->policyResolver->resolveDefault(),
         );
     }
 }

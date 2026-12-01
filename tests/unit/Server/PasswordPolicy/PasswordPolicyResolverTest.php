@@ -15,6 +15,9 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\PasswordPolicyException;
+use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -263,6 +266,132 @@ final class PasswordPolicyResolverTest extends TestCase
         self::assertNull($resolver->resolveFor($this->userEntry()));
     }
 
+    public function test_a_pointer_to_an_entry_that_is_not_a_policy_is_unreadable(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend([
+                self::SUBENTRY_DN => Entry::fromArray(
+                    self::SUBENTRY_DN,
+                    [
+                        'objectClass' => 'organizationalUnit',
+                        'pwdAttribute' => 'userPassword',
+                    ],
+                ),
+            ]),
+            defaultPolicyDn: null,
+            inMemoryFallback: new PasswordPolicy(),
+        );
+
+        $this->assertUnreadable(
+            fn() => $resolver->resolveFor($this->userEntry(['pwdPolicySubentry' => self::SUBENTRY_DN])),
+            self::SUBENTRY_DN,
+        );
+    }
+
+    public function test_a_pointer_to_a_policy_without_its_password_attribute_is_unreadable(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend([
+                self::SUBENTRY_DN => Entry::fromArray(
+                    self::SUBENTRY_DN,
+                    ['objectClass' => PasswordPolicyOid::NAME_PWD_POLICY],
+                ),
+            ]),
+            defaultPolicyDn: null,
+            inMemoryFallback: new PasswordPolicy(),
+        );
+
+        $unreadable = $this->assertUnreadable(
+            fn() => $resolver->resolveFor($this->userEntry(['pwdPolicySubentry' => self::SUBENTRY_DN])),
+            self::SUBENTRY_DN,
+        );
+
+        self::assertInstanceOf(
+            PasswordPolicyException::class,
+            $unreadable->getPrevious(),
+        );
+    }
+
+    public function test_a_default_dn_naming_an_entry_that_is_not_a_policy_is_unreadable(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend([
+                self::DEFAULT_DN => Entry::fromArray(
+                    self::DEFAULT_DN,
+                    ['objectClass' => 'organizationalUnit'],
+                ),
+            ]),
+            defaultPolicyDn: new Dn(self::DEFAULT_DN),
+            inMemoryFallback: new PasswordPolicy(),
+        );
+
+        $this->assertUnreadable(
+            fn() => $resolver->resolveFor($this->userEntry()),
+            self::DEFAULT_DN,
+        );
+    }
+
+    public function test_a_governing_policy_subentry_without_its_password_attribute_is_unreadable(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: new PasswordPolicy(),
+            subentries: $this->governedBy(pwdAttribute: false),
+        );
+
+        $this->assertUnreadable(
+            fn() => $resolver->resolveFor($this->userEntry()),
+            'cn=policy,dc=example,dc=com',
+        );
+    }
+
+    public function test_a_governing_subentry_whose_specification_cannot_be_parsed_is_unreadable(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: new PasswordPolicy(),
+            subentries: $this->governedBy(specification: '{ nonsense "ou=people" }'),
+        );
+
+        $this->assertUnreadable(
+            fn() => $resolver->resolveFor($this->userEntry()),
+            'cn=policy,dc=example,dc=com',
+        );
+    }
+
+    public function test_an_unparsable_subentry_without_a_policy_class_is_ignored(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: null,
+            subentries: $this->governedBy(
+                policyClass: false,
+                specification: '{ nonsense "ou=people" }',
+            ),
+        );
+
+        self::assertNull($resolver->resolveFor($this->userEntry()));
+    }
+
+    public function test_an_unreadable_default_applies_no_policy_to_a_name_that_resolves_to_nothing(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend([
+                self::DEFAULT_DN => Entry::fromArray(
+                    self::DEFAULT_DN,
+                    ['objectClass' => 'organizationalUnit'],
+                ),
+            ]),
+            defaultPolicyDn: new Dn(self::DEFAULT_DN),
+            inMemoryFallback: new PasswordPolicy(),
+        );
+
+        self::assertNull($resolver->resolveDefault());
+    }
+
     /**
      * A real resolver over a backend that hosts one administrative point holding one subentry.
      *
@@ -271,17 +400,22 @@ final class PasswordPolicyResolverTest extends TestCase
     private function governedBy(
         array $extra = [],
         bool $policyClass = true,
+        bool $pwdAttribute = true,
+        string $specification = '{ }',
     ): GoverningSubentryResolver {
         $objectClasses = $policyClass
             ? [ObjectClassOid::NAME_SUBENTRY, PasswordPolicyOid::NAME_PWD_POLICY]
             : [ObjectClassOid::NAME_SUBENTRY];
+        $attributes = [
+            'objectClass' => $objectClasses,
+            'subtreeSpecification' => $specification,
+        ];
+        if ($pwdAttribute) {
+            $attributes['pwdAttribute'] = 'userPassword';
+        }
         $subentry = Entry::fromArray(
             'cn=policy,dc=example,dc=com',
-            [
-                'objectClass' => $objectClasses,
-                'subtreeSpecification' => '{ }',
-                'pwdAttribute' => 'userPassword',
-            ] + $extra,
+            $attributes + $extra,
         );
 
         $backend = $this->createMock(ReadBackendInterface::class);
@@ -346,7 +480,28 @@ final class PasswordPolicyResolverTest extends TestCase
     ): Entry {
         return Entry::fromArray(
             $dn,
-            ['pwdAttribute' => 'userPassword'] + $extra,
+            [
+                'objectClass' => PasswordPolicyOid::NAME_PWD_POLICY,
+                'pwdAttribute' => 'userPassword',
+            ] + $extra,
         );
+    }
+
+    private function assertUnreadable(
+        callable $resolve,
+        string $policyDn,
+    ): UnreadablePasswordPolicyException {
+        try {
+            $resolve();
+        } catch (UnreadablePasswordPolicyException $e) {
+            self::assertSame(
+                [ResultCode::OTHER, $policyDn],
+                [$e->getCode(), $e->getPolicyDn()->toString()],
+            );
+
+            return $e;
+        }
+
+        self::fail('Expected the policy to be unreadable.');
     }
 }
