@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 
 /**
- * Denies a change whose new value matches the current password or any retained pwdHistory entry.
+ * Denies a self change whose new value matches the current password or any retained pwdHistory entry.
  */
 final readonly class HistoryConstraint implements PasswordChangeConstraint
 {
@@ -36,6 +36,10 @@ final readonly class HistoryConstraint implements PasswordChangeConstraint
     {
         $depth = $attempt->policy->quality->inHistory;
         if ($depth === null || $depth === 0) {
+            return null;
+        }
+        // Only the owner is held to history, as draft-behera-11 §3 lets administrators be exempt.
+        if (!$attempt->isSelf) {
             return null;
         }
         // A password over the length limit matches nothing, and each comparison would spend a dummy hash.

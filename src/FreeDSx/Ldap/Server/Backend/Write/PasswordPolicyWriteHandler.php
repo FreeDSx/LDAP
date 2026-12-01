@@ -236,13 +236,16 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         ) === 0;
     }
 
+    /**
+     * Judged by the entry the identity resolved to, since a bind by uid or SASL username presents no DN.
+     */
     private function isSelf(
         WriteContext $context,
         Dn $targetDn,
     ): bool {
-        $boundDn = $context->getBoundDn();
+        $token = $context->getToken();
 
-        return $boundDn !== null
-            && (new Dn($boundDn))->normalizedString() === $targetDn->normalizedString();
+        return $token instanceof AuthenticatedTokenInterface
+            && $token->getResolvedDn()->normalizedString() === $targetDn->normalizedString();
     }
 }

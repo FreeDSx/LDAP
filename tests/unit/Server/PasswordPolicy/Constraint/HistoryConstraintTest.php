@@ -136,6 +136,52 @@ final class HistoryConstraintTest extends TestCase
         self::assertTrue($outcome->denied);
     }
 
+    public function test_a_change_by_another_identity_is_not_held_to_history(): void
+    {
+        self::assertNull(
+            $this->subject->check(
+                $this->attempt(
+                    inHistory: 5,
+                    historyPlaintexts: ['target'],
+                    newPassword: 'target',
+                    isSelf: false,
+                ),
+            ),
+        );
+    }
+
+    public function test_a_change_by_another_identity_may_set_the_current_password_again(): void
+    {
+        self::assertNull(
+            $this->subject->check(
+                $this->attempt(
+                    inHistory: 5,
+                    historyPlaintexts: [],
+                    newPassword: 'target',
+                    isSelf: false,
+                    currentPlaintexts: ['target'],
+                ),
+            ),
+        );
+    }
+
+    public function test_a_self_change_to_the_current_password_denies(): void
+    {
+        $outcome = $this->subject->check(
+            $this->attempt(
+                inHistory: 5,
+                historyPlaintexts: [],
+                newPassword: 'target',
+                currentPlaintexts: ['target'],
+            ),
+        );
+
+        self::assertSame(
+            PwdPolicyError::PASSWORD_IN_HISTORY,
+            $outcome?->errorCode,
+        );
+    }
+
     public function test_a_new_password_over_the_length_limit_is_checked_without_hashing(): void
     {
         $history = [
@@ -189,11 +235,14 @@ final class HistoryConstraintTest extends TestCase
     /**
      * @param int<0, max>|null $inHistory
      * @param list<string> $historyPlaintexts
+     * @param list<string> $currentPlaintexts
      */
     private function attempt(
         ?int $inHistory,
         array $historyPlaintexts,
         string $newPassword = 'newpw',
+        bool $isSelf = true,
+        array $currentPlaintexts = [],
     ): PasswordChangeAttempt {
         $history = array_values(array_map(
             fn(string $plain): HistoryEntry => HistoryEntry::forStoredPassword(
@@ -201,7 +250,7 @@ final class HistoryConstraintTest extends TestCase
                     '2026-05-15T00:00:00Z',
                     new DateTimeZone('UTC'),
                 ),
-                '{BCRYPT}' . password_hash($plain, PASSWORD_BCRYPT, ['cost' => 4]),
+                self::bcrypt($plain),
             ),
             $historyPlaintexts,
         ));
@@ -213,7 +262,20 @@ final class HistoryConstraintTest extends TestCase
             policy: new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: $inHistory),
             ),
-            isSelf: true,
+            isSelf: $isSelf,
+            currentPasswords: array_map(
+                self::bcrypt(...),
+                $currentPlaintexts,
+            ),
+        );
+    }
+
+    private static function bcrypt(string $plain): string
+    {
+        return '{BCRYPT}' . password_hash(
+            $plain,
+            PASSWORD_BCRYPT,
+            ['cost' => 4],
         );
     }
 }

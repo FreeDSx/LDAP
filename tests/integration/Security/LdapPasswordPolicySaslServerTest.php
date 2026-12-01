@@ -17,10 +17,13 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Control\PwdPolicyResponseControl;
 use FreeDSx\Ldap\Controls;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
@@ -98,6 +101,31 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
             PwdPolicyError::CHANGE_AFTER_RESET,
             $control->getError(),
         );
+    }
+
+    public function testAUserBoundBySaslUsernameIsHeldToHistoryOnTheirOwnChange(): void
+    {
+        $client = $this->ldapClient();
+        $client->bindSasl(
+            (new PlainOptions())->setUsername('history-user')->setPassword('12345'),
+            MechanismName::PLAIN,
+        );
+
+        try {
+            $client->send(Operations::modify(
+                'cn=history-user,dc=foo,dc=bar',
+                Change::replace(
+                    'userPassword',
+                    '12345',
+                ),
+            ));
+            $this->fail('Expected the current password to be refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
     }
 
     public function testCleanSaslBindCarriesNoControl(): void
