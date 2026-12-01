@@ -197,6 +197,41 @@ final class LdapSubentryTest extends ServerTestCase
         );
     }
 
+    public function test_a_base_or_chop_point_that_is_not_a_dn_is_rejected(): void
+    {
+        $this->authenticateAdmin();
+        $this->makeParent(
+            'not-a-dn',
+            isAdministrative: true,
+        );
+        $specifications = [
+            '{ base "%%%" }',
+            '{ specificExclusions { chopBefore:"%%%" } }',
+            '{ specificExclusions { chopAfter:"../.." } }',
+        ];
+        $codes = [];
+
+        foreach ($specifications as $specification) {
+            try {
+                $this->ldapClient()->create($this->subentry(
+                    'cn=bad,ou=not-a-dn,dc=foo,dc=bar',
+                    $specification,
+                ));
+                $codes[$specification] = ResultCode::SUCCESS;
+            } catch (OperationException $e) {
+                $codes[$specification] = $e->getCode();
+            }
+        }
+
+        self::assertSame(
+            array_fill_keys(
+                $specifications,
+                ResultCode::INVALID_ATTRIBUTE_SYNTAX,
+            ),
+            $codes,
+        );
+    }
+
     public function test_a_subentry_under_a_plain_parent_is_rejected(): void
     {
         $this->authenticateAdmin();
