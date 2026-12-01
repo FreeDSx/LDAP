@@ -45,6 +45,10 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const UNUSABLE_POLICY_DN = 'cn=unusable-policy-user,dc=foo,dc=bar';
 
+    private const HISTORY_DN = 'cn=history-user,dc=foo,dc=bar';
+
+    private const RESET_DN = 'cn=reset-user,dc=foo,dc=bar';
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-password-policy');
@@ -534,6 +538,169 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 self::UNUSABLE_POLICY_DN,
                 ['description'],
             )?->get('description')?->getValues(),
+        );
+    }
+
+    public function testAnAdministratorMayResetAPasswordToTheCurrentOrAPreviousOne(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::ADMIN_DN,
+            self::PASSWORD,
+        );
+
+        foreach (['second-pass', self::PASSWORD, self::PASSWORD] as $password) {
+            $client->send(Operations::modify(
+                self::HISTORY_DN,
+                Change::replace(
+                    'userPassword',
+                    $password,
+                ),
+            ));
+        }
+
+        $client->bind(
+            self::HISTORY_DN,
+            self::PASSWORD,
+        );
+
+        $this->assertSame(
+            'dn:' . self::HISTORY_DN,
+            $client->whoami(),
+        );
+    }
+
+    public function testASelfChangeToAPreviousPasswordIsStillRefused(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::HISTORY_DN,
+            self::PASSWORD,
+        );
+        $client->send(Operations::modify(
+            self::HISTORY_DN,
+            Change::replace(
+                'userPassword',
+                'second-pass',
+            ),
+        ));
+
+        try {
+            $client->send(Operations::modify(
+                self::HISTORY_DN,
+                Change::replace(
+                    'userPassword',
+                    self::PASSWORD,
+                ),
+            ));
+            $this->fail('Expected the reused password to be refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testAUserBoundByUidIsHeldToHistoryOnTheirOwnChange(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            'history-user',
+            self::PASSWORD,
+        );
+
+        try {
+            $client->send(Operations::modify(
+                self::HISTORY_DN,
+                Change::replace(
+                    'userPassword',
+                    self::PASSWORD,
+                ),
+            ));
+            $this->fail('Expected the current password to be refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testAUserBoundByUidLiftsAResetWithTheirOwnChange(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            'reset-user',
+            self::PASSWORD,
+        );
+        $client->send(Operations::modify(
+            self::RESET_DN,
+            Change::replace(
+                'userPassword',
+                'a-fresh-password',
+            ),
+        ));
+        $next = $this->buildClient('tcp');
+        $next->bind(
+            'reset-user',
+            'a-fresh-password',
+        );
+
+        $this->assertSame(
+            [
+                'dn:' . self::RESET_DN,
+                'dn:' . self::RESET_DN,
+            ],
+            [
+                $client->whoami(),
+                $next->whoami(),
+            ],
+        );
+    }
+
+    public function testAFailingCompanionChangeDoesNotRevealWhetherAPasswordWasUsed(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::ADMIN_DN,
+            self::PASSWORD,
+        );
+        $client->send(Operations::modify(
+            self::HISTORY_DN,
+            Change::replace(
+                'userPassword',
+                'second-pass',
+            ),
+        ));
+        $answers = [];
+
+        foreach (['second-pass', self::PASSWORD, 'never-used'] as $guess) {
+            try {
+                $client->send(Operations::modify(
+                    self::HISTORY_DN,
+                    Change::replace(
+                        'userPassword',
+                        $guess,
+                    ),
+                    Change::delete(
+                        'description',
+                        'no-such-value',
+                    ),
+                ));
+                $this->fail('Expected the companion change to fail the whole modify.');
+            } catch (OperationException $e) {
+                $answers[$guess] = $e->getCode();
+            }
+        }
+
+        $this->assertSame(
+            [
+                'second-pass' => ResultCode::NO_SUCH_ATTRIBUTE,
+                self::PASSWORD => ResultCode::NO_SUCH_ATTRIBUTE,
+                'never-used' => ResultCode::NO_SUCH_ATTRIBUTE,
+            ],
+            $answers,
         );
     }
 

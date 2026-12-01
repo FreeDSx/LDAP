@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
@@ -201,6 +202,51 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
             $this->backend->get(new Dn(self::USER_DN))?->get('userPassword')?->firstValue(),
             'A rejected change must not modify the stored password.',
         );
+    }
+
+    public function test_a_user_bound_by_another_name_is_held_to_history_on_their_own_change(): void
+    {
+        $handler = $this->handler(
+            new PasswordPolicy(quality: new PasswordQualityRules(inHistory: 5)),
+            [PasswordPolicyOid::NAME_PWD_HISTORY => $this->historyValue('previous-pass')],
+        );
+
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $handler->handle(
+            new UpdateCommand(
+                new Dn(self::USER_DN),
+                [Change::replace(
+                    'userPassword',
+                    'previous-pass',
+                )],
+            ),
+            $this->writeContext($this->tokenBoundAs('user')),
+        );
+    }
+
+    public function test_a_user_bound_by_another_name_satisfies_a_reset_with_their_own_change(): void
+    {
+        $handler = $this->handler(
+            new PasswordPolicy(change: new PasswordChangeRules(mustChange: true)),
+            [PasswordPolicyOid::NAME_PWD_RESET => 'TRUE'],
+        );
+        $token = $this->tokenBoundAs('user');
+        $token->markMustChangePassword();
+
+        $handler->handle(
+            new UpdateCommand(
+                new Dn(self::USER_DN),
+                [Change::replace(
+                    'userPassword',
+                    'a-fresh-password',
+                )],
+            ),
+            $this->writeContext($token),
+        );
+
+        self::assertFalse($token->mustChangePassword());
+        self::assertNull($this->backend->get(new Dn(self::USER_DN))?->get(PasswordPolicyOid::NAME_PWD_RESET));
     }
 
     public function test_a_weak_value_tacked_on_after_a_valid_one_is_rejected(): void
@@ -458,13 +504,19 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
         );
     }
 
-    private function writeContext(): WriteContext
+    private function writeContext(?BindToken $token = null): WriteContext
     {
         return new WriteContext(
-            BindToken::fromDn(
-                self::USER_DN,
-            ),
+            $token ?? BindToken::fromDn(self::USER_DN),
             new ControlBag(),
+        );
+    }
+
+    private function tokenBoundAs(string $name): BindToken
+    {
+        return new BindToken(
+            AuthzId::fromDn(new Dn(self::USER_DN)),
+            $name,
         );
     }
 
