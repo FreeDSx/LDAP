@@ -1067,6 +1067,39 @@ final class LdapServerTest extends ServerTestCase
         );
     }
 
+    public function testAWriteAfterAnUnauthenticatedBindIsNotStampedWithTheNameItGave(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--allow-anonymous',
+                '--allow-anonymous-writes',
+            ],
+        );
+
+        $this->ldapClient()->send(Operations::bindAnonymously('cn=user,dc=foo,dc=bar'));
+        $this->ldapClient()->send(Operations::modify(
+            'cn=user,dc=foo,dc=bar',
+            Change::add(
+                'description',
+                'unauthenticated',
+            ),
+        ));
+        $this->authenticateUser();
+
+        $this->assertSame(
+            [''],
+            $this->ldapClient()
+                ->readOrFail(
+                    'cn=user,dc=foo,dc=bar',
+                    ['modifiersName'],
+                )
+                ->get('modifiersName')
+                ?->getValues(),
+        );
+    }
+
     public function testAnAnonymousBindIsRefusedAsInappropriateAuthenticationWhenAnonymousAccessIsOff(): void
     {
         try {
