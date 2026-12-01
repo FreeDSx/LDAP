@@ -100,6 +100,7 @@ final readonly class ConfidentialityMiddleware implements MiddlewareInterface
             return $request->getMechanism() !== ServerOptions::SASL_EXTERNAL;
         }
 
+        // An extended password change needs an authenticated identity that only a bind refused here could give.
         return $request instanceof SimpleBindRequest;
     }
 
