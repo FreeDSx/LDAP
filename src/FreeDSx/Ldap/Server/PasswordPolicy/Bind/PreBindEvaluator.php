@@ -90,18 +90,18 @@ readonly class PreBindEvaluator
     }
 
     /**
-     * Reject a bind outside the pwdStartTime / pwdEndTime validity window (draft-behera-10 §5.3.8-5.3.9).
+     * An account outside its pwdStartTime / pwdEndTime validity window is locked (draft-behera-11 §7.1, §8.1.1).
      */
     private function evaluateValidityWindow(UserPasswordState $state): ?PasswordPolicyOutcome
     {
         $now = $this->clock->now();
 
         if ($state->startTime !== null && $now < $state->startTime) {
-            return PasswordPolicyOutcome::refused(null);
+            return PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
         }
         // draft-behera-11 §7.1 locks at the instant pwdEndTime is reached, not the second after it.
         if ($state->endTime !== null && $now >= $state->endTime) {
-            return PasswordPolicyOutcome::refused(PwdPolicyError::PASSWORD_EXPIRED);
+            return PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
         }
 
         return null;
