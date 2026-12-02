@@ -67,7 +67,10 @@ final class AttributeSearchBindNameResolver implements BindNameResolverInterface
 
         if (count($entries) > 1) {
             throw new OperationException(
-                sprintf('Ambiguous SASL identity: multiple entries match on the "%s" attribute.', $this->attribute),
+                sprintf(
+                    'Ambiguous identity: multiple entries match on the "%s" attribute.',
+                    $this->attribute,
+                ),
                 ResultCode::OTHER,
             );
         }

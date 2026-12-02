@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -55,16 +56,27 @@ final readonly class PasswordModifyService
 
     /**
      * @throws OperationException
+     * @throws AnswerableExceptionInterface when the target cannot be read or resolved to one entry.
      */
     public function change(
         PasswordModifyRequest $request,
         AuthenticatedTokenInterface $token,
         ControlBag $controls,
     ): PasswordModifyResult {
-        $found = $this->targetResolver->find(
-            $request,
-            $token,
-        );
+        $lookupFailure = null;
+        try {
+            $found = $this->targetResolver->find(
+                $request,
+                $token,
+            );
+        } catch (AnswerableExceptionInterface $e) {
+            if (!$this->targetResolver->isNamed($request)) {
+                throw $e;
+            }
+            // A failed lookup of a named target is reported only after the access checks below.
+            $lookupFailure = $e;
+            $found = null;
+        }
         $isSelf = $found !== null && $this->isSelf(
             $token,
             $found->getDn(),
@@ -83,7 +95,7 @@ final readonly class PasswordModifyService
         );
 
         if ($found === null) {
-            throw new OperationException(
+            throw $lookupFailure ?? new OperationException(
                 'The target entry does not exist.',
                 ResultCode::NO_SUCH_OBJECT,
             );
