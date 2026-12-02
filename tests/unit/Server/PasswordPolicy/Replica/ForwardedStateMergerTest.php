@@ -910,6 +910,65 @@ final class ForwardedStateMergerTest extends TestCase
         );
     }
 
+    public function test_merged_failures_drop_those_at_or_before_the_entrys_unlock(): void
+    {
+        self::assertEquals(
+            [$this->clock->now()->modify('-10 seconds')],
+            $this->subject->mergedFailures(
+                new UserPasswordState(unlockedAt: $this->clock->now()->modify('-20 seconds')),
+                new PasswordPolicy(lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 5,
+                )),
+                new UserPasswordState(failureTimes: [
+                    $this->clock->now()->modify('-30 seconds'),
+                    $this->clock->now()->modify('-20 seconds'),
+                    $this->clock->now()->modify('-10 seconds'),
+                ]),
+            ),
+        );
+    }
+
+    public function test_forwarded_failures_from_before_an_unlock_do_not_lock_again(): void
+    {
+        $changes = $this->subject->merge(
+            new UserPasswordState(unlockedAt: $this->clock->now()->modify('-10 seconds')),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 2,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-30 seconds'),
+                $this->clock->now()->modify('-20 seconds'),
+            ]),
+        );
+
+        self::assertSame(
+            ['pwdFailureTime' => []],
+            $this->changesByAttribute($changes),
+        );
+    }
+
+    public function test_forwarded_failures_after_an_unlock_lock_again(): void
+    {
+        $changes = $this->subject->merge(
+            new UserPasswordState(unlockedAt: $this->clock->now()->modify('-30 seconds')),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 2,
+            )),
+            new UserPasswordState(failureTimes: [
+                $this->clock->now()->modify('-20 seconds'),
+                $this->clock->now()->modify('-10 seconds'),
+            ]),
+        );
+
+        self::assertSame(
+            [GeneralizedTime::formatWithFraction($this->clock->now()->modify('-10 seconds'))],
+            $this->changesByAttribute($changes)['pwdAccountLockedTime'] ?? null,
+        );
+    }
+
     public function test_a_forward_without_a_success_keeps_a_lock_older_than_the_entry_success(): void
     {
         $changes = $this->subject->merge(

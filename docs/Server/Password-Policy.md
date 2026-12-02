@@ -420,6 +420,7 @@ clients:
 | `pwdChangedTime`       | Time of the last password change; drives age and expiration.     |
 | `pwdFailureTime`       | Timestamps of recent failed binds.                               |
 | `pwdAccountLockedTime` | Time the account was locked; an administrator may set or delete. |
+| `pwdAccountUnlockedTime` | Time the account was last unlocked; failures at or before it no longer count. |
 | `pwdHistory`           | Previous passwords kept for `pwdInHistory`; confidential.        |
 | `pwdGraceUseTime`      | Timestamps of grace logins used after expiration.                |
 | `pwdLastSuccess`       | Time of the last successful bind.                                |

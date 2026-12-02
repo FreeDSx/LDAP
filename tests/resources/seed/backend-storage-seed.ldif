@@ -50,6 +50,7 @@ ou: people
 pwdAttribute: userPassword
 pwdChangedTime: 20260101000000Z
 pwdAccountLockedTime: 20260102000000Z
+pwdAccountUnlockedTime: 20260101120000.000001Z
 pwdFailureTime: 20260102000000.000001Z
 pwdGraceUseTime: 20260103000000.000001Z
 pwdStartTime: 20250101000000Z

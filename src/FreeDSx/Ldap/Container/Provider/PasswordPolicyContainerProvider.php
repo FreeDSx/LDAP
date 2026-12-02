@@ -206,6 +206,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new AccountUnlockWriteHandler(
             $container->get(WriteOperationDispatcher::class),
             $container->get(ServerOptions::class)->getSchema(),
+            $container->get(ClockInterface::class),
         );
     }
 
