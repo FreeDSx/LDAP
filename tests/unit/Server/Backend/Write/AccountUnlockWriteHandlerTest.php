@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 
 final class AccountUnlockWriteHandlerTest extends TestCase
 {
@@ -44,10 +45,11 @@ final class AccountUnlockWriteHandlerTest extends TestCase
         $this->subject = new AccountUnlockWriteHandler(
             $writes,
             SchemaResource::Core->load()->merge(SchemaResource::PasswordPolicy->load()),
+            FrozenClock::fromString('2026-05-20T12:00:00.250000Z'),
         );
     }
 
-    public function test_deleting_the_lock_also_clears_the_failures(): void
+    public function test_deleting_the_lock_clears_the_failures_and_stamps_the_unlock(): void
     {
         $this->subject->handle(
             $this->update(Change::reset('pwdAccountLockedTime')),
@@ -55,12 +57,12 @@ final class AccountUnlockWriteHandlerTest extends TestCase
         );
 
         self::assertEquals(
-            [Change::replace('pwdFailureTime')],
+            $this->unlockChanges(),
             $this->dispatchedUpdate()->systemChanges,
         );
     }
 
-    public function test_deleting_the_lock_by_its_oid_also_clears_the_failures(): void
+    public function test_deleting_the_lock_by_its_oid_clears_the_failures_and_stamps_the_unlock(): void
     {
         $this->subject->handle(
             $this->update(Change::reset('1.3.6.1.4.1.42.2.27.8.1.17')),
@@ -68,12 +70,12 @@ final class AccountUnlockWriteHandlerTest extends TestCase
         );
 
         self::assertEquals(
-            [Change::replace('pwdFailureTime')],
+            $this->unlockChanges(),
             $this->dispatchedUpdate()->systemChanges,
         );
     }
 
-    public function test_replacing_the_lock_with_nothing_also_clears_the_failures(): void
+    public function test_replacing_the_lock_with_nothing_clears_the_failures_and_stamps_the_unlock(): void
     {
         $this->subject->handle(
             $this->update(Change::replace('pwdAccountLockedTime')),
@@ -81,7 +83,7 @@ final class AccountUnlockWriteHandlerTest extends TestCase
         );
 
         self::assertEquals(
-            [Change::replace('pwdFailureTime')],
+            $this->unlockChanges(),
             $this->dispatchedUpdate()->systemChanges,
         );
     }
@@ -146,6 +148,20 @@ final class AccountUnlockWriteHandlerTest extends TestCase
             new Dn(self::USER_DN),
             [$change],
         );
+    }
+
+    /**
+     * @return list<Change>
+     */
+    private function unlockChanges(): array
+    {
+        return [
+            Change::replace('pwdFailureTime'),
+            Change::replace(
+                'pwdAccountUnlockedTime',
+                '20260520120000.250000Z',
+            ),
+        ];
     }
 
     private function context(): WriteContext

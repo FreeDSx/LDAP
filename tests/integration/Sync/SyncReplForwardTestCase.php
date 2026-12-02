@@ -47,6 +47,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
     private const PWD_LOCKED_TIME = 'pwdAccountLockedTime';
 
+    private const PWD_UNLOCKED_TIME = 'pwdAccountUnlockedTime';
+
     private const PWD_FAILURE_TIME = 'pwdFailureTime';
 
     private const PWD_CHANGED_TIME = 'pwdChangedTime';
@@ -409,6 +411,96 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         );
 
         self::assertTrue($this->providerHasLock($dn));
+    }
+
+    public function test_failures_forwarded_from_before_an_unlock_do_not_lock_the_account_again(): void
+    {
+        $dn = 'cn=lateforward,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        $version = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
+        $now = new DateTimeImmutable(
+            'now',
+            new DateTimeZone('UTC'),
+        );
+        $failures = [
+            $now->modify('-200000 microseconds'),
+            $now,
+        ];
+        $this->forwardToProvider(
+            $uuid,
+            $failures,
+            $version,
+        );
+        self::assertTrue($this->providerHasLock($dn));
+
+        $this->unlockOnProvider($dn);
+        $this->forwardToProvider(
+            $uuid,
+            $failures,
+            $version,
+        );
+
+        self::assertFalse($this->providerHasLock($dn));
+    }
+
+    public function test_failures_forwarded_from_after_an_unlock_lock_the_account_again(): void
+    {
+        $dn = 'cn=relocked,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        $version = $this->timeOnProvider(
+            $dn,
+            self::PWD_CHANGED_TIME,
+        );
+        $this->forwardFailuresToProvider(
+            $uuid,
+            $version,
+        );
+        $this->unlockOnProvider($dn);
+        $unlockedAt = $this->timeOnProvider(
+            $dn,
+            self::PWD_UNLOCKED_TIME,
+        );
+        self::assertNotNull($unlockedAt);
+
+        $this->forwardToProvider(
+            $uuid,
+            [
+                $unlockedAt->modify('+100 microseconds'),
+                $unlockedAt->modify('+200 microseconds'),
+            ],
+            $version,
+        );
+
+        self::assertTrue($this->providerHasLock($dn));
+    }
+
+    public function test_an_unlock_on_the_provider_carries_its_time_to_the_replica(): void
+    {
+        $dn = 'cn=unlockreplicated,ou=people,dc=foo,dc=bar';
+        $uuid = $this->createAccountOnProvider($dn);
+        $this->forwardFailuresToProvider(
+            $uuid,
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+        $this->unlockOnProvider($dn);
+        $unlockedAt = $this->timeOnProvider(
+            $dn,
+            self::PWD_UNLOCKED_TIME,
+        );
+        self::assertNotNull($unlockedAt);
+
+        $expected = $unlockedAt->format('U.u');
+
+        self::assertTrue($this->pollUntil(fn(): bool => $this->timeOnReplica(
+            $dn,
+            self::PWD_UNLOCKED_TIME,
+        )?->format('U.u') === $expected));
     }
 
     public function test_a_forward_after_the_failure_count_interval_leaves_the_lock_in_force(): void
@@ -1344,6 +1436,42 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         } while (microtime(true) < $deadline);
 
         return false;
+    }
+
+    private function unlockOnProvider(string $dn): void
+    {
+        $this->writeToProvider(static function (LdapClient $provider) use ($dn): void {
+            $provider->sendAndReceive(Operations::modify(
+                $dn,
+                Change::reset(self::PWD_LOCKED_TIME),
+            ));
+        });
+    }
+
+    private function timeOnReplica(
+        string $dn,
+        string $attribute,
+    ): ?DateTimeImmutable {
+        $client = $this->buildClient('tcp');
+
+        try {
+            $client->bind(
+                LdapServerCommand::MANAGER_DN,
+                LdapServerCommand::MANAGER_PASSWORD,
+            );
+            $value = $client->read(
+                $dn,
+                [$attribute],
+            )?->get($attribute)?->firstValue();
+        } catch (Throwable) {
+            return null;
+        } finally {
+            $this->quietUnbind($client);
+        }
+
+        return $value === null
+            ? null
+            : GeneralizedTime::parse($value);
     }
 
     /**

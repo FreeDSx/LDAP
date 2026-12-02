@@ -36,6 +36,7 @@ final readonly class UserPasswordState
     public const ATTRIBUTES = [
         PasswordPolicyOid::NAME_PWD_CHANGED_TIME,
         PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        PasswordPolicyOid::NAME_PWD_ACCOUNT_UNLOCKED_TIME,
         PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
         PasswordPolicyOid::NAME_PWD_HISTORY,
         PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
@@ -64,6 +65,7 @@ final readonly class UserPasswordState
         public ?DateTimeImmutable $endTime = null,
         public ?DateTimeImmutable $lastSuccess = null,
         public int $unreadableHistoryValues = 0,
+        public ?DateTimeImmutable $unlockedAt = null,
     ) {}
 
     /**
@@ -101,6 +103,7 @@ final readonly class UserPasswordState
             startTime: $this->startTime,
             endTime: $this->endTime,
             unreadableHistoryValues: $this->unreadableHistoryValues,
+            unlockedAt: $this->unlockedAt,
         );
     }
 
@@ -125,8 +128,9 @@ final readonly class UserPasswordState
      *
      *   - holds a different password than the one this state was recorded against, or
      *   - is permanently locked, or
-     *   - holds every grace login and success this state still owes it, and had a lock in force at our newest failure
-     *     or records a success at or after it (any lock when this state holds no failure).
+     *   - holds every grace login and success this state still owes it, and had a lock in force at our newest failure,
+     *     records a success at or after it, or records an unlock and every failure of ours after it (any lock, or an
+     *     unlock at or after ours, when this state holds no failure).
      *
      * @param PasswordLockoutRules $lockout The entry's lockout rules, without which its lock never lapses.
      */
@@ -151,7 +155,7 @@ final readonly class UserPasswordState
         $newestFailure = $this->newestFailureTime();
         if ($newestFailure === null) {
             // With no local failures to weigh, drop unless a local lock is left to enforce.
-            return $authoritative->isLocked() || !$this->isLocked();
+            return $authoritative->isLocked() || !$this->isLocked() || $this->isLockLiftedBy($authoritative);
         }
 
         // The primary has every failure we hold once its lock was in force at our newest or a success followed it.
@@ -162,7 +166,7 @@ final readonly class UserPasswordState
         ) || self::isAtOrAfter(
             $authoritative->lastSuccess,
             $newestFailure,
-        );
+        ) || $this->isAccountedForByUnlock($authoritative);
     }
 
     /**
@@ -275,6 +279,10 @@ final readonly class UserPasswordState
                 PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
             ),
             unreadableHistoryValues: self::countHistoryValues($entry) - count($history),
+            unlockedAt: self::readGeneralizedTime(
+                $entry,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_UNLOCKED_TIME,
+            ),
         );
     }
 
@@ -296,6 +304,43 @@ final readonly class UserPasswordState
             && !self::isAtOrAfter(
                 $authoritative->lastSuccess,
                 $this->lastSuccess,
+            );
+    }
+
+    /**
+     * Whether the entry records an unlock and holds every failure of this state recorded after it.
+     */
+    private function isAccountedForByUnlock(self $authoritative): bool
+    {
+        $unlockedAt = $authoritative->unlockedAt;
+
+        if ($unlockedAt === null) {
+            return false;
+        }
+
+        $unheld = self::timesWithout(
+            $this->failureTimes,
+            $authoritative->failureTimes,
+        );
+
+        foreach ($unheld as $failure) {
+            if ($failure > $unlockedAt) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether the entry records an unlock at or after this state's lock.
+     */
+    private function isLockLiftedBy(self $authoritative): bool
+    {
+        return $this->accountLockedAt !== null
+            && self::isAtOrAfter(
+                $authoritative->unlockedAt,
+                $this->accountLockedAt,
             );
     }
 

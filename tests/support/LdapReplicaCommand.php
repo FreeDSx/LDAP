@@ -6,8 +6,10 @@ namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -144,6 +146,14 @@ final class LdapReplicaCommand extends Command
                     ->setPolicy($policy)
                     ->setReportAccountLock($input->getOption('report-account-lock') === true),
             ))
+                // The only identity here allowed to read the replicated policy state.
+                ->setManager(new ManagerIdentity(
+                    new Dn(LdapServerCommand::MANAGER_DN),
+                    '{SHA}' . base64_encode(sha1(
+                        LdapServerCommand::MANAGER_PASSWORD,
+                        true,
+                    )),
+                ))
                 ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL)),
         );
 

@@ -52,6 +52,7 @@ it.
 | OID | Name | Purpose                                                                                                                                                                                                                                                   |
 | --- | --- |-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `1.3.6.1.4.1.66207.1.2.1` | `pwdMaxRecordedFailure` | How many failure timestamps `pwdFailureTime` retains. `draft-behera-ldap-password-policy-10` purges the list only by `pwdFailureCountInterval` and says nothing about retention. This closes a gap in the RFC. See [Password Policy](Password-Policy.md). |
+| `1.3.6.1.4.1.66207.1.2.2` | `pwdAccountUnlockedTime` | When the account was last unlocked. Failures recorded at or before it no longer count, including those a replica forwards after the unlock. See [Locking and Unlocking an Account](Password-Policy.md#locking-and-unlocking-an-account). |
 
 ## Controls
 

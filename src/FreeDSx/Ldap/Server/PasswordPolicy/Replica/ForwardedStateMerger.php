@@ -115,13 +115,14 @@ readonly class ForwardedStateMerger
                 $this->latestOf(
                     $state->lastSuccess,
                     $observed->lastSuccess,
+                    $state->unlockedAt,
                 ),
             ),
         );
     }
 
     /**
-     * Drop failures a successful bind at the given instant supersedes, including one at that very instant.
+     * Drop failures a successful bind or an unlock at the given instant supersedes, including one at that very instant.
      *
      * @param list<DateTimeImmutable> $failures
      * @return list<DateTimeImmutable>
@@ -472,17 +473,12 @@ readonly class ForwardedStateMerger
         return $maxFailure;
     }
 
-    private function latestOf(
-        ?DateTimeImmutable $a,
-        ?DateTimeImmutable $b,
-    ): ?DateTimeImmutable {
-        if ($a === null || $b === null) {
-            return $a ?? $b;
-        }
+    private function latestOf(?DateTimeImmutable ...$instants): ?DateTimeImmutable
+    {
+        $known = array_filter($instants);
 
-        return max(
-            $a,
-            $b,
-        );
+        return $known === []
+            ? null
+            : max($known);
     }
 }

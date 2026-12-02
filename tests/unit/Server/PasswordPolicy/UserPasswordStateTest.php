@@ -242,6 +242,19 @@ final class UserPasswordStateTest extends TestCase
         );
     }
 
+    public function test_from_entry_reads_the_time_the_account_was_unlocked(): void
+    {
+        $entry = Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            ['pwdAccountUnlockedTime' => '20250105080000.250000Z'],
+        );
+
+        self::assertEquals(
+            $this->at('20250105080000.250000Z'),
+            UserPasswordState::fromEntry($entry)->unlockedAt,
+        );
+    }
+
     public function test_from_entry_accepts_non_canonical_generalized_time(): void
     {
         $entry = Entry::fromArray(
@@ -343,6 +356,64 @@ final class UserPasswordStateTest extends TestCase
         );
 
         self::assertTrue($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105090000Z'))));
+    }
+
+    public function test_local_lock_is_superseded_by_an_unlock_after_its_failures(): void
+    {
+        $local = new UserPasswordState(
+            accountLockedAt: $this->at('20250105080000Z'),
+            failureTimes: [$this->at('20250105080000Z')],
+        );
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105090000Z'))));
+    }
+
+    public function test_local_failures_are_superseded_by_an_unlock_at_the_instant_of_the_newest(): void
+    {
+        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000.500000Z')]);
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105080000.500000Z'))));
+    }
+
+    public function test_a_failure_after_an_unlock_keeps_the_local_state(): void
+    {
+        $local = new UserPasswordState(failureTimes: [
+            $this->at('20250105080000Z'),
+            $this->at('20250105100000Z'),
+        ]);
+
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105090000Z'))));
+    }
+
+    public function test_a_local_lock_is_superseded_once_the_entry_holds_every_failure_after_an_unlock(): void
+    {
+        $local = new UserPasswordState(
+            accountLockedAt: $this->at('20250105100000Z'),
+            failureTimes: [
+                $this->at('20250105080000Z'),
+                $this->at('20250105080100Z'),
+                $this->at('20250105100000Z'),
+            ],
+        );
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            failureTimes: [$this->at('20250105100000Z')],
+            unlockedAt: $this->at('20250105090000Z'),
+        )));
+    }
+
+    public function test_a_local_lock_without_failures_is_superseded_by_an_unlock_after_it(): void
+    {
+        $local = new UserPasswordState(accountLockedAt: $this->at('20250105080000Z'));
+
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105090000Z'))));
+    }
+
+    public function test_a_local_lock_without_failures_is_kept_over_an_unlock_before_it(): void
+    {
+        $local = new UserPasswordState(accountLockedAt: $this->at('20250105090000Z'));
+
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105080000Z'))));
     }
 
     public function test_local_lock_is_kept_while_the_entry_holds_the_same_password(): void

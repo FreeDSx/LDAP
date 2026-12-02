@@ -14,12 +14,14 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Write;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 
 /**
- * Clears an account's recorded failures along with its lock, so an administrative unlock does not lock again at once.
+ * Clears the recorded failures and stamps the time when an account's lock is removed, voiding failures from before it.
  *
  * @internal
  */
@@ -28,6 +30,7 @@ final readonly class AccountUnlockWriteHandler implements WriteHandlerInterface
     public function __construct(
         private WriteHandlerInterface $writes,
         private Schema $schema,
+        private ClockInterface $clock,
     ) {}
 
     public function handle(
@@ -50,6 +53,10 @@ final readonly class AccountUnlockWriteHandler implements WriteHandlerInterface
                 [
                     ...$request->systemChanges,
                     Change::replace(PasswordPolicyOid::NAME_PWD_FAILURE_TIME),
+                    Change::replace(
+                        PasswordPolicyOid::NAME_PWD_ACCOUNT_UNLOCKED_TIME,
+                        GeneralizedTime::formatWithFraction($this->clock->now()),
+                    ),
                 ],
             ),
             $context,

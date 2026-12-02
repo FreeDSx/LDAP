@@ -69,6 +69,7 @@ final readonly class AclRules
     public const PASSWORD_POLICY_STATE_ATTRIBUTES = [
         PasswordPolicyOid::NAME_PWD_CHANGED_TIME,
         PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        PasswordPolicyOid::NAME_PWD_ACCOUNT_UNLOCKED_TIME,
         PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
         PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
         PasswordPolicyOid::NAME_PWD_START_TIME,

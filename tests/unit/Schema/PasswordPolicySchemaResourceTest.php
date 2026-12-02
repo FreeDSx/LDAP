@@ -34,10 +34,10 @@ final class PasswordPolicySchemaResourceTest extends TestCase
         $this->schema = SchemaResource::PasswordPolicy->load();
     }
 
-    public function test_registers_all_31_attribute_types(): void
+    public function test_registers_all_32_attribute_types(): void
     {
         self::assertCount(
-            31,
+            32,
             $this->schema->getAttributeTypes(),
         );
     }
@@ -104,6 +104,7 @@ final class PasswordPolicySchemaResourceTest extends TestCase
             'pwdStartTime' => [PasswordPolicyOid::NAME_PWD_START_TIME],
             'pwdEndTime' => [PasswordPolicyOid::NAME_PWD_END_TIME],
             'pwdLastSuccess' => [PasswordPolicyOid::NAME_PWD_LAST_SUCCESS],
+            'pwdAccountUnlockedTime' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_UNLOCKED_TIME],
         ];
     }
 

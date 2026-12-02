@@ -133,6 +133,15 @@ final class PasswordPolicyOid
 
     public const DESC_PWD_ACCOUNT_LOCKED_TIME = 'time the account became locked';
 
+    /**
+     * Our own, under the FreeDSx arc: .1 LDAP, .2 attribute types, .2 the unlock that voids earlier failures.
+     */
+    public const OID_PWD_ACCOUNT_UNLOCKED_TIME = '1.3.6.1.4.1.66207.1.2.2';
+
+    public const NAME_PWD_ACCOUNT_UNLOCKED_TIME = 'pwdAccountUnlockedTime';
+
+    public const DESC_PWD_ACCOUNT_UNLOCKED_TIME = 'time the account was last unlocked';
+
     public const OID_PWD_FAILURE_TIME = '1.3.6.1.4.1.42.2.27.8.1.19';
 
     public const NAME_PWD_FAILURE_TIME = 'pwdFailureTime';
