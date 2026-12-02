@@ -48,6 +48,8 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const HISTORY_DN = 'cn=history-user,dc=foo,dc=bar';
 
+    private const MIGRATED_DN = 'cn=migrated-user,dc=foo,dc=bar';
+
     private const RESET_DN = 'cn=reset-user,dc=foo,dc=bar';
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
@@ -847,6 +849,77 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
             $this->fail('Expected the reused password to be refused.');
         } catch (OperationException $e) {
             $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testAnAccountHoldingAnUndecodableHistoryValueBinds(): void
+    {
+        self::assertSame(
+            [
+                ResultCode::SUCCESS,
+                ResultCode::INVALID_CREDENTIALS,
+            ],
+            [
+                $this->policyBind(
+                    self::MIGRATED_DN,
+                    self::PASSWORD,
+                )[0],
+                $this->policyBind(
+                    self::MIGRATED_DN,
+                    self::WRONG_PASSWORD,
+                )[0],
+            ],
+        );
+    }
+
+    public function testAnAdministratorResetsThePasswordOfAnAccountHoldingAnUndecodableHistoryValue(): void
+    {
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            self::MIGRATED_DN,
+            Change::replace(
+                'userPassword',
+                'second-pass',
+            ),
+        ));
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::MIGRATED_DN,
+                'second-pass',
+            )[0],
+        );
+    }
+
+    public function testASelfChangeOverAnUndecodableHistoryValueStillRecordsTheReplacedPassword(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::MIGRATED_DN,
+            self::PASSWORD,
+        );
+        $client->sendAndReceive(Operations::modify(
+            self::MIGRATED_DN,
+            Change::replace(
+                'userPassword',
+                'second-pass',
+            ),
+        ));
+
+        try {
+            $client->sendAndReceive(Operations::modify(
+                self::MIGRATED_DN,
+                Change::replace(
+                    'userPassword',
+                    self::PASSWORD,
+                ),
+            ));
+            self::fail('A change back to the replaced password should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
                 ResultCode::CONSTRAINT_VIOLATION,
                 $e->getCode(),
             );

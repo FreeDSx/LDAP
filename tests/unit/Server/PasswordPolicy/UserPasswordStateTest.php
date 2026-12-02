@@ -214,6 +214,34 @@ final class UserPasswordStateTest extends TestCase
         UserPasswordState::fromEntry($entry);
     }
 
+    public function test_from_entry_leaves_out_history_values_it_cannot_decode(): void
+    {
+        $entry = Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            [
+                'pwdHistory' => [
+                    '20240101000000Z#1.3.6.1.4.1.1466.115.121.1.40#9#{SSHA}old',
+                    'not-a-history-value',
+                    '20240101000000.919Z#1.3.6.1.4.1.1466.115.121.1.40#{SSHA}three-fields',
+                ],
+            ],
+        );
+
+        $state = UserPasswordState::fromEntry($entry);
+
+        self::assertSame(
+            ['{SSHA}old'],
+            array_map(
+                static fn(HistoryEntry $entry): string => $entry->data,
+                $state->history,
+            ),
+        );
+        self::assertSame(
+            2,
+            $state->unreadableHistoryValues,
+        );
+    }
+
     public function test_from_entry_accepts_non_canonical_generalized_time(): void
     {
         $entry = Entry::fromArray(
