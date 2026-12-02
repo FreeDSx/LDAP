@@ -130,7 +130,11 @@ class Options implements Countable, IteratorAggregate, Stringable
         );
 
         if ($sortedlc) {
-            sort($options);
+            // Compared as text, as numeric options such as "1" and "01" would otherwise sort by their input order.
+            sort(
+                $options,
+                SORT_STRING,
+            );
         }
 
         return implode(

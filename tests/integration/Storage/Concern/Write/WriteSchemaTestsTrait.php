@@ -45,6 +45,38 @@ trait WriteSchemaTestsTrait
         ));
     }
 
+    public function testAddRejectsADescriptionRepeatedInAnotherOptionOrder(): void
+    {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ATTRIBUTE_OR_VALUE_EXISTS);
+
+        $this->ldapClient()->create(new Entry(
+            'cn=duporder,dc=foo,dc=bar',
+            new Attribute(
+                'objectClass',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                'duporder',
+            ),
+            new Attribute(
+                'sn',
+                'Dup',
+            ),
+            new Attribute(
+                'description;x-a;1;01',
+                'one',
+            ),
+            new Attribute(
+                'description;01;x-a;1',
+                'two',
+            ),
+        ));
+    }
+
     public function testAddRejectsEquivalentDuplicateValues(): void
     {
         $this->authenticateAdmin();

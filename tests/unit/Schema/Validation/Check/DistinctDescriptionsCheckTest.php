@@ -52,6 +52,44 @@ final class DistinctDescriptionsCheckTest extends TestCase
         );
     }
 
+    public function test_add_rejects_a_description_repeated_in_another_option_order(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'objectClass',
+                'person',
+            ),
+            new Attribute(
+                'cn',
+                'Alice',
+            ),
+            new Attribute(
+                'sn',
+                'Smith',
+            ),
+            new Attribute(
+                'description;x-a;x-b',
+                'one',
+            ),
+            new Attribute(
+                'description;X-B;x-a',
+                'two',
+            ),
+        );
+
+        self::assertEquals(
+            [
+                new RuleViolation(
+                    SchemaRule::DistinctDescriptions,
+                    ResultCode::ATTRIBUTE_OR_VALUE_EXISTS,
+                    'Attribute "description;X-B;x-a" is supplied more than once.',
+                ),
+            ],
+            $this->check(SchemaWrite::add($entry)),
+        );
+    }
+
     public function test_an_add_with_distinct_descriptions_passes(): void
     {
         $entry = new Entry(
