@@ -63,12 +63,13 @@ final readonly class UserPasswordState
         public ?DateTimeImmutable $startTime = null,
         public ?DateTimeImmutable $endTime = null,
         public ?DateTimeImmutable $lastSuccess = null,
+        public int $unreadableHistoryValues = 0,
     ) {}
 
     /**
      * Unreadable state fails the operation rather than the session, and says nothing about the entry it came from.
      *
-     * @throws OperationException when any operational attribute value fails to parse.
+     * @throws OperationException when an operational attribute value other than a history value fails to parse.
      */
     public static function fromEntry(Entry $entry): self
     {
@@ -99,6 +100,7 @@ final readonly class UserPasswordState
             policySubentry: $this->policySubentry,
             startTime: $this->startTime,
             endTime: $this->endTime,
+            unreadableHistoryValues: $this->unreadableHistoryValues,
         );
     }
 
@@ -230,10 +232,12 @@ final readonly class UserPasswordState
     }
 
     /**
-     * @throws PasswordPolicyException when any operational attribute value fails to parse.
+     * @throws PasswordPolicyException when an operational attribute value other than a history value fails to parse.
      */
     private static function parse(Entry $entry): self
     {
+        $history = self::readHistory($entry);
+
         return new self(
             changedAt: self::readGeneralizedTime(
                 $entry,
@@ -245,7 +249,7 @@ final readonly class UserPasswordState
                 $entry,
                 PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
             ),
-            history: self::readHistory($entry),
+            history: $history,
             graceUseTimes: self::readGeneralizedTimeList(
                 $entry,
                 PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
@@ -270,6 +274,7 @@ final readonly class UserPasswordState
                 $entry,
                 PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
             ),
+            unreadableHistoryValues: self::countHistoryValues($entry) - count($history),
         );
     }
 
@@ -408,6 +413,8 @@ final readonly class UserPasswordState
     }
 
     /**
+     * A value that does not decode is left out, to be dropped by the next password change.
+     *
      * @return list<HistoryEntry>
      */
     private static function readHistory(Entry $entry): array
@@ -419,10 +426,19 @@ final readonly class UserPasswordState
 
         $values = [];
         foreach ($attr->getValues() as $raw) {
-            $values[] = HistoryEntry::decode($raw);
+            try {
+                $values[] = HistoryEntry::decode($raw);
+            } catch (PasswordPolicyException) {
+                continue;
+            }
         }
 
         return $values;
+    }
+
+    private static function countHistoryValues(Entry $entry): int
+    {
+        return count($entry->get(PasswordPolicyOid::NAME_PWD_HISTORY)?->getValues() ?? []);
     }
 
     private static function readBoolean(

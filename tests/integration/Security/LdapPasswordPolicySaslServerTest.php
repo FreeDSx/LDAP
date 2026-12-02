@@ -68,6 +68,19 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         );
     }
 
+    public function testASaslBindToAnAccountHoldingAnUndecodableHistoryValueSucceeds(): void
+    {
+        $this->ldapClient()->bindSasl(
+            (new PlainOptions())->setUsername('migrated-user')->setPassword('12345'),
+            MechanismName::PLAIN,
+        );
+
+        $this->assertSame(
+            'dn:cn=migrated-user,dc=foo,dc=bar',
+            $this->ldapClient()->whoami(),
+        );
+    }
+
     public function testAnUnsupportedCriticalControlOnASaslContinuationIsRefused(): void
     {
         $message = $this->completePlainExchange(

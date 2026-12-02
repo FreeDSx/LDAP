@@ -95,6 +95,7 @@ final class ServerEventTest extends TestCase
         return [
             'account_locked is a warning' => [ServerEvent::PasswordPolicyAccountLocked, LogLevel::WARNING],
             'unreadable is a warning' => [ServerEvent::PasswordPolicyUnreadable, LogLevel::WARNING],
+            'history_unreadable is a warning' => [ServerEvent::PasswordPolicyHistoryUnreadable, LogLevel::WARNING],
             'expired is a notice' => [ServerEvent::PasswordPolicyExpired, LogLevel::NOTICE],
             'change_rejected is a notice' => [ServerEvent::PasswordPolicyChangeRejected, LogLevel::NOTICE],
             'account_unlocked is informational' => [ServerEvent::PasswordPolicyAccountUnlocked, LogLevel::INFO],

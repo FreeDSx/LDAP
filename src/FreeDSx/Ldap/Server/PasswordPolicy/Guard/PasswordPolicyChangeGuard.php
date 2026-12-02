@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -96,6 +97,11 @@ final readonly class PasswordPolicyChangeGuard
             $policy,
             $primary,
         );
+        $this->reportUnreadableHistory(
+            $state,
+            $policy,
+            $primary,
+        );
 
         return $this->changeRecorder->record(
             $replaced,
@@ -132,6 +138,27 @@ final readonly class PasswordPolicyChangeGuard
                 diagnostic: 'The supplied existing password is incorrect.',
             ),
             $attempt,
+        );
+    }
+
+    /**
+     * Warns of history values the change is about to drop, naming only the entry and the attribute.
+     */
+    private function reportUnreadableHistory(
+        UserPasswordState $state,
+        PasswordPolicy $policy,
+        PasswordModifyAttempt $attempt,
+    ): void {
+        if ($state->unreadableHistoryValues === 0 || ($policy->quality->inHistory ?? 0) === 0) {
+            return;
+        }
+
+        $this->eventLogger->record(
+            ServerEvent::PasswordPolicyHistoryUnreadable,
+            [
+                EventContext::TARGET => [EventContext::DN => $attempt->target->getDn()->toString()],
+                EventContext::ATTRIBUTE => PasswordPolicyOid::NAME_PWD_HISTORY,
+            ],
         );
     }
 

@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
 use DateInterval;
 use FreeDSx\Ldap\Control\PwdPolicyError;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -33,6 +34,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -50,6 +52,11 @@ final class PasswordPolicyChangeGuardTest extends TestCase
     private const NOW = '2026-05-20T12:00:00Z';
 
     private const DN = 'cn=user,dc=foo,dc=bar';
+
+    private const UNREADABLE_HISTORY = [
+        'not-a-history-value',
+        '20240101000000.919Z#1.3.6.1.4.1.1466.115.121.1.40#{SSHA}three-fields',
+    ];
 
     private FrozenClock $clock;
 
@@ -187,6 +194,63 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         );
     }
 
+    public function test_a_change_warns_of_history_values_it_cannot_read_naming_only_the_entry_and_attribute(): void
+    {
+        $this->guard(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 3),
+        ))->enforce($this->attempt(
+            $this->entry([PasswordPolicyOid::NAME_PWD_HISTORY => self::UNREADABLE_HISTORY]),
+            'a-fresh-password',
+        ));
+
+        $context = $this->contextOf(ServerEvent::PasswordPolicyHistoryUnreadable);
+        self::assertSame(
+            [EventContext::DN => self::DN],
+            $context[EventContext::TARGET] ?? null,
+        );
+        self::assertSame(
+            PasswordPolicyOid::NAME_PWD_HISTORY,
+            $context[EventContext::ATTRIBUTE] ?? null,
+        );
+        self::assertStringNotContainsString(
+            'not-a-history-value',
+            json_encode(
+                $this->logger->records,
+                JSON_THROW_ON_ERROR,
+            ),
+        );
+    }
+
+    public function test_a_change_drops_the_history_values_it_cannot_read(): void
+    {
+        $readable = $this->historyValue('an-old-password');
+
+        $changes = $this->guard(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 3),
+        ))->enforce($this->attempt(
+            $this->entry([PasswordPolicyOid::NAME_PWD_HISTORY => [$readable, ...self::UNREADABLE_HISTORY]]),
+            'a-fresh-password',
+        ));
+
+        self::assertSame(
+            [$readable],
+            $this->historyWrittenBy($changes->changes),
+        );
+    }
+
+    public function test_a_change_under_a_policy_keeping_no_history_does_not_warn_of_its_values(): void
+    {
+        $this->guard(new PasswordPolicy())->enforce($this->attempt(
+            $this->entry([PasswordPolicyOid::NAME_PWD_HISTORY => self::UNREADABLE_HISTORY]),
+            'a-fresh-password',
+        ));
+
+        self::assertNotContains(
+            ServerEvent::PasswordPolicyHistoryUnreadable->value,
+            $this->recordedEvents(),
+        );
+    }
+
     protected function makeServerOptions(): ServerOptions
     {
         return TestServerOptions::cheaplyHashed();
@@ -257,7 +321,7 @@ final class PasswordPolicyChangeGuardTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $extra
+     * @param array<string, string|list<string>> $extra
      */
     private function entry(array $extra = []): Entry
     {
@@ -288,15 +352,47 @@ final class PasswordPolicyChangeGuardTest extends TestCase
     }
 
     /**
-     * @param list<\FreeDSx\Ldap\Entry\Change> $changes
+     * @param list<Change> $changes
      * @return list<string>
      */
     private function changedAttributes(array $changes): array
     {
         return array_map(
-            static fn(\FreeDSx\Ldap\Entry\Change $change): string => $change->getAttribute()->getName(),
+            static fn(Change $change): string => $change->getAttribute()->getName(),
             $changes,
         );
+    }
+
+    /**
+     * @param list<Change> $changes
+     * @return list<string>
+     */
+    private function historyWrittenBy(array $changes): array
+    {
+        foreach ($changes as $change) {
+            if ($change->getAttribute()->getName() === PasswordPolicyOid::NAME_PWD_HISTORY) {
+                return array_values($change->getAttribute()->getValues());
+            }
+        }
+
+        self::fail('The change wrote no history.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function contextOf(ServerEvent $event): array
+    {
+        foreach ($this->logger->records as $record) {
+            if (($record['context'][EventContext::EVENT] ?? null) === $event->value) {
+                return $record['context'];
+            }
+        }
+
+        self::fail(sprintf(
+            'The %s event was not recorded.',
+            $event->value,
+        ));
     }
 
     /**
