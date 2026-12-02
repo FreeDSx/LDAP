@@ -257,6 +257,7 @@ replacing them, so they compose on `secureDefault()` or on a policy built from `
 | `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, plus privileged controls, extended operations and the password policy state for the administrator |
 | `withReplicaGrants($replica, $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `withPasswordPolicyStateAccess($subject)`                 | Reading the password policy state attributes, alongside any grant already made    |
+| `withAccountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target, and reading `pwdAccountLockedTime` on any entry |
 
 `AclRules::secureDefault()` is built from the first three. `withFullAccess()` is what it applies to the configured
 [administrator](#administrators), so reaching for it directly is how you grant a second identity the same rights.
@@ -265,7 +266,8 @@ It covers operations, attribute writes, and [relocation](#relocation-rules) only
 confidential attributes are gated separately, which is why an administrator gets those from
 `withCredentialProtection()` rather than from this method. An identity granted full access still needs a
 [control rule](#control-rules) to delete a whole subtree, and `withPasswordPolicyStateAccess()` to read the password
-policy state. It cannot write `pwdAccountLockedTime`, which the credential protection keeps for the administrator.
+policy state. It cannot write `pwdAccountLockedTime`. The credential protection keeps that for the administrator, and
+`withAccountUnlock()` grants it to others.
 
 ```php
 // A provisioning account with full rights over one subtree.
@@ -278,6 +280,10 @@ AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
 
 Rule order still applies. These helpers append, so a grant added this way is reached only after the rules already in
 the set. A `deny` sitting earlier continues to win.
+
+`withCredentialProtection()` is the exception, and puts its rules first. `withReplicaGrants()` and `withAccountUnlock()`
+put their `pwdAccountLockedTime` write first as well, to get ahead of its deny on the lock. On a policy built from
+`fromEmpty()`, call them after `withCredentialProtection()`. `secureDefault()` applies it already.
 
 ### Server-Generated Entries
 

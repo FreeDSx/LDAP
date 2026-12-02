@@ -292,6 +292,24 @@ Under the secure default only the administrator can write `pwdAccountLockedTime`
 as `withFullAccess()` does not include it. `pwdFailureTime` stays managed by the server. An
 [idle lockout](#idle-lockout) follows the last successful bind, and an unlock does not lift it.
 
+`withAccountUnlock()` lets another identity, such as a help desk, lock and unlock the accounts in a target:
+
+```php
+use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+
+AclRules::secureDefault($administrators)
+    ->withAccountUnlock(
+        Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com'),
+        Target::subtree('ou=people,dc=example,dc=com'),
+    );
+```
+
+It also lets that identity read `pwdAccountLockedTime` on any entry, as a grant to read a confidential attribute takes
+no target. A delete needs that read: the server refuses a value-level change to an attribute the identity cannot read
+(see [Value Modification of an Unreadable Attribute](Conformance.md#value-modification-of-an-unreadable-attribute)).
+
 ### Failed Bind Delay
 
 When both `pwdMinDelay` and `pwdMaxDelay` are set to positive values, the server delays the response to a failed

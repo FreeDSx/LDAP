@@ -50,6 +50,8 @@ final class AclRulesTest extends TestCase
 
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
+    private const HELPDESK_DN = 'cn=helpdesk,dc=foo,dc=bar';
+
     private RuleBasedAccessControl $subject;
 
     protected function setUp(): void
@@ -492,6 +494,63 @@ final class AclRulesTest extends TestCase
             PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
             AttributeAccess::Write,
         );
+    }
+
+    public function test_withAccountUnlock_lets_the_subject_modify_the_lock_in_its_target(): void
+    {
+        $accessControl = $this->unlockGrantedOverUser();
+
+        $accessControl->authorizeOperation(
+            OperationType::Modify,
+            $this->helpdesk(),
+            new Dn(self::USER_DN),
+        );
+        $accessControl->authorizeAttribute(
+            $this->helpdesk(),
+            new Dn(self::USER_DN),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            AttributeAccess::Write,
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_withAccountUnlock_does_not_reach_the_lock_outside_its_target(): void
+    {
+        $this->expectException(OperationException::class);
+
+        $this->unlockGrantedOverUser()->authorizeAttribute(
+            $this->helpdesk(),
+            new Dn(self::OTHER_DN),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            AttributeAccess::Write,
+        );
+    }
+
+    public function test_withAccountUnlock_grants_no_other_attribute_write(): void
+    {
+        $this->expectException(OperationException::class);
+
+        $this->unlockGrantedOverUser()->authorizeAttribute(
+            $this->helpdesk(),
+            new Dn(self::USER_DN),
+            'description',
+            AttributeAccess::Write,
+        );
+    }
+
+    public function test_withAccountUnlock_lets_the_subject_read_the_lock_and_no_other_state(): void
+    {
+        $accessControl = $this->unlockGrantedOverUser();
+
+        self::assertTrue($accessControl->hasConfidentialAccess(
+            $this->helpdesk(),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        ));
+        self::assertFalse($accessControl->hasConfidentialAccess(
+            $this->helpdesk(),
+            PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+        ));
     }
 
     public function test_secureDefault_restricts_passwordModify_to_self_or_admin(): void
@@ -977,6 +1036,19 @@ final class AclRulesTest extends TestCase
     private function admin(): TokenInterface
     {
         return BindToken::fromDn(self::ADMIN_DN);
+    }
+
+    private function helpdesk(): TokenInterface
+    {
+        return BindToken::fromDn(self::HELPDESK_DN);
+    }
+
+    private function unlockGrantedOverUser(): RuleBasedAccessControl
+    {
+        return new RuleBasedAccessControl(AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withAccountUnlock(
+            Subject::dn(self::HELPDESK_DN),
+            Target::dn(self::USER_DN),
+        ));
     }
 
     private function withheldFromUser(): RuleBasedAccessControl

@@ -31,6 +31,10 @@ final class LdapPasswordPolicyCommand extends Command
 
     private const WRITER_DN = 'cn=writer,dc=foo,dc=bar';
 
+    private const HELPDESK_DN = 'cn=helpdesk,dc=foo,dc=bar';
+
+    private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
     private const SSL_KEY = __DIR__ . '/../resources/cert/slapd.key';
 
     private const SSL_CERT = __DIR__ . '/../resources/cert/slapd.crt';
@@ -138,7 +142,11 @@ final class LdapPasswordPolicyCommand extends Command
                 Target::any(),
                 Control::OID_PROXY_AUTHORIZATION,
             ))
-            ->withFullAccess(Subject::dn(self::WRITER_DN)));
+            ->withFullAccess(Subject::dn(self::WRITER_DN))
+            ->withAccountUnlock(
+                Subject::dn(self::HELPDESK_DN),
+                Target::dn(self::USER_DN),
+            ));
 
         // Left unset for the subentry run, so any enforcement observed can only come from the DIT.
         if (!$useSubentries) {
