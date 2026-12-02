@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Write\Schema;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SchemaRuleException;
@@ -106,6 +107,7 @@ final readonly class SchemaViolationGate
         WriteContext $context,
     ): void {
         $this->assertTypesStorable($write->entry);
+        $this->assertOptionsNamed($write);
         $this->assertRdnTypesDistinct($write);
         $this->assertNamedByUserAttributes($write);
         $this->assertServerOwnedUntouched($write);
@@ -156,6 +158,36 @@ final readonly class SchemaViolationGate
             ),
             ResultCode::ADMIN_LIMIT_EXCEEDED,
         );
+    }
+
+    /**
+     * RFC 4512 2.5: an attribute option is one or more characters, whatever the mode allows.
+     *
+     * @throws OperationException
+     */
+    private function assertOptionsNamed(SchemaWrite $write): void
+    {
+        // An add names every attribute it stores, while a modify names only the attributes it changes.
+        $attributes = $write->operation === OperationType::Add
+            ? $write->entry->getAttributes()
+            : array_map(
+                static fn(Change $change): Attribute => $change->getAttribute(),
+                $write->changes,
+            );
+
+        foreach ($attributes as $attribute) {
+            if (!$attribute->getOptions()->has('')) {
+                continue;
+            }
+
+            throw new OperationException(
+                sprintf(
+                    'The "%s" attribute description holds an empty option.',
+                    $attribute->getName(),
+                ),
+                ResultCode::UNDEFINED_ATTRIBUTE_TYPE,
+            );
+        }
     }
 
     /**

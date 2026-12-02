@@ -29,7 +29,6 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\PasswordPolicyServerTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -531,13 +530,12 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
-    #[DataProvider('lockNameProvider')]
-    public function testAnUnlockAlsoForgetsTheFailuresThatLockedTheAccount(string $lock): void
+    public function testAnUnlockAlsoForgetsTheFailuresThatLockedTheAccount(): void
     {
         $this->lockUser();
         $this->asAdministrator()->sendAndReceive(Operations::modify(
             self::USER_DN,
-            Change::reset($lock),
+            Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
         ));
 
         $this->failBinds(
@@ -552,15 +550,6 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 self::PASSWORD,
             )[0],
         );
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function lockNameProvider(): iterable
-    {
-        yield 'its name' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME];
-        yield 'its name with an empty option' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME . ';'];
     }
 
     public function testAnAdministratorLocksAnAccountByHand(): void

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
@@ -87,6 +88,54 @@ trait WriteSchemaTestsTrait
             new Attribute('sn', 'Ext'),
             new Attribute('shoeSize', '12'),
         ));
+    }
+
+    #[DataProvider('emptyAttributeOptionProvider')]
+    public function testAWriteNamingAnEmptyAttributeOptionIsRefused(RequestInterface $request): void
+    {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNDEFINED_ATTRIBUTE_TYPE);
+
+        $this->ldapClient()->sendAndReceive($request);
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function emptyAttributeOptionProvider(): iterable
+    {
+        yield 'an add beside the untagged attribute' => [Operations::add(new Entry(
+            'cn=emptyoption,dc=foo,dc=bar',
+            new Attribute(
+                'objectClass',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                'emptyoption',
+            ),
+            new Attribute(
+                'sn',
+                'Empty',
+            ),
+            new Attribute(
+                'sn;',
+                'Option',
+            ),
+        ))];
+        yield 'a replace' => [Operations::modify(
+            'cn=user,dc=foo,dc=bar',
+            Change::replace(
+                'description;',
+                'value',
+            ),
+        )];
+        yield 'a delete' => [Operations::modify(
+            'cn=user,dc=foo,dc=bar',
+            Change::reset('sn;'),
+        )];
     }
 
     #[DataProvider('rdnValueFailingItsSyntaxProvider')]
