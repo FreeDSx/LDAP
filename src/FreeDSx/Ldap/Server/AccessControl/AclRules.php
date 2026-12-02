@@ -412,8 +412,8 @@ final readonly class AclRules
                 $replica,
                 ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
             ))
-            // The extended operation carries no target, so the entries it may be forwarded for are bounded here.
-            ->appendAttributeRules(AttributeRule::allow(
+            // Bounds the entries the targetless forward may reach, ahead of the credential protection's deny on the lock.
+            ->prependAttributeRules(AttributeRule::allow(
                 $replica,
                 $target,
                 PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
@@ -587,6 +587,7 @@ final readonly class AclRules
      * Prepend the credential-protection rules to this rule set so they take precedence (first match wins):
      *
      * - userPassword is writable by self and the administrator, and readable by no one.
+     * - pwdAccountLockedTime, which locks and unlocks an account, is writable by the administrator only.
      * - pwdHistory, which holds prior passwords, is readable by no one.
      * - The password policy state attributes are readable by the administrator only.
      * - PasswordModify is permitted for self and the administrator, denied to everyone else.
@@ -625,6 +626,7 @@ final readonly class AclRules
                 $administrators,
                 $anyTarget,
                 'userPassword',
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
             )->forWrite();
             $controls[] = ControlRule::allow($administrators);
             $extendedOps[] = ExtendedOperationRule::allow($administrators);
@@ -643,6 +645,7 @@ final readonly class AclRules
             Subject::anyone(),
             $anyTarget,
             'userPassword',
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
         )->forWrite();
         $credentials[] = AttributeRule::deny(
             Subject::anyone(),

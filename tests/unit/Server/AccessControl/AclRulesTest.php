@@ -130,6 +130,25 @@ final class AclRulesTest extends TestCase
         );
     }
 
+    public function test_withReplicaGrants_lets_the_replica_forward_a_lock_under_the_secure_default(): void
+    {
+        $accessControl = new RuleBasedAccessControl(
+            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withReplicaGrants(
+                Subject::dn('cn=replica,dc=foo,dc=bar'),
+                Target::subtree('dc=foo,dc=bar'),
+            ),
+        );
+
+        $accessControl->authorizeAttribute(
+            BindToken::fromDn('cn=replica,dc=foo,dc=bar'),
+            new Dn(self::USER_DN),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            AttributeAccess::Write,
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
     public function test_withReplicaGrants_lets_the_replica_forward_grace_logins(): void
     {
         $accessControl = new RuleBasedAccessControl(AclRules::fromEmpty()->withReplicaGrants(
@@ -426,6 +445,53 @@ final class AclRulesTest extends TestCase
         );
 
         $this->addToAssertionCount(1);
+    }
+
+    public function test_secureDefault_lets_the_administrator_lock_and_unlock_an_account(): void
+    {
+        $this->subject->authorizeAttribute(
+            $this->admin(),
+            new Dn(self::OTHER_DN),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            AttributeAccess::Write,
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_secureDefault_denies_an_identity_writing_its_own_lock(): void
+    {
+        $this->expectException(OperationException::class);
+
+        $this->subject->authorizeAttribute(
+            $this->user(),
+            new Dn(self::USER_DN),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            AttributeAccess::Write,
+        );
+    }
+
+    public function test_full_access_does_not_extend_to_the_lock(): void
+    {
+        $accessControl = new RuleBasedAccessControl(
+            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withFullAccess(Subject::dn(self::OTHER_DN)),
+        );
+        $delegate = BindToken::fromDn(self::OTHER_DN);
+        $accessControl->authorizeAttribute(
+            $delegate,
+            new Dn(self::USER_DN),
+            'description',
+            AttributeAccess::Write,
+        );
+
+        $this->expectException(OperationException::class);
+
+        $accessControl->authorizeAttribute(
+            $delegate,
+            new Dn(self::USER_DN),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            AttributeAccess::Write,
+        );
     }
 
     public function test_secureDefault_restricts_passwordModify_to_self_or_admin(): void

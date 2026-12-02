@@ -258,8 +258,8 @@ The number kept is the largest of `pwdMaxFailure`, `pwdMaxRecordedFailure`, and 
 
 `pwdLockoutDuration` controls how long a lock lasts:
 
-- `0` (or unset): the account stays locked until an administrator clears `pwdAccountLockedTime`, or a later successful
-  bind clears it.
+- `0` (or unset): the account stays locked until an administrator unlocks it (see
+  [Locking and Unlocking an Account](#locking-and-unlocking-an-account)) or resets its password.
 - A positive value: the lock expires after that many seconds. The next bind attempt clears the stale lock. Failures
   then accumulate again and can re-lock the account.
 
@@ -269,6 +269,28 @@ the `accountLocked` error only with
 
 In a replicated setup, lockout can apply across the whole cluster so failures against a replica count too. See
 [Password Policy](Replication.md#password-policy) under Replication.
+
+### Locking and Unlocking an Account
+
+An administrator unlocks an account, keeping its password, by deleting `pwdAccountLockedTime`. The server clears
+`pwdFailureTime` with it, and the next failed bind starts a new count.
+
+```php
+use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Operations;
+
+$ldap->sendAndReceive(Operations::modify(
+    'cn=user,dc=example,dc=com',
+    Change::reset('pwdAccountLockedTime'),
+));
+```
+
+Setting `pwdAccountLockedTime` locks the account. `000001010000Z` locks it until it is unlocked, and any other time
+locks it as a failed bind at that time would, for `pwdLockoutDuration`.
+
+Under the secure default only the administrator can write `pwdAccountLockedTime`, and a grant of every attribute such
+as `withFullAccess()` does not include it. `pwdFailureTime` stays managed by the server. An
+[idle lockout](#idle-lockout) follows the last successful bind, and an unlock does not lift it.
 
 ### Failed Bind Delay
 
@@ -379,7 +401,7 @@ clients:
 |------------------------|------------------------------------------------------------------|
 | `pwdChangedTime`       | Time of the last password change; drives age and expiration.     |
 | `pwdFailureTime`       | Timestamps of recent failed binds.                               |
-| `pwdAccountLockedTime` | Time the account was locked.                                     |
+| `pwdAccountLockedTime` | Time the account was locked; an administrator may set or delete. |
 | `pwdHistory`           | Previous passwords kept for `pwdInHistory`; confidential.        |
 | `pwdGraceUseTime`      | Timestamps of grace logins used after expiration.                |
 | `pwdLastSuccess`       | Time of the last successful bind.                                |

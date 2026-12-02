@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Backend\Write\AccountUnlockWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
@@ -75,6 +76,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             PasswordHashService::class => $this->makePasswordHashService(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
             PasswordPolicyComponentFactory::class => $this->makePasswordPolicyComponentFactory(...),
+            AccountUnlockWriteHandler::class => $this->makeAccountUnlockWriteHandler(...),
         ];
     }
 
@@ -199,11 +201,19 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         );
     }
 
+    private function makeAccountUnlockWriteHandler(Container $container): AccountUnlockWriteHandler
+    {
+        return new AccountUnlockWriteHandler(
+            $container->get(WriteOperationDispatcher::class),
+            $container->get(ServerOptions::class)->getSchema(),
+        );
+    }
+
     private function makePasswordPolicyComponentFactory(Container $container): PasswordPolicyComponentFactory
     {
         return new PasswordPolicyComponentFactory(
             backend: $container->get(ReadBackendInterface::class),
-            writeDispatcher: $container->get(WriteOperationDispatcher::class),
+            writeDispatcher: $container->get(AccountUnlockWriteHandler::class),
             changeConstraints: $container->get(PasswordChangeConstraintChain::class),
             changeRecorder: $container->get(PasswordChangeRecorder::class),
             policyResolver: $container->get(PasswordPolicyResolver::class),

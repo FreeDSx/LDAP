@@ -78,6 +78,18 @@ final class PasswordPolicySchemaResourceTest extends TestCase
         );
     }
 
+    public function test_the_account_lock_is_operational_and_writable_by_access_control(): void
+    {
+        $type = $this->schema->getAttributeType(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+
+        self::assertNotNull($type);
+        self::assertFalse($type->noUserModification);
+        self::assertSame(
+            AttributeUsage::DirectoryOperation,
+            $type->usage,
+        );
+    }
+
     /**
      * @return array<string, array{0: string}>
      */
@@ -85,7 +97,6 @@ final class PasswordPolicySchemaResourceTest extends TestCase
     {
         return [
             'pwdChangedTime' => [PasswordPolicyOid::NAME_PWD_CHANGED_TIME],
-            'pwdAccountLockedTime' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
             'pwdFailureTime' => [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
             'pwdHistory' => [PasswordPolicyOid::NAME_PWD_HISTORY],
             'pwdGraceUseTime' => [PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME],
