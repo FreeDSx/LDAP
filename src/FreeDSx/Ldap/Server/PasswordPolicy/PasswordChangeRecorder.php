@@ -76,7 +76,7 @@ readonly class PasswordChangeRecorder
     }
 
     /**
-     * The failures, lock and grace logins the old password carried, which the change clears.
+     * The failures, lockout and grace logins the old password carried, all cleared by the change, though never a disable.
      *
      * @return list<Change>
      */
@@ -87,8 +87,17 @@ readonly class PasswordChangeRecorder
         if ($state->failureTimes !== []) {
             $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_FAILURE_TIME);
         }
-        if ($state->isLocked()) {
-            $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+        // Only the lockout values read are removed, keeping a disable whenever it was written.
+        $lockout = array_values(array_filter(
+            $state->lockValues,
+            static fn(string $value): bool => !UserPasswordState::isPermanentLockValue($value),
+        ));
+
+        if ($lockout !== []) {
+            $resets[] = Change::delete(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                ...$lockout,
+            );
         }
         if ($state->graceUseTimes !== []) {
             $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME);

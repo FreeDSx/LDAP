@@ -647,6 +647,85 @@ final class UpdateEntryHandlerTest extends TestCase
         self::assertNull($this->find(self::ALICE)?->get('description'));
     }
 
+    public function test_a_server_stamped_delete_removes_only_the_values_it_names(): void
+    {
+        $this->updates()->handle(
+            new UpdateCommand(
+                new Dn(self::ALICE),
+                [
+                    Change::replace(
+                        'description',
+                        'first',
+                        'second',
+                    ),
+                ],
+                [
+                    Change::delete(
+                        'description',
+                        'first',
+                    ),
+                ],
+            ),
+            $this->context(),
+        );
+
+        self::assertSame(
+            ['second'],
+            $this->find(self::ALICE)?->get('description')?->getValues(),
+        );
+    }
+
+    public function test_a_server_stamped_delete_skips_a_value_no_longer_held(): void
+    {
+        $this->updates()->handle(
+            new UpdateCommand(
+                new Dn(self::ALICE),
+                [
+                    Change::replace(
+                        'description',
+                        'second',
+                    ),
+                ],
+                [
+                    Change::delete(
+                        'description',
+                        'first',
+                    ),
+                ],
+            ),
+            $this->context(),
+        );
+
+        self::assertSame(
+            ['second'],
+            $this->find(self::ALICE)?->get('description')?->getValues(),
+        );
+    }
+
+    public function test_a_server_stamped_delete_of_the_last_value_removes_the_attribute(): void
+    {
+        $this->updates()->handle(
+            new UpdateCommand(
+                new Dn(self::ALICE),
+                [
+                    Change::replace(
+                        'description',
+                        'first',
+                    ),
+                ],
+                [
+                    Change::delete(
+                        'description',
+                        'first',
+                    ),
+                ],
+            ),
+            $this->context(),
+        );
+
+        self::assertNull($this->find(self::ALICE)?->get('description'));
+    }
+
     public function test_adding_a_second_password_is_refused(): void
     {
         self::expectException(OperationException::class);

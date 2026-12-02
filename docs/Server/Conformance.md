@@ -158,8 +158,9 @@ says only a password administrator can unlock a permanently locked account. Sect
 control.
 
 The attribute is writable here, and access control decides who may write it: the administrator alone under the secure
-default. Deleting it unlocks the account and clears `pwdFailureTime`, and setting it locks the account. See
-[Password Policy](Password-Policy.md#locking-and-unlocking-an-account).
+default. Deleting it unlocks the account and clears `pwdFailureTime`. A client may set only the permanent value
+`000001010000Z`. It disables the account until an administrator deletes it, and a password change leaves it in place.
+See [Password Policy](Password-Policy.md#locking-and-unlocking-an-account).
 
 ## Attributes Have a Value Ceiling
 

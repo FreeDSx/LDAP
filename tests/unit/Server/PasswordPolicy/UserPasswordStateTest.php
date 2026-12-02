@@ -162,6 +162,132 @@ final class UserPasswordStateTest extends TestCase
         self::assertNull($state->accountLockedAt);
     }
 
+    #[DataProvider('permanentLockSpellingProvider')]
+    public function test_every_spelling_of_the_permanent_lock_is_recognized(string $value): void
+    {
+        $state = UserPasswordState::fromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            ['pwdAccountLockedTime' => $value],
+        ));
+
+        self::assertTrue($state->permanentlyLocked);
+        self::assertNull($state->accountLockedAt);
+    }
+
+    public function test_a_permanent_lock_beside_a_lock_time_still_disables_the_account(): void
+    {
+        $state = UserPasswordState::fromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            [
+                'pwdAccountLockedTime' => [
+                    '20250105080000Z',
+                    PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ],
+            ],
+        ));
+
+        self::assertTrue($state->permanentlyLocked);
+    }
+
+    #[DataProvider('taggedStateProvider')]
+    public function test_a_tagged_state_attribute_is_not_read(
+        string $attribute,
+        string ...$values,
+    ): void {
+        $state = UserPasswordState::fromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            [$attribute . ';x-tag' => $values],
+        ));
+
+        self::assertEquals(
+            new UserPasswordState(),
+            $state,
+        );
+    }
+
+    /**
+     * @return iterable<string, list<string>>
+     */
+    public static function taggedStateProvider(): iterable
+    {
+        yield 'a lock time' => [
+            'pwdAccountLockedTime',
+            '20250105080000Z',
+        ];
+        yield 'the permanent lock' => [
+            'pwdAccountLockedTime',
+            PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+        ];
+        yield 'the unlock time' => [
+            'pwdAccountUnlockedTime',
+            '20250105090000Z',
+        ];
+        yield 'failures' => [
+            'pwdFailureTime',
+            '20250105075800Z',
+            '20250105075900Z',
+        ];
+        yield 'the change time' => [
+            'pwdChangedTime',
+            '20250101120000Z',
+        ];
+        yield 'grace logins' => [
+            'pwdGraceUseTime',
+            '20250102000000Z',
+        ];
+        yield 'the reset flag' => [
+            'pwdReset',
+            'TRUE',
+        ];
+        yield 'a history value' => [
+            'pwdHistory',
+            '20240101000000Z#1.3.6.1.4.1.1466.115.121.1.40#9#{SSHA}old',
+        ];
+        yield 'an undecodable history value' => [
+            'pwdHistory',
+            'not-a-history-value',
+        ];
+        yield 'the policy subentry' => [
+            'pwdPolicySubentry',
+            'cn=default,ou=policies,dc=example,dc=com',
+        ];
+        yield 'the start time' => [
+            'pwdStartTime',
+            '20300101000000Z',
+        ];
+        yield 'the end time' => [
+            'pwdEndTime',
+            '20200101000000Z',
+        ];
+        yield 'the last success' => [
+            'pwdLastSuccess',
+            '20250104000000Z',
+        ];
+    }
+
+    public function test_the_lock_values_are_kept_as_stored(): void
+    {
+        $state = UserPasswordState::fromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            ['pwdAccountLockedTime' => '20250105080000.5Z'],
+        ));
+
+        self::assertSame(
+            ['20250105080000.5Z'],
+            $state->lockValues,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function permanentLockSpellingProvider(): iterable
+    {
+        yield 'with seconds' => ['00000101000000Z'];
+        yield 'with a fraction' => ['000001010000.0Z'];
+        yield 'with a zero offset' => ['000001010000+0000'];
+    }
+
     public function test_failure_count_since_filters_old_entries(): void
     {
         $entry = Entry::fromArray(

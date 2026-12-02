@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\PasswordPolicyServerTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -503,12 +504,40 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
-    public function testAnUnlockAlsoForgetsTheFailuresThatLockedTheAccount(): void
+    public function testAnAdministratorUnlocksAnAccountByDeletingTheLocksValue(): void
+    {
+        $this->lockUser();
+        $administrator = $this->asAdministrator();
+        $locked = $administrator->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME)?->firstValue();
+        self::assertNotNull($locked);
+
+        $administrator->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::delete(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                $locked,
+            ),
+        ));
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    #[DataProvider('lockNameProvider')]
+    public function testAnUnlockAlsoForgetsTheFailuresThatLockedTheAccount(string $lock): void
     {
         $this->lockUser();
         $this->asAdministrator()->sendAndReceive(Operations::modify(
             self::USER_DN,
-            Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            Change::reset($lock),
         ));
 
         $this->failBinds(
@@ -525,6 +554,15 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function lockNameProvider(): iterable
+    {
+        yield 'its name' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME];
+        yield 'its name with an empty option' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME . ';'];
+    }
+
     public function testAnAdministratorLocksAnAccountByHand(): void
     {
         $this->restartWithLockout();
@@ -539,6 +577,129 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
         self::assertSame(
             ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testAnAccountAddedDisabledWithAPasswordStaysDisabled(): void
+    {
+        $dn = 'cn=disabled-user,dc=foo,dc=bar';
+
+        $this->asAdministrator()->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'disabled-user',
+                'sn' => 'Disabled',
+                'userPassword' => self::PASSWORD,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ],
+        ));
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                $dn,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testAPasswordResetLeavesADisabledAccountDisabled(): void
+    {
+        $administrator = $this->asAdministrator();
+        $administrator->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
+
+        $administrator->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::replace(
+                'userPassword',
+                'second-pass',
+            ),
+        ));
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::USER_DN,
+                'second-pass',
+            )[0],
+        );
+    }
+
+    public function testAResetThatDisablesALockedOutAccountLeavesItDisabled(): void
+    {
+        $this->lockUser();
+
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::replace(
+                'userPassword',
+                'second-pass',
+            ),
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::USER_DN,
+                'second-pass',
+            )[0],
+        );
+    }
+
+    public function testSettingTheLockToATimeIsRefused(): void
+    {
+        try {
+            $this->asAdministrator()->sendAndReceive(Operations::modify(
+                self::USER_DN,
+                Change::replace(
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                    '20260101000000Z',
+                ),
+            ));
+            self::fail('A lock time set by a client should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testATaggedLockIsRefused(): void
+    {
+        try {
+            $this->asAdministrator()->sendAndReceive(Operations::modify(
+                self::USER_DN,
+                Change::add(
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME . ';x-tag',
+                    PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ),
+            ));
+            self::fail('A tagged lock should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            ResultCode::SUCCESS,
             $this->policyBind(
                 self::USER_DN,
                 self::PASSWORD,

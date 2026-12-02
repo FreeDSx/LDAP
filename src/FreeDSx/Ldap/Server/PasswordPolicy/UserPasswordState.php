@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy;
 
 use DateTimeImmutable;
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
@@ -51,6 +50,7 @@ final readonly class UserPasswordState
      * @param list<DateTimeImmutable> $failureTimes
      * @param list<HistoryEntry> $history
      * @param list<DateTimeImmutable> $graceUseTimes
+     * @param list<string> $lockValues the lock's values exactly as stored
      */
     public function __construct(
         public ?DateTimeImmutable $changedAt = null,
@@ -66,6 +66,7 @@ final readonly class UserPasswordState
         public ?DateTimeImmutable $lastSuccess = null,
         public int $unreadableHistoryValues = 0,
         public ?DateTimeImmutable $unlockedAt = null,
+        public array $lockValues = [],
     ) {}
 
     /**
@@ -104,6 +105,7 @@ final readonly class UserPasswordState
             endTime: $this->endTime,
             unreadableHistoryValues: $this->unreadableHistoryValues,
             unlockedAt: $this->unlockedAt,
+            lockValues: $this->lockValues,
         );
     }
 
@@ -167,6 +169,25 @@ final readonly class UserPasswordState
             $authoritative->lastSuccess,
             $newestFailure,
         ) || $this->isAccountedForByUnlock($authoritative);
+    }
+
+    /**
+     * Whether a pwdAccountLockedTime value names the permanent lock's instant, however it is spelled.
+     */
+    public static function isPermanentLockValue(string $value): bool
+    {
+        if ($value === PasswordPolicyOid::PERMANENT_LOCK_SENTINEL) {
+            return true;
+        }
+
+        try {
+            $instant = GeneralizedTime::parse($value);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+        $permanent = GeneralizedTime::parse(PasswordPolicyOid::PERMANENT_LOCK_SENTINEL);
+
+        return $instant->format('U.u') === $permanent->format('U.u');
     }
 
     /**
@@ -283,6 +304,10 @@ final readonly class UserPasswordState
                 $entry,
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_UNLOCKED_TIME,
             ),
+            lockValues: self::readValues(
+                $entry,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            ),
         );
     }
 
@@ -394,10 +419,12 @@ final readonly class UserPasswordState
 
     private static function readLockedAt(Entry $entry): ?DateTimeImmutable
     {
-        $raw = $entry
-            ->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME)
-            ?->firstValue();
-        if ($raw === null || $raw === PasswordPolicyOid::PERMANENT_LOCK_SENTINEL) {
+        $raw = self::readValues(
+            $entry,
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        )[0] ?? null;
+
+        if ($raw === null || self::isPermanentLockValue($raw)) {
             return null;
         }
 
@@ -408,20 +435,49 @@ final readonly class UserPasswordState
         );
     }
 
+    /**
+     * Any value counts, as a lenient schema lets an added value sit beside the single one the lock should hold.
+     */
     private static function isPermanentLockSentinel(Entry $entry): bool
     {
-        $raw = $entry
-            ->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME)
-            ?->firstValue();
+        $values = self::readValues(
+            $entry,
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        );
 
-        return $raw === PasswordPolicyOid::PERMANENT_LOCK_SENTINEL;
+        foreach ($values as $raw) {
+            if (self::isPermanentLockValue($raw)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Only the untagged attribute holds the state, as an attribute option names a separate attribute.
+     *
+     * @return list<string>
+     */
+    private static function readValues(
+        Entry $entry,
+        string $name,
+    ): array {
+        return array_values($entry->get(
+            $name,
+            true,
+        )?->getValues() ?? []);
     }
 
     private static function readGeneralizedTime(
         Entry $entry,
         string $name,
     ): ?DateTimeImmutable {
-        $raw = $entry->get($name)?->firstValue();
+        $raw = self::readValues(
+            $entry,
+            $name,
+        )[0] ?? null;
+
         if ($raw === null) {
             return null;
         }
@@ -440,21 +496,17 @@ final readonly class UserPasswordState
         Entry $entry,
         string $name,
     ): array {
-        $attr = $entry->get($name);
-        if (!$attr instanceof Attribute) {
-            return [];
-        }
-
-        $values = [];
-        foreach ($attr->getValues() as $raw) {
-            $values[] = self::parseGeneralizedTime(
+        return array_map(
+            static fn(string $raw): DateTimeImmutable => self::parseGeneralizedTime(
                 $raw,
                 $entry,
                 $name,
-            );
-        }
-
-        return $values;
+            ),
+            self::readValues(
+                $entry,
+                $name,
+            ),
+        );
     }
 
     /**
@@ -464,13 +516,13 @@ final readonly class UserPasswordState
      */
     private static function readHistory(Entry $entry): array
     {
-        $attr = $entry->get(PasswordPolicyOid::NAME_PWD_HISTORY);
-        if (!$attr instanceof Attribute) {
-            return [];
-        }
-
+        $raws = self::readValues(
+            $entry,
+            PasswordPolicyOid::NAME_PWD_HISTORY,
+        );
         $values = [];
-        foreach ($attr->getValues() as $raw) {
+
+        foreach ($raws as $raw) {
             try {
                 $values[] = HistoryEntry::decode($raw);
             } catch (PasswordPolicyException) {
@@ -483,14 +535,21 @@ final readonly class UserPasswordState
 
     private static function countHistoryValues(Entry $entry): int
     {
-        return count($entry->get(PasswordPolicyOid::NAME_PWD_HISTORY)?->getValues() ?? []);
+        return count(self::readValues(
+            $entry,
+            PasswordPolicyOid::NAME_PWD_HISTORY,
+        ));
     }
 
     private static function readBoolean(
         Entry $entry,
         string $name,
     ): ?bool {
-        $raw = $entry->get($name)?->firstValue();
+        $raw = self::readValues(
+            $entry,
+            $name,
+        )[0] ?? null;
+
         if ($raw === null) {
             return null;
         }
@@ -511,7 +570,11 @@ final readonly class UserPasswordState
         Entry $entry,
         string $name,
     ): ?Dn {
-        $raw = $entry->get($name)?->firstValue();
+        $raw = self::readValues(
+            $entry,
+            $name,
+        )[0] ?? null;
+
         if ($raw === null || $raw === '') {
             return null;
         }

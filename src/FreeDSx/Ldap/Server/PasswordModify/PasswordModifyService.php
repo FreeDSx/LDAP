@@ -275,14 +275,17 @@ final readonly class PasswordModifyService
         AuthenticatedTokenInterface $token,
         ControlBag $controls,
     ): void {
-        $changes = [
-            Change::replace('userPassword', $hashed),
-            ...$deltas->changes,
-        ];
+        // The policy's bookkeeping rides as system changes, applied against the entry as it stands at the write.
         $this->writeDispatcher->handle(
             new UpdateCommand(
                 $targetDn,
-                $changes,
+                [
+                    Change::replace(
+                        'userPassword',
+                        $hashed,
+                    ),
+                ],
+                $deltas->changes,
             ),
             WriteContext::system(
                 $token,
