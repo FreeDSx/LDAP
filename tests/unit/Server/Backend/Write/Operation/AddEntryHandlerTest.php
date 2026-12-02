@@ -673,10 +673,10 @@ final class AddEntryHandlerTest extends TestCase
         );
     }
 
-    #[DataProvider('undefinableTypeProvider')]
-    public function test_an_add_naming_a_type_no_schema_can_define_is_refused_in_every_validation_mode(
+    #[DataProvider('undefinableDescriptionProvider')]
+    public function test_an_add_naming_an_attribute_no_schema_can_define_is_refused_in_every_validation_mode(
         SchemaValidationMode $mode,
-        string $type,
+        string $description,
     ): void {
         $this->validatedGraph($mode);
 
@@ -690,7 +690,7 @@ final class AddEntryHandlerTest extends TestCase
                     'objectClass' => ['person'],
                     'cn' => ['Alice'],
                     'sn' => ['Smith'],
-                    $type => ['value'],
+                    $description => ['value'],
                 ],
             )),
             $this->context(),
@@ -700,7 +700,7 @@ final class AddEntryHandlerTest extends TestCase
     /**
      * @return iterable<string, array{SchemaValidationMode, string}>
      */
-    public static function undefinableTypeProvider(): iterable
+    public static function undefinableDescriptionProvider(): iterable
     {
         foreach (SchemaValidationMode::cases() as $mode) {
             yield "non-ASCII under {$mode->name}" => [
@@ -710,6 +710,14 @@ final class AddEntryHandlerTest extends TestCase
             yield "control character under {$mode->name}" => [
                 $mode,
                 "a\tb",
+            ];
+            yield "empty option under {$mode->name}" => [
+                $mode,
+                'description;',
+            ];
+            yield "empty option beside the untagged attribute under {$mode->name}" => [
+                $mode,
+                'sn;',
             ];
         }
     }

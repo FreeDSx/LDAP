@@ -414,6 +414,39 @@ final class UpdateEntryHandlerTest extends TestCase
         }
     }
 
+    #[DataProvider('emptyOptionChangeProvider')]
+    public function test_a_change_naming_an_empty_attribute_option_is_refused_in_every_validation_mode(
+        SchemaValidationMode $mode,
+        Change $change,
+    ): void {
+        $this->validatedGraph($mode);
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNDEFINED_ATTRIBUTE_TYPE);
+
+        $this->modify($change);
+    }
+
+    /**
+     * @return iterable<string, array{SchemaValidationMode, Change}>
+     */
+    public static function emptyOptionChangeProvider(): iterable
+    {
+        foreach (SchemaValidationMode::cases() as $mode) {
+            yield "replace under {$mode->name}" => [
+                $mode,
+                Change::replace(
+                    'description;',
+                    'value',
+                ),
+            ];
+            yield "delete under {$mode->name}" => [
+                $mode,
+                Change::reset('sn;'),
+            ];
+        }
+    }
+
     public function test_a_system_write_bypasses_the_no_user_modification_check(): void
     {
         $this->validatedGraph(SchemaValidationMode::Strict);
