@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Ldif;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Exception\LdifParseException;
 use FreeDSx\Ldap\Ldif\LdifChanges;
 use FreeDSx\Ldap\Ldif\Url\FileUrlResolver;
@@ -71,6 +72,40 @@ final class LdifParserTest extends TestCase
         self::assertSame(
             ['top', 'person'],
             $request->getEntry()->get('objectClass')?->getValues(),
+        );
+    }
+
+    public function test_it_groups_attribute_descriptions_that_differ_only_in_option_order(): void
+    {
+        $result = LdifChanges::fromString(
+            "dn: cn=foo,dc=x\ncn: foo\ndescription;x-a;x-b: one\nDESCRIPTION;X-B;x-a: two\n",
+        );
+
+        self::assertSame(
+            ['one', 'two'],
+            $result->entries()[0]->get(
+                'description;x-a;x-b',
+                true,
+            )?->getValues(),
+        );
+    }
+
+    public function test_it_keeps_an_empty_option_apart_from_the_attribute(): void
+    {
+        $result = LdifChanges::fromString(
+            "dn: cn=foo,dc=x\ncn: foo\ndescription: one\ndescription;: two\n",
+        );
+
+        self::assertSame(
+            [
+                'cn',
+                'description',
+                'description;',
+            ],
+            array_map(
+                static fn(Attribute $attribute): string => $attribute->getDescription(),
+                $result->entries()[0]->getAttributes(),
+            ),
         );
     }
 

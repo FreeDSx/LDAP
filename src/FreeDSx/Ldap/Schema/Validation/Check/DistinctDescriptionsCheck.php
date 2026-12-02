@@ -44,7 +44,8 @@ readonly class DistinctDescriptionsCheck implements SchemaCheckInterface
         $seen = [];
 
         foreach ($write->entry->getAttributes() as $attribute) {
-            $description = strtolower($attribute->getDescription());
+            // Compared as the entry matches its attributes, where the order of the options does not matter.
+            $description = strtolower($attribute->getName()) . ';' . $attribute->getOptions()->toString(sortedlc: true);
 
             if (isset($seen[$description])) {
                 return [

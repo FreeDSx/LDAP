@@ -85,6 +85,29 @@ class OptionsTest extends TestCase
         );
     }
 
+    public function test_it_should_sort_numeric_options_the_same_regardless_of_order(): void
+    {
+        $ascending = new Options(
+            '1',
+            '01',
+            '10',
+            '9',
+            '1a',
+        );
+        $shuffled = new Options(
+            '9',
+            '1a',
+            '01',
+            '10',
+            '1',
+        );
+
+        self::assertSame(
+            $ascending->toString(true),
+            $shuffled->toString(true),
+        );
+    }
+
     public function test_it_should_sort_the_same_whether_or_not_an_option_was_read_first(): void
     {
         $warmed = new Options('lang-en', 'lang-DE');
