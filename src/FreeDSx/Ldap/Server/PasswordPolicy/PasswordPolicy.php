@@ -44,9 +44,11 @@ final readonly class PasswordPolicy
      */
     public static function fromEntry(Entry $entry): self
     {
-        $pwdAttribute = $entry
-            ->get(PasswordPolicyOid::NAME_PWD_ATTRIBUTE)
-            ?->firstValue();
+        $pwdAttribute = self::readValue(
+            $entry,
+            PasswordPolicyOid::NAME_PWD_ATTRIBUTE,
+        );
+
         if ($pwdAttribute === null || $pwdAttribute === '') {
             throw new PasswordPolicyException(sprintf(
                 'pwdPolicy entry "%s" is missing the required pwdAttribute.',
@@ -175,7 +177,11 @@ final readonly class PasswordPolicy
         Entry $entry,
         string $name,
     ): ?int {
-        $value = $entry->get($name)?->firstValue();
+        $value = self::readValue(
+            $entry,
+            $name,
+        );
+
         if ($value === null) {
             return null;
         }
@@ -198,7 +204,11 @@ final readonly class PasswordPolicy
         Entry $entry,
         string $name,
     ): ?bool {
-        $value = $entry->get($name)?->firstValue();
+        $value = self::readValue(
+            $entry,
+            $name,
+        );
+
         if ($value === null) {
             return null;
         }
@@ -212,5 +222,18 @@ final readonly class PasswordPolicy
                 $name,
             )),
         };
+    }
+
+    /**
+     * Only the untagged attribute sets the policy, as an attribute option names a separate attribute.
+     */
+    private static function readValue(
+        Entry $entry,
+        string $name,
+    ): ?string {
+        return $entry->get(
+            $name,
+            true,
+        )?->firstValue();
     }
 }

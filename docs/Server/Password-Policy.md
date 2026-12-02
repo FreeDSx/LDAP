@@ -285,8 +285,9 @@ $ldap->sendAndReceive(Operations::modify(
 ));
 ```
 
-Setting `pwdAccountLockedTime` locks the account. `000001010000Z` locks it until it is unlocked, and any other time
-locks it as a failed bind at that time would, for `pwdLockoutDuration`.
+Setting `pwdAccountLockedTime` to `000001010000Z` disables the account until an administrator deletes it. A password
+change, whether by the user or an administrator, ends a lockout from failed binds but leaves a disabled account
+disabled. Any other time is refused with `constraintViolation`, as only failed binds record one.
 
 Under the secure default only the administrator can write `pwdAccountLockedTime`, and a grant of every attribute such
 as `withFullAccess()` does not include it. `pwdFailureTime` stays managed by the server. An
@@ -419,7 +420,7 @@ clients:
 |------------------------|------------------------------------------------------------------|
 | `pwdChangedTime`       | Time of the last password change; drives age and expiration.     |
 | `pwdFailureTime`       | Timestamps of recent failed binds.                               |
-| `pwdAccountLockedTime` | Time the account was locked; an administrator may set or delete. |
+| `pwdAccountLockedTime` | Time failed binds locked the account, or `000001010000Z` when an administrator disabled it. |
 | `pwdAccountUnlockedTime` | Time the account was last unlocked; failures at or before it no longer count. |
 | `pwdHistory`           | Previous passwords kept for `pwdInHistory`; confidential.        |
 | `pwdGraceUseTime`      | Timestamps of grace logins used after expiration.                |

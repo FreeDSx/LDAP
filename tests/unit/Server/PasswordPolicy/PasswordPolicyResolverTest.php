@@ -130,6 +130,33 @@ final class PasswordPolicyResolverTest extends TestCase
         );
     }
 
+    public function test_a_tagged_user_subentry_does_not_name_the_policy(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend([
+                self::SUBENTRY_DN => $this->policyEntry(
+                    self::SUBENTRY_DN,
+                    ['pwdMinLength' => '12'],
+                ),
+                self::DEFAULT_DN => $this->policyEntry(
+                    self::DEFAULT_DN,
+                    ['pwdMinLength' => '6'],
+                ),
+            ]),
+            defaultPolicyDn: new Dn(self::DEFAULT_DN),
+            inMemoryFallback: null,
+        );
+
+        $resolved = $resolver->resolveFor(
+            $this->userEntry(['pwdPolicySubentry;x-tag' => self::SUBENTRY_DN]),
+        );
+
+        self::assertSame(
+            6,
+            $resolved?->quality->minLength,
+        );
+    }
+
     public function test_missing_subentry_dn_falls_through_to_default(): void
     {
         $defaultEntry = $this->policyEntry(

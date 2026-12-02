@@ -80,9 +80,14 @@ final readonly class PasswordPolicyResolver
      */
     private function fromUserSubentry(Entry $user): ?PasswordPolicy
     {
+        // Only the untagged attribute names the policy, as an attribute option names a separate attribute.
         $value = $user
-            ->get(PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY)
+            ->get(
+                PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
+                true,
+            )
             ?->firstValue();
+
         if ($value === null || $value === '') {
             return null;
         }

@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordModify;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Entry\Entry;
@@ -23,16 +24,26 @@ use FreeDSx\Ldap\Exception\AdminLimitExceededException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -840,5 +851,87 @@ final class PasswordModifyServiceTest extends TestCase
             $token->mustChangePassword(),
             'A successful self-change must lift the session must-change restriction.',
         );
+    }
+
+    public function test_the_policys_bookkeeping_is_written_as_system_changes(): void
+    {
+        $written = null;
+        $this->backend
+            ->method('get')
+            ->willReturn($this->userEntry);
+        $this->writeHandler
+            ->method('handle')
+            ->willReturnCallback(function (WriteRequestInterface $request) use (&$written): void {
+                $written = $request;
+            });
+
+        $this->subjectUnderPolicy()->change(
+            new PasswordModifyRequest(
+                null,
+                '12345',
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+
+        self::assertInstanceOf(
+            UpdateCommand::class,
+            $written,
+        );
+        self::assertSame(
+            ['userPassword'],
+            self::attributeNames($written->changes),
+        );
+        self::assertContains(
+            PasswordPolicyOid::NAME_PWD_CHANGED_TIME,
+            self::attributeNames($written->systemChanges),
+        );
+    }
+
+    private function subjectUnderPolicy(): PasswordModifyService
+    {
+        $hashService = $this->fromContainer(
+            PasswordHashService::class,
+            options: TestServerOptions::cheaplyHashed(),
+        );
+
+        return new PasswordModifyService(
+            targetResolver: new PasswordModifyTargetResolver(
+                $this->backend,
+                $this->resolver,
+            ),
+            accessControl: $this->accessControl,
+            writeDispatcher: $this->writeHandler,
+            hashService: $hashService,
+            changeGuard: new PasswordPolicyChangeGuard(
+                $this->fromContainer(PasswordChangeConstraintChain::class),
+                $this->fromContainer(PasswordChangeRecorder::class),
+                new PasswordPolicyResolver(
+                    $this->backend,
+                    null,
+                    new PasswordPolicy(),
+                ),
+                $this->context,
+                new EventLogger(
+                    null,
+                    EventLogPolicy::all(),
+                ),
+                $hashService,
+            ),
+            passwordPolicyContext: $this->context,
+        );
+    }
+
+    /**
+     * @param Change[] $changes
+     * @return list<string>
+     */
+    private static function attributeNames(array $changes): array
+    {
+        return array_values(array_map(
+            static fn(Change $change): string => $change->getAttribute()->getName(),
+            $changes,
+        ));
     }
 }

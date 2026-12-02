@@ -199,6 +199,34 @@ final class PasswordPolicyTest extends TestCase
         self::assertTrue($policy->lockout->enabled);
     }
 
+    public function test_from_entry_ignores_a_tagged_attribute(): void
+    {
+        $policy = PasswordPolicy::fromEntry(Entry::fromArray(
+            'cn=tagged,ou=policies,dc=example,dc=com',
+            [
+                'pwdAttribute' => 'userPassword',
+                'pwdLockout;x-tag' => 'TRUE',
+                'pwdMaxFailure;x-tag' => '1',
+            ],
+        ));
+
+        self::assertEquals(
+            new PasswordLockoutRules(),
+            $policy->lockout,
+        );
+    }
+
+    public function test_from_entry_rejects_a_password_attribute_that_is_only_tagged(): void
+    {
+        $this->expectException(PasswordPolicyException::class);
+        $this->expectExceptionMessage('missing the required pwdAttribute');
+
+        PasswordPolicy::fromEntry(Entry::fromArray(
+            'cn=tagged,ou=policies,dc=example,dc=com',
+            ['pwdAttribute;x-tag' => 'userPassword'],
+        ));
+    }
+
     public function test_default_sub_dtos_have_all_null_fields(): void
     {
         $policy = new PasswordPolicy();

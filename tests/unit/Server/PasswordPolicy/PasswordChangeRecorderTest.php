@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeZone;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
@@ -147,6 +148,7 @@ final class PasswordChangeRecorderTest extends TestCase
                 failureTimes: [$this->minutesAgo(2)],
                 graceUseTimes: [$this->minutesAgo(1)],
                 mustChange: true,
+                lockValues: ['20260520115500Z'],
             ),
             new PasswordPolicy(),
         );
@@ -159,14 +161,67 @@ final class PasswordChangeRecorderTest extends TestCase
             $changes->changes,
             PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
         )->isReset());
-        self::assertTrue($this->findChange(
-            $changes->changes,
-            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-        )->isReset());
+        self::assertEquals(
+            Change::delete(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                '20260520115500Z',
+            ),
+            $this->findChange(
+                $changes->changes,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            ),
+        );
         self::assertTrue($this->findChange(
             $changes->changes,
             PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
         )->isReset());
+    }
+
+    public function test_keeps_the_permanent_lock_that_disables_the_account(): void
+    {
+        $changes = $this->subject->record(
+            ['{BCRYPT}hashed'],
+            new UserPasswordState(
+                permanentlyLocked: true,
+                lockValues: [PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+            ),
+            new PasswordPolicy(),
+        );
+
+        self::assertNotContains(
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            array_map(
+                static fn(Change $change): string => $change->getAttribute()->getName(),
+                $changes->changes,
+            ),
+        );
+    }
+
+    public function test_removes_a_lockout_beside_a_permanent_lock_and_keeps_the_permanent_lock(): void
+    {
+        $changes = $this->subject->record(
+            ['{BCRYPT}hashed'],
+            new UserPasswordState(
+                accountLockedAt: $this->minutesAgo(5),
+                permanentlyLocked: true,
+                lockValues: [
+                    '20260520115500Z',
+                    PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ],
+            ),
+            new PasswordPolicy(),
+        );
+
+        self::assertEquals(
+            Change::delete(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                '20260520115500Z',
+            ),
+            $this->findChange(
+                $changes->changes,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            ),
+        );
     }
 
     public function test_clean_state_emits_only_changed_time(): void

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Write\Operation;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 
@@ -40,8 +41,39 @@ trait AppliesSystemChanges
 
                 continue;
             }
+            if ($change->getType() === Change::TYPE_DELETE && $change->getAttribute()->count() > 0) {
+                $this->removeHeldValues(
+                    $entry,
+                    $change->getAttribute(),
+                );
+
+                continue;
+            }
 
             $entry->reset($change->getAttribute());
+        }
+    }
+
+    /**
+     * Removes only the named values still held, as another write may have changed them since they were read.
+     */
+    private function removeHeldValues(
+        Entry $entry,
+        Attribute $attribute,
+    ): void {
+        $held = $entry->get(
+            $attribute,
+            true,
+        );
+
+        if ($held === null) {
+            return;
+        }
+
+        $held->remove(...$attribute->getValues());
+
+        if ($held->count() === 0) {
+            $entry->reset($held);
         }
     }
 }
