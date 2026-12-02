@@ -54,6 +54,8 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const WRITER_DN = 'cn=writer,dc=foo,dc=bar';
 
+    private const HELPDESK_DN = 'cn=helpdesk,dc=foo,dc=bar';
+
     private const LOCKING_FAILURES = 2;
 
     private const OUTSIDE_THE_WINDOW_DNS = [
@@ -622,6 +624,66 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testAnUnlockGrantUnlocksAnAccountInItsTarget(): void
+    {
+        $this->lockUser();
+
+        $this->asHelpdesk()->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+        ));
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testAnUnlockGrantShowsWhetherAnAccountIsLocked(): void
+    {
+        $this->lockUser();
+
+        $entry = $this->asHelpdesk()->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+        );
+
+        self::assertNotNull($entry->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME));
+    }
+
+    public function testAnUnlockGrantDoesNotReachAnAccountOutsideItsTarget(): void
+    {
+        $this->restartWithLockout();
+        $this->failBinds(
+            self::WRITER_DN,
+            self::LOCKING_FAILURES,
+        );
+
+        try {
+            $this->asHelpdesk()->sendAndReceive(Operations::modify(
+                self::WRITER_DN,
+                Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            ));
+            self::fail('An unlock outside the granted target should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::WRITER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
     public function testABindUnderAPolicyThatCannotBeReadIsRefusedAsAWrongPasswordIs(): void
     {
         foreach ([self::PASSWORD, self::WRONG_PASSWORD] as $password) {
@@ -1006,6 +1068,17 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         $client = $this->ldapClient();
         $client->bind(
             self::ADMIN_DN,
+            self::PASSWORD,
+        );
+
+        return $client;
+    }
+
+    private function asHelpdesk(): LdapClient
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::HELPDESK_DN,
             self::PASSWORD,
         );
 

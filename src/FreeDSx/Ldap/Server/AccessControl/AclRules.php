@@ -506,6 +506,31 @@ final readonly class AclRules
     }
 
     /**
+     * Let $subject lock and unlock the accounts in $target, and read the lock on any entry to find the locked ones.
+     */
+    public function withAccountUnlock(
+        SubjectMatcherInterface $subject,
+        TargetMatcherInterface $target = new AnyTargetMatcher(),
+    ): self {
+        return $this
+            ->appendOperationRules(OperationRule::allow(
+                $subject,
+                $target,
+                OperationType::Modify,
+            ))
+            // Ahead of the credential protection's deny on the lock.
+            ->prependAttributeRules(AttributeRule::allow(
+                $subject,
+                $target,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            )->forWrite())
+            ->appendConfidentialAccess(ConfidentialAccessRule::allow(
+                $subject,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            ));
+    }
+
+    /**
      * Withhold the attributes from $subject on every entry, in reads, filters and sort keys alike.
      *
      * @throws InvalidArgumentException when the subject needs an entry to match, as Subject::self() does
