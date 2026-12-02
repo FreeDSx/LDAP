@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordModify;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
@@ -33,21 +34,29 @@ final readonly class PasswordModifyTargetResolver
 
     /**
      * The targeted entry, or null when nothing matches.
+     *
+     * @throws AnswerableExceptionInterface when the target cannot be read or resolved to one entry.
      */
     public function find(
         PasswordModifyRequest $request,
         AuthenticatedTokenInterface $token,
     ): ?Entry {
-        $userIdentity = $request->getUsername();
-
-        if ($userIdentity === null || $userIdentity === '') {
+        if (!$this->isNamed($request)) {
             return $this->backend->get($token->getResolvedDn());
         }
 
         return $this->identityResolver->resolve(
-            $this->nameIn($userIdentity),
+            $this->nameIn($request->getUsername() ?? ''),
             $this->backend,
         );
+    }
+
+    /**
+     * Whether the request names its target in a userIdentity.
+     */
+    public function isNamed(PasswordModifyRequest $request): bool
+    {
+        return ($request->getUsername() ?? '') !== '';
     }
 
     /**

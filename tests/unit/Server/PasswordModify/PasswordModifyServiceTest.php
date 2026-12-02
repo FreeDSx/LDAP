@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AdminLimitExceededException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -26,6 +27,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Config\PasswordHashing;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
@@ -538,6 +540,224 @@ final class PasswordModifyServiceTest extends TestCase
         self::assertSame(
             PwdPolicyError::CHANGE_AFTER_RESET,
             $this->context->getOutcome()?->errorCode,
+        );
+    }
+
+    public function test_an_ambiguous_target_answers_as_forbidden_when_the_identity_holds_no_rights(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willThrowException(new OperationException(
+                'Ambiguous identity: multiple entries match on the "uid" attribute.',
+                ResultCode::OTHER,
+            ));
+        $this->accessControl
+            ->method('authorizeOperation')
+            ->willThrowException(new OperationException(
+                'Access denied.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                'dup',
+                null,
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_an_ambiguous_target_is_reported_to_an_identity_allowed_to_change_it(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willThrowException(new OperationException(
+                'Ambiguous identity: multiple entries match on the "uid" attribute.',
+                ResultCode::OTHER,
+            ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::OTHER);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                'dup',
+                null,
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_a_lookup_limit_is_reported_to_an_identity_allowed_to_change_the_target(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willThrowException(new OperationException(
+                'Administrative limit exceeded.',
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+            ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                'user',
+                null,
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_a_lookup_failure_outside_operation_errors_answers_as_forbidden_without_rights(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willThrowException(new AdminLimitExceededException('Administrative limit exceeded.'));
+        $this->accessControl
+            ->method('authorizeOperation')
+            ->willThrowException(new OperationException(
+                'Access denied.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                'user',
+                null,
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_a_lookup_failure_outside_operation_errors_is_reported_to_an_identity_allowed_to_change_it(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willThrowException(new AdminLimitExceededException('Administrative limit exceeded.'));
+
+        $this->expectException(AdminLimitExceededException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                'user',
+                null,
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_a_failed_read_of_the_own_entry_is_reported_as_it_is(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willThrowException(new StorageIoException('Reading the entry failed.'));
+        $this->accessControl
+            ->method('authorizeOperation')
+            ->willThrowException(new OperationException(
+                'Access denied.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ));
+
+        $this->expectException(StorageIoException::class);
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                null,
+                '12345',
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_an_empty_user_identity_reads_the_own_entry(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willThrowException(new StorageIoException('Reading the entry failed.'));
+        $this->accessControl
+            ->method('authorizeOperation')
+            ->willThrowException(new OperationException(
+                'Access denied.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ));
+
+        $this->expectException(StorageIoException::class);
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                '',
+                '12345',
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_a_failed_read_of_the_own_entry_is_reported_to_a_must_change_identity_as_it_is(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willThrowException(new StorageIoException('Reading the entry failed.'));
+        $this->userToken->markMustChangePassword();
+
+        $this->expectException(StorageIoException::class);
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                null,
+                '12345',
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_an_ambiguous_target_is_refused_to_a_must_change_identity_as_any_other_entry_is(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willThrowException(new OperationException(
+                'Ambiguous identity: multiple entries match on the "uid" attribute.',
+                ResultCode::OTHER,
+            ));
+        $this->userToken->markMustChangePassword();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                'dup',
+                null,
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
         );
     }
 

@@ -1,0 +1,37 @@
+version: 1
+
+dn: dc=foo,dc=bar
+objectClass: top
+objectClass: domain
+dc: foo
+
+# The harness administrator.
+dn: cn=admin,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: admin
+uid: admin
+sn: Admin
+userPassword: 12345
+
+# An ordinary user with no rights over other entries.
+dn: cn=alice,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: alice
+uid: alice
+sn: Alice
+userPassword: alice-pw
+
+# Two entries sharing one uid, so the name dup resolves to neither.
+dn: cn=dup1,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: dup1
+uid: dup
+sn: Dup
+userPassword: dup1-pw
+
+dn: cn=dup2,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: dup2
+uid: dup
+sn: Dup
+userPassword: dup2-pw

@@ -469,6 +469,25 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
         $this->assertStoredPasswordIsHashed();
     }
 
+    public function testAnEmptyIdentityChangesTheOwnPassword(): void
+    {
+        $this->ldapClient()->bind(
+            self::USER_DN,
+            self::USER_PASSWORD,
+        );
+
+        $this->ldapClient()->sendAndReceive(new PasswordModifyRequest(
+            '',
+            self::USER_PASSWORD,
+            'emptyidpass',
+        ));
+
+        $this->assertSame(
+            ResultCode::SUCCESS,
+            $this->bindResultCode('emptyidpass'),
+        );
+    }
+
     #[DataProvider('dnFormIdentityProvider')]
     public function testExplicitIdentityPasswordChangeNamedInTheDnForm(string $userIdentity): void
     {
@@ -526,6 +545,62 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
     {
         yield 'u:' => ['u:user'];
         yield 'U:' => ['U:user'];
+    }
+
+    #[DataProvider('ambiguousIdentityProvider')]
+    public function testAnAmbiguousIdentityIsAnsweredAsAForbiddenOne(string $userIdentity): void
+    {
+        $this->restartWithAmbiguousUids();
+        $this->ldapClient()->bind(
+            'cn=alice,dc=foo,dc=bar',
+            'alice-pw',
+        );
+
+        try {
+            $this->ldapClient()->sendAndReceive(new PasswordModifyRequest(
+                $userIdentity,
+                null,
+                'newpass',
+            ));
+            $this->fail('A password change naming another entry should have been refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testAnAmbiguousIdentityIsReportedToAnAdministrator(): void
+    {
+        $this->restartWithAmbiguousUids();
+        $this->ldapClient()->bind(
+            'cn=admin,dc=foo,dc=bar',
+            '12345',
+        );
+
+        try {
+            $this->ldapClient()->sendAndReceive(new PasswordModifyRequest(
+                'u:dup',
+                null,
+                'newpass',
+            ));
+            $this->fail('A password change naming an ambiguous identity should have been refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::OTHER,
+                $e->getCode(),
+            );
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function ambiguousIdentityProvider(): iterable
+    {
+        yield 'a bare name' => ['dup'];
+        yield 'the username form' => ['u:dup'];
     }
 
     public function testWrongOldPasswordReturnsInvalidCredentials(): void
@@ -636,6 +711,15 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
         $this->createServerProcess(
             'tcp',
             ['--sasl'],
+        );
+    }
+
+    private function restartWithAmbiguousUids(): void
+    {
+        $this->setServerMode('ldap-server');
+        $this->createServerProcess(
+            'tcp',
+            ['--seed=' . __DIR__ . '/../resources/seed/ambiguous-uid-seed.ldif'],
         );
     }
 
