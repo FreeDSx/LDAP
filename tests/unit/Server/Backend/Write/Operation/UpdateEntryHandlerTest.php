@@ -628,6 +628,25 @@ final class UpdateEntryHandlerTest extends TestCase
         );
     }
 
+    public function test_a_server_stamped_replace_with_no_values_clears_the_attribute(): void
+    {
+        $this->updates()->handle(
+            new UpdateCommand(
+                new Dn(self::ALICE),
+                [
+                    Change::replace(
+                        'sn',
+                        'Smith',
+                    ),
+                ],
+                [Change::replace('description')],
+            ),
+            $this->context(),
+        );
+
+        self::assertNull($this->find(self::ALICE)?->get('description'));
+    }
+
     public function test_adding_a_second_password_is_refused(): void
     {
         self::expectException(OperationException::class);

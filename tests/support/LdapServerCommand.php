@@ -598,7 +598,7 @@ final class LdapServerCommand extends Command
                             ),
                         )
                         // Matches the base the replica syncs, so the forward reaches exactly what it replicates.
-                        ->appendAttributeRules(
+                        ->prependAttributeRules(
                             AttributeRule::allow(
                                 Subject::dn('cn=user,dc=foo,dc=bar'),
                                 Target::subtree('dc=foo,dc=bar'),

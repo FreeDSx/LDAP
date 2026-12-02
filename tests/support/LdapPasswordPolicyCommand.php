@@ -29,6 +29,8 @@ final class LdapPasswordPolicyCommand extends Command
 
     private const RESET_PROXY_DN = 'cn=reset-proxy,dc=foo,dc=bar';
 
+    private const WRITER_DN = 'cn=writer,dc=foo,dc=bar';
+
     private const SSL_KEY = __DIR__ . '/../resources/cert/slapd.key';
 
     private const SSL_CERT = __DIR__ . '/../resources/cert/slapd.crt';
@@ -130,11 +132,13 @@ final class LdapPasswordPolicyCommand extends Command
             ->setAdministrators(Subject::dn(self::ADMIN_DN))
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
         $options->getPasswordConfig()->setReportAccountLock($input->getOption('report-account-lock') === true);
-        $options->setAclRules($options->getAclRules()->appendControlRules(ControlRule::allow(
-            Subject::dn(self::RESET_PROXY_DN),
-            Target::any(),
-            Control::OID_PROXY_AUTHORIZATION,
-        )));
+        $options->setAclRules($options->getAclRules()
+            ->appendControlRules(ControlRule::allow(
+                Subject::dn(self::RESET_PROXY_DN),
+                Target::any(),
+                Control::OID_PROXY_AUTHORIZATION,
+            ))
+            ->withFullAccess(Subject::dn(self::WRITER_DN)));
 
         // Left unset for the subentry run, so any enforcement observed can only come from the DIT.
         if (!$useSubentries) {

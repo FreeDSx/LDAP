@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
@@ -48,6 +49,12 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
     private const HISTORY_DN = 'cn=history-user,dc=foo,dc=bar';
 
     private const RESET_DN = 'cn=reset-user,dc=foo,dc=bar';
+
+    private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const WRITER_DN = 'cn=writer,dc=foo,dc=bar';
+
+    private const LOCKING_FAILURES = 2;
 
     private const OUTSIDE_THE_WINDOW_DNS = [
         'cn=not-yet-valid-user,dc=foo,dc=bar',
@@ -474,6 +481,147 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testAnAdministratorUnlocksAnAccountKeepingItsPassword(): void
+    {
+        $this->lockUser();
+
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+        ));
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testAnUnlockAlsoForgetsTheFailuresThatLockedTheAccount(): void
+    {
+        $this->lockUser();
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+        ));
+
+        $this->failBinds(
+            self::USER_DN,
+            self::LOCKING_FAILURES - 1,
+        );
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testAnAdministratorLocksAnAccountByHand(): void
+    {
+        $this->restartWithLockout();
+
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testFullWriteAccessDoesNotExtendToTheLock(): void
+    {
+        $this->lockUser();
+        $client = $this->ldapClient();
+        $client->bind(
+            self::WRITER_DN,
+            self::PASSWORD,
+        );
+        $client->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::replace(
+                'description',
+                'written by a full-access identity',
+            ),
+        ));
+
+        try {
+            $client->sendAndReceive(Operations::modify(
+                self::USER_DN,
+                Change::replace(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            ));
+            self::fail('An unlock by an identity not granted the lock should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testALockedUserCannotUnlockItselfFromASessionBoundBeforeTheLock(): void
+    {
+        $this->restartWithLockout();
+        $session = $this->buildClient('tcp');
+        $session->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+        $this->failBinds(
+            self::USER_DN,
+            self::LOCKING_FAILURES,
+        );
+        $session->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::replace(
+                'description',
+                'written while locked',
+            ),
+        ));
+
+        try {
+            $session->sendAndReceive(Operations::modify(
+                self::USER_DN,
+                Change::replace(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            ));
+            self::fail('An unlock by the locked identity itself should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
     public function testABindUnderAPolicyThatCannotBeReadIsRefusedAsAWrongPasswordIs(): void
     {
         foreach ([self::PASSWORD, self::WRONG_PASSWORD] as $password) {
@@ -833,6 +981,35 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
             ],
             $answers,
         );
+    }
+
+    private function restartWithLockout(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--max-failure=' . self::LOCKING_FAILURES],
+        );
+    }
+
+    private function lockUser(): void
+    {
+        $this->restartWithLockout();
+        $this->failBinds(
+            self::USER_DN,
+            self::LOCKING_FAILURES,
+        );
+    }
+
+    private function asAdministrator(): LdapClient
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::ADMIN_DN,
+            self::PASSWORD,
+        );
+
+        return $client;
     }
 
     /**

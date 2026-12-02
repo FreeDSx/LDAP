@@ -16,6 +16,7 @@ Conformance
     * [Attribute-Less Extensible Match](#attribute-less-extensible-match)
     * [Unauthenticated Bind Rides on the Anonymous Switch](#unauthenticated-bind-rides-on-the-anonymous-switch)
     * [Value Modification of an Unreadable Attribute](#value-modification-of-an-unreadable-attribute)
+    * [The Account Lock Is Writable](#the-account-lock-is-writable)
     * [Attributes Have a Value Ceiling](#attributes-have-a-value-ceiling)
     * [Paging and the Client Size Limit](#paging-and-the-client-size-limit)
     * [Password Policy on Compare](#password-policy-on-compare)
@@ -148,6 +149,16 @@ RFC 4511 section 4.6 answers a modify `add` of a present value with `attributeOr
 A value-level `add` or `delete` against an unreadable attribute is refused with
 `insufficientAccessRights`, which makes those two codes unreachable in that context. A
 `replace` is unaffected, since it's an unconditional write.
+
+## The Account Lock Is Writable
+
+Section 5.3.3 of `draft-behera-ldap-password-policy-11` defines `pwdAccountLockedTime` as `NO-USER-MODIFICATION`, yet
+says only a password administrator can unlock a permanently locked account. Section 2 leaves who that is to access
+control.
+
+The attribute is writable here, and access control decides who may write it: the administrator alone under the secure
+default. Deleting it unlocks the account and clears `pwdFailureTime`, and setting it locks the account. See
+[Password Policy](Password-Policy.md#locking-and-unlocking-an-account).
 
 ## Attributes Have a Value Ceiling
 

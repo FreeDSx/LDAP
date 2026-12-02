@@ -33,7 +33,8 @@ trait AppliesSystemChanges
         array $changes,
     ): void {
         foreach ($changes as $change) {
-            if ($change->getType() === Change::TYPE_REPLACE) {
+            // A replace without values clears the attribute, as it does for a client.
+            if ($change->getType() === Change::TYPE_REPLACE && $change->getAttribute()->count() > 0) {
                 // Copied: a retried transaction applies the same command again.
                 $entry->set(clone $change->getAttribute());
 

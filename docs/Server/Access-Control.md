@@ -51,6 +51,7 @@ With no access control configured, the server applies a secure default (`AclRule
 - Password policy attributes:
   - `pwdHistory`, which holds prior passwords, is never returned in search results.
   - The state attributes (lockout, failures, last bind and the rest) are readable only by the administrator.
+  - `pwdAccountLockedTime`, which locks and unlocks an account, can be written only by the administrator.
 - Password Modify (RFC 3062) is limited to self and the administrator.
 - Privileged controls and extended operations are limited to the administrator.
 
@@ -253,7 +254,7 @@ replacing them, so they compose on `secureDefault()` or on a policy built from `
 |-----------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `withFullAccess($subject, $target = new AnyTargetMatcher())`   | Every operation, every attribute write, and relocation over the target            |
 | `withSelfServiceWrites($attributes = AclRules::SELF_WRITABLE_ATTRIBUTES)` | Modify on an identity's own entry, limited to the given attributes |
-| `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdHistory` and Password Modify rules, plus privileged controls, extended operations and the password policy state for the administrator |
+| `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, plus privileged controls, extended operations and the password policy state for the administrator |
 | `withReplicaGrants($replica, $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `withPasswordPolicyStateAccess($subject)`                 | Reading the password policy state attributes, alongside any grant already made    |
 
@@ -264,7 +265,7 @@ It covers operations, attribute writes, and [relocation](#relocation-rules) only
 confidential attributes are gated separately, which is why an administrator gets those from
 `withCredentialProtection()` rather than from this method. An identity granted full access still needs a
 [control rule](#control-rules) to delete a whole subtree, and `withPasswordPolicyStateAccess()` to read the password
-policy state.
+policy state. It cannot write `pwdAccountLockedTime`, which the credential protection keeps for the administrator.
 
 ```php
 // A provisioning account with full rights over one subtree.
