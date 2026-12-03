@@ -227,6 +227,38 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
     }
 
+    public function test_a_refused_bind_is_logged_with_its_name_as_the_subject_and_its_entry_as_the_target(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user([
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => '000001010000Z',
+            ]),
+            new PasswordPolicy(),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            [
+                [[EventContext::USERNAME => self::USER_DN]],
+                [[EventContext::DN => self::USER_DN]],
+            ],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::PasswordPolicyBindRefused,
+                    EventContext::SUBJECT,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::PasswordPolicyBindRefused,
+                    EventContext::TARGET,
+                ),
+            ],
+        );
+    }
+
     public function test_a_lock_is_stored_at_the_failure_that_trips_it(): void
     {
         $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));

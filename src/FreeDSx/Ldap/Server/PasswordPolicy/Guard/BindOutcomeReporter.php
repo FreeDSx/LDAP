@@ -49,12 +49,10 @@ readonly class BindOutcomeReporter
         AccountState $state,
     ): void {
         $this->context->setOutcome($this->lockAsReported($outcome));
-        $this->eventLogger->record(
+        $this->recordFor(
+            $attempt,
             ServerEvent::PasswordPolicyBindRefused,
-            [
-                ...$this->subjectFor($attempt),
-                EventContext::REASON => $state->value,
-            ],
+            [EventContext::REASON => $state->value],
         );
     }
 
@@ -66,9 +64,9 @@ readonly class BindOutcomeReporter
         PasswordPolicyOutcome $outcome,
     ): void {
         $this->context->setOutcome($this->lockAsReported($outcome));
-        $this->eventLogger->record(
+        $this->recordFor(
+            $attempt,
             ServerEvent::PasswordPolicyAccountLocked,
-            $this->subjectFor($attempt),
         );
     }
 
@@ -83,10 +81,12 @@ readonly class BindOutcomeReporter
         $this->eventLogger->record(
             ServerEvent::PasswordPolicyUnreadable,
             [
-                EventContext::USERNAME => $name,
-                EventContext::DN => $dn->toString(),
-                EventContext::TARGET => [EventContext::DN => $cause->getPolicyDn()->toString()],
+                EventContext::TARGET => [
+                    EventContext::DN => $dn->toString(),
+                    EventContext::POLICY_DN => $cause->getPolicyDn()->toString(),
+                ],
             ],
+            subject: [EventContext::USERNAME => $name],
             cause: $cause->getPrevious(),
         );
     }
@@ -96,9 +96,9 @@ readonly class BindOutcomeReporter
         PasswordPolicyOutcome $outcome,
     ): void {
         $this->context->setOutcome($outcome);
-        $this->eventLogger->record(
+        $this->recordFor(
+            $attempt,
             ServerEvent::PasswordPolicyExpired,
-            $this->subjectFor($attempt),
         );
     }
 
@@ -132,24 +132,22 @@ readonly class BindOutcomeReporter
         PasswordPolicyOutcome $outcome,
         bool $stored,
     ): void {
-        $subject = $this->subjectFor($attempt);
-
         if ($stored && $state->isLocked() && !$state->permanentlyLocked) {
-            $this->eventLogger->record(
+            $this->recordFor(
+                $attempt,
                 ServerEvent::PasswordPolicyAccountUnlocked,
-                $subject,
             );
         }
         if ($outcome->graceRemaining !== null) {
-            $this->eventLogger->record(
+            $this->recordFor(
+                $attempt,
                 ServerEvent::PasswordPolicyGraceLogin,
-                $subject,
             );
         }
         if ($outcome->errorCode === PwdPolicyError::CHANGE_AFTER_RESET) {
-            $this->eventLogger->record(
+            $this->recordFor(
+                $attempt,
                 ServerEvent::PasswordPolicyMustChange,
-                $subject,
             );
         }
     }
@@ -165,13 +163,19 @@ readonly class BindOutcomeReporter
     }
 
     /**
-     * @return array<string, string>
+     * Records an event naming the bind's name as its subject and the bind's entry as its target.
+     *
+     * @param array<string, mixed> $context
      */
-    private function subjectFor(PasswordBindAttempt $attempt): array
-    {
-        return [
-            EventContext::USERNAME => $attempt->name,
-            EventContext::DN => $attempt->dn->toString(),
-        ];
+    private function recordFor(
+        PasswordBindAttempt $attempt,
+        ServerEvent $event,
+        array $context = [],
+    ): void {
+        $this->eventLogger->record(
+            $event,
+            [EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()]] + $context,
+            subject: [EventContext::USERNAME => $attempt->name],
+        );
     }
 }

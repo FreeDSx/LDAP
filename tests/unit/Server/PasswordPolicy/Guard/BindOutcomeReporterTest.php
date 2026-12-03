@@ -108,12 +108,8 @@ final class BindOutcomeReporterTest extends TestCase
             $this->logger->events(),
         );
         self::assertSame(
-            ['foo', self::DN, 'idle'],
-            [
-                $this->logger->records[0]['context'][EventContext::USERNAME] ?? null,
-                $this->logger->records[0]['context'][EventContext::DN] ?? null,
-                $this->logger->records[0]['context'][EventContext::REASON] ?? null,
-            ],
+            'idle',
+            $this->logger->records[0]['context'][EventContext::REASON] ?? null,
         );
     }
 
@@ -143,7 +139,7 @@ final class BindOutcomeReporterTest extends TestCase
         );
     }
 
-    public function test_a_lock_is_logged_against_the_bind_name_and_dn(): void
+    public function test_a_lock_is_logged_with_the_bind_name_as_its_subject_and_the_entry_as_its_target(): void
     {
         $this->subject->locked(
             $this->attempt(),
@@ -154,13 +150,32 @@ final class BindOutcomeReporterTest extends TestCase
             [ServerEvent::PasswordPolicyAccountLocked->value],
             $this->logger->events(),
         );
-        self::assertSame(
-            ['foo', self::DN],
-            [
-                $this->logger->records[0]['context'][EventContext::USERNAME] ?? null,
-                $this->logger->records[0]['context'][EventContext::DN] ?? null,
-            ],
+        $this->assertLoggedAgainstTheBind($this->logger->records[0]['context']);
+    }
+
+    public function test_a_refusal_is_logged_with_the_bind_name_as_its_subject_and_the_entry_as_its_target(): void
+    {
+        $this->subject->refused(
+            $this->attempt(),
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+            AccountState::Disabled,
         );
+
+        $this->assertLoggedAgainstTheBind($this->logger->records[0]['context']);
+    }
+
+    public function test_an_expired_password_is_logged_with_the_bind_name_as_its_subject_and_the_entry_as_its_target(): void
+    {
+        $this->subject->expired(
+            $this->attempt(),
+            PasswordPolicyOutcome::deny(
+                PwdPolicyError::PASSWORD_EXPIRED,
+                ResultCode::INVALID_CREDENTIALS,
+                'Password has expired.',
+            ),
+        );
+
+        $this->assertLoggedAgainstTheBind($this->logger->records[0]['context']);
     }
 
     public function test_an_unreadable_policy_is_logged_with_the_bind_the_policy_and_why(): void
@@ -180,10 +195,16 @@ final class BindOutcomeReporterTest extends TestCase
         );
         $context = $this->logger->records[0]['context'];
         self::assertSame(
-            ['foo', self::DN, [EventContext::DN => 'dc=example,dc=com'], PasswordPolicyException::class],
             [
-                $context[EventContext::USERNAME] ?? null,
-                $context[EventContext::DN] ?? null,
+                [EventContext::USERNAME => 'foo'],
+                [
+                    EventContext::DN => self::DN,
+                    EventContext::POLICY_DN => 'dc=example,dc=com',
+                ],
+                PasswordPolicyException::class,
+            ],
+            [
+                $context[EventContext::SUBJECT] ?? null,
                 $context[EventContext::TARGET] ?? null,
                 $context[EventContext::EXCEPTION_CLASS] ?? null,
             ],
@@ -225,6 +246,7 @@ final class BindOutcomeReporterTest extends TestCase
             [ServerEvent::PasswordPolicyAccountUnlocked->value],
             $this->logger->events(),
         );
+        $this->assertLoggedAgainstTheBind($this->logger->records[0]['context']);
     }
 
     public function test_a_success_logs_no_unlock_of_a_permanently_locked_account(): void
@@ -303,6 +325,27 @@ final class BindOutcomeReporterTest extends TestCase
             uuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
             state: new UserPasswordState(),
             policy: new PasswordPolicy(),
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function assertLoggedAgainstTheBind(array $context): void
+    {
+        self::assertSame(
+            [
+                [EventContext::USERNAME => 'foo'],
+                [EventContext::DN => self::DN],
+                null,
+                null,
+            ],
+            [
+                $context[EventContext::SUBJECT] ?? null,
+                $context[EventContext::TARGET] ?? null,
+                $context[EventContext::USERNAME] ?? null,
+                $context[EventContext::DN] ?? null,
+            ],
         );
     }
 

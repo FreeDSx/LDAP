@@ -79,6 +79,7 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
                 ServerEvent::PasswordPolicyStateNotRecorded,
                 $e,
                 [EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()]],
+                subject: [EventContext::USERNAME => $attempt->name],
             );
 
             return ($recorded ?? $decide($attempt->state))->unstored();
