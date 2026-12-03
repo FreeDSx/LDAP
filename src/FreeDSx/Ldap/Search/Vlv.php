@@ -26,7 +26,9 @@ use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResponse;
-use FreeDSx\Ldap\Search\Filter\GreaterThanOrEqualFilter;
+
+use function max;
+use function min;
 
 /**
  * Provides a simple wrapper around a VLV (Virtual List View) search operation.
@@ -41,7 +43,7 @@ class Vlv
 
     private int $offset = 1;
 
-    private ?GreaterThanOrEqualFilter $filter = null;
+    private ?string $value = null;
 
     private SortingControl $sort;
 
@@ -60,13 +62,11 @@ class Vlv
     }
 
     /**
-     * Use a matching rule filter assertion to specify the target entry within a sorted LDAP result set.
-     *
-     * It is used as an alternative to specifying the target by a numerical offset.
+     * Target the first entry whose primary sort key is at or past the value, in place of an offset.
      */
-    public function useFilter(?GreaterThanOrEqualFilter $filter): self
+    public function startAtValue(?string $value): self
     {
-        $this->filter = $filter;
+        $this->value = $value;
 
         return $this;
     }
@@ -87,7 +87,8 @@ class Vlv
      */
     public function startAt(int $offset): self
     {
-        $this->offset = $offset;
+        $this->value = null;
+        $this->offset = $this->bounded($offset);
 
         return $this;
     }
@@ -97,7 +98,8 @@ class Vlv
      */
     public function moveBackward(int $size): self
     {
-        $this->offset = ($this->offset - $size < 0) ? 0 : $this->offset - $size;
+        $this->leaveTypedown();
+        $this->offset = $this->bounded($this->offset - $size);
 
         return $this;
     }
@@ -107,7 +109,8 @@ class Vlv
      */
     public function moveForward(int $size): self
     {
-        $this->offset = ($this->asPercentage && ($this->offset + $size) > 100) ? 100 : $this->offset + $size;
+        $this->leaveTypedown();
+        $this->offset = $this->bounded($this->offset + $size);
 
         return $this;
     }
@@ -168,11 +171,23 @@ class Vlv
             return null;
         }
 
-        if ($this->asPercentage) {
-            return (int) round($pos / ((int) $control->getCount() / 100));
-        } else {
-            return $control->getOffset();
+        if (!$this->asPercentage) {
+            return $pos;
         }
+        $count = $this->listCount();
+
+        if ($count === 0) {
+            return 0;
+        }
+
+        # A target past the end of the list is reported as the count plus one, which still reads as 100%.
+        return min(
+            100,
+            max(
+                0,
+                (int) round($pos * 100 / $count),
+            ),
+        );
     }
 
     /**
@@ -185,7 +200,8 @@ class Vlv
         }
 
         $control = $this->control;
-        if ((((int) $control->getOffset() + $this->after) >= (int) $control->getCount())) {
+
+        if ((((int) $control->getOffset() + $this->after) >= $this->listCount())) {
             return true;
         }
 
@@ -242,43 +258,97 @@ class Vlv
 
     private function createVlvControl(?string $contextId): VlvControl
     {
-        if ($this->filter !== null) {
-            return Controls::vlvFilter(
+        if ($this->value !== null) {
+            return Controls::vlvAssertion(
                 before: $this->before,
                 after: $this->after,
-                filter: $this->filter,
+                value: $this->value,
                 contextId: $contextId,
             );
         }
-        # An offset of 1 and a content size of zero starts from the beginning entry (server uses its assumed count).
-        $count = ($this->control !== null)
-            ? (int) $this->control->getCount()
-            : 0;
+        $count = $this->assumedCount();
+        $offset = $this->targetOffset($count);
 
-        # In percentage mode start off with an assumed count of 100, as the formula the server uses should give us the
-        # expected result
-        if ($this->control === null && $this->asPercentage) {
-            $count = 100;
-        }
-
-        $offset = $this->offset;
-        # Final checks to make sure if we are using a percentage that valid values are used.
-        if ($this->asPercentage && $this->offset > 100) {
-            $offset = 100;
-        } elseif ($this->asPercentage && $this->offset < 0) {
-            $offset = 0;
-        }
-
-        if ($this->asPercentage && $this->control !== null) {
-            $offset = (int) round(((int) $this->control->getCount() / 100) * $offset);
-        }
-
+        # Offset 1 with a count of 1 names the last entry (draft §5), while a count of 0 keeps it the first.
         return Controls::vlv(
             before: $this->before,
             after: $this->after,
             offset: $offset,
-            count: $count,
+            count: ($offset === 1 && $count === 1) ? 0 : $count,
             contextId: $contextId,
+        );
+    }
+
+    /**
+     * The content count to send, assuming 100 for a percentage until the server reports one.
+     */
+    private function assumedCount(): int
+    {
+        if ($this->control === null && $this->asPercentage) {
+            return 100;
+        }
+
+        return $this->listCount();
+    }
+
+    /**
+     * The offset to send, scaling a percentage to the count and never pointing before the first entry.
+     */
+    private function targetOffset(int $count): int
+    {
+        $offset = $this->bounded($this->offset);
+
+        if ($this->asPercentage) {
+            $offset = (int) round(($count / 100) * $offset);
+        }
+
+        return max(
+            1,
+            $offset,
+        );
+    }
+
+    /**
+     * Keeps an offset at or after the first entry, or a percentage between 0 and 100.
+     */
+    private function bounded(int $offset): int
+    {
+        if (!$this->asPercentage) {
+            return max(
+                1,
+                $offset,
+            );
+        }
+
+        return min(
+            100,
+            max(
+                0,
+                $offset,
+            ),
+        );
+    }
+
+    /**
+     * Moves on from a typedown target at the position the server reported for it.
+     */
+    private function leaveTypedown(): void
+    {
+        if ($this->value === null) {
+            return;
+        }
+        $this->offset = $this->position() ?? $this->offset;
+        $this->value = null;
+    }
+
+    /**
+     * The server's last content count, read as zero when there is none or it is below the protocol's lower bound.
+     */
+    private function listCount(): int
+    {
+        return max(
+            0,
+            (int) $this->control?->getCount(),
         );
     }
 }

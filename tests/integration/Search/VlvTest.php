@@ -192,4 +192,38 @@ class VlvTest extends ExternalLdapTestCase
 
         $this->assertTrue($this->vlv->isAtStartOfList());
     }
+
+    public function testVlvTypedownTargetsTheFirstEntryAtOrPastTheValue(): void
+    {
+        $this->vlv->afterPosition(4);
+        $this->vlv->startAtValue('M');
+
+        $target = $this->vlv->getEntries()->first();
+        $position = (int) $this->vlv->listOffset();
+        $previous = (new Vlv(
+            $this->client,
+            $this->search,
+            'sn',
+            after: 0,
+        ))->startAt($position - 1)->getEntries()->first();
+
+        $this->assertGreaterThan(
+            1,
+            $position,
+        );
+        $this->assertGreaterThanOrEqual(
+            0,
+            strcasecmp(
+                (string) $target?->get('sn')?->firstValue(),
+                'M',
+            ),
+        );
+        $this->assertLessThan(
+            0,
+            strcasecmp(
+                (string) $previous?->get('sn')?->firstValue(),
+                'M',
+            ),
+        );
+    }
 }

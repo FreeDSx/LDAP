@@ -15,10 +15,10 @@ namespace FreeDSx\Ldap\Control\Vlv;
 
 use FreeDSx\Asn1\Asn1;
 use FreeDSx\Asn1\Exception\EncoderException;
+use FreeDSx\Asn1\Type\AbstractType;
 use FreeDSx\Asn1\Type\SequenceType;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Search\Filter\GreaterThanOrEqualFilter;
 
 /**
  * Represents a VLV Request. draft-ietf-ldapext-ldapv3-vlv-09
@@ -46,7 +46,7 @@ class VlvControl extends Control
         private int $after,
         ?int $offset = null,
         ?int $count = null,
-        private ?GreaterThanOrEqualFilter $filter = null,
+        private ?string $assertion = null,
         ?string $contextId = null,
     ) {
         $this->offset = $offset;
@@ -100,14 +100,17 @@ class VlvControl extends Control
         return $this;
     }
 
-    public function getFilter(): ?GreaterThanOrEqualFilter
+    /**
+     * The value compared against the primary sort key to find the target entry, in place of an offset.
+     */
+    public function getAssertion(): ?string
     {
-        return $this->filter;
+        return $this->assertion;
     }
 
-    public function setFilter(?GreaterThanOrEqualFilter $filter = null): self
+    public function setAssertion(?string $assertion): self
     {
-        $this->filter = $filter;
+        $this->assertion = $assertion;
 
         return $this;
     }
@@ -121,25 +124,37 @@ class VlvControl extends Control
         $this->controlValue = Asn1::sequence(
             Asn1::integer($this->before),
             Asn1::integer($this->after),
+            $this->target(),
         );
-        if ($this->filter === null && ($this->count === null || $this->offset === null)) {
-            throw new RuntimeException('You must specify a filter or offset and count for a VLV request.');
-        }
-        if ($this->filter !== null) {
-            $this->controlValue->addChild(Asn1::context(
-                tagNumber: 1,
-                type: $this->filter->toAsn1(),
-            ));
-        } else {
-            $this->controlValue->addChild(Asn1::context(
-                tagNumber: 0,
-                type: Asn1::sequence(
-                    Asn1::integer((int) $this->offset),
-                    Asn1::integer((int) $this->count),
-                ),
-            ));
+        if ($this->contextId !== null) {
+            $this->controlValue->addChild(Asn1::octetString($this->contextId));
         }
 
         return parent::toAsn1();
+    }
+
+    /**
+     * @return AbstractType<mixed>
+     * @throws RuntimeException
+     */
+    private function target(): AbstractType
+    {
+        if ($this->assertion !== null) {
+            return Asn1::context(
+                tagNumber: 1,
+                type: Asn1::octetString($this->assertion),
+            );
+        }
+        if ($this->count === null || $this->offset === null) {
+            throw new RuntimeException('You must specify an assertion value or offset and count for a VLV request.');
+        }
+
+        return Asn1::context(
+            tagNumber: 0,
+            type: Asn1::sequence(
+                Asn1::integer($this->offset),
+                Asn1::integer($this->count),
+            ),
+        );
     }
 }

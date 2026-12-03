@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Control\Vlv;
 use FreeDSx\Asn1\Asn1;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Vlv\VlvControl;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
 use PHPUnit\Framework\TestCase;
 
@@ -89,5 +90,45 @@ class VlvControlTest extends TestCase
             ),
             $this->subject->toAsn1(),
         );
+    }
+
+    public function test_it_should_get_and_set_the_assertion(): void
+    {
+        $this->subject->setAssertion('Smith');
+
+        self::assertSame(
+            'Smith',
+            $this->subject->getAssertion(),
+        );
+    }
+
+    public function test_it_should_encode_an_assertion_target_as_a_primitive_octet_string(): void
+    {
+        $this->subject->setAssertion('foo');
+
+        self::assertSame(
+            "\x30\x0b\x02\x01\x0a\x02\x01\x09\x81\x03foo",
+            $this->subject->toAsn1()->getChild(1)?->getValue(),
+        );
+    }
+
+    public function test_it_should_encode_the_context_id_after_the_target(): void
+    {
+        $this->subject->setContextId('ctx');
+
+        self::assertSame(
+            "\x30\x13\x02\x01\x0a\x02\x01\x09\xa0\x06\x02\x01\x08\x02\x01\x00\x04\x03ctx",
+            $this->subject->toAsn1()->getChild(1)?->getValue(),
+        );
+    }
+
+    public function test_it_should_require_an_assertion_or_an_offset_and_count(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        (new VlvControl(
+            before: 0,
+            after: 10,
+        ))->toAsn1();
     }
 }

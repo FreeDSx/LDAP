@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Protocol\Decoder\Control\SubtreeDeleteProgressControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\SyncDoneControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\SyncRequestControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\SyncStateControlDecoder;
+use FreeDSx\Ldap\Protocol\Decoder\Control\VlvControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\VlvResponseControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Filter\AttributeValueAssertionDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Filter\FilterDecoder;
@@ -133,6 +134,7 @@ final class DecoderContainerProvider implements ContainerProviderInterface
             SyncRequestControlDecoder::class => static fn(): SyncRequestControlDecoder
                 => new SyncRequestControlDecoder(),
             SyncStateControlDecoder::class => static fn(): SyncStateControlDecoder => new SyncStateControlDecoder(),
+            VlvControlDecoder::class => static fn(): VlvControlDecoder => new VlvControlDecoder(),
             VlvResponseControlDecoder::class => static fn(): VlvResponseControlDecoder
                 => new VlvResponseControlDecoder(),
             BindResponseDecoder::class => static fn(): BindResponseDecoder => new BindResponseDecoder(),
@@ -287,6 +289,7 @@ final class DecoderContainerProvider implements ContainerProviderInterface
                     $container->get(AttributeSelectionDecoder::class),
                 ),
                 Control::OID_SUBENTRIES => $container->get(SubentriesControlDecoder::class),
+                Control::OID_VLV => $container->get(VlvControlDecoder::class),
             ],
             new ServerControlRegistry(),
         );

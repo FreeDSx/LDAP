@@ -81,6 +81,13 @@ final class ServerControlRegistry
         Control::OID_ASSERTION,
     ];
 
+    private const VLV_CONTROLS = [
+        Control::OID_VLV,
+        Control::OID_SORTING,
+        Control::OID_ASSERTION,
+        Control::OID_SUBENTRIES,
+    ];
+
     /**
      * RFC 4527 §3.2 makes post-read appropriate for an add, and §3.1 leaves pre-read to the operations with a
      * before image.
@@ -178,6 +185,7 @@ final class ServerControlRegistry
                 ...self::SEARCH_CONTROLS,
                 ...self::PAGING_CONTROLS,
                 ...self::SYNC_CONTROLS,
+                ...self::VLV_CONTROLS,
             ])),
             $request instanceof CompareRequest => [
                 ...self::GLOBAL_CONTROLS,

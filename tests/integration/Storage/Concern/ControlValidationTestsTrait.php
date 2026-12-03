@@ -190,6 +190,36 @@ trait ControlValidationTestsTrait
             false,
             "\x30\x0b\x0a\x09\x01" . str_repeat("\x00", 8),
         )];
+        yield 'a VLV typedown value in the constructed form' => [new Control(
+            Control::OID_VLV,
+            false,
+            "\x30\x0d\x02\x01\x00\x02\x01\x0a\xa1\x05\x04\x03foo",
+        )];
+        yield 'a VLV context ID in the constructed form' => [new Control(
+            Control::OID_VLV,
+            false,
+            "\x30\x12\x02\x01\x00\x02\x01\x0a\x81\x03foo\x24\x05\x04\x03ctx",
+        )];
+    }
+
+    public function testATrailingComponentInAVlvValueIsIgnored(): void
+    {
+        $this->authenticateUser();
+
+        self::assertCount(
+            8,
+            $this->ldapClient()->search(
+                Operations::search(Filters::present('objectClass'))
+                    ->base('dc=foo,dc=bar')
+                    ->useSubtreeScope(),
+                Controls::sort('cn'),
+                new Control(
+                    Control::OID_VLV,
+                    false,
+                    "\x30\x11\x02\x01\x00\x02\x01\x0a\xa0\x06\x02\x01\x01\x02\x01\x00\x9e\x01x",
+                ),
+            ),
+        );
     }
 
     #[DataProvider('controlsOnlyAServerSends')]
