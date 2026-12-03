@@ -449,8 +449,32 @@ foreach ($entries as $entry) {
     echo $entry->getDn().PHP_EOL;
 }
 
-echo sprintf('At offset %s out of %s.', $vlv->listOffset(), $vlv->listSize()).PHP_EOL;
+echo sprintf(
+    'At offset %s out of %s.',
+    $vlv->listOffset(),
+    $vlv->listSize(),
+) . PHP_EOL;
 ```
+
+Instead of an offset, the list can start at the first entry whose sort value is at or past a given value, such as a name
+typed into a list box:
+
+```php
+# Start at the first entry whose cn sorts at or after "Smith".
+$entries = $vlv->startAtValue('Smith')->getEntries();
+
+echo sprintf(
+    '"Smith" is at offset %s out of %s.',
+    $vlv->listOffset(),
+    $vlv->listSize(),
+) . PHP_EOL;
+```
+
+Calling `startAt()` afterwards goes back to an offset, and `moveForward()` or `moveBackward()` move from the offset the
+server reported for the value.
+
+The helper sends back any context ID the server returns. A context ID is only valid on the connection and search it came
+from: use a new helper after reconnecting or changing the search.
 
 ## Filters
 

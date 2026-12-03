@@ -272,7 +272,7 @@ final class ServerControlRegistryTest extends TestCase
             Control::OID_PWD_POLICY,
         ];
 
-        yield 'a search, across the search, paging and sync routes' => [
+        yield 'a search, across every route a search can take' => [
             self::searchRequest(),
             [
                 ...$global,
@@ -281,6 +281,7 @@ final class ServerControlRegistryTest extends TestCase
                 Control::OID_SUBENTRIES,
                 Control::OID_PAGING,
                 Control::OID_SYNC_REQUEST,
+                Control::OID_VLV,
             ],
         ];
         yield 'a compare' => [

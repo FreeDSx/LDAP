@@ -4,6 +4,7 @@ Upgrading from 0.x to 1.0
 * [Client Changes](#client-changes)
     * [Client Options](#client-options)
     * [Escaping Values](#escaping-values)
+    * [VLV Typedown](#vlv-typedown)
 * [Decoding Protocol Elements](#decoding-protocol-elements)
 * [Server Changes](#server-changes)
     * [Server Options](#server-options)
@@ -77,6 +78,29 @@ sequences was returned unchanged. Pass each a raw value once, and do not escape 
 ```php
 # 0.x returned '\61\64'
 Attribute::escape('\61\64'); // '\5c61\5c64'
+```
+
+### VLV Typedown
+
+A VLV search that starts at a value now takes the value alone, which is compared against the primary sort key. The
+filter it used to take was sent in an encoding the VLV draft does not define, and a 1.0 server or proxy answers that
+encoding with a protocol error.
+
+* `Vlv::useFilter()` is replaced by `Vlv::startAtValue()`.
+* `Controls::vlvFilter()` is replaced by `Controls::vlvAssertion()`.
+* `VlvControl::getFilter()` and `setFilter()` are replaced by `getAssertion()` and `setAssertion()`.
+* The `VlvControl` constructor's fifth parameter is now `?string $assertion` in place of a `GreaterThanOrEqualFilter`.
+
+**Before**:
+
+```php
+$vlv->useFilter(Filters::gte('sn', 'Smith'));
+```
+
+**After**:
+
+```php
+$vlv->startAtValue('Smith');
 ```
 
 ## Decoding Protocol Elements

@@ -20,7 +20,7 @@ control. Some of these controls have helper classes designed to make using them 
     * [sort](#sort)
     * [subtreeDelete](#subtreedelete)
     * [vlv](#vlv)
-    * [vlvFilter](#vlvfilter)
+    * [vlvAssertion](#vlvassertion)
 
 # Control Helper Methods
 
@@ -199,8 +199,8 @@ Creates a VLV (Virtual List View) control for search results.
 
 It is not recommended to use the control directly, instead you should use the [VLV helper class](Searching-and-Filters.md#vlv)
 
-## vlvFilter
+## vlvAssertion
 
-Creates a VLV (Virtual List View) control for search results.
+Creates a VLV (Virtual List View) control targeting the first entry whose primary sort key is at or past a value.
 
 It is not recommended to use the control directly, instead you should use the [VLV helper class](Searching-and-Filters.md#vlv)

@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Control\Sorting\SortingResponseControl;
 use FreeDSx\Ldap\Control\SubtreeDeleteProgressControl;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
+use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Control\Vlv\VlvResponseControl;
 use FreeDSx\Ldap\Exception\MessageDecodeException;
 use FreeDSx\Ldap\Exception\ProtocolException;
@@ -146,6 +147,52 @@ final class RequestMessageDecoderTest extends TestCase
             Operations::whoami(),
             Control::OID_PAGING,
         ];
+        yield 'VLV on a compare' => [
+            Operations::compare(
+                'dc=foo,dc=bar',
+                'dc',
+                'foo',
+            ),
+            Control::OID_VLV,
+        ];
+    }
+
+    public function testItDecodesAVlvControlOnASearch(): void
+    {
+        $message = $this->subject->decode(self::received(new LdapMessageRequest(
+            2,
+            Operations::search(Filters::present('objectClass'))->base('dc=foo,dc=bar'),
+            new VlvControl(
+                1,
+                9,
+                null,
+                null,
+                'Smith',
+            ),
+        )));
+
+        self::assertSame(
+            'Smith',
+            $message->controls()->getByClass(VlvControl::class)?->getAssertion(),
+        );
+    }
+
+    public function testAMalformedVlvControlOnASearchIsAnsweredAsAProtocolError(): void
+    {
+        $e = $this->decodeFailureOf(self::received(new LdapMessageRequest(
+            5,
+            Operations::search(Filters::present('objectClass'))->base('dc=foo,dc=bar'),
+            new Control(
+                Control::OID_VLV,
+                false,
+                'not-a-vlv-control',
+            ),
+        )));
+
+        self::assertSame(
+            [5, 3, ResultCode::PROTOCOL_ERROR],
+            [$e->getMessageId(), $e->getProtocolOpTag(), $e->getResultCode()],
+        );
     }
 
     public function testItLeavesThePasswordPolicyControlGenericOnARequest(): void

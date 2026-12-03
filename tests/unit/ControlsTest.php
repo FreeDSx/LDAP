@@ -27,8 +27,6 @@ use FreeDSx\Ldap\Control\SubentriesControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Controls;
-use FreeDSx\Ldap\Search\Filter\GreaterThanOrEqualFilter;
-use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\TestCase;
 
 class ControlsTest extends TestCase
@@ -52,22 +50,25 @@ class ControlsTest extends TestCase
         $this->assertEquals($expected, $result);
     }
 
-    public function testItShouldCreateAVlvFilterControl(): void
+    public function testItShouldCreateAVlvAssertionControl(): void
     {
-        $result = Controls::vlvFilter(
+        $result = Controls::vlvAssertion(
             10,
             12,
-            Filters::gte('foo', 'bar'),
+            'bar',
         );
         $expected = new VlvControl(
             10,
             12,
             null,
             null,
-            new GreaterThanOrEqualFilter('foo', 'bar'),
+            'bar',
         );
 
-        $this->assertEquals($expected, $result);
+        $this->assertEquals(
+            $expected,
+            $result,
+        );
     }
 
     public function testItShouldCreateAnSdFlagsControl(): void

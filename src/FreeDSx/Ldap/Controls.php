@@ -34,7 +34,6 @@ use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\ProtocolElementInterface;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
-use FreeDSx\Ldap\Search\Filter\GreaterThanOrEqualFilter;
 
 /**
  * Provides some simple factory methods for building controls.
@@ -282,26 +281,23 @@ class Controls
             after: $after,
             offset: $offset,
             count: $count,
-            filter: null,
             contextId: $contextId,
         );
     }
 
     /**
-     * Create a VLV filter based control.
+     * Create a VLV control targeting the first entry whose primary sort key is at or past the given value.
      */
-    public static function vlvFilter(
+    public static function vlvAssertion(
         int $before,
         int $after,
-        GreaterThanOrEqualFilter $filter,
+        string $value,
         ?string $contextId = null,
     ): VlvControl {
         return new VlvControl(
             before: $before,
             after: $after,
-            offset: null,
-            count: null,
-            filter: $filter,
+            assertion: $value,
             contextId: $contextId,
         );
     }
