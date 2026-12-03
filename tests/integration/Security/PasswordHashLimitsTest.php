@@ -21,9 +21,9 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -133,13 +133,13 @@ final class PasswordHashLimitsTest extends TestCase
     public function test_the_server_verifies_its_own_hashes_when_its_hashing_asks_for_more_than_the_limits(): void
     {
         $hashService = $this->fromContainer(
-            PasswordHashService::class,
+            PasswordStorageService::class,
             options: TestServerOptions::defaults()->setPasswordConfig(new PasswordConfig(
                 new PasswordHashLimits(
                     argon2Memory: 8,
                     argon2MemoryPasses: 8,
                 ),
-                hashing: PasswordHashing::argon2id(
+                storage: PasswordStorage::argon2id(
                     memoryKiB: 16,
                     passes: 1,
                 ),
@@ -197,7 +197,7 @@ final class PasswordHashLimitsTest extends TestCase
             ->setPasswordConfig(
                 (new PasswordConfig())
                     ->setHashLimits($limits)
-                    ->setHashing(PasswordHashing::ssha()),
+                    ->setStorage(PasswordStorage::ssha()),
             );
     }
 }

@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
@@ -32,7 +32,7 @@ class PlainMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
 
     public function __construct(
         private readonly PasswordAuthenticatableInterface $authenticator,
-        private readonly PasswordHashService $hashService,
+        private readonly PasswordStorageService $hashService,
     ) {}
 
     /**

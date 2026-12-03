@@ -30,7 +30,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\PasswordPolicyResponseInterceptor;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
@@ -243,7 +243,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         $entry = $this->backend->get(new Dn(self::USER_DN));
         self::assertNotNull($entry);
         self::assertTrue(
-            $this->fromContainer(PasswordHashService::class)->verify(
+            $this->fromContainer(PasswordStorageService::class)->verify(
                 'a-fresh-password',
                 (string) $entry->get('userPassword')?->firstValue(),
             ),
@@ -421,7 +421,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
                 targetResolver: $container->get(PasswordModifyTargetResolver::class),
                 accessControl: $this->createMock(AccessControlInterface::class),
                 writeDispatcher: $container->get(WriteOperationDispatcher::class),
-                hashService: $container->get(PasswordHashService::class),
+                hashService: $container->get(PasswordStorageService::class),
                 changeGuard: new PasswordPolicyChangeGuard(
                     $this->fromContainer(
                         PasswordChangeConstraintChain::class,
@@ -438,7 +438,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
                     ),
                     $this->context,
                     new EventLogger(null, EventLogPolicy::all()),
-                    $container->get(PasswordHashService::class),
+                    $container->get(PasswordStorageService::class),
                 ),
                 passwordPolicyContext: $this->context,
             ),

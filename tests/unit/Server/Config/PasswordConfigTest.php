@@ -15,9 +15,9 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashScheme;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\DefaultPasswordQualityChecker;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\PasswordQualityCheckerInterface;
@@ -85,11 +85,11 @@ final class PasswordConfigTest extends TestCase
 
     public function test_new_passwords_are_hashed_with_argon2id_at_7_mib_and_five_passes_by_default(): void
     {
-        $hashing = $this->subject->getHashing();
+        $hashing = $this->subject->getStorage();
 
         self::assertSame(
             [
-                PasswordHashScheme::Argon2,
+                PasswordStorageScheme::Argon2,
                 7168,
                 5,
                 1,
@@ -105,23 +105,23 @@ final class PasswordConfigTest extends TestCase
 
     public function test_the_hashing_given_to_the_constructor_is_retained(): void
     {
-        $hashing = PasswordHashing::ssha();
+        $hashing = PasswordStorage::ssha();
 
         self::assertSame(
             $hashing,
-            (new PasswordConfig(hashing: $hashing))->getHashing(),
+            (new PasswordConfig(storage: $hashing))->getStorage(),
         );
     }
 
     public function test_setting_the_hashing_is_round_tripped(): void
     {
-        $hashing = PasswordHashing::ssha();
+        $hashing = PasswordStorage::ssha();
 
-        $this->subject->setHashing($hashing);
+        $this->subject->setStorage($hashing);
 
         self::assertSame(
             $hashing,
-            $this->subject->getHashing(),
+            $this->subject->getStorage(),
         );
     }
 

@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -45,14 +45,14 @@ final class StoredPasswordGuardTest extends TestCase
 
     private const OVER_THE_LIMITS = '{CRYPT}$6$rounds=2000000$saltsaltsalt$hash';
 
-    private PasswordHashService $hashService;
+    private PasswordStorageService $hashService;
 
     private StoredPasswordGuard $subject;
 
     protected function setUp(): void
     {
         $this->hashService = $this->fromContainer(
-            PasswordHashService::class,
+            PasswordStorageService::class,
             options: TestServerOptions::cheaplyHashed(),
         );
         $this->subject = new StoredPasswordGuard(

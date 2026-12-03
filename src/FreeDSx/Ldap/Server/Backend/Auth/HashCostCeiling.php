@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use SensitiveParameter;
 
@@ -73,7 +73,7 @@ readonly class HashCostCeiling
 
     public function __construct(
         private PasswordHashLimits $limits,
-        private PasswordHashing $hashing,
+        private PasswordStorage $hashing,
     ) {}
 
     /**
@@ -94,8 +94,8 @@ readonly class HashCostCeiling
         string $encoded,
     ): bool {
         return match ('{' . $scheme . '}') {
-            PasswordHashScheme::Bcrypt->value => $this->admitsBcrypt($encoded),
-            PasswordHashScheme::Argon2->value => $this->admitsArgon2($encoded),
+            PasswordStorageScheme::Bcrypt->value => $this->admitsBcrypt($encoded),
+            PasswordStorageScheme::Argon2->value => $this->admitsArgon2($encoded),
             '{CRYPT}' => $this->admitsCrypt($encoded),
             default => true,
         };
@@ -176,7 +176,7 @@ readonly class HashCostCeiling
 
     private function bcryptCost(): int
     {
-        if ($this->hashing->getScheme() !== PasswordHashScheme::Bcrypt) {
+        if ($this->hashing->getScheme() !== PasswordStorageScheme::Bcrypt) {
             return $this->limits->getBcryptCost();
         }
 
@@ -188,7 +188,7 @@ readonly class HashCostCeiling
 
     private function argon2Memory(): int
     {
-        if ($this->hashing->getScheme() !== PasswordHashScheme::Argon2) {
+        if ($this->hashing->getScheme() !== PasswordStorageScheme::Argon2) {
             return $this->limits->getArgon2Memory();
         }
 
@@ -200,7 +200,7 @@ readonly class HashCostCeiling
 
     private function argon2MemoryPasses(): int
     {
-        if ($this->hashing->getScheme() !== PasswordHashScheme::Argon2) {
+        if ($this->hashing->getScheme() !== PasswordStorageScheme::Argon2) {
             return $this->limits->getArgon2MemoryPasses();
         }
 
@@ -212,7 +212,7 @@ readonly class HashCostCeiling
 
     private function argon2Threads(): int
     {
-        if ($this->hashing->getScheme() !== PasswordHashScheme::Argon2) {
+        if ($this->hashing->getScheme() !== PasswordStorageScheme::Argon2) {
             return $this->limits->getArgon2Threads();
         }
 

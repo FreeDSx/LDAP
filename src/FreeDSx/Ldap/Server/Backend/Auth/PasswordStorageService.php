@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -41,11 +41,11 @@ use function strtoupper;
 use function substr;
 
 /**
- * Hashes, generates, and verifies userPassword values; writes the configured scheme and reads {SHA}/{MD5}/{SMD5}/{CRYPT}.
+ * Encodes, generates, and verifies userPassword values; writes the configured scheme and reads {SHA}/{MD5}/{SMD5}/{CRYPT}.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class PasswordHashService
+readonly class PasswordStorageService
 {
     /**
      * The {SCHEME} prefix, its name made of RFC 3112 scheme characters in either case.
@@ -58,7 +58,7 @@ readonly class PasswordHashService
     private const BCRYPT_MAX_BYTES = 72;
 
     public function __construct(
-        private PasswordHashing $hashing,
+        private PasswordStorage $storage,
         private HashCostCeiling $ceiling,
         private EventLogger $eventLogger = new EventLogger(null),
     ) {}
@@ -78,22 +78,22 @@ readonly class PasswordHashService
         #[SensitiveParameter]
         string $plain,
     ): string {
-        return match ($this->hashing->getScheme()) {
-            PasswordHashScheme::Ssha => $this->hashSsha($plain),
-            PasswordHashScheme::Bcrypt => self::hashWithPhpAlgo(
+        return match ($this->storage->getScheme()) {
+            PasswordStorageScheme::Ssha => $this->hashSsha($plain),
+            PasswordStorageScheme::Bcrypt => self::hashWithPhpAlgo(
                 $plain,
                 PASSWORD_BCRYPT,
-                PasswordHashScheme::Bcrypt,
-                ['cost' => $this->hashing->getBcryptCost()],
+                PasswordStorageScheme::Bcrypt,
+                ['cost' => $this->storage->getBcryptCost()],
             ),
-            PasswordHashScheme::Argon2 => self::hashWithPhpAlgo(
+            PasswordStorageScheme::Argon2 => self::hashWithPhpAlgo(
                 $plain,
                 PASSWORD_ARGON2ID,
-                PasswordHashScheme::Argon2,
+                PasswordStorageScheme::Argon2,
                 [
-                    'memory_cost' => $this->hashing->getArgon2Memory(),
-                    'time_cost' => $this->hashing->getArgon2Passes(),
-                    'threads' => $this->hashing->getArgon2Threads(),
+                    'memory_cost' => $this->storage->getArgon2Memory(),
+                    'time_cost' => $this->storage->getArgon2Passes(),
+                    'threads' => $this->storage->getArgon2Threads(),
                 ],
             ),
         };
@@ -209,7 +209,7 @@ readonly class PasswordHashService
         #[SensitiveParameter]
         string $plain,
     ): bool {
-        if ($this->hashing->getScheme() !== PasswordHashScheme::Bcrypt) {
+        if ($this->storage->getScheme() !== PasswordStorageScheme::Bcrypt) {
             return true;
         }
 
@@ -317,9 +317,9 @@ readonly class PasswordHashService
     private function verifierFor(string $scheme): ?Closure
     {
         return match ('{' . $scheme . '}') {
-            PasswordHashScheme::Ssha->value => $this->verifySsha(...),
-            PasswordHashScheme::Bcrypt->value, '{CRYPT}' => $this->verifyCrypt(...),
-            PasswordHashScheme::Argon2->value => password_verify(...),
+            PasswordStorageScheme::Ssha->value => $this->verifySsha(...),
+            PasswordStorageScheme::Bcrypt->value, '{CRYPT}' => $this->verifyCrypt(...),
+            PasswordStorageScheme::Argon2->value => password_verify(...),
             '{SHA}' => $this->verifySha(...),
             '{MD5}' => $this->verifyMd5(...),
             '{SMD5}' => $this->verifySmd5(...),
@@ -369,7 +369,7 @@ readonly class PasswordHashService
     ): string {
         $salt = random_bytes(8);
 
-        return PasswordHashScheme::Ssha->value
+        return PasswordStorageScheme::Ssha->value
             . base64_encode(sha1($plain . $salt, true) . $salt);
     }
 
@@ -380,7 +380,7 @@ readonly class PasswordHashService
         #[SensitiveParameter]
         string $plain,
         string $algo,
-        PasswordHashScheme $scheme,
+        PasswordStorageScheme $scheme,
         array $options,
     ): string {
         $hash = password_hash(

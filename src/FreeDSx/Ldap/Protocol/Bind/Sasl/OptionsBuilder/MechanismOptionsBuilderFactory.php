@@ -17,7 +17,7 @@ use Closure;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 
 /**
@@ -32,7 +32,7 @@ final readonly class MechanismOptionsBuilderFactory
      */
     public function __construct(
         private PasswordAuthenticatableInterface $authenticator,
-        private PasswordHashService $hashService,
+        private PasswordStorageService $hashService,
         private ?Closure $externalBuilderFactory = null,
     ) {}
 

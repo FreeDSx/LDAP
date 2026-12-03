@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Constraint;
 use DateTimeImmutable;
 use DateTimeZone;
 use FreeDSx\Ldap\Control\PwdPolicyError;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\HistoryConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
@@ -50,7 +50,7 @@ final class HistoryConstraintTest extends TestCase
     protected function setUp(): void
     {
         $this->subject = new HistoryConstraint($this->fromContainer(
-            PasswordHashService::class,
+            PasswordStorageService::class,
             options: TestServerOptions::cheaplyHashed(),
         ));
     }

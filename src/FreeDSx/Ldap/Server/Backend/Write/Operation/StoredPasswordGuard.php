@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\PrivilegedTokenInterface;
 use SensitiveParameter;
@@ -47,7 +47,7 @@ readonly class StoredPasswordGuard
      * @param positive-int $maxValues
      */
     public function __construct(
-        private PasswordHashService $hashService,
+        private PasswordStorageService $hashService,
         private int $maxValues = 1,
         private bool $allowPreHashed = false,
         private ?SubjectMatcherInterface $administrators = null,

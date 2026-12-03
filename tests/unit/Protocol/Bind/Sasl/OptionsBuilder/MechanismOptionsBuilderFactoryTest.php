@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactor
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\PlainMechanismOptionsBuilder;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\ScramMechanismOptionsBuilder;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Sasl\Mechanism\MechanismName;
@@ -45,7 +45,7 @@ final class MechanismOptionsBuilderFactoryTest extends TestCase
         $this->subject = new MechanismOptionsBuilderFactory(
             $this->mockAuthenticator,
             $this->fromContainer(
-                PasswordHashService::class,
+                PasswordStorageService::class,
                 options: TestServerOptions::cheaplyHashed(),
             ),
         );
@@ -110,7 +110,7 @@ final class MechanismOptionsBuilderFactoryTest extends TestCase
         $subject = new MechanismOptionsBuilderFactory(
             $this->mockAuthenticator,
             $this->fromContainer(
-                PasswordHashService::class,
+                PasswordStorageService::class,
                 options: $options,
             ),
         );

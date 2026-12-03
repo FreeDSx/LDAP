@@ -30,7 +30,7 @@ final class PasswordConfig
 
     private ?Dn $defaultPolicyDn = null;
 
-    private PasswordHashing $hashing;
+    private PasswordStorage $storage;
 
     private ?PasswordQualityCheckerInterface $qualityChecker = null;
 
@@ -45,10 +45,10 @@ final class PasswordConfig
         private PasswordHashLimits $hashLimits = new PasswordHashLimits(),
         private bool $allowPreHashedPasswords = false,
         private int $maxPasswordValues = 1,
-        ?PasswordHashing $hashing = null,
+        ?PasswordStorage $storage = null,
     ) {
         self::assertMaxPasswordValues($maxPasswordValues);
-        $this->hashing = $hashing ?? PasswordHashing::argon2id();
+        $this->storage = $storage ?? PasswordStorage::argon2id();
     }
 
     /**
@@ -82,16 +82,16 @@ final class PasswordConfig
     }
 
     /**
-     * The scheme and work factor a new password is hashed with.
+     * The scheme and work factor a new password is encoded with.
      */
-    public function getHashing(): PasswordHashing
+    public function getStorage(): PasswordStorage
     {
-        return $this->hashing;
+        return $this->storage;
     }
 
-    public function setHashing(PasswordHashing $hashing): self
+    public function setStorage(PasswordStorage $storage): self
     {
-        $this->hashing = $hashing;
+        $this->storage = $storage;
 
         return $this;
     }

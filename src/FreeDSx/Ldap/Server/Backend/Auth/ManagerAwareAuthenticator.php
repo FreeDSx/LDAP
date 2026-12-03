@@ -32,7 +32,7 @@ final readonly class ManagerAwareAuthenticator implements PasswordAuthenticatabl
     public function __construct(
         private PasswordAuthenticatableInterface $inner,
         private ManagerIdentity $manager,
-        private PasswordHashService $hashService,
+        private PasswordStorageService $hashService,
     ) {}
 
     /**

@@ -42,7 +42,7 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -579,7 +579,7 @@ final class SaslBindTest extends TestCase
             new MechanismOptionsBuilderFactory(
                 $this->mockAuthenticator,
                 $this->fromContainer(
-                    PasswordHashService::class,
+                    PasswordStorageService::class,
                     options: TestServerOptions::cheaplyHashed(),
                 ),
             ),

@@ -42,7 +42,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
@@ -163,7 +163,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 targetResolver: $container->get(PasswordModifyTargetResolver::class),
                 accessControl: $container->get(AccessControlInterface::class),
                 writeDispatcher: $container->get(WriteOperationDispatcher::class),
-                hashService: $container->get(PasswordHashService::class),
+                hashService: $container->get(PasswordStorageService::class),
                 changeGuard: $context->changeGuard,
                 passwordPolicyContext: $context->passwordPolicyContext,
             ),

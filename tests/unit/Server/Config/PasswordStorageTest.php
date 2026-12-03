@@ -14,19 +14,19 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashScheme;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use PHPUnit\Framework\TestCase;
 
-final class PasswordHashingTest extends TestCase
+final class PasswordStorageTest extends TestCase
 {
     public function test_argon2id_defaults_to_7_mib_five_passes_and_one_thread(): void
     {
-        $hashing = PasswordHashing::argon2id();
+        $hashing = PasswordStorage::argon2id();
 
         self::assertSame(
             [
-                PasswordHashScheme::Argon2,
+                PasswordStorageScheme::Argon2,
                 7168,
                 5,
                 1,
@@ -42,11 +42,11 @@ final class PasswordHashingTest extends TestCase
 
     public function test_bcrypt_defaults_to_cost_12(): void
     {
-        $hashing = PasswordHashing::bcrypt();
+        $hashing = PasswordStorage::bcrypt();
 
         self::assertSame(
             [
-                PasswordHashScheme::Bcrypt,
+                PasswordStorageScheme::Bcrypt,
                 12,
             ],
             [
@@ -59,14 +59,14 @@ final class PasswordHashingTest extends TestCase
     public function test_ssha_hashes_with_salted_sha1(): void
     {
         self::assertSame(
-            PasswordHashScheme::Ssha,
-            PasswordHashing::ssha()->getScheme(),
+            PasswordStorageScheme::Ssha,
+            PasswordStorage::ssha()->getScheme(),
         );
     }
 
     public function test_the_bounds_argon2id_and_bcrypt_accept_are_allowed(): void
     {
-        $argon2 = PasswordHashing::argon2id(
+        $argon2 = PasswordStorage::argon2id(
             memoryKiB: 8,
             passes: 1,
             threads: 1,
@@ -84,8 +84,8 @@ final class PasswordHashingTest extends TestCase
                 $argon2->getArgon2Memory(),
                 $argon2->getArgon2Passes(),
                 $argon2->getArgon2Threads(),
-                PasswordHashing::bcrypt(4)->getBcryptCost(),
-                PasswordHashing::bcrypt(31)->getBcryptCost(),
+                PasswordStorage::bcrypt(4)->getBcryptCost(),
+                PasswordStorage::bcrypt(31)->getBcryptCost(),
             ],
         );
     }
@@ -96,7 +96,7 @@ final class PasswordHashingTest extends TestCase
         $this->expectExceptionMessage('The bcrypt cost must be at least 4.');
 
         // @phpstan-ignore argument.type
-        PasswordHashing::bcrypt(3);
+        PasswordStorage::bcrypt(3);
     }
 
     public function test_a_bcrypt_cost_above_31_is_refused(): void
@@ -105,7 +105,7 @@ final class PasswordHashingTest extends TestCase
         $this->expectExceptionMessage('The bcrypt cost must be at most 31.');
 
         // @phpstan-ignore argument.type
-        PasswordHashing::bcrypt(32);
+        PasswordStorage::bcrypt(32);
     }
 
     public function test_argon2_passes_below_one_are_refused(): void
@@ -114,7 +114,7 @@ final class PasswordHashingTest extends TestCase
         $this->expectExceptionMessage('The argon2 passes must be at least 1.');
 
         // @phpstan-ignore argument.type
-        PasswordHashing::argon2id(passes: 0);
+        PasswordStorage::argon2id(passes: 0);
     }
 
     public function test_argon2_threads_below_one_are_refused(): void
@@ -123,7 +123,7 @@ final class PasswordHashingTest extends TestCase
         $this->expectExceptionMessage('The argon2 threads must be at least 1.');
 
         // @phpstan-ignore argument.type
-        PasswordHashing::argon2id(threads: 0);
+        PasswordStorage::argon2id(threads: 0);
     }
 
     public function test_argon2_memory_below_8_kib_per_thread_is_refused(): void
@@ -131,7 +131,7 @@ final class PasswordHashingTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('The argon2 memory in KiB must be at least 16.');
 
-        PasswordHashing::argon2id(
+        PasswordStorage::argon2id(
             memoryKiB: 8,
             threads: 2,
         );

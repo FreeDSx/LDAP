@@ -24,7 +24,7 @@ use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
@@ -88,7 +88,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
                 new Dn(self::MANAGER_DN),
                 self::HASH,
             ),
-            $container->get(PasswordHashService::class),
+            $container->get(PasswordStorageService::class),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(
             new RuleBasedAccessControl(AclRules::secureDefault()),

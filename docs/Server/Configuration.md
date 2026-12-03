@@ -40,7 +40,7 @@ LDAP Server Configuration
 * [Authentication](#authentication)
     * [ServerOptions:setPasswordAuthenticator](#setpasswordauthenticator)
     * [ServerOptions:setIdentityResolver](#setidentityresolver)
-    * [PasswordConfig:setHashing](#passwordconfigsethashing)
+    * [PasswordConfig:setStorage](#passwordconfigsetstorage)
     * [PasswordConfig:setHashLimits](#passwordconfigsethashlimits)
     * [PasswordConfig:setAllowPreHashedPasswords](#passwordconfigsetallowprehashedpasswords)
     * [PasswordConfig:setReportAccountLock](#passwordconfigsetreportaccountlock)
@@ -758,26 +758,26 @@ Password Modify requests.
 **Default**: `null` (`DnBindNameResolver` is tried first; falls back to `AttributeSearchBindNameResolver`)
 
 ------------------
-#### PasswordConfig:setHashing
+#### PasswordConfig:setStorage
 
-The scheme and work factor Password Modify hashes a new password with: `PasswordHashing::argon2id()`,
-`PasswordHashing::bcrypt()` or `PasswordHashing::ssha()`. Values already stored keep verifying under their own scheme.
+The scheme and work factor Password Modify hashes a new password with: `PasswordStorage::argon2id()`,
+`PasswordStorage::bcrypt()` or `PasswordStorage::ssha()`. Values already stored keep verifying under their own scheme.
 `{CRYPT}` and `{BCRYPT}` never match a password holding a NUL byte. While bcrypt is the configured scheme, Password
 Modify refuses a new password holding one, or longer than the 72 bytes bcrypt reads, with `constraintViolation`.
 
 ```php
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 
 $options->setPasswordConfig(
-    (new PasswordConfig())->setHashing(PasswordHashing::argon2id(
+    (new PasswordConfig())->setStorage(PasswordStorage::argon2id(
         memoryKiB: 19456,
         passes: 2,
     )),
 );
 ```
 
-**Default**: `PasswordHashing::argon2id()`, with 7 MiB of memory, 5 passes and 1 thread
+**Default**: `PasswordStorage::argon2id()`, with 7 MiB of memory, 5 passes and 1 thread
 
 ------------------
 #### PasswordConfig:setHashLimits
@@ -1208,7 +1208,7 @@ Use the constants defined on `ServerOptions` to specify mechanisms:
 | `ServerOptions::SASL_SCRAM_SHA3_512_PLUS` | `SCRAM-SHA3-512-PLUS` |
 
 All mechanisms call `getSaslIdentity()` on `PasswordAuthenticatableInterface`. PLAIN accepts any hash scheme
-supported by `PasswordHashService`. Challenge mechanisms (CRAM-MD5, SCRAM-*) require a plaintext or recoverable
+supported by `PasswordStorageService`. Challenge mechanisms (CRAM-MD5, SCRAM-*) require a plaintext or recoverable
 password since the digest is computed server-side.
 
 DIGEST-MD5 is not offered, as RFC 6331 moved it to Historic. Use `SASL_SCRAM_SHA_256` instead.

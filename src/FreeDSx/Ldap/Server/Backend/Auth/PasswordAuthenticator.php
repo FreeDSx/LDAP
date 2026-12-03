@@ -34,7 +34,7 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
     public function __construct(
         private BindNameResolverInterface $resolver,
         private ReadBackendInterface $backend,
-        private PasswordHashService $hashService,
+        private PasswordStorageService $hashService,
     ) {}
 
     public function authenticate(
