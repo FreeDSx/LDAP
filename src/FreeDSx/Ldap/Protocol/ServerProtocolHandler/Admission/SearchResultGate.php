@@ -58,7 +58,7 @@ final class SearchResultGate
      */
     private array $linkedReads;
 
-    private function __construct(
+    public function __construct(
         private readonly AccessControlInterface $accessControl,
         private readonly StrippedEntryMatcher $strippedMatcher,
         private readonly AttributeProjection $projection,
@@ -70,22 +70,6 @@ final class SearchResultGate
         $this->admissions = new ArrayAccessMemo(
             self::MAX_REMEMBERED_DESCRIPTIONS,
             MemoScope::Request,
-        );
-    }
-
-    public static function forRequest(
-        AccessControlInterface $accessControl,
-        StrippedEntryMatcher $strippedMatcher,
-        AttributeProjection $projection,
-        TokenInterface $token,
-        FilterInterface $filter,
-    ): self {
-        return new self(
-            $accessControl,
-            $strippedMatcher,
-            $projection,
-            $token,
-            $filter,
         );
     }
 

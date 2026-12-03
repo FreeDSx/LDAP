@@ -22,12 +22,9 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
-use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -48,9 +45,7 @@ readonly class VlvListWalker
 
     public function __construct(
         private ReadBackendInterface $backend,
-        private StrippedEntryMatcher $strippedMatcher,
-        private AccessControlInterface $accessControl,
-        private Schema $schema,
+        private SearchResultGateFactory $gateFactory,
         private HeldResponses $heldResponses,
         private ClockInterface $clock,
         private SearchLimits $limits = new SearchLimits(),
@@ -68,7 +63,7 @@ readonly class VlvListWalker
         TokenInterface $token,
     ): VlvWindow {
         $deadline = $this->deadlineFor($request);
-        $gate = $this->gateFor(
+        $gate = $this->gateFactory->forRequest(
             $request,
             $token,
         );
@@ -192,23 +187,6 @@ readonly class VlvListWalker
                 yield $visible;
             }
         }
-    }
-
-    private function gateFor(
-        SearchRequest $request,
-        TokenInterface $token,
-    ): SearchResultGate {
-        return SearchResultGate::forRequest(
-            $this->accessControl,
-            $this->strippedMatcher,
-            AttributeProjection::forRequest(
-                $request->getAttributes(),
-                $request->getAttributesOnly(),
-                $this->schema,
-            ),
-            $token,
-            $request->getFilter(),
-        );
     }
 
     private function deadlineFor(SearchRequest $request): ?float

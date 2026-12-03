@@ -38,6 +38,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchHandler;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
@@ -52,11 +53,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoLinkedValues;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
@@ -67,9 +64,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class ServerSearchHandlerTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private ServerSearchHandler $subject;
 
     private ServerQueue&MockObject $mockQueue;
@@ -1299,17 +1299,13 @@ final class ServerSearchHandlerTest extends TestCase
     ): ServerSearchHandler {
         return new ServerSearchHandler(
             backend: $this->mockBackend,
-            strippedMatcher: new StrippedEntryMatcher(
-                $this->mockFilterEvaluator,
-                $this->schema,
-                new LinkedAttributes($this->schema),
-                new LinkedLeafWitness(
-                    new NoLinkedValues(),
-                    new LinkedAttributes($this->schema),
-                    $this->schema,
-                ),
+            gateFactory: $this->fromContainer(
+                SearchResultGateFactory::class,
+                [
+                    AccessControlInterface::class => $accessControl,
+                    FilterEvaluatorInterface::class => $this->mockFilterEvaluator,
+                ],
             ),
-            accessControl: $accessControl,
             schema: $this->schema,
             limits: $limits ?? new SearchLimits(),
         );

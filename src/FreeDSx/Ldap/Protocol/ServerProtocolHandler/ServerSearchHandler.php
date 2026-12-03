@@ -18,14 +18,12 @@ use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -44,8 +42,7 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
 
     public function __construct(
         private readonly ReadBackendInterface $backend,
-        private readonly StrippedEntryMatcher $strippedMatcher,
-        private readonly AccessControlInterface $accessControl,
+        private readonly SearchResultGateFactory $gateFactory,
         private readonly Schema $schema,
         private readonly SearchLimits $limits = new SearchLimits(),
     ) {}
@@ -92,18 +89,12 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
             $this->limits,
         );
 
-        $projection = AttributeProjection::forRequest(
-            $request->getAttributes(),
-            $request->getAttributesOnly(),
-            $this->schema,
-        );
         $searchResult = SearchResult::makeSuccessResult(
             $this->filteredEntryStream(
                 $backendResult,
                 $request,
                 $state,
                 $token,
-                $projection,
             ),
             $state,
         );
@@ -138,19 +129,15 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
         SearchRequest $request,
         SearchResultState $state,
         TokenInterface $token,
-        AttributeProjection $projection,
     ): Generator {
         $sizeLimit = $this->effectiveLimit(
             $request->getSizeLimit(),
             $this->limits->maxSearchSize(),
         );
         $emitted = 0;
-        $gate = SearchResultGate::forRequest(
-            $this->accessControl,
-            $this->strippedMatcher,
-            $projection,
+        $gate = $this->gateFactory->forRequest(
+            $request,
             $token,
-            $request->getFilter(),
         );
 
         foreach ($backend->entries() as $entry) {
