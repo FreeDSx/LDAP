@@ -64,6 +64,14 @@ final class PasswordStorageTest extends TestCase
         );
     }
 
+    public function test_clear_stores_cleartext(): void
+    {
+        self::assertSame(
+            PasswordStorageScheme::Clear,
+            PasswordStorage::clear()->getScheme(),
+        );
+    }
+
     public function test_the_bounds_argon2id_and_bcrypt_accept_are_allowed(): void
     {
         $argon2 = PasswordStorage::argon2id(

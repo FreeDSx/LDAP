@@ -21,4 +21,5 @@ enum PasswordStorageScheme: string
     case Ssha = '{SSHA}';
     case Bcrypt = '{BCRYPT}';
     case Argon2 = '{ARGON2}';
+    case Clear = '{CLEAR}';
 }

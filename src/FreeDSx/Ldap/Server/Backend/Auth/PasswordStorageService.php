@@ -72,13 +72,14 @@ readonly class PasswordStorageService
     }
 
     /**
-     * Hash a plaintext password using the configured scheme.
+     * Encode a plaintext password under the configured scheme.
      */
     public function hash(
         #[SensitiveParameter]
         string $plain,
     ): string {
         return match ($this->storage->getScheme()) {
+            PasswordStorageScheme::Clear => PasswordStorageScheme::Clear->value . $plain,
             PasswordStorageScheme::Ssha => $this->hashSsha($plain),
             PasswordStorageScheme::Bcrypt => self::hashWithPhpAlgo(
                 $plain,
@@ -248,6 +249,26 @@ readonly class PasswordStorageService
     }
 
     /**
+     * The plaintext a reversible value yields, or null for a one-way hash no mechanism can key on.
+     */
+    public function recover(string $stored): ?string
+    {
+        $scheme = $this->schemeOf($stored);
+
+        if ($scheme === null) {
+            return $stored;
+        }
+
+        return match ('{' . $scheme . '}') {
+            PasswordStorageScheme::Clear->value, '{CLEARTEXT}' => self::encodedOf(
+                $stored,
+                $scheme,
+            ),
+            default => null,
+        };
+    }
+
+    /**
      * @throws InvalidArgumentException
      */
     private function assertCleartextVerifiable(
@@ -317,6 +338,7 @@ readonly class PasswordStorageService
     private function verifierFor(string $scheme): ?Closure
     {
         return match ('{' . $scheme . '}') {
+            PasswordStorageScheme::Clear->value, '{CLEARTEXT}' => $this->verifyClear(...),
             PasswordStorageScheme::Ssha->value => $this->verifySsha(...),
             PasswordStorageScheme::Bcrypt->value, '{CRYPT}' => $this->verifyCrypt(...),
             PasswordStorageScheme::Argon2->value => password_verify(...),
@@ -325,6 +347,20 @@ readonly class PasswordStorageService
             '{SMD5}' => $this->verifySmd5(...),
             default => null,
         };
+    }
+
+    /**
+     * A cleartext value matches when its stored plaintext equals the presented one.
+     */
+    private function verifyClear(
+        #[SensitiveParameter]
+        string $plain,
+        string $encoded,
+    ): bool {
+        return hash_equals(
+            $encoded,
+            $plain,
+        );
     }
 
     /**

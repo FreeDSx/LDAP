@@ -46,3 +46,11 @@ cn: empty
 sn: Empty
 uid: empty
 userPassword:
+
+# Stored under the explicit {CLEAR} scheme: a challenge-response mechanism recovers its plaintext.
+dn: cn=clear,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: clear
+sn: Clear
+uid: clear
+userPassword: {CLEAR}clearsecret

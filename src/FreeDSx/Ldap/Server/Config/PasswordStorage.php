@@ -130,6 +130,14 @@ final readonly class PasswordStorage
         return new self(PasswordStorageScheme::Ssha);
     }
 
+    /**
+     * Cleartext, the value stored verbatim, needed only by challenge-response SASL mechanisms that key on it.
+     */
+    public static function clear(): self
+    {
+        return new self(PasswordStorageScheme::Clear);
+    }
+
     public function getScheme(): PasswordStorageScheme
     {
         return $this->scheme;

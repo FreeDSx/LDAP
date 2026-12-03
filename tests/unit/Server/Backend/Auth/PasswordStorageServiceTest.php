@@ -306,6 +306,78 @@ final class PasswordStorageServiceTest extends TestCase
         self::assertFalse($this->subject->isHashed('plaintext'));
     }
 
+    public function test_the_clear_scheme_stores_a_value_with_its_prefix(): void
+    {
+        self::assertSame(
+            '{CLEAR}secret',
+            $this->hasherFor(PasswordStorage::clear())->hash('secret'),
+        );
+    }
+
+    public function test_a_clear_value_verifies_and_rejects_a_wrong_password(): void
+    {
+        self::assertTrue($this->subject->verify(
+            'secret',
+            '{CLEAR}secret',
+        ));
+        self::assertFalse($this->subject->verify(
+            'wrong',
+            '{CLEAR}secret',
+        ));
+    }
+
+    public function test_the_cleartext_alias_verifies(): void
+    {
+        self::assertTrue($this->subject->verify(
+            'secret',
+            '{CLEARTEXT}secret',
+        ));
+    }
+
+    public function test_a_clear_value_is_recognized_as_pre_encoded(): void
+    {
+        self::assertTrue($this->subject->isHashed('{CLEAR}secret'));
+    }
+
+    public function test_recover_returns_the_plaintext_of_a_reversible_value(): void
+    {
+        self::assertSame(
+            'secret',
+            $this->subject->recover('{CLEAR}secret'),
+        );
+        self::assertSame(
+            'secret',
+            $this->subject->recover('{CLEARTEXT}secret'),
+        );
+    }
+
+    public function test_recover_returns_bare_cleartext_unchanged(): void
+    {
+        self::assertSame(
+            'secret',
+            $this->subject->recover('secret'),
+        );
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function oneWayHashProvider(): array
+    {
+        return [
+            '{SSHA}' => ['{SSHA}c2FsdGVkaGFzaA=='],
+            '{BCRYPT}' => ['{BCRYPT}$2y$04$abcdefghijklmnopqrstuu'],
+            '{ARGON2}' => ['{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$c2FsdA$aGFzaA'],
+            '{SHA}' => ['{SHA}aGFzaA=='],
+        ];
+    }
+
+    #[DataProvider('oneWayHashProvider')]
+    public function test_recover_returns_null_for_a_one_way_hash(string $stored): void
+    {
+        self::assertNull($this->subject->recover($stored));
+    }
+
     /**
      * @return array<string, array{0: string}>
      */
@@ -427,6 +499,8 @@ final class PasswordStorageServiceTest extends TestCase
         return [
             'cleartext' => ['mypassword'],
             'brace-led cleartext' => ['{my pass}word'],
+            'clear' => ['{CLEAR}mypassword'],
+            'cleartext alias' => ['{CLEARTEXT}mypassword'],
             'ssha' => ['{SSHA}c2FsdGVkaGFzaA=='],
             'bcrypt in lower case' => ['{bcrypt}$2y$04$abcdefghijklmnopqrstuu'],
             'argon2' => ['{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$c2FsdA$aGFzaA'],

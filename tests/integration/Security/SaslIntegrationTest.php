@@ -122,6 +122,26 @@ final class SaslIntegrationTest extends ServerTestCase
         );
     }
 
+    /**
+     * A value stored under the explicit {CLEAR} scheme is recovered to the plaintext the mechanism keys on.
+     */
+    public function testSaslCramMD5RecoversAClearStoredSharedSecret(): void
+    {
+        $response = $this->ldapClient()->bindSasl(
+            (new CramMD5Options())->setUsername('clear')->setPassword('clearsecret'),
+            MechanismName::CRAM_MD5,
+        )->getResponse();
+
+        $this->assertInstanceOf(
+            BindResponse::class,
+            $response,
+        );
+        $this->assertSame(
+            0,
+            $response->getResultCode(),
+        );
+    }
+
     public function testSaslCramMD5RefusesAValueUnderAnUnsupportedSchemeAsTheSharedSecret(): void
     {
         $this->expectException(BindException::class);
