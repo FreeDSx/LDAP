@@ -59,6 +59,7 @@ readonly class StoredPassword
         $this->encoder->encode(
             $entry,
             $heldBefore,
+            $context,
         );
     }
 }

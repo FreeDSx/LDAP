@@ -193,6 +193,21 @@ If none apply, then no policy is enforced for the user.
 When a check denies an operation, the server returns the appropriate LDAP result code and (when applicable) a
 [password policy response control](#client-side) carrying a `PwdPolicyError` code.
 
+### Storage Scheme
+
+`pwdStorageScheme` selects the scheme a password written under the policy is hashed with, overriding the server
+default from `PasswordConfig::setStorage()`. The accepted values are `argon2id`, `bcrypt`, `ssha`, and `clear`; an
+unrecognised value fails the write closed. A value that already carries a scheme prefix is stored as given, and a bulk
+load uses the server default rather than any governing policy.
+
+`clear` stores the password reversibly, so SASL mechanisms that verify against the cleartext (such as CRAM-MD5,
+DIGEST-MD5, and SCRAM) can authenticate entries governed by that policy.
+
+Work factors stay server-wide: a policy selects only the scheme, applied with the server's factors when it matches the
+configured scheme and the scheme's defaults otherwise. Keep `PasswordConfig::setHashLimits()` within reach of any scheme
+a policy selects, since a password written above those limits is refused on the next bind (logged as
+`ldap.password.hash_over_limits`).
+
 ### Quality
 
 `pwdMinLength` and `pwdMaxLength` are enforced by the built-in checker (lengths are measured in characters, not bytes).

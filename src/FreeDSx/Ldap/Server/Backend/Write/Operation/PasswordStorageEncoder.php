@@ -18,14 +18,17 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
+use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use SensitiveParameter;
 
 use function in_array;
 use function sprintf;
 
 /**
- * Encodes each newly supplied cleartext userPassword value under the configured storage scheme, in place.
+ * Encodes each newly supplied cleartext userPassword value under the scheme that governs the entry, in place.
  *
  * @internal
  *
@@ -33,7 +36,10 @@ use function sprintf;
  */
 readonly class PasswordStorageEncoder
 {
-    public function __construct(private PasswordStorageService $storage) {}
+    public function __construct(
+        private PasswordStorageServices $services,
+        private PasswordStorageSelector $selector,
+    ) {}
 
     /**
      * @param list<string> $heldBefore The values the entry already held, which keep their stored form.
@@ -43,7 +49,17 @@ readonly class PasswordStorageEncoder
     public function encode(
         Entry $entry,
         array $heldBefore,
+        WriteContext $context,
     ): void {
+        // The governing scheme is resolved once, and only when there is a cleartext value to encode.
+        if (!$this->hasEncodableValue($entry, $heldBefore)) {
+            return;
+        }
+
+        $service = $this->serviceFor(
+            $entry,
+            $context,
+        );
         $password = new Attribute(AttributeTypeOid::NAME_USER_PASSWORD);
 
         foreach ($entry->getAttributes() as $attribute) {
@@ -51,9 +67,48 @@ readonly class PasswordStorageEncoder
                 $this->encodeAttribute(
                     $attribute,
                     $heldBefore,
+                    $service,
                 );
             }
         }
+    }
+
+    /**
+     * A bulk load keeps the server default; a client write uses the scheme the entry's policy selects.
+     */
+    private function serviceFor(
+        Entry $entry,
+        WriteContext $context,
+    ): PasswordStorageService {
+        if ($context->bulkLoadOptions() !== null) {
+            return $this->services->default();
+        }
+
+        return $this->selector->serviceFor($entry);
+    }
+
+    /**
+     * @param list<string> $heldBefore
+     */
+    private function hasEncodableValue(
+        Entry $entry,
+        array $heldBefore,
+    ): bool {
+        $password = new Attribute(AttributeTypeOid::NAME_USER_PASSWORD);
+
+        foreach ($entry->getAttributes() as $attribute) {
+            if (!$attribute->equals($password)) {
+                continue;
+            }
+
+            foreach ($attribute->getValues() as $value) {
+                if ($this->isEncodable($value, $heldBefore)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -64,6 +119,7 @@ readonly class PasswordStorageEncoder
     private function encodeAttribute(
         Attribute $attribute,
         array $heldBefore,
+        PasswordStorageService $service,
     ): void {
         $values = [];
 
@@ -71,6 +127,7 @@ readonly class PasswordStorageEncoder
             $values[] = $this->encoded(
                 $value,
                 $heldBefore,
+                $service,
             );
         }
 
@@ -88,13 +145,32 @@ readonly class PasswordStorageEncoder
         #[SensitiveParameter]
         string $value,
         array $heldBefore,
+        PasswordStorageService $service,
     ): string {
-        if ($value === '' || $this->storage->hasScheme($value) || in_array($value, $heldBefore, true)) {
+        if (!$this->isEncodable($value, $heldBefore)) {
             return $value;
         }
-        $this->assertHashable($value);
+        $this->assertHashable(
+            $value,
+            $service,
+        );
 
-        return $this->storage->encode($value);
+        return $service->encode($value);
+    }
+
+    /**
+     * A supplied bare-cleartext value, i.e. one the entry did not already hold and that carries no scheme.
+     *
+     * @param list<string> $heldBefore
+     */
+    private function isEncodable(
+        #[SensitiveParameter]
+        string $value,
+        array $heldBefore,
+    ): bool {
+        return $value !== ''
+            && !$this->services->default()->hasScheme($value)
+            && !in_array($value, $heldBefore, true);
     }
 
     /**
@@ -103,8 +179,9 @@ readonly class PasswordStorageEncoder
     private function assertHashable(
         #[SensitiveParameter]
         string $value,
+        PasswordStorageService $service,
     ): void {
-        if ($this->storage->isHashable($value)) {
+        if ($service->isHashable($value)) {
             return;
         }
 

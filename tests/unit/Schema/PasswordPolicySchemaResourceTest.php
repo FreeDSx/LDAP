@@ -34,10 +34,10 @@ final class PasswordPolicySchemaResourceTest extends TestCase
         $this->schema = SchemaResource::PasswordPolicy->load();
     }
 
-    public function test_registers_all_32_attribute_types(): void
+    public function test_registers_all_33_attribute_types(): void
     {
         self::assertCount(
-            32,
+            33,
             $this->schema->getAttributeTypes(),
         );
     }
@@ -56,11 +56,15 @@ final class PasswordPolicySchemaResourceTest extends TestCase
             $oc->must,
         );
         self::assertCount(
-            20,
+            21,
             $oc->may,
         );
         self::assertContains(
             PasswordPolicyOid::NAME_PWD_MAX_RECORDED_FAILURE,
+            $oc->may,
+        );
+        self::assertContains(
+            PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME,
             $oc->may,
         );
     }
@@ -148,6 +152,7 @@ final class PasswordPolicySchemaResourceTest extends TestCase
             'pwdMaxDelay' => [PasswordPolicyOid::NAME_PWD_MAX_DELAY],
             'pwdMaxIdle' => [PasswordPolicyOid::NAME_PWD_MAX_IDLE],
             'pwdMaxRecordedFailure' => [PasswordPolicyOid::NAME_PWD_MAX_RECORDED_FAILURE],
+            'pwdStorageScheme' => [PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME],
         ];
     }
 

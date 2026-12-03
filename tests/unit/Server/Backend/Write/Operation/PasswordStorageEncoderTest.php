@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Write\Operation;
 
+use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -20,10 +21,15 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
+use FreeDSx\Ldap\Server\Backend\Write\BulkLoadOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\PasswordStorageEncoder;
+use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
+use FreeDSx\Ldap\Server\Token\AnonToken;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 
 use function str_repeat;
 
@@ -38,7 +44,10 @@ final class PasswordStorageEncoderTest extends TestCase
     protected function setUp(): void
     {
         $this->passwordStorage = $this->serviceFor(PasswordStorage::bcrypt(4));
-        $this->subject = new PasswordStorageEncoder($this->passwordStorage);
+        $this->subject = $this->encoderWith(
+            $this->passwordStorage,
+            $this->passwordStorage,
+        );
     }
 
     public function test_it_encodes_a_supplied_cleartext_value(): void
@@ -48,6 +57,7 @@ final class PasswordStorageEncoderTest extends TestCase
         $this->subject->encode(
             $entry,
             [],
+            $this->clientContext(),
         );
 
         $stored = $entry->get('userPassword')?->firstValue() ?? '';
@@ -66,6 +76,7 @@ final class PasswordStorageEncoderTest extends TestCase
         $this->subject->encode(
             $entry,
             [],
+            $this->clientContext(),
         );
 
         self::assertSame(
@@ -81,6 +92,7 @@ final class PasswordStorageEncoderTest extends TestCase
         $this->subject->encode(
             $entry,
             [],
+            $this->clientContext(),
         );
 
         self::assertSame(
@@ -89,13 +101,38 @@ final class PasswordStorageEncoderTest extends TestCase
         );
     }
 
-    public function test_the_clear_scheme_stores_the_prefixed_form(): void
+    public function test_a_client_write_uses_the_scheme_the_selector_returns(): void
     {
         $entry = $this->userWith('secret');
+        $encoder = $this->encoderWith(
+            $this->passwordStorage,
+            $this->serviceFor(PasswordStorage::clear()),
+        );
 
-        (new PasswordStorageEncoder($this->serviceFor(PasswordStorage::clear())))->encode(
+        $encoder->encode(
             $entry,
             [],
+            $this->clientContext(),
+        );
+
+        self::assertSame(
+            '{CLEAR}secret',
+            $entry->get('userPassword')?->firstValue(),
+        );
+    }
+
+    public function test_a_bulk_load_uses_the_default_scheme_not_the_selector(): void
+    {
+        $entry = $this->userWith('secret');
+        $encoder = $this->encoderWith(
+            $this->serviceFor(PasswordStorage::clear()),
+            $this->passwordStorage,
+        );
+
+        $encoder->encode(
+            $entry,
+            [],
+            $this->bulkContext(),
         );
 
         self::assertSame(
@@ -114,6 +151,7 @@ final class PasswordStorageEncoderTest extends TestCase
         $this->subject->encode(
             $entry,
             ['held'],
+            $this->clientContext(),
         );
 
         $values = $entry->get('userPassword')?->getValues() ?? [];
@@ -138,6 +176,7 @@ final class PasswordStorageEncoderTest extends TestCase
                 73,
             )),
             [],
+            $this->clientContext(),
         );
     }
 
@@ -149,6 +188,36 @@ final class PasswordStorageEncoderTest extends TestCase
                 'userPassword',
                 ...$passwords,
             ),
+        );
+    }
+
+    private function encoderWith(
+        PasswordStorageService $default,
+        PasswordStorageService $selected,
+    ): PasswordStorageEncoder {
+        return new PasswordStorageEncoder(
+            new PasswordStorageServices(
+                $default,
+                [],
+            ),
+            new FixedPasswordStorageSelector($selected),
+        );
+    }
+
+    private function clientContext(): WriteContext
+    {
+        return new WriteContext(
+            new AnonToken(),
+            new ControlBag(),
+        );
+    }
+
+    private function bulkContext(): WriteContext
+    {
+        return WriteContext::bulkLoad(
+            new AnonToken(),
+            new ControlBag(),
+            new BulkLoadOptions(),
         );
     }
 

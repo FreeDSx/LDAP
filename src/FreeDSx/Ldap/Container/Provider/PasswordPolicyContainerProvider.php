@@ -18,7 +18,12 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
+use FreeDSx\Ldap\Server\Backend\Auth\PolicyPasswordStorageSelector;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -71,6 +76,8 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
             PasswordModifyTargetResolver::class => $this->makePasswordModifyTargetResolver(...),
             PasswordStorageService::class => $this->makePasswordStorageService(...),
+            PasswordStorageServices::class => $this->makePasswordStorageServices(...),
+            PasswordStorageSelector::class => $this->makePasswordStorageSelector(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
         ];
     }
@@ -174,6 +181,62 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
                 $options->getLogger(),
                 $options->getEventLogPolicy(),
             ),
+        );
+    }
+
+    /**
+     * One service per scheme, each with its own ceiling, so every selectable scheme verifies its own hashes.
+     */
+    private function makePasswordStorageServices(Container $container): PasswordStorageServices
+    {
+        $options = $container->get(ServerOptions::class);
+        $config = $options->getPasswordConfig();
+        $configured = $config->getStorage();
+        $limits = $config->getHashLimits();
+        $eventLogger = new EventLogger(
+            $options->getLogger(),
+            $options->getEventLogPolicy(),
+        );
+        $default = $container->get(PasswordStorageService::class);
+
+        $byScheme = [$configured->getScheme()->value => $default];
+
+        foreach (PasswordStorageScheme::cases() as $scheme) {
+            if ($scheme === $configured->getScheme()) {
+                continue;
+            }
+            $storage = self::defaultStorageFor($scheme);
+            $byScheme[$scheme->value] = new PasswordStorageService(
+                $storage,
+                new HashCostCeiling(
+                    $limits,
+                    $storage,
+                ),
+                $eventLogger,
+            );
+        }
+
+        return new PasswordStorageServices(
+            $default,
+            $byScheme,
+        );
+    }
+
+    private static function defaultStorageFor(PasswordStorageScheme $scheme): PasswordStorage
+    {
+        return match ($scheme) {
+            PasswordStorageScheme::Argon2 => PasswordStorage::argon2id(),
+            PasswordStorageScheme::Bcrypt => PasswordStorage::bcrypt(),
+            PasswordStorageScheme::Ssha => PasswordStorage::ssha(),
+            PasswordStorageScheme::Clear => PasswordStorage::clear(),
+        };
+    }
+
+    private function makePasswordStorageSelector(Container $container): PasswordStorageSelector
+    {
+        return new PolicyPasswordStorageSelector(
+            $container->get(PasswordStorageServices::class),
+            $container->get(PasswordPolicyResolver::class),
         );
     }
 

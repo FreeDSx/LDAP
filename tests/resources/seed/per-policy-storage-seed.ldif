@@ -1,0 +1,84 @@
+version: 1
+
+# Seed for per-policy userPassword storage schemes. Each administrative point names a different
+# pwdStorageScheme, so a password written under it is hashed by that scheme rather than the default.
+
+dn: dc=foo,dc=bar
+objectClass: top
+objectClass: domain
+dc: foo
+
+dn: cn=admin,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: admin
+sn: Admin
+userPassword: {SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ=
+
+dn: cn=admins,dc=foo,dc=bar
+objectClass: top
+objectClass: groupOfNames
+cn: admins
+member: cn=admin,dc=foo,dc=bar
+
+# Everything under here is hashed with bcrypt, not the server default
+dn: ou=bcrypt-zone,dc=foo,dc=bar
+objectClass: organizationalUnit
+ou: bcrypt-zone
+administrativeRole: 2.5.23.4
+
+dn: cn=policy,ou=bcrypt-zone,dc=foo,dc=bar
+objectClass: subentry
+objectClass: pwdPolicy
+cn: policy
+subtreeSpecification: { }
+pwdAttribute: userPassword
+pwdStorageScheme: bcrypt
+
+dn: cn=bcrypt-user,ou=bcrypt-zone,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: bcrypt-user
+uid: bcrypt-user
+sn: User
+userPassword: initial-pass
+
+# Everything under here is stored in the reversible cleartext scheme
+dn: ou=clear-zone,dc=foo,dc=bar
+objectClass: organizationalUnit
+ou: clear-zone
+administrativeRole: 2.5.23.4
+
+dn: cn=policy,ou=clear-zone,dc=foo,dc=bar
+objectClass: subentry
+objectClass: pwdPolicy
+cn: policy
+subtreeSpecification: { }
+pwdAttribute: userPassword
+pwdStorageScheme: clear
+
+dn: cn=clear-user,ou=clear-zone,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: clear-user
+uid: clear-user
+sn: User
+userPassword: initial-pass
+
+# The governing policy names a scheme the server does not implement, so writes under it fail closed
+dn: ou=broken-zone,dc=foo,dc=bar
+objectClass: organizationalUnit
+ou: broken-zone
+administrativeRole: 2.5.23.4
+
+dn: cn=policy,ou=broken-zone,dc=foo,dc=bar
+objectClass: subentry
+objectClass: pwdPolicy
+cn: policy
+subtreeSpecification: { }
+pwdAttribute: userPassword
+pwdStorageScheme: pbkdf2
+
+dn: cn=broken-user,ou=broken-zone,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: broken-user
+uid: broken-user
+sn: User
+userPassword: initial-pass

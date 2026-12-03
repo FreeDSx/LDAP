@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -37,6 +38,7 @@ final readonly class PasswordPolicy
         public PasswordChangeRules $change = new PasswordChangeRules(),
         public PasswordExpirationRules $expiration = new PasswordExpirationRules(),
         public PasswordLockoutRules $lockout = new PasswordLockoutRules(),
+        public ?PasswordStorageScheme $storageScheme = null,
     ) {}
 
     /**
@@ -62,7 +64,35 @@ final readonly class PasswordPolicy
             change: self::readChange($entry),
             expiration: self::readExpiration($entry),
             lockout: self::readLockout($entry),
+            storageScheme: self::readStorageScheme($entry),
         );
+    }
+
+    /**
+     * @throws PasswordPolicyException when the value names no supported storage scheme.
+     */
+    private static function readStorageScheme(Entry $entry): ?PasswordStorageScheme
+    {
+        $value = self::readValue(
+            $entry,
+            PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME,
+        );
+
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return match (strtolower($value)) {
+            'argon2id' => PasswordStorageScheme::Argon2,
+            'bcrypt' => PasswordStorageScheme::Bcrypt,
+            'ssha' => PasswordStorageScheme::Ssha,
+            'clear' => PasswordStorageScheme::Clear,
+            default => throw new PasswordPolicyException(sprintf(
+                'pwdPolicy entry "%s" names an unsupported %s.',
+                $entry->getDn()->toString(),
+                PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME,
+            )),
+        };
     }
 
     private static function readQuality(Entry $entry): PasswordQualityRules

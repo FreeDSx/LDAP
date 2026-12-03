@@ -131,7 +131,9 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
@@ -252,7 +254,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             StoredPasswordGuard::class => $this->makeStoredPasswordGuard(...),
             PasswordStorageEncoder::class => static fn(Container $c): PasswordStorageEncoder => new PasswordStorageEncoder(
-                $c->get(PasswordStorageService::class),
+                $c->get(PasswordStorageServices::class),
+                $c->get(PasswordStorageSelector::class),
             ),
             StoredPassword::class => static fn(Container $c): StoredPassword => new StoredPassword(
                 $c->get(StoredPasswordGuard::class),
