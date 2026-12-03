@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filter\FilterAttributes;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
 use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
@@ -30,6 +31,8 @@ use WeakMap;
  */
 class StrippedEntryMatcher
 {
+    use DerivedAttributeTrait;
+
     /**
      * Bounds the removed types remembered per filter, since stored attribute names are arbitrary.
      */
@@ -102,6 +105,37 @@ class StrippedEntryMatcher
             ),
             $filter,
         );
+    }
+
+    /**
+     * The types the filter reads when each is stored on the entry under its own name, or null when any one is not.
+     *
+     * @return ?list<string>
+     */
+    public function plainStoredTypes(FilterInterface $filter): ?array
+    {
+        $readSet = $this->readSetOf($filter);
+        if ($readSet->types === null || $readSet->linked !== []) {
+            return null;
+        }
+
+        foreach ($readSet->types as $type) {
+            if (!$this->isStoredPlainly($type)) {
+                return null;
+            }
+        }
+
+        return $readSet->types;
+    }
+
+    /**
+     * A derived type is matched on values computed apart from storage, and a supertype on its subtypes' values too.
+     */
+    private function isStoredPlainly(string $type): bool
+    {
+        return $this->schema->getAttributeType($type) !== null
+            && !self::describesAnyDerivedAttribute($type)
+            && !$this->schema->hasSubtypes($type);
     }
 
     private function readSetOf(FilterInterface $filter): FilterReadSet

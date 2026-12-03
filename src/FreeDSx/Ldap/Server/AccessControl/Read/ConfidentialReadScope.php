@@ -45,6 +45,11 @@ final class ConfidentialReadScope implements ReadScopeInterface
         return $this->inner->isEntryVisible($entry);
     }
 
+    public function isEveryEntryVisible(): bool
+    {
+        return $this->inner->isEveryEntryVisible();
+    }
+
     public function verdict(string $name): ReadVerdict
     {
         $verdict = $this->inner->verdict($name);

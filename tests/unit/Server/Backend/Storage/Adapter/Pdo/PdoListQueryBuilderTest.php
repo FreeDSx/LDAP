@@ -42,6 +42,37 @@ final class PdoListQueryBuilderTest extends TestCase
         self::assertSame([], $params);
     }
 
+    public function test_a_count_reads_the_scoped_and_filtered_rows_unordered_and_no_further_than_its_limit(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildCount(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 10,
+        ));
+
+        self::assertStringStartsWith(
+            'SELECT COUNT(*) FROM (SELECT scoped.entry_id FROM (',
+            $query->sql,
+        );
+        self::assertStringEndsWith(
+            ') scoped LIMIT ?) listed',
+            $query->sql,
+        );
+        self::assertStringNotContainsString(
+            'ORDER BY',
+            $query->sql,
+        );
+        self::assertSame(
+            [
+                'smith',
+                'dc=foo,dc=bar',
+                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
+                10,
+            ],
+            $query->params,
+        );
+    }
+
     public function test_sqlite_ascending_orders_nulls_last_with_one_param(): void
     {
         [$sql, $params] = $this->rootQuery(

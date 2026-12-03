@@ -151,17 +151,45 @@ final class SearchResultGate
         Entry $entry,
         string $attribute,
     ): bool {
-        $name = Attribute::normalizeName($attribute);
-        $verdict = $this->readVerdicts[$name] ??= $this->scope->verdict($name);
-
-        return match ($verdict) {
+        return match ($this->readVerdict($attribute)) {
             ReadVerdict::Allow => true,
             ReadVerdict::Deny => false,
             ReadVerdict::PerEntry => $this->scope->isReadableOn(
-                $name,
+                Attribute::normalizeName($attribute),
                 $entry->getDn(),
             ),
         };
+    }
+
+    /**
+     * The read decision for an attribute wherever it is held, or PerEntry when the entry holding it decides.
+     */
+    public function readVerdict(string $attribute): ReadVerdict
+    {
+        $name = Attribute::normalizeName($attribute);
+
+        return $this->readVerdicts[$name] ??= $this->scope->verdict($name);
+    }
+
+    /**
+     * Whether every match is admitted, as the identity sees every entry and reads every type the filter does.
+     */
+    public function admitsEveryMatch(): bool
+    {
+        $this->followReload();
+        $types = $this->strippedMatcher->plainStoredTypes($this->filter);
+
+        if ($types === null || !$this->scope->isEveryEntryVisible()) {
+            return false;
+        }
+
+        foreach ($types as $type) {
+            if ($this->readVerdict($type) !== ReadVerdict::Allow) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

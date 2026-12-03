@@ -34,6 +34,11 @@ interface ListEntryInterface
     public function list(StorageListOptions $options): EntryStream;
 
     /**
+     * The entries the list would yield up to one past its lookthrough limit, or null when only reading them can tell.
+     */
+    public function countListed(StorageListOptions $options): ?int;
+
+    /**
      * The canonical DN of every entry directly below any of the parents, reading no entry and holding nothing open.
      *
      * @param list<string> $parents canonical DNs

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
@@ -70,6 +71,21 @@ final class ReloadableAccessControlTest extends TestCase
 
         self::assertFalse($scope->isCurrent());
         self::assertTrue($this->subject->readScope(BindToken::fromDn('cn=user,dc=foo,dc=bar'))->isCurrent());
+    }
+
+    public function test_whether_a_read_scope_sees_every_entry_comes_from_the_installed_policy(): void
+    {
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope
+            ->method('isEveryEntryVisible')
+            ->willReturn(false);
+        $policy = $this->createMock(AccessControlInterface::class);
+        $policy
+            ->method('readScope')
+            ->willReturn($scope);
+        $this->subject->replace($policy);
+
+        self::assertFalse($this->subject->readScope(BindToken::fromDn('cn=user,dc=foo,dc=bar'))->isEveryEntryVisible());
     }
 
     public function test_a_replacing_policy_receives_the_backend_set_earlier(): void

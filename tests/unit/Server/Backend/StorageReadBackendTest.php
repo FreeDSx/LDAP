@@ -562,6 +562,21 @@ final class StorageReadBackendTest extends TestCase
         }
     }
 
+    public function test_the_absolute_false_counts_nothing(): void
+    {
+        $request = (new SearchRequest(new OrFilter()))
+            ->base('dc=example,dc=com')
+            ->useSubtreeScope();
+
+        self::assertSame(
+            0,
+            $this->subject->countMatches(
+                $request,
+                SubentryVisibility::All,
+            ),
+        );
+    }
+
     public function test_search_has_subordinates_is_true_for_parent(): void
     {
         // dc=example,dc=com has Alice as a child.

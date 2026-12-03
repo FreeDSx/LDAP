@@ -25,7 +25,10 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\TokenDecidedSubjectInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\DnTargetMatcher;
+use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+
+use function array_keys;
 
 /**
  * Decides once per request what the rules make of an attribute or entry anywhere, leaving the rest to each entry's DN.
@@ -49,6 +52,8 @@ final class RuleReadScope implements ReadScopeInterface
     private array $namedDns = [];
 
     private bool $isVisibilityClassified = false;
+
+    private ?bool $isEveryEntryVisible = null;
 
     public function __construct(
         private readonly RuleBasedAccessControl $policy,
@@ -79,6 +84,14 @@ final class RuleReadScope implements ReadScopeInterface
     }
 
     /**
+     * Each entry a rule names by DN must be visible too, leaving the answer the same wherever a search reaches.
+     */
+    public function isEveryEntryVisible(): bool
+    {
+        return $this->isEveryEntryVisible ??= $this->decideEveryEntryVisible();
+    }
+
+    /**
      * The first rule that matches anywhere decides, as it would on every entry; any rule that needs the entry defers.
      */
     public function verdict(string $name): ReadVerdict
@@ -105,6 +118,27 @@ final class RuleReadScope implements ReadScopeInterface
             $dn,
             $name,
         );
+    }
+
+    private function decideEveryEntryVisible(): bool
+    {
+        if (!$this->isVisibilityClassified) {
+            $this->classifyVisibility();
+        }
+        if ($this->visibility !== true) {
+            return false;
+        }
+
+        foreach (array_keys($this->namedDns) as $namedDn) {
+            $dn = Dn::fromCanonical((string) $namedDn);
+
+            // No list can hold a generated entry, as one is never stored.
+            if (GeneratedEntry::at($dn) === null && !$this->policy->isEntryVisible($this->token, new Entry($dn))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

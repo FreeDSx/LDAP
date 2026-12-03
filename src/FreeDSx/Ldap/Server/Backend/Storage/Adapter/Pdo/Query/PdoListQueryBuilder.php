@@ -65,43 +65,7 @@ final readonly class PdoListQueryBuilder
         if ($streamed !== null) {
             return $streamed;
         }
-
-        $base = $spec->base();
-        $subentryCondition = $this->subentryCondition(
-            $spec->scope->subentries,
-            'entry_id',
-        );
-        // Resuming an unsorted list seeks on the key directly; a sorted one seeks on the projected key, which only
-        // exists once the sort has wrapped the query.
-        $seek = $spec->after !== null && $spec->sortKeys === []
-            ? new SqlQuery(
-                'entry_id > ?',
-                [$spec->after->position],
-            )
-            : null;
-
-        $query = match (true) {
-            !$spec->scope->subtree => $this->buildChildQuery(
-                $base,
-                $spec->filter,
-                $subentryCondition,
-                $seek,
-                $spec->withChildFlag,
-            ),
-            $base === '' => $this->buildRootQuery(
-                $spec->filter,
-                $subentryCondition,
-                $seek,
-                $spec->withChildFlag,
-            ),
-            default => $this->buildSubtreeQuery(
-                $base,
-                $spec->filter,
-                $subentryCondition,
-                $seek,
-                $spec->withChildFlag,
-            ),
-        };
+        $query = $this->baseQuery($spec);
 
         // A resumable walk needs one deterministic order, so an unsorted list gets the key order it seeks in.
         $query = $spec->sortKeys !== []
@@ -125,6 +89,31 @@ final readonly class PdoListQueryBuilder
         }
 
         return $query;
+    }
+
+    /**
+     * The rows the list query yields, scoped and filtered but unordered, counting no further than the spec's limit.
+     */
+    public function buildCount(ListQuerySpec $spec): SqlQuery
+    {
+        $base = $this->baseQuery($spec);
+        // A bounded count carries only the key past the filter and never copies the stored attributes.
+        $query = new SqlQuery(
+            "SELECT scoped.entry_id FROM ($base->sql) scoped",
+            $base->params,
+        );
+
+        if ($spec->limit !== null) {
+            $query = $query->appending(
+                ' LIMIT ?',
+                [$spec->limit],
+            );
+        }
+
+        return new SqlQuery(
+            "SELECT COUNT(*) FROM ($query->sql) listed",
+            $query->params,
+        );
     }
 
     /**
@@ -198,6 +187,49 @@ final readonly class PdoListQueryBuilder
             "$fetchAll WHERE entry_id IN (SELECT t.d FROM ($inner) t) ORDER BY entry_id",
             $params,
         );
+    }
+
+    /**
+     * The scoped and filtered rows, before any order or bound.
+     */
+    private function baseQuery(ListQuerySpec $spec): SqlQuery
+    {
+        $base = $spec->base();
+        $subentryCondition = $this->subentryCondition(
+            $spec->scope->subentries,
+            'entry_id',
+        );
+        // Resuming an unsorted list seeks on the key directly; a sorted one seeks on the projected key, which only
+        // exists once the sort has wrapped the query.
+        $seek = $spec->after !== null && $spec->sortKeys === []
+            ? new SqlQuery(
+                'entry_id > ?',
+                [$spec->after->position],
+            )
+            : null;
+
+        return match (true) {
+            !$spec->scope->subtree => $this->buildChildQuery(
+                $base,
+                $spec->filter,
+                $subentryCondition,
+                $seek,
+                $spec->withChildFlag,
+            ),
+            $base === '' => $this->buildRootQuery(
+                $spec->filter,
+                $subentryCondition,
+                $seek,
+                $spec->withChildFlag,
+            ),
+            default => $this->buildSubtreeQuery(
+                $base,
+                $spec->filter,
+                $subentryCondition,
+                $seek,
+                $spec->withChildFlag,
+            ),
+        };
     }
 
     /**

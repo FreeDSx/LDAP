@@ -76,26 +76,27 @@ readonly class VlvRequest
     }
 
     /**
-     * The first list position the window around the target holds.
+     * The positions the window around the target holds, cut to the size limit when that is smaller (0 for none).
      */
-    public function firstPosition(int $target): int
-    {
-        return max(
+    public function spanAround(
+        int $target,
+        int $listSize,
+        int $sizeLimit,
+    ): WindowSpan {
+        $first = max(
             1,
             $target - $this->before,
         );
-    }
-
-    /**
-     * The last list position the window around the target holds.
-     */
-    public function lastPosition(
-        int $target,
-        int $listSize,
-    ): int {
-        return min(
+        $last = min(
             $listSize,
             $target + $this->after,
+        );
+        $isSizeLimited = $sizeLimit > 0 && $last - $first + 1 > $sizeLimit;
+
+        return new WindowSpan(
+            $first,
+            $isSizeLimited ? $first + $sizeLimit - 1 : $last,
+            $isSizeLimited,
         );
     }
 

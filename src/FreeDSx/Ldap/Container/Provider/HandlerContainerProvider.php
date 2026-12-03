@@ -73,6 +73,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
+use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
+use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
@@ -357,15 +359,25 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerVlvHandler {
         $options = $container->get(ServerOptions::class);
+        $limits = ($searchLimits ?? $options->makeSearchLimits())->forVlvSearch();
+        $backend = $container->get(ReadBackendInterface::class);
 
         return new ServerVlvHandler(
-            walker: new VlvListWalker(
-                $container->get(ReadBackendInterface::class),
+            windows: new VlvWindowReader(
                 $container->get(SearchResultGateFactory::class),
-                $context->heldResponses,
-                $container->get(SortKeyComparator::class),
+                new VlvStorageReader(
+                    $backend,
+                    $context->heldResponses,
+                    $limits,
+                ),
+                new VlvListWalker(
+                    $backend,
+                    $context->heldResponses,
+                    $container->get(SortKeyComparator::class),
+                    $limits,
+                ),
                 $container->get(ClockInterface::class),
-                $searchLimits ?? $options->makeSearchLimits(),
+                $limits,
             ),
             schema: $options->getSchema(),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),

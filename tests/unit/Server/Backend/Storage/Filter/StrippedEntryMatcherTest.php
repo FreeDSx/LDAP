@@ -62,6 +62,76 @@ final class StrippedEntryMatcherTest extends TestCase
         )));
     }
 
+    /**
+     * @param ?list<string> $expected
+     */
+    #[DataProvider('filtersByHowTheirTypesAreStored')]
+    public function test_a_filter_reads_plain_stored_types_only_when_each_is_stored_under_its_own_name(
+        FilterInterface $filter,
+        ?array $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            $this->subject->plainStoredTypes($filter),
+        );
+    }
+
+    /**
+     * @return Generator<string, array{FilterInterface, ?list<string>}>
+     */
+    public static function filtersByHowTheirTypesAreStored(): Generator
+    {
+        yield 'stored types' => [
+            Filters::and(
+                Filters::equal(
+                    'cn',
+                    'alice',
+                ),
+                Filters::present('sn'),
+            ),
+            [
+                'cn',
+                'sn',
+            ],
+        ];
+        yield 'a type with subtypes' => [
+            Filters::equal(
+                'name',
+                'alice',
+            ),
+            null,
+        ];
+        yield 'a derived type' => [
+            Filters::equal(
+                'entryDN',
+                self::BOB,
+            ),
+            null,
+        ];
+        yield 'a linked type' => [
+            Filters::equal(
+                'member',
+                self::BOB,
+            ),
+            null,
+        ];
+        yield 'an unknown type' => [
+            Filters::equal(
+                'bogusAttr',
+                'alice',
+            ),
+            null,
+        ];
+        yield 'an extensible match naming no type' => [
+            new MatchingRuleFilter(
+                'caseIgnoreMatch',
+                null,
+                'alice',
+            ),
+            null,
+        ];
+    }
+
     public function test_withholding_a_type_the_filter_does_not_read_does_not_concern_it(): void
     {
         self::assertFalse($this->subject->concerns(

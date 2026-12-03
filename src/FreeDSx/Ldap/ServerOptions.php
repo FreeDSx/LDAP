@@ -133,6 +133,8 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     private int $maxSearchPagedLookthrough = 0;
 
+    private int $maxSearchVlvLookthrough = 0;
+
     private int $maxPagingSessions = 25;
 
     private ?SearchLimitRules $searchLimitRules = null;
@@ -503,6 +505,21 @@ final class ServerOptions implements ServerListenerOptionsInterface
     }
 
     /**
+     * Lookthrough cap for VLV searches, where zero falls back to the regular lookthrough.
+     */
+    public function getMaxSearchVlvLookthrough(): int
+    {
+        return $this->maxSearchVlvLookthrough;
+    }
+
+    public function setMaxSearchVlvLookthrough(int $maxSearchVlvLookthrough): self
+    {
+        $this->maxSearchVlvLookthrough = $maxSearchVlvLookthrough;
+
+        return $this;
+    }
+
+    /**
      * Paged searches a connection may leave unfinished before the least recent is discarded. Zero means no cap.
      */
     public function getMaxPagingSessions(): int
@@ -538,6 +555,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
             maxSearchLookthrough: $this->maxSearchLookthrough,
             maxSearchPagedLookthrough: $this->maxSearchPagedLookthrough,
             maxPagingSessions: $this->maxPagingSessions,
+            maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough,
         );
     }
 

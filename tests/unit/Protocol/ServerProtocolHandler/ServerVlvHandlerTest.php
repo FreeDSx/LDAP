@@ -42,12 +42,15 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadVerdict;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
@@ -57,9 +60,12 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvRefusedException;
+use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
+use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Rule\InvocationOrder;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\SequenceClock;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
@@ -434,6 +440,282 @@ final class ServerVlvHandlerTest extends TestCase
         ));
     }
 
+    public function testOnlyTheWindowIsReadWhenStorageCountsAListTheIdentitySeesInFull(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::once(),
+        );
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            offset: 4,
+            count: 0,
+        )));
+
+        self::assertSame(
+            [['c', 'd', 'e'], 4, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testTheListIsWalkedWhenTheGateTurnsAwayAnEntryStorageReturned(): void
+    {
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope->method('isCurrent')->willReturn(true);
+        $scope->method('isEveryEntryVisible')->willReturn(true);
+        $scope->method('verdict')->willReturn(ReadVerdict::Allow);
+        $scope
+            ->method('isEntryVisible')
+            ->willReturnCallback(static fn(Entry $entry): bool => $entry->getDn()->toString() !== 'cn=d,dc=foo,dc=bar');
+        $this->storing(
+            $this->entries,
+            self::exactly(3),
+        );
+        $this->subject = $this->makeHandler(scope: $scope);
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            offset: 4,
+            count: 0,
+        )));
+
+        self::assertSame(
+            [['c', 'e', 'f'], 4, 7],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testATypedownOnAConcealedKeyIsPlacedFromTheStorageCount(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::once(),
+        );
+        $this->subject = $this->makeHandler(withheld: ['cn']);
+
+        $responses = $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 0,
+                after: 1,
+                assertion: 'c',
+            ),
+            sort: new SortingControl(
+                SortKey::ascending('cn'),
+                SortKey::ascending('sn'),
+            ),
+        ));
+
+        self::assertSame(
+            [['a', 'b'], 1, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testTheListIsWalkedWhenAReloadWhileReadingHidesAnEntryOutsideTheWindow(): void
+    {
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope->method('isCurrent')->willReturn(true);
+        $scope->method('isEveryEntryVisible')->willReturnOnConsecutiveCalls(
+            true,
+            false,
+        );
+        $scope->method('verdict')->willReturn(ReadVerdict::Allow);
+        $scope
+            ->method('isEntryVisible')
+            ->willReturnCallback(static fn(Entry $entry): bool => $entry->getDn()->toString() !== 'cn=h,dc=foo,dc=bar');
+        $this->storing(
+            $this->entries,
+            self::exactly(3),
+            self::once(),
+        );
+        $this->subject = $this->makeHandler(scope: $scope);
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            offset: 2,
+            count: 0,
+        )));
+
+        self::assertSame(
+            [['a', 'b', 'c'], 2, 7],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testAListWhoseSortKeysAreAllWithheldIsWalkedWithoutCountingIt(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::exactly(2),
+            self::never(),
+        );
+        $this->subject = $this->makeHandler(withheld: ['cn']);
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            offset: 4,
+            count: 0,
+        )));
+
+        self::assertSame(
+            [['c', 'd', 'e'], 4, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testADescendingTypedownOnAConcealedKeyIsPlacedPastTheEndFromTheStorageCount(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::once(),
+            self::once(),
+        );
+        $this->subject = $this->makeHandler(withheld: ['cn']);
+
+        $responses = $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 1,
+                after: 0,
+                assertion: 'c',
+            ),
+            sort: new SortingControl(
+                SortKey::descending('cn'),
+                SortKey::ascending('sn'),
+            ),
+        ));
+
+        self::assertSame(
+            [['h'], 9, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testATypedownOnAKeyTheIdentityReadsNowhereIsPlacedFromTheStorageCount(): void
+    {
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope->method('isCurrent')->willReturn(true);
+        $scope->method('isEveryEntryVisible')->willReturn(true);
+        $scope->method('isEntryVisible')->willReturn(true);
+        $scope
+            ->method('verdict')
+            ->willReturnCallback(static fn(string $name): ReadVerdict => $name === 'sn'
+                ? ReadVerdict::Deny
+                : ReadVerdict::Allow);
+        $this->storing(
+            $this->entries,
+            self::once(),
+            self::once(),
+        );
+        $this->subject = $this->makeHandler(scope: $scope);
+
+        $responses = $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 0,
+                after: 1,
+                assertion: 'c',
+            ),
+            sort: new SortingControl(SortKey::ascending('sn')),
+        ));
+
+        self::assertSame(
+            [['a', 'b'], 1, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testATypedownOnAReadableKeyWalksTheListWithoutCountingIt(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::exactly(2),
+            self::never(),
+        );
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            assertion: 'c',
+        )));
+
+        self::assertSame(
+            [['b', 'c', 'd'], 3],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+            ],
+        );
+    }
+
+    public function testATypedownOnAKeyReadableOnSomeEntriesWalksTheListWithoutCountingIt(): void
+    {
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope->method('isCurrent')->willReturn(true);
+        $scope->method('isEveryEntryVisible')->willReturn(true);
+        $scope->method('isEntryVisible')->willReturn(true);
+        $scope
+            ->method('verdict')
+            ->willReturnCallback(static fn(string $name): ReadVerdict => $name === 'sn'
+                ? ReadVerdict::PerEntry
+                : ReadVerdict::Allow);
+        $this->storing(
+            $this->entries,
+            self::exactly(2),
+            self::never(),
+        );
+        $this->subject = $this->makeHandler(scope: $scope);
+
+        $responses = $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 0,
+                after: 1,
+                assertion: 'c',
+            ),
+            sort: new SortingControl(SortKey::ascending('sn')),
+        ));
+
+        self::assertSame(
+            [['a', 'b'], 1, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
     public function testATypedownOnAnEmptyListTargetsPositionOne(): void
     {
         $this->listing([]);
@@ -570,6 +852,32 @@ final class ServerVlvHandlerTest extends TestCase
     public function testItAnswersTimeLimitExceededWhenCountingTakesTheWholeTime(): void
     {
         $this->listing($this->entries);
+        $this->subject = $this->makeHandler(clock: new SequenceClock(
+            '2026-01-01 00:00:00',
+            '2026-01-01 00:00:06',
+        ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::TIME_LIMIT_EXCEEDED);
+
+        $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 0,
+                after: 0,
+                offset: 1,
+                count: 0,
+            ),
+            timeLimit: 5,
+        ));
+    }
+
+    public function testItAnswersTimeLimitExceededWhenTheStorageCountTakesTheWholeTime(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::never(),
+            self::once(),
+        );
         $this->subject = $this->makeHandler(clock: new SequenceClock(
             '2026-01-01 00:00:00',
             '2026-01-01 00:00:06',
@@ -812,11 +1120,12 @@ final class ServerVlvHandlerTest extends TestCase
         ClockInterface $clock = new SystemClock(),
         SearchLimits $limits = new SearchLimits(),
         array $withheld = [],
+        ReadScopeInterface $scope = new UnrestrictedReadScope(),
     ): ServerVlvHandler {
         $accessControl = $this->createMock(AccessControlInterface::class);
         $accessControl
             ->method('readScope')
-            ->willReturn(new UnrestrictedReadScope());
+            ->willReturn($scope);
         $accessControl
             ->method('mayFilterOnAttribute')
             ->willReturnCallback(static fn(
@@ -831,10 +1140,17 @@ final class ServerVlvHandlerTest extends TestCase
         $filterEvaluator
             ->method('evaluate')
             ->willReturn(true);
+        $heldResponses = new HeldResponses(
+            $this->budget,
+            $shareLimit > 0 ? 100_000 : 0,
+            new IdentityShare(
+                new ServerAuthorization(TestServerOptions::defaults()),
+                $shareLimit,
+            ),
+        );
 
         return new ServerVlvHandler(
-            walker: new VlvListWalker(
-                $this->mockBackend,
+            windows: new VlvWindowReader(
                 $this->fromContainer(
                     SearchResultGateFactory::class,
                     [
@@ -842,15 +1158,17 @@ final class ServerVlvHandlerTest extends TestCase
                         FilterEvaluatorInterface::class => $filterEvaluator,
                     ],
                 ),
-                new HeldResponses(
-                    $this->budget,
-                    $shareLimit > 0 ? 100_000 : 0,
-                    new IdentityShare(
-                        new ServerAuthorization(TestServerOptions::defaults()),
-                        $shareLimit,
-                    ),
+                new VlvStorageReader(
+                    $this->mockBackend,
+                    $heldResponses,
+                    $limits,
                 ),
-                $this->fromContainer(SortKeyComparator::class),
+                new VlvListWalker(
+                    $this->mockBackend,
+                    $heldResponses,
+                    $this->fromContainer(SortKeyComparator::class),
+                    $limits,
+                ),
                 $clock,
                 $limits,
             ),
@@ -878,6 +1196,38 @@ final class ServerVlvHandlerTest extends TestCase
             ),
             $names,
         ));
+    }
+
+    /**
+     * A backend that counts the entries and reads a slice of them by its sorted offset.
+     *
+     * @param list<Entry> $entries
+     */
+    private function storing(
+        array $entries,
+        InvocationOrder $searches,
+        ?InvocationOrder $counts = null,
+    ): void {
+        $this->mockBackend
+            ->expects($counts ?? self::any())
+            ->method('countMatches')
+            ->willReturn(count($entries));
+        $this->mockBackend
+            ->expects($searches)
+            ->method('search')
+            ->willReturnCallback(fn(
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                ?SearchLimits $limits = null,
+                ?PageSlice $slice = null,
+            ): EntryStream => $this->streamOf($slice === null
+                ? $entries
+                : array_slice(
+                    $entries,
+                    $slice->after->position ?? 0,
+                    $slice->limit,
+                )));
     }
 
     /**

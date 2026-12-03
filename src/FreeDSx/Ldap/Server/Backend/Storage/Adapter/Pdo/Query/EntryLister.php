@@ -146,6 +146,31 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     /**
+     * Only a filter SQL decides on its own can be counted, as any other is checked again on each entry read.
+     */
+    public function countListed(StorageListOptions $options): ?int
+    {
+        $filterResult = $this->translator->translate($options->filter);
+        if ($filterResult === null || !$filterResult->isExact) {
+            return null;
+        }
+        $lookthrough = $options->bounds->lookthroughLimit;
+        $query = $this->queryBuilder->buildCount(new ListQuerySpec(
+            scope: $options->scope,
+            filter: $filterResult,
+            limit: $lookthrough > 0
+                ? $lookthrough + 1
+                : null,
+        ));
+        return $this->connection
+            ->execute(
+                $query->sql,
+                $query->params,
+            )
+            ->fetchIntColumn();
+    }
+
+    /**
      * The general walk: the translated filter as far as SQL can take it, seeking on by key or by sort position.
      */
     private function keysetStream(

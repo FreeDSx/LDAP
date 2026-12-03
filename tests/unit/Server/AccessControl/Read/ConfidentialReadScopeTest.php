@@ -238,4 +238,13 @@ final class ConfidentialReadScopeTest extends TestCase
 
         self::assertFalse($this->subject->isEntryVisible($entry));
     }
+
+    public function test_whether_every_entry_is_visible_comes_from_the_inner_scope(): void
+    {
+        $this->inner
+            ->method('isEveryEntryVisible')
+            ->willReturn(false);
+
+        self::assertFalse($this->subject->isEveryEntryVisible());
+    }
 }
