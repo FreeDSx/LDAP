@@ -41,6 +41,29 @@ final class AccountChangeReporterTest extends TestCase
         ));
     }
 
+    public function test_a_write_keeps_a_capture_of_the_lock_when_an_account_event_is_logged(): void
+    {
+        $capture = (new AccountChangeReporter(new EventLogger(
+            $this->logger,
+            EventLogPolicy::all()->disable(ServerEvent::PasswordPolicyAccountLocked),
+        )))->capture();
+
+        self::assertNotNull($capture);
+    }
+
+    public function test_a_write_keeps_no_capture_when_neither_account_event_is_logged(): void
+    {
+        $capture = (new AccountChangeReporter(new EventLogger(
+            $this->logger,
+            EventLogPolicy::all()->disable(
+                ServerEvent::PasswordPolicyAccountLocked,
+                ServerEvent::PasswordPolicyAccountUnlocked,
+            ),
+        )))->capture();
+
+        self::assertNull($capture);
+    }
+
     public function test_a_lockout_is_logged_with_its_reason_the_account_and_who_caused_it(): void
     {
         $this->subject->report(

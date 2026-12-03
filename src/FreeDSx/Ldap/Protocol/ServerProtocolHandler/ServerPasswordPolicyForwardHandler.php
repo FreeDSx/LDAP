@@ -29,11 +29,17 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Command\ComputeUpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
@@ -59,6 +65,8 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         private PasswordPolicyResolver $policyResolver,
         private ForwardedStateMerger $merger,
         private AccessControlInterface $accessControl,
+        private AccountStateEvaluator $accountStates,
+        private AccountChangeReporter $accountChanges,
         private ClockInterface $clock = new SystemClock(),
     ) {}
 
@@ -152,17 +160,25 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
             return;
         }
 
+        $found = AccountState::Active;
+        $capture = $this->accountChanges->capture();
+
         $this->writes->handle(
             new ComputeUpdateCommand(
                 $target->getDn(),
-                function (Entry $entry) use ($request, $token, $policy, $uuid): array {
+                function (Entry $entry) use ($request, $token, $policy, $uuid, &$found): array {
                     // The DN could have been re-occupied between the resolve and the lock, so the UUID is re-checked.
                     if (!$this->isSameEntry($entry, $uuid)) {
                         return [];
                     }
 
+                    $state = UserPasswordState::fromEntry($entry);
+                    $found = $this->accountStates->lockStateOf(
+                        $state,
+                        $policy,
+                    );
                     $changes = $this->merger->merge(
-                        UserPasswordState::fromEntry($entry),
+                        $state,
                         $policy,
                         self::observedState($request),
                     )->changes;
@@ -179,7 +195,42 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
             WriteContext::bookkeeping(
                 new SystemToken(),
                 new ControlBag(),
-            ),
+            )->withUpdateCapture($capture),
+        );
+
+        $this->reportStored(
+            $capture,
+            $found,
+            $target->getDn(),
+            $token,
+        );
+    }
+
+    /**
+     * Logs the lockout or unlock the merge stored, naming the forwarding identity as its subject.
+     */
+    private function reportStored(
+        ?EntryUpdateCapture $capture,
+        AccountState $found,
+        Dn $account,
+        TokenInterface $token,
+    ): void {
+        $change = $capture === null
+            ? null
+            : AccountStateChange::fromCapture(
+                $capture,
+                AccountChangeReason::Failures,
+                AccountChangeReason::forUnlockFrom($found),
+            );
+
+        if ($change === null) {
+            return;
+        }
+
+        $this->accountChanges->report(
+            $change,
+            $account,
+            $token,
         );
     }
 

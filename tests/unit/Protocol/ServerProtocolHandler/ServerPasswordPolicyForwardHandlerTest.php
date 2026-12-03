@@ -35,16 +35,22 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class ServerPasswordPolicyForwardHandlerTest extends TestCase
@@ -56,6 +62,8 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
     private const DN = 'cn=user,dc=foo,dc=bar';
 
     private const UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    private const REPLICA_DN = 'cn=replica,dc=foo,dc=bar';
 
     private InMemoryStorage $storage;
 
@@ -71,6 +79,12 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
 
     private ForwardedStateMerger $merger;
 
+    private AccountStateEvaluator $accountStates;
+
+    private RecordingLogger $logger;
+
+    private AccountChangeReporter $accountChanges;
+
     protected function setUp(): void
     {
         $this->storage = new InMemoryStorage();
@@ -81,6 +95,15 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             ForwardedStateMerger::class,
             [ClockInterface::class => FrozenClock::fromString(self::NOW)],
         );
+        $this->accountStates = $this->fromContainer(
+            AccountStateEvaluator::class,
+            [ClockInterface::class => FrozenClock::fromString(self::NOW)],
+        );
+        $this->logger = new RecordingLogger();
+        $this->accountChanges = new AccountChangeReporter(new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        ));
         $this->subject = new ServerPasswordPolicyForwardHandler(
             $this->storage,
             $this->writes,
@@ -93,7 +116,59 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             )),
             $this->merger,
             $this->accessControl,
+            $this->accountStates,
+            $this->accountChanges,
             FrozenClock::fromString(self::NOW),
+        );
+    }
+
+    public function test_a_merge_that_stored_nothing_logs_no_account_event(): void
+    {
+        $target = $this->storeTarget(['cn' => ['user']]);
+        $this->writes
+            ->method('handle')
+            ->willReturnCallback(static function (ComputeUpdateCommand $command) use ($target): void {
+                ($command->compute)($target);
+            });
+
+        $this->subject->handleRequest(
+            $this->messageFor($this->threeFailures()),
+            BindToken::fromDn(self::REPLICA_DN),
+        );
+
+        self::assertSame(
+            [],
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_merge_with_the_account_events_off_keeps_no_capture(): void
+    {
+        $this->storeTarget(['cn' => ['user']]);
+        $this->writes
+            ->expects(self::once())
+            ->method('handle')
+            ->with(
+                self::isInstanceOf(ComputeUpdateCommand::class),
+                self::callback(static fn(WriteContext $context): bool => $context->updateCapture() === null),
+            );
+        $subject = new ServerPasswordPolicyForwardHandler(
+            $this->storage,
+            $this->writes,
+            $this->resolverWith(new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+            ))),
+            $this->merger,
+            $this->accessControl,
+            $this->accountStates,
+            new AccountChangeReporter(new EventLogger(null)),
+            FrozenClock::fromString(self::NOW),
+        );
+
+        $subject->handleRequest(
+            $this->messageFor($this->threeFailures()),
+            BindToken::fromDn(self::REPLICA_DN),
         );
     }
 
@@ -237,6 +312,8 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->resolverWith(null),
             $this->merger,
             $this->accessControl,
+            $this->accountStates,
+            $this->accountChanges,
         );
 
         $stream = $subject->handleRequest(
@@ -508,6 +585,8 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->resolverWith($policy),
             $this->merger,
             $this->accessControl,
+            $this->accountStates,
+            $this->accountChanges,
             FrozenClock::fromString(self::NOW),
         );
 
@@ -639,6 +718,18 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         );
 
         return $captured;
+    }
+
+    private function threeFailures(): ForwardPasswordPolicyStateRequest
+    {
+        return new ForwardPasswordPolicyStateRequest(
+            self::UUID,
+            [
+                GeneralizedTime::parse('20260520115700Z'),
+                GeneralizedTime::parse('20260520115800Z'),
+                GeneralizedTime::parse('20260520115900Z'),
+            ],
+        );
     }
 
     private function messageFor(ExtendedRequest $request): LdapMessageRequest
