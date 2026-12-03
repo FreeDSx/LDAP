@@ -43,7 +43,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         private ReadBackendInterface $backend,
         private WriteHandlerInterface $writes,
         private PasswordPolicyChangeGuard $changeGuard,
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
     ) {}
 
     /**
@@ -182,7 +182,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
                 newPassword: $newPassword,
                 oldPassword: $oldPassword,
                 isSelf: $isSelf,
-                passwordIsCleartext: !$this->hashService->isHashed($newPassword),
+                passwordIsCleartext: !$this->passwordStorage->hasScheme($newPassword),
                 isNewEntry: $isNewEntry,
             ),
             $newPasswords,

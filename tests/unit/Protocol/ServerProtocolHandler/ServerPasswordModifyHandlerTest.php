@@ -87,7 +87,7 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                 ),
                 accessControl: $this->createMock(AccessControlInterface::class),
                 writeDispatcher: $this->mockWriteHandler,
-                hashService: $this->fromContainer(
+                passwordStorage: $this->fromContainer(
                     PasswordStorageService::class,
                     options: TestServerOptions::cheaplyHashed(),
                 ),

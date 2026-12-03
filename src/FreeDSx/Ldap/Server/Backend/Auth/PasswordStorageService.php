@@ -66,7 +66,7 @@ readonly class PasswordStorageService
     /**
      * Whether a value carries a {SCHEME} prefix, recognized or not, which makes it something other than cleartext.
      */
-    public function isHashed(string $value): bool
+    public function hasScheme(string $value): bool
     {
         return $this->schemeOf($value) !== null;
     }
@@ -74,7 +74,7 @@ readonly class PasswordStorageService
     /**
      * Encode a plaintext password under the configured scheme.
      */
-    public function hash(
+    public function encode(
         #[SensitiveParameter]
         string $plain,
     ): string {
@@ -245,7 +245,7 @@ readonly class PasswordStorageService
         string $plain,
     ): void {
         // Bcrypt refuses a NUL byte.
-        $this->hash(self::withoutNul($plain));
+        $this->encode(self::withoutNul($plain));
     }
 
     /**

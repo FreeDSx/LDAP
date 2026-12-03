@@ -174,8 +174,8 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
     public function test_a_name_resolving_to_nothing_is_refused_at_the_cost_of_a_comparison(): void
     {
-        $hashService = $this->createMock(PasswordStorageService::class);
-        $hashService->expects(self::once())
+        $passwordStorage = $this->createMock(PasswordStorageService::class);
+        $passwordStorage->expects(self::once())
             ->method('verifyDummy')
             ->with('wrong');
 
@@ -185,7 +185,7 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
         $subject = new PlainMechanismOptionsBuilder(
             $this->mockAuthenticator,
-            $hashService,
+            $passwordStorage,
         );
         $options = $subject->buildOptions(null, MechanismName::PLAIN);
         assert($options instanceof PlainOptions);
@@ -201,10 +201,10 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
     public function test_a_resolved_name_is_not_charged_a_dummy_comparison(): void
     {
-        $hashService = $this->createMock(PasswordStorageService::class);
-        $hashService->expects(self::never())
+        $passwordStorage = $this->createMock(PasswordStorageService::class);
+        $passwordStorage->expects(self::never())
             ->method('verifyDummy');
-        $hashService->method('verify')
+        $passwordStorage->method('verify')
             ->willReturn(false);
 
         $this->mockAuthenticator
@@ -216,7 +216,7 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
         $subject = new PlainMechanismOptionsBuilder(
             $this->mockAuthenticator,
-            $hashService,
+            $passwordStorage,
         );
         $options = $subject->buildOptions(null, MechanismName::PLAIN);
         assert($options instanceof PlainOptions);

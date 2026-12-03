@@ -35,7 +35,7 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
     public function __construct(
         private BindNameResolverInterface $resolver,
         private ReadBackendInterface $backend,
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
     ) {}
 
     public function authenticate(
@@ -58,7 +58,7 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         }
 
         foreach ($credentials as $stored) {
-            if ($this->hashService->verify($password, $stored, $entry->getDn())) {
+            if ($this->passwordStorage->verify($password, $stored, $entry->getDn())) {
                 return new BindToken(
                     AuthzId::fromDn($entry->getDn()),
                     $name,
@@ -110,7 +110,7 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         array $credentials,
         Dn $dn,
     ): ?SaslIdentity {
-        $secret = $this->hashService->recover($credentials[0]);
+        $secret = $this->passwordStorage->recover($credentials[0]);
 
         if ($secret === null || $secret === '') {
             return null;
@@ -143,7 +143,7 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         #[SensitiveParameter]
         string $password,
     ): never {
-        $this->hashService->verifyDummy($password);
+        $this->passwordStorage->verifyDummy($password);
         $this->denyCredentials();
     }
 

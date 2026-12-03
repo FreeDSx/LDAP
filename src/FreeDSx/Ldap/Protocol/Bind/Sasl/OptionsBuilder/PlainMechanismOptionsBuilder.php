@@ -32,7 +32,7 @@ class PlainMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
 
     public function __construct(
         private readonly PasswordAuthenticatableInterface $authenticator,
-        private readonly PasswordStorageService $hashService,
+        private readonly PasswordStorageService $passwordStorage,
     ) {}
 
     /**
@@ -51,7 +51,7 @@ class PlainMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
 
                 // Refuses a name that reached no stored value at the cost of one that did.
                 if ($identity === null) {
-                    $this->hashService->verifyDummy($password);
+                    $this->passwordStorage->verifyDummy($password);
 
                     return false;
                 }
@@ -73,7 +73,7 @@ class PlainMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
         SaslIdentity $identity,
     ): bool {
         foreach ($identity->passwords as $stored) {
-            if ($this->hashService->verify($password, $stored, $identity->resolvedDn)) {
+            if ($this->passwordStorage->verify($password, $stored, $identity->resolvedDn)) {
                 return true;
             }
         }

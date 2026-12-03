@@ -51,7 +51,7 @@ final class PasswordStorageServiceTest extends TestCase
     {
         self::assertStringStartsWith(
             '{BCRYPT}$2y$04$',
-            $this->subject->hash('secret'),
+            $this->subject->encode('secret'),
         );
     }
 
@@ -64,7 +64,7 @@ final class PasswordStorageServiceTest extends TestCase
 
         self::assertStringStartsWith(
             '{ARGON2}$argon2id$v=19$m=16,t=2,p=1$',
-            $hasher->hash('secret'),
+            $hasher->encode('secret'),
         );
     }
 
@@ -94,7 +94,7 @@ final class PasswordStorageServiceTest extends TestCase
         PasswordStorage $hashing,
         string $expectedPrefix,
     ): void {
-        $hashed = $this->hasherFor($hashing)->hash('secret');
+        $hashed = $this->hasherFor($hashing)->encode('secret');
 
         self::assertStringStartsWith(
             $expectedPrefix,
@@ -106,7 +106,7 @@ final class PasswordStorageServiceTest extends TestCase
     public function test_each_scheme_round_trips(
         PasswordStorage $hashing,
     ): void {
-        $hashed = $this->hasherFor($hashing)->hash('mypassword');
+        $hashed = $this->hasherFor($hashing)->encode('mypassword');
 
         self::assertTrue($this->subject->verify(
             'mypassword',
@@ -118,7 +118,7 @@ final class PasswordStorageServiceTest extends TestCase
     public function test_wrong_password_does_not_verify_a_freshly_hashed_value(
         PasswordStorage $hashing,
     ): void {
-        $hashed = $this->hasherFor($hashing)->hash('mypassword');
+        $hashed = $this->hasherFor($hashing)->encode('mypassword');
 
         self::assertFalse($this->subject->verify(
             'wrong',
@@ -133,8 +133,8 @@ final class PasswordStorageServiceTest extends TestCase
         $hasher = $this->hasherFor($hashing);
 
         self::assertNotSame(
-            $hasher->hash('password'),
-            $hasher->hash('password'),
+            $hasher->encode('password'),
+            $hasher->encode('password'),
         );
     }
 
@@ -198,7 +198,7 @@ final class PasswordStorageServiceTest extends TestCase
     {
         self::assertFalse($this->subject->verify(
             '',
-            $this->subject->hash(''),
+            $this->subject->encode(''),
         ));
     }
 
@@ -294,23 +294,23 @@ final class PasswordStorageServiceTest extends TestCase
         ));
     }
 
-    public function test_is_hashed_recognizes_scheme_prefixes(): void
+    public function test_has_scheme_recognizes_scheme_prefixes(): void
     {
-        self::assertTrue($this->subject->isHashed('{SSHA}whatever'));
-        self::assertTrue($this->subject->isHashed('{BCRYPT}whatever'));
-        self::assertTrue($this->subject->isHashed('{SHA}whatever'));
+        self::assertTrue($this->subject->hasScheme('{SSHA}whatever'));
+        self::assertTrue($this->subject->hasScheme('{BCRYPT}whatever'));
+        self::assertTrue($this->subject->hasScheme('{SHA}whatever'));
     }
 
-    public function test_is_hashed_treats_plaintext_as_not_hashed(): void
+    public function test_has_scheme_treats_plaintext_as_schemeless(): void
     {
-        self::assertFalse($this->subject->isHashed('plaintext'));
+        self::assertFalse($this->subject->hasScheme('plaintext'));
     }
 
     public function test_the_clear_scheme_stores_a_value_with_its_prefix(): void
     {
         self::assertSame(
             '{CLEAR}secret',
-            $this->hasherFor(PasswordStorage::clear())->hash('secret'),
+            $this->hasherFor(PasswordStorage::clear())->encode('secret'),
         );
     }
 
@@ -336,7 +336,7 @@ final class PasswordStorageServiceTest extends TestCase
 
     public function test_a_clear_value_is_recognized_as_pre_encoded(): void
     {
-        self::assertTrue($this->subject->isHashed('{CLEAR}secret'));
+        self::assertTrue($this->subject->hasScheme('{CLEAR}secret'));
     }
 
     public function test_recover_returns_the_plaintext_of_a_reversible_value(): void
@@ -464,7 +464,7 @@ final class PasswordStorageServiceTest extends TestCase
     #[DataProvider('unsupportedSchemeProvider')]
     public function test_an_unsupported_scheme_never_verifies_not_even_against_the_stored_value(string $stored): void
     {
-        self::assertTrue($this->subject->isHashed($stored));
+        self::assertTrue($this->subject->hasScheme($stored));
         self::assertFalse($this->subject->verify(
             'mypassword',
             $stored,
@@ -534,7 +534,7 @@ final class PasswordStorageServiceTest extends TestCase
     #[DataProvider('braceLedCleartextProvider')]
     public function test_a_value_whose_braces_are_not_a_scheme_prefix_is_cleartext(string $stored): void
     {
-        self::assertFalse($this->subject->isHashed($stored));
+        self::assertFalse($this->subject->hasScheme($stored));
         self::assertTrue($this->subject->verify(
             $stored,
             $stored,
@@ -647,7 +647,7 @@ final class PasswordStorageServiceTest extends TestCase
 
         self::assertTrue($this->subject->verify(
             $password,
-            $this->subject->hash($password),
+            $this->subject->encode($password),
         ));
     }
 
@@ -781,7 +781,7 @@ final class PasswordStorageServiceTest extends TestCase
         PasswordStorage $hashing,
     ): void {
         $hasher = $this->hasherFor($hashing);
-        $hashed = $hasher->hash("my\0password");
+        $hashed = $hasher->encode("my\0password");
 
         self::assertTrue($hasher->isHashable("my\0password"));
         self::assertTrue($hasher->verify(

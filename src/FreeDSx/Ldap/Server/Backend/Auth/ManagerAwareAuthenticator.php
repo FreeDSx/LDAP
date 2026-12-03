@@ -32,7 +32,7 @@ final readonly class ManagerAwareAuthenticator implements PasswordAuthenticatabl
     public function __construct(
         private PasswordAuthenticatableInterface $inner,
         private ManagerIdentity $manager,
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
     ) {}
 
     /**
@@ -52,7 +52,7 @@ final readonly class ManagerAwareAuthenticator implements PasswordAuthenticatabl
 
         // The manager DN is owned by the config identity: a wrong password fails outright, never falling through
         // to a colliding directory entry, and never touching password-policy lockout.
-        if (!$this->hashService->verify($password, $this->manager->hashedPassword(), $this->manager->dn())) {
+        if (!$this->passwordStorage->verify($password, $this->manager->hashedPassword(), $this->manager->dn())) {
             throw new OperationException(
                 PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
                 ResultCode::INVALID_CREDENTIALS,

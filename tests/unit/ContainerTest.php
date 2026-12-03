@@ -163,6 +163,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -753,6 +754,22 @@ class ContainerTest extends TestCase
         $this->expectExceptionMessage('A cleartext password is longer than the configured hash limits allow.');
 
         $container->get(ServerInitialization::class)->start();
+    }
+
+    public function test_starting_with_cleartext_password_storage_warns(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $logger = new RecordingLogger();
+        $options = TestServerOptions::forStorage($this->sharedStorage())->setLogger($logger);
+        $options->getPasswordConfig()->setStorage(PasswordStorage::clear());
+
+        $this->containerFor($options)->get(ServerInitialization::class)->start();
+
+        self::assertContains(
+            ServerEvent::CleartextPasswordStorage->value,
+            $logger->events(),
+        );
     }
 
     public function test_a_manager_password_under_a_supported_scheme_is_accepted(): void

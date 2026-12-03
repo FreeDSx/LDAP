@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
  */
 final readonly class HistoryConstraint implements PasswordChangeConstraint
 {
-    public function __construct(private PasswordStorageService $hashService) {}
+    public function __construct(private PasswordStorageService $passwordStorage) {}
 
     /**
      * draft-behera-11 §8.2.6 checks the history and the current password attribute, since history holds only
@@ -43,18 +43,18 @@ final readonly class HistoryConstraint implements PasswordChangeConstraint
             return null;
         }
         // A password over the length limit matches nothing, and each comparison would spend a dummy hash.
-        if (!$this->hashService->isWithinMaxLength($attempt->newPassword)) {
+        if (!$this->passwordStorage->isWithinMaxLength($attempt->newPassword)) {
             return null;
         }
 
         foreach ($attempt->currentPasswords as $current) {
-            if ($this->hashService->verify($attempt->newPassword, $current)) {
+            if ($this->passwordStorage->verify($attempt->newPassword, $current)) {
                 return $this->reused();
             }
         }
 
         foreach ($attempt->state->history as $entry) {
-            if ($this->hashService->verify($attempt->newPassword, $entry->data)) {
+            if ($this->passwordStorage->verify($attempt->newPassword, $entry->data)) {
                 return $this->reused();
             }
         }

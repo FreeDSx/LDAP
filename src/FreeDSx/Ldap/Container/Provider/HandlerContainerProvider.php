@@ -193,7 +193,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 targetResolver: $container->get(PasswordModifyTargetResolver::class),
                 accessControl: $container->get(AccessControlInterface::class),
                 writeDispatcher: $container->get(WriteOperationDispatcher::class),
-                hashService: $container->get(PasswordStorageService::class),
+                passwordStorage: $container->get(PasswordStorageService::class),
                 accountChanges: $context->accountChanges,
                 changeGuard: $context->changeGuard,
                 passwordPolicyContext: $context->passwordPolicyContext,

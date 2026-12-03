@@ -46,4 +46,9 @@ readonly class InitializationWarning
             [EventContext::REASON => $reason->value] + $context,
         );
     }
+
+    public static function cleartextPasswordStorage(): self
+    {
+        return new self(ServerEvent::CleartextPasswordStorage);
+    }
 }

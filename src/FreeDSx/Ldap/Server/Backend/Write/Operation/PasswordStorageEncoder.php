@@ -89,12 +89,12 @@ readonly class PasswordStorageEncoder
         string $value,
         array $heldBefore,
     ): string {
-        if ($value === '' || $this->storage->isHashed($value) || in_array($value, $heldBefore, true)) {
+        if ($value === '' || $this->storage->hasScheme($value) || in_array($value, $heldBefore, true)) {
             return $value;
         }
         $this->assertHashable($value);
 
-        return $this->storage->hash($value);
+        return $this->storage->encode($value);
     }
 
     /**

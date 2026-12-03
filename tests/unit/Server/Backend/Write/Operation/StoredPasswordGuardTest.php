@@ -45,18 +45,18 @@ final class StoredPasswordGuardTest extends TestCase
 
     private const OVER_THE_LIMITS = '{CRYPT}$6$rounds=2000000$saltsaltsalt$hash';
 
-    private PasswordStorageService $hashService;
+    private PasswordStorageService $passwordStorage;
 
     private StoredPasswordGuard $subject;
 
     protected function setUp(): void
     {
-        $this->hashService = $this->fromContainer(
+        $this->passwordStorage = $this->fromContainer(
             PasswordStorageService::class,
             options: TestServerOptions::cheaplyHashed(),
         );
         $this->subject = new StoredPasswordGuard(
-            $this->hashService,
+            $this->passwordStorage,
             administrators: Subject::dn(self::ADMIN_DN),
         );
     }
@@ -129,7 +129,7 @@ final class StoredPasswordGuardTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         (new StoredPasswordGuard(
-            $this->hashService,
+            $this->passwordStorage,
             allowPreHashed: true,
         ))->assertStorable(
             $this->userWith(self::PRE_HASHED),
@@ -363,7 +363,7 @@ final class StoredPasswordGuardTest extends TestCase
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
 
         (new StoredPasswordGuard(
-            $this->hashService,
+            $this->passwordStorage,
             administrators: Subject::group('cn=admins,dc=foo,dc=bar'),
         ))->assertStorable(
             $this->userWith(self::PRE_HASHED),
@@ -377,7 +377,7 @@ final class StoredPasswordGuardTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         (new StoredPasswordGuard(
-            $this->hashService,
+            $this->passwordStorage,
             maxValues: 2,
         ))->assertStorable(
             $this->userWith(

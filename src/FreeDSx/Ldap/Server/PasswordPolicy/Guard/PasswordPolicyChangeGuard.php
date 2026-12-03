@@ -44,7 +44,7 @@ final readonly class PasswordPolicyChangeGuard
         private PasswordPolicyResolver $resolver,
         private PasswordPolicyContext $context,
         private EventLogger $eventLogger,
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
     ) {}
 
     /**
@@ -145,7 +145,7 @@ final readonly class PasswordPolicyChangeGuard
         }
 
         foreach ($attempt->target->get($policy->pwdAttribute)?->getValues() ?? [] as $stored) {
-            if ($this->hashService->verify($oldPassword, $stored, $attempt->target->getDn())) {
+            if ($this->passwordStorage->verify($oldPassword, $stored, $attempt->target->getDn())) {
                 return;
             }
         }
