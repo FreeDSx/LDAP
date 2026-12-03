@@ -319,7 +319,7 @@ class Entry implements IteratorAggregate, Countable, Stringable
     /**
      * Get the entry representation as an associative array.
      *
-     * @return array<string, string[]>
+     * @return array<array-key, string[]>
      */
     public function toArray(): array
     {
@@ -355,7 +355,7 @@ class Entry implements IteratorAggregate, Countable, Stringable
     /**
      * An alias of fromArray().
      *
-     * @param array<string, string|array<string|Stringable>> $attributes
+     * @param array<array-key, string|array<string|Stringable>> $attributes
      */
     public static function create(
         Dn|Stringable|string $dn,
@@ -370,7 +370,7 @@ class Entry implements IteratorAggregate, Countable, Stringable
     /**
      * Construct an entry from an associative array.
      *
-     * @param array<string, scalar|array<scalar|Stringable>> $attributes
+     * @param array<array-key, scalar|array<scalar|Stringable>> $attributes
      */
     public static function fromArray(
         Dn|Stringable|string $dn,
@@ -381,7 +381,8 @@ class Entry implements IteratorAggregate, Countable, Stringable
 
         foreach ($attributes as $attribute => $attribute_values) {
             $entryAttr[] = new Attribute(
-                $attribute,
+                // A numeric name such as "1" arrives as an integer key.
+                (string) $attribute,
                 ...(
                     is_array($attribute_values)
                     ? array_map(

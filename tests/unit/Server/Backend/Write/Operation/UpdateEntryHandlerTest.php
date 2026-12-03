@@ -414,8 +414,8 @@ final class UpdateEntryHandlerTest extends TestCase
         }
     }
 
-    #[DataProvider('emptyOptionChangeProvider')]
-    public function test_a_change_naming_an_empty_attribute_option_is_refused_in_every_validation_mode(
+    #[DataProvider('undefinableChangeProvider')]
+    public function test_a_change_naming_an_attribute_no_schema_can_define_is_refused_in_every_validation_mode(
         SchemaValidationMode $mode,
         Change $change,
     ): void {
@@ -430,19 +430,26 @@ final class UpdateEntryHandlerTest extends TestCase
     /**
      * @return iterable<string, array{SchemaValidationMode, Change}>
      */
-    public static function emptyOptionChangeProvider(): iterable
+    public static function undefinableChangeProvider(): iterable
     {
         foreach (SchemaValidationMode::cases() as $mode) {
-            yield "replace under {$mode->name}" => [
+            yield "replace under an empty option under {$mode->name}" => [
                 $mode,
                 Change::replace(
                     'description;',
                     'value',
                 ),
             ];
-            yield "delete under {$mode->name}" => [
+            yield "delete under an empty option under {$mode->name}" => [
                 $mode,
                 Change::reset('sn;'),
+            ];
+            yield "add to a numeric type under {$mode->name}" => [
+                $mode,
+                Change::add(
+                    '1',
+                    'value',
+                ),
             ];
         }
     }

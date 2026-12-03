@@ -312,6 +312,43 @@ trait StorageBoundsTestsTrait
         )));
     }
 
+    public function testANumericAttributeTypeIsRefusedWithValidationOff(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--validation-mode=off',
+            ],
+        );
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNDEFINED_ATTRIBUTE_TYPE);
+
+        $this->ldapClient()->send(Operations::add(new Entry(
+            'cn=numerictype,dc=foo,dc=bar',
+            new Attribute(
+                'objectClass',
+                'top',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                'numerictype',
+            ),
+            new Attribute(
+                'sn',
+                'Numeric Type',
+            ),
+            new Attribute(
+                '1',
+                'value',
+            ),
+        )));
+    }
+
     public function testANonAsciiAttributeTypeIsRefusedAsUndefinedWithValidationOff(): void
     {
         $this->stopServer();

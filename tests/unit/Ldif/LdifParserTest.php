@@ -109,6 +109,18 @@ final class LdifParserTest extends TestCase
         );
     }
 
+    public function test_it_reads_an_attribute_type_given_as_a_single_numeric_arc(): void
+    {
+        $result = LdifChanges::fromString(
+            "dn: cn=foo,dc=x\ncn: foo\n1: bar\n",
+        );
+
+        self::assertSame(
+            ['bar'],
+            $result->entries()[0]->get('1')?->getValues(),
+        );
+    }
+
     public function test_it_keeps_descriptions_apart_when_their_options_differ(): void
     {
         $result = LdifChanges::fromString(

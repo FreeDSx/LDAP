@@ -163,6 +163,26 @@ final class SchemaDefinitionParserTest extends TestCase
         $this->subject->parseAttributeType("( 2.5.4.3 NAME 'cn' USAGE nonsense )");
     }
 
+    #[DataProvider('nonDescriptorNameProvider')]
+    public function test_attribute_type_named_by_other_than_a_descriptor_throws(string $names): void
+    {
+        $this->expectException(SchemaParseException::class);
+        $this->expectExceptionMessage('a name must be an RFC 4512 descriptor');
+
+        $this->subject->parseAttributeType("( 1.3.6.1.4.1.99999.9.1 NAME $names )");
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function nonDescriptorNameProvider(): iterable
+    {
+        yield 'an underscore beside a valid alias' => ["( 'x_y' 'xY' )"];
+        yield 'a number' => ["'1'"];
+        yield 'a numeric oid' => ["'1.2.3'"];
+        yield 'a space' => ["'a b'"];
+    }
+
     public function test_keywords_are_matched_without_regard_to_case(): void
     {
         $attr = $this->subject->parseAttributeType("( 2.5.4.3 name 'cn' single-value )");

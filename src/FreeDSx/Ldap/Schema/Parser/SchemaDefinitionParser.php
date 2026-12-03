@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Schema\Definition\MatchingRule;
 use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassType;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorRegistry;
+use FreeDSx\Ldap\Schema\Validation\Syntax\OidSyntaxValidator;
 
 use function count;
 use function sprintf;
@@ -112,6 +113,10 @@ final class SchemaDefinitionParser
         $this->assertComplete($reader);
         $names = $body->values(DefinitionKeyword::NAME);
         $this->assertNamesStorable($names, $oid);
+        $this->assertNamesDescriptors(
+            $names,
+            $oid,
+        );
 
         return new AttributeType(
             oid: $oid,
@@ -241,6 +246,29 @@ final class SchemaDefinitionParser
                 $oid,
                 strlen($name),
                 Attribute::MAX_TYPE_LENGTH,
+            ));
+        }
+    }
+
+    /**
+     * RFC 4512 4.1: an attribute type is named by descriptors, as a write refuses any other spelling of a type.
+     *
+     * @param list<string> $names
+     * @throws SchemaParseException
+     */
+    private function assertNamesDescriptors(
+        array $names,
+        string $oid,
+    ): void {
+        foreach ($names as $name) {
+            if (OidSyntaxValidator::isDescriptor($name)) {
+                continue;
+            }
+
+            throw new SchemaParseException(sprintf(
+                'The attribute type "%s" is named "%s", but a name must be an RFC 4512 descriptor.',
+                $oid,
+                $name,
             ));
         }
     }

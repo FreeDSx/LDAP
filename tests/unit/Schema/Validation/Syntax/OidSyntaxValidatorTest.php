@@ -38,6 +38,56 @@ final class OidSyntaxValidatorTest extends TestCase
         self::assertFalse($this->subject->isValid($value));
     }
 
+    #[DataProvider('descriptorProvider')]
+    public function test_it_tells_a_descriptor_from_any_other_form(
+        string $value,
+        bool $isDescriptor,
+    ): void {
+        self::assertSame(
+            $isDescriptor,
+            OidSyntaxValidator::isDescriptor($value),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function descriptorProvider(): iterable
+    {
+        yield 'a descriptor' => [
+            'cn',
+            true,
+        ];
+        yield 'a descriptor with digits and hyphens' => [
+            'x-my-attr2',
+            true,
+        ];
+        yield 'an underscore' => [
+            'x_y',
+            false,
+        ];
+        yield 'a number' => [
+            '1',
+            false,
+        ];
+        yield 'a numeric oid' => [
+            '2.5.4.3',
+            false,
+        ];
+        yield 'a space' => [
+            'a b',
+            false,
+        ];
+        yield 'a leading hyphen' => [
+            '-a',
+            false,
+        ];
+        yield 'empty' => [
+            '',
+            false,
+        ];
+    }
+
     /**
      * @return array<string, array{string}>
      */

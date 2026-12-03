@@ -107,6 +107,7 @@ final readonly class SchemaViolationGate
         WriteContext $context,
     ): void {
         $this->assertTypesStorable($write->entry);
+        $this->assertTypesNamed($write);
         $this->assertOptionsNamed($write);
         $this->assertRdnTypesDistinct($write);
         $this->assertNamedByUserAttributes($write);
@@ -158,6 +159,25 @@ final readonly class SchemaViolationGate
             ),
             ResultCode::ADMIN_LIMIT_EXCEEDED,
         );
+    }
+
+    /**
+     * RFC 4512 2.5: a written type is a descriptor or a numeric OID, whatever the mode allows.
+     *
+     * @throws OperationException
+     */
+    private function assertTypesNamed(SchemaWrite $write): void
+    {
+        foreach ($write->suppliedNames() as $name) {
+            if (Attribute::isValidDescription($name)) {
+                continue;
+            }
+
+            throw new OperationException(
+                'An attribute type is neither a name nor a numeric OID.',
+                ResultCode::UNDEFINED_ATTRIBUTE_TYPE,
+            );
+        }
     }
 
     /**
