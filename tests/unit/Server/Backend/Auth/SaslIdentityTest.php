@@ -79,4 +79,22 @@ final class SaslIdentityTest extends TestCase
             ))->sharedSecret(),
         );
     }
+
+    public function test_a_recovered_shared_secret_is_kept_apart_from_the_stored_passwords(): void
+    {
+        $identity = new SaslIdentity(
+            ['{CLEAR}secret'],
+            new Dn('cn=user,dc=foo,dc=bar'),
+            'secret',
+        );
+
+        self::assertSame(
+            ['{CLEAR}secret'],
+            $identity->passwords,
+        );
+        self::assertSame(
+            'secret',
+            $identity->sharedSecret(),
+        );
+    }
 }

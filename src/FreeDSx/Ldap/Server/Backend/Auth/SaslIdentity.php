@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use SensitiveParameter;
 
 use function array_is_list;
 use function is_string;
@@ -27,26 +28,37 @@ use function is_string;
 final readonly class SaslIdentity
 {
     /**
+     * The recovered plaintext a challenge-response mechanism keys on, defaulting to the first stored password.
+     */
+    private string $sharedSecret;
+
+    /**
      * @param non-empty-list<string> $passwords
+     * @param ?string $sharedSecret The recovered plaintext secret, when the stored value is not itself cleartext.
      *
      * @throws InvalidArgumentException when the passwords are not a list of at least one non-empty string.
      */
     public function __construct(
+        #[SensitiveParameter]
         public array $passwords,
         public Dn $resolvedDn,
+        #[SensitiveParameter]
+        ?string $sharedSecret = null,
     ) {
         // Nothing enforces the documented type on an identity a custom authenticator builds.
         if (!self::isUsable($passwords)) {
             throw new InvalidArgumentException('A SASL identity needs a list of at least one non-empty stored password.');
         }
+
+        $this->sharedSecret = $sharedSecret ?? $this->passwords[0];
     }
 
     /**
-     * The first stored password, the one shared secret a challenge-response mechanism keys on.
+     * The shared secret a challenge-response mechanism keys on, as recoverable plaintext.
      */
     public function sharedSecret(): string
     {
-        return $this->passwords[0];
+        return $this->sharedSecret;
     }
 
     /**

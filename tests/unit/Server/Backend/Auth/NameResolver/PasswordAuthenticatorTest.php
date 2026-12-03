@@ -303,6 +303,10 @@ final class PasswordAuthenticatorTest extends TestCase
             ['secret'],
             $identity->passwords,
         );
+        self::assertSame(
+            'secret',
+            $identity->sharedSecret(),
+        );
         self::assertSame('cn=Alice,dc=example,dc=com', $identity->resolvedDn->toString());
     }
 
@@ -346,6 +350,54 @@ final class PasswordAuthenticatorTest extends TestCase
 
         self::assertNull(
             $this->subject($entry)->getSaslIdentity('alice', MechanismName::SCRAM_SHA256),
+        );
+    }
+
+    public function test_get_sasl_identity_recovers_a_clear_value_as_the_shared_secret(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute('userPassword', '{CLEAR}secret'),
+        );
+
+        $identity = $this->subject($entry)->getSaslIdentity('alice', MechanismName::SCRAM_SHA256);
+
+        self::assertInstanceOf(SaslIdentity::class, $identity);
+        self::assertSame(
+            ['{CLEAR}secret'],
+            $identity->passwords,
+        );
+        self::assertSame(
+            'secret',
+            $identity->sharedSecret(),
+        );
+    }
+
+    public function test_get_sasl_identity_recovers_the_cleartext_alias_as_the_shared_secret(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute('userPassword', '{CLEARTEXT}secret'),
+        );
+
+        $identity = $this->subject($entry)->getSaslIdentity('alice', MechanismName::CRAM_MD5);
+
+        self::assertInstanceOf(SaslIdentity::class, $identity);
+        self::assertSame(
+            'secret',
+            $identity->sharedSecret(),
+        );
+    }
+
+    public function test_get_sasl_identity_returns_null_for_a_clear_value_with_no_payload(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute('userPassword', '{CLEAR}'),
+        );
+
+        self::assertNull(
+            $this->subject($entry)->getSaslIdentity('alice', MechanismName::CRAM_MD5),
         );
     }
 

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -85,18 +86,41 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         if ($credentials === []) {
             return null;
         }
-        $identity = new SaslIdentity(
+
+        // PLAIN verifies the presented password against the stored value under its own scheme.
+        if ($mechanism === MechanismName::PLAIN) {
+            return new SaslIdentity(
+                $credentials,
+                $entry->getDn(),
+            );
+        }
+
+        return $this->challengeResponseIdentity(
             $credentials,
             $entry->getDn(),
         );
+    }
 
-        // Only PLAIN verifies the presented password against the stored value. Every other mechanism keys on
-        // it directly, so a stored hash would stand in as the shared secret and authenticate whoever holds it.
-        if ($mechanism !== MechanismName::PLAIN && $this->hashService->isHashed($identity->sharedSecret())) {
+    /**
+     * A mechanism keying on the secret directly needs recoverable plaintext; a one-way hash cannot stand in.
+     *
+     * @param non-empty-list<string> $credentials
+     */
+    private function challengeResponseIdentity(
+        array $credentials,
+        Dn $dn,
+    ): ?SaslIdentity {
+        $secret = $this->hashService->recover($credentials[0]);
+
+        if ($secret === null || $secret === '') {
             return null;
         }
 
-        return $identity;
+        return new SaslIdentity(
+            $credentials,
+            $dn,
+            $secret,
+        );
     }
 
     /**
