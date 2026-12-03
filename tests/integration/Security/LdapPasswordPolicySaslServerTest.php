@@ -28,7 +28,11 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Sasl\Mechanism\MechanismName;
+use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
+use FreeDSx\Sasl\Options\CramMD5Options;
 use FreeDSx\Sasl\Options\PlainOptions;
+use FreeDSx\Sasl\Options\ScramOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\PasswordPolicyServerTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -355,23 +359,93 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         );
     }
 
-    public function testAFailedSaslBindForAnUnknownNameWaitsTheFailedBindDelay(): void
+    public function testACorrectScramBindToAnAccountWhosePasswordIsStoredHashedChargesNoFailure(): void
     {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--max-failure=1'],
+        );
+        $refused = false;
+
+        try {
+            $this->ldapClient()->bindSasl(
+                (new ScramOptions())->setUsername('hashed-user')->setPassword('12345'),
+                MechanismName::SCRAM_SHA256,
+            );
+        } catch (BindException) {
+            $refused = true;
+        }
+        $this->ldapClient()->bind(
+            'cn=hashed-user,dc=foo,dc=bar',
+            '12345',
+        );
+
+        self::assertSame(
+            [
+                true,
+                'dn:cn=hashed-user,dc=foo,dc=bar',
+            ],
+            [
+                $refused,
+                $this->ldapClient()->whoami(),
+            ],
+        );
+    }
+
+    /**
+     * @return array<string, array{ChallengeOptionsInterface, MechanismName}>
+     */
+    public static function unknownNameProvider(): array
+    {
+        return [
+            'PLAIN' => [
+                (new PlainOptions())->setUsername('nobody')->setPassword('not-the-password'),
+                MechanismName::PLAIN,
+            ],
+            'CRAM-MD5' => [
+                (new CramMD5Options())->setUsername('nobody')->setPassword('not-the-password'),
+                MechanismName::CRAM_MD5,
+            ],
+            'SCRAM-SHA-256' => [
+                (new ScramOptions())->setUsername('nobody')->setPassword('not-the-password'),
+                MechanismName::SCRAM_SHA256,
+            ],
+        ];
+    }
+
+    #[DataProvider('unknownNameProvider')]
+    public function testAFailedSaslBindForAnUnknownNameWaitsTheFailedBindDelay(
+        ChallengeOptionsInterface $options,
+        MechanismName $mechanism,
+    ): void {
         $this->stopServer();
         $this->createServerProcess(
             'tcp',
             ['--min-delay=1'],
         );
         $started = hrtime(true);
+        $refused = false;
 
-        $this->failedPlainBind(
-            'nobody',
-            'not-the-password',
-        );
+        try {
+            $this->ldapClient()->bindSasl(
+                $options,
+                $mechanism,
+            );
+        } catch (BindException) {
+            $refused = true;
+        }
 
-        self::assertGreaterThanOrEqual(
-            1.0,
-            (hrtime(true) - $started) / 1e9,
+        self::assertSame(
+            [
+                true,
+                true,
+            ],
+            [
+                $refused,
+                // The bind's elapsed nanoseconds in seconds, against the one second --min-delay=1 makes a failure wait.
+                (hrtime(true) - $started) / 1e9 >= 1.0,
+            ],
         );
     }
 

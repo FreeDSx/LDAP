@@ -132,7 +132,11 @@ final class LdapPasswordPolicyCommand extends Command
             PdoConfig::forSqlite($dbPath),
             networkConfig: $network,
         ))
-            ->setSaslMechanisms(ServerOptions::SASL_PLAIN)
+            ->setSaslMechanisms(
+                ServerOptions::SASL_PLAIN,
+                ServerOptions::SASL_CRAM_MD5,
+                ServerOptions::SASL_SCRAM_SHA_256,
+            )
             ->setAdministrators(Subject::dn(self::ADMIN_DN))
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
         $options->getPasswordConfig()->setReportAccountLock($input->getOption('report-account-lock') === true);

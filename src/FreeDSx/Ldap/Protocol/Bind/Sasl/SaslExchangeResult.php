@@ -33,7 +33,16 @@ final readonly class SaslExchangeResult
         private ?string $username,
         private ?Dn $resolvedDn = null,
         private ?string $serverFinal = null,
+        private bool $lacksSecret = false,
     ) {}
+
+    /**
+     * Whether the exchange had no stored secret to check the client against.
+     */
+    public function lacksSecret(): bool
+    {
+        return $this->lacksSecret;
+    }
 
     public function getServerFinal(): ?string
     {

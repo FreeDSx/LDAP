@@ -61,6 +61,11 @@ final class ExternalMechanismOptionsBuilder implements MechanismOptionsBuilderIn
         return $this->username;
     }
 
+    public function lacksSecret(): bool
+    {
+        return false;
+    }
+
     /**
      * Validates the channel and resolves the certificate's authentication identity, leaving any authzid to the bind.
      *

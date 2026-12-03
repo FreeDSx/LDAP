@@ -42,15 +42,26 @@ class CramMD5MechanismOptionsBuilder implements MechanismOptionsBuilderInterface
 
         return (new CramMD5Options())->setPasswordCallback(
             function (string $username, string $challenge): string {
-                $identity = $this->requireIdentity($this->handler->getSaslIdentity(
+                $identity = $this->handler->getSaslIdentity(
                     $username,
                     MechanismName::CRAM_MD5,
-                ));
+                );
+
+                // A name with no secret to key on fails as a wrong password does, to be refused and delayed alike.
+                if ($identity === null) {
+                    $this->lacksSecret = true;
+
+                    return hash_hmac(
+                        'md5',
+                        $challenge,
+                        random_bytes(32),
+                    );
+                }
 
                 return hash_hmac(
                     'md5',
                     $challenge,
-                    $identity->sharedSecret(),
+                    $this->requireIdentity($identity)->sharedSecret(),
                 );
             },
         );

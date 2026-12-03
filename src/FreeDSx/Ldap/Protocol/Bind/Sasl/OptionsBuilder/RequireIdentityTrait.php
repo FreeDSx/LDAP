@@ -14,9 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 
 /**
@@ -28,6 +25,8 @@ trait RequireIdentityTrait
 {
     private ?Dn $resolvedDn = null;
 
+    private bool $lacksSecret = false;
+
     public function getResolvedDn(): ?Dn
     {
         return $this->resolvedDn;
@@ -38,20 +37,16 @@ trait RequireIdentityTrait
         return null;
     }
 
-    /**
-     * Validates the identity, stores its resolved DN, and returns it.
-     *
-     * @throws OperationException if the identity is null (user not found or not allowed).
-     */
-    private function requireIdentity(?SaslIdentity $identity): SaslIdentity
+    public function lacksSecret(): bool
     {
-        if ($identity === null) {
-            throw new OperationException(
-                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
-                ResultCode::INVALID_CREDENTIALS,
-            );
-        }
+        return $this->lacksSecret;
+    }
 
+    /**
+     * Stores the identity's resolved DN as the one the bind acts as, and returns the identity.
+     */
+    private function requireIdentity(SaslIdentity $identity): SaslIdentity
+    {
         $this->resolvedDn = $identity->resolvedDn;
 
         return $identity;

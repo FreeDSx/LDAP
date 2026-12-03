@@ -41,4 +41,9 @@ interface MechanismOptionsBuilderInterface
      * The username the mechanism resolved directly, when it is not carried in the SASL credentials (else null).
      */
     public function getUsername(): ?string;
+
+    /**
+     * Whether the exchange had no stored secret to check the client against, as for a name that reaches no account.
+     */
+    public function lacksSecret(): bool;
 }
