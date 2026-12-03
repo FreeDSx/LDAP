@@ -69,6 +69,11 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
                 new ComputeUpdateCommand(
                     $attempt->dn,
                     function (Entry $entry) use ($attempt, $decide, &$recorded, &$found): array {
+                        // Another entry now at the DN is not the one the bind read, and keeps its own state.
+                        if ($entry->getUuid() !== strtolower($attempt->uuid)) {
+                            return [];
+                        }
+
                         $state = UserPasswordState::fromEntry($entry);
                         $recorded = $decide($state);
 
@@ -116,7 +121,7 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
         EntryUpdateCapture $capture,
         AccountState $found,
     ): RecordedOutcome {
-        // Nothing is computed when the entry is gone, and the bind still gets its decision.
+        // Nothing is computed when the entry is gone or replaced, and the bind still gets its decision.
         if ($recorded === null) {
             return $decide($attempt->state)->unstored();
         }
