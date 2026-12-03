@@ -89,8 +89,11 @@ use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
+use FreeDSx\Ldap\Server\Backend\Write\AccountLockWriteHandler;
+use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
@@ -536,6 +539,29 @@ class ContainerTest extends TestCase
         );
     }
 
+    public function test_a_connection_scope_hands_its_handlers_its_own_password_policy_writes(): void
+    {
+        $scope = $this->openConnectionScope($this->subject);
+        $context = $scope->get(HandlerContext::class);
+
+        self::assertInstanceOf(
+            PasswordPolicyWriteHandler::class,
+            $context->writeHandler,
+        );
+        self::assertSame(
+            $scope->get(PasswordPolicyWriteHandler::class),
+            $context->writeHandler,
+        );
+        self::assertSame(
+            $scope->get(PasswordPolicyChangeGuard::class),
+            $context->changeGuard,
+        );
+        self::assertSame(
+            $scope->get(PasswordPolicyContext::class),
+            $context->passwordPolicyContext,
+        );
+    }
+
     public function test_every_connection_scope_shares_the_request_budget(): void
     {
         $budget = $this->subject->get(RequestBudget::class);
@@ -921,6 +947,9 @@ class ContainerTest extends TestCase
             [PasswordPolicyContext::class],
             [BindOutcomeReporter::class],
             [PasswordPolicyBindGuard::class],
+            [PasswordPolicyChangeGuard::class],
+            [AccountLockWriteHandler::class],
+            [PasswordPolicyWriteHandler::class],
             [PasswordPolicyAwareAuthenticator::class],
             [AuthzIdResolver::class],
             [ManagerAwareAuthenticator::class],

@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnbindHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnsupportedExtendedHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
+use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
@@ -285,6 +286,7 @@ final class ProtocolHandlerProviderTest extends TestCase
                     0,
                 ),
             ),
+            writeHandler: $this->createMock(WriteHandlerInterface::class),
             passwordPolicyContext: $passwordPolicyContext,
         );
     }
