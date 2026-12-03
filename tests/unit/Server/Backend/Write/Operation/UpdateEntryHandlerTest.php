@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\SchemaResource;
@@ -176,11 +177,11 @@ final class UpdateEntryHandlerTest extends TestCase
 
     public function test_it_replaces_an_attribute_value(): void
     {
-        $this->modify(new Change(Change::TYPE_REPLACE, 'userPassword', 'newpassword'));
+        $this->modify(new Change(Change::TYPE_REPLACE, 'description', 'a-new-value'));
 
         self::assertSame(
-            ['newpassword'],
-            $this->find(self::ALICE)?->get('userPassword')?->getValues(),
+            ['a-new-value'],
+            $this->find(self::ALICE)?->get('description')?->getValues(),
         );
     }
 
@@ -264,10 +265,10 @@ final class UpdateEntryHandlerTest extends TestCase
             ['secret'],
             $kept->preReadEntry()?->get('userPassword')?->getValues(),
         );
-        self::assertSame(
-            ['changed'],
-            $kept->postReadEntry()?->get('userPassword')?->getValues(),
-        );
+        self::assertTrue($this->graph->get(PasswordStorageService::class)->verify(
+            'changed',
+            $kept->postReadEntry()?->get('userPassword')?->firstValue() ?? '',
+        ));
     }
 
     public function test_it_refuses_an_entry_that_does_not_exist(): void

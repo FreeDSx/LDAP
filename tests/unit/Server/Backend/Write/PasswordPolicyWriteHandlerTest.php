@@ -64,6 +64,8 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
 
     private StorageReadBackend $backend;
 
+    private PasswordStorageService $hashService;
+
     private PasswordPolicyContext $context;
 
     protected function setUp(): void
@@ -121,10 +123,10 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
 
         $entry = $this->backend->get(new Dn(self::USER_DN));
         self::assertNotNull($entry);
-        self::assertSame(
+        self::assertTrue($this->hashService->verify(
             'a-fresh-password',
-            $entry->get('userPassword')?->firstValue(),
-        );
+            $entry->get('userPassword')?->firstValue() ?? '',
+        ));
         self::assertNotNull($entry->get(PasswordPolicyOid::NAME_PWD_CHANGED_TIME));
         self::assertNotNull($entry->get(PasswordPolicyOid::NAME_PWD_HISTORY));
     }
@@ -359,10 +361,15 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
             $this->writeContext(),
         );
 
-        self::assertContains(
-            'a-fresh-password',
-            $this->backend->get(new Dn(self::USER_DN))?->get('userPassword')?->getValues() ?? [],
+        $values = $this->backend->get(new Dn(self::USER_DN))?->get('userPassword')?->getValues() ?? [];
+        self::assertCount(
+            1,
+            $values,
         );
+        self::assertTrue($this->hashService->verify(
+            'a-fresh-password',
+            $values[0],
+        ));
     }
 
     public function test_safe_modify_rejects_a_replace_without_the_old_password(): void
@@ -407,10 +414,10 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
 
         $entry = $this->backend->get(new Dn(self::USER_DN));
         self::assertNotNull($entry);
-        self::assertSame(
+        self::assertTrue($this->hashService->verify(
             'a-fresh-password',
-            $entry->get('userPassword')?->firstValue(),
-        );
+            $entry->get('userPassword')?->firstValue() ?? '',
+        ));
         self::assertNull($entry->get(PasswordPolicyOid::NAME_PWD_CHANGED_TIME));
     }
 
@@ -473,6 +480,7 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
             $options,
         );
         $this->backend = $container->get(StorageReadBackend::class);
+        $this->hashService = $container->get(PasswordStorageService::class);
         $writes ??= $container->get(WriteOperationDispatcher::class);
 
         $guard = new PasswordPolicyChangeGuard(

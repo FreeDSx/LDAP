@@ -99,6 +99,8 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\DeleteSubtreeHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\SubtreeDelete\SubtreeChunkRemover;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\EntryMutation;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\EntryPlacementGuard;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\PasswordStorageEncoder;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPassword;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\MoveEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChangeReplay;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChanges;
@@ -247,11 +249,18 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new AliasResolver($c->get(ReadEntryInterface::class)),
             ),
             StoredPasswordGuard::class => $this->makeStoredPasswordGuard(...),
+            PasswordStorageEncoder::class => static fn(Container $c): PasswordStorageEncoder => new PasswordStorageEncoder(
+                $c->get(PasswordStorageService::class),
+            ),
+            StoredPassword::class => static fn(Container $c): StoredPassword => new StoredPassword(
+                $c->get(StoredPasswordGuard::class),
+                $c->get(PasswordStorageEncoder::class),
+            ),
             EntryMutation::class => static fn(Container $c): EntryMutation => new EntryMutation(
                 $c->get(WriteEntryOperationHandler::class),
                 $c->get(SchemaViolationGate::class),
                 $c->get(OperationalAttributeGenerator::class),
-                $c->get(StoredPasswordGuard::class),
+                $c->get(StoredPassword::class),
             ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
             TransactionalEntryWrite::class => $this->makeTransactionalEntryWrite(...),
@@ -478,7 +487,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             schemaGate: $container->get(SchemaViolationGate::class),
             operationalAttrs: $container->get(OperationalAttributeGenerator::class),
             rdnValues: $container->get(RdnAttributeValues::class),
-            passwords: $container->get(StoredPasswordGuard::class),
+            password: $container->get(StoredPassword::class),
         );
     }
 

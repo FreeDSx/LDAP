@@ -71,6 +71,37 @@ final class LdapStoredPasswordTest extends ServerTestCase
         $this->assertBindsAsUser(self::HASHED_SECRET);
     }
 
+    public function test_an_added_entry_with_a_cleartext_password_binds_after_being_hashed_on_write(): void
+    {
+        $dn = 'cn=hashme,dc=foo,dc=bar';
+        $this->authenticateAdmin();
+        $this->ldapClient()->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'person',
+                'cn' => 'hashme',
+                'sn' => 'hashme',
+                'userPassword' => 'fresh-secret',
+            ],
+        ));
+
+        $client = $this->buildClient('tcp');
+        $result = $client->bind(
+            $dn,
+            'fresh-secret',
+        )->getResponse();
+        $client->unbind();
+
+        self::assertInstanceOf(
+            LdapResult::class,
+            $result,
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $result->getResultCode(),
+        );
+    }
+
     #[DataProvider('overTheLimitsProvider')]
     public function test_a_pre_hashed_password_over_the_hash_limits_is_refused_even_from_an_administrator(
         string $password,

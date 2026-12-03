@@ -36,7 +36,7 @@ readonly class AddEntryHandler
         private SchemaViolationGate $schemaGate,
         private OperationalAttributeGenerator $operationalAttrs,
         private RdnAttributeValues $rdnValues,
-        private StoredPasswordGuard $passwords,
+        private StoredPassword $password,
     ) {}
 
     /**
@@ -69,7 +69,7 @@ readonly class AddEntryHandler
 
         $bulkLoad = $context->bulkLoadOptions();
 
-        $this->passwords->assertStorable(
+        $this->password->prepareForStorage(
             $entry,
             [],
             $context,

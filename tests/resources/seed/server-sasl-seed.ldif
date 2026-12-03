@@ -1,7 +1,7 @@
 version: 1
 
-# Fixed seed for the ldap-server harness under --sasl. Passwords stay cleartext, since the SASL
-# mechanisms need the original value rather than a hash.
+# Fixed seed for the ldap-server harness under --sasl. Passwords are stored under {CLEAR} so that
+# hash-on-write leaves them as the plaintext the SASL mechanisms key on.
 
 # Domain root
 dn: dc=foo,dc=bar
@@ -13,14 +13,14 @@ objectClass: inetOrgPerson
 cn: user
 sn: User
 uid: user
-userPassword: 12345
+userPassword: {CLEAR}12345
 
 dn: cn=other,dc=foo,dc=bar
 objectClass: inetOrgPerson
 cn: other
 sn: Other
 uid: other
-userPassword: secret
+userPassword: {CLEAR}secret
 
 # Hashed on purpose ({SHA} of "hashedpass"): mechanisms keying on the stored value must refuse it outright
 # rather than treat the hash as the shared secret.
