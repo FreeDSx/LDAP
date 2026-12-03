@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPasswordModifyHandler;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -79,6 +80,10 @@ final class ServerPasswordModifyHandlerTest extends TestCase
             'cn=user,dc=foo,dc=bar',
         );
 
+        $passwordStorage = $this->fromContainer(
+            PasswordStorageService::class,
+            options: TestServerOptions::cheaplyHashed(),
+        );
         $this->subject = new ServerPasswordModifyHandler(
             service: new PasswordModifyService(
                 targetResolver: new PasswordModifyTargetResolver(
@@ -87,10 +92,7 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                 ),
                 accessControl: $this->createMock(AccessControlInterface::class),
                 writeDispatcher: $this->mockWriteHandler,
-                passwordStorage: $this->fromContainer(
-                    PasswordStorageService::class,
-                    options: TestServerOptions::cheaplyHashed(),
-                ),
+                selector: new FixedPasswordStorageSelector($passwordStorage),
                 accountChanges: new AccountChangeReporter(new EventLogger(null)),
             ),
             requestDecoder: $this->fromContainer(PasswordModifyRequestDecoder::class),

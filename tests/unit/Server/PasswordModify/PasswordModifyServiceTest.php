@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
@@ -94,6 +95,10 @@ final class PasswordModifyServiceTest extends TestCase
         $options = TestServerOptions::cheaplyHashed();
         $options->getPasswordConfig()->setStorage(PasswordStorage::bcrypt(4));
 
+        $passwordStorage = $this->fromContainer(
+            PasswordStorageService::class,
+            options: $options,
+        );
         $this->subject = new PasswordModifyService(
             targetResolver: new PasswordModifyTargetResolver(
                 $this->backend,
@@ -101,10 +106,7 @@ final class PasswordModifyServiceTest extends TestCase
             ),
             accessControl: $this->accessControl,
             writeDispatcher: $this->writeHandler,
-            passwordStorage: $this->fromContainer(
-                PasswordStorageService::class,
-                options: $options,
-            ),
+            selector: new FixedPasswordStorageSelector($passwordStorage),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
             passwordPolicyContext: $this->context,
         );
@@ -905,7 +907,7 @@ final class PasswordModifyServiceTest extends TestCase
             ),
             accessControl: $this->accessControl,
             writeDispatcher: $this->writeHandler,
-            passwordStorage: $passwordStorage,
+            selector: new FixedPasswordStorageSelector($passwordStorage),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
             changeGuard: new PasswordPolicyChangeGuard(
                 $this->fromContainer(PasswordChangeConstraintChain::class),

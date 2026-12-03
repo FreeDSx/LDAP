@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
@@ -54,7 +55,7 @@ final readonly class PasswordModifyService
         private PasswordModifyTargetResolver $targetResolver,
         private AccessControlInterface $accessControl,
         private WriteHandlerInterface $writeDispatcher,
-        private PasswordStorageService $passwordStorage,
+        private PasswordStorageSelector $selector,
         private AccountChangeReporter $accountChanges,
         private ?PasswordPolicyChangeGuard $changeGuard = null,
         private ?PasswordPolicyContext $passwordPolicyContext = null,
@@ -110,22 +111,29 @@ final readonly class PasswordModifyService
         $entry = $found;
         $targetDn = $entry->getDn();
 
+        // The scheme the target's policy selects, falling back to the server default.
+        $service = $this->selector->serviceFor($entry);
+
         $this->verifyOldPassword(
             $request,
             $entry,
             $isSelf,
+            $service,
         );
 
         $newPassword = $request->getNewPassword();
         $generated = null;
 
         if ($newPassword === null) {
-            $generated = $this->passwordStorage->generate();
+            $generated = $service->generate();
             $newPassword = $generated;
         }
-        $this->assertNewPasswordStorable($newPassword);
+        $this->assertNewPasswordStorable(
+            $newPassword,
+            $service,
+        );
 
-        $encoded = $this->passwordStorage->encode($newPassword);
+        $encoded = $service->encode($newPassword);
         $decision = $this->changeGuard?->enforce(new PasswordModifyAttempt(
             target: $entry,
             newPassword: $newPassword,
@@ -218,6 +226,7 @@ final readonly class PasswordModifyService
         PasswordModifyRequest $request,
         Entry $entry,
         bool $isSelf,
+        PasswordStorageService $service,
     ): void {
         $oldPassword = $request->getOldPassword();
 
@@ -233,7 +242,7 @@ final readonly class PasswordModifyService
         }
 
         foreach ($entry->get('userPassword')?->getValues() ?? [] as $stored) {
-            if ($this->passwordStorage->verify($oldPassword, $stored, $entry->getDn())) {
+            if ($service->verify($oldPassword, $stored, $entry->getDn())) {
                 return;
             }
         }
@@ -252,6 +261,7 @@ final readonly class PasswordModifyService
     private function assertNewPasswordStorable(
         #[SensitiveParameter]
         string $newPassword,
+        PasswordStorageService $service,
     ): void {
         if ($newPassword === '') {
             throw new OperationException(
@@ -259,13 +269,13 @@ final readonly class PasswordModifyService
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }
-        if (!$this->passwordStorage->isWithinMaxLength($newPassword)) {
+        if (!$service->isWithinMaxLength($newPassword)) {
             throw new OperationException(
                 'The new password is longer than the configured hash limits allow.',
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }
-        if ($this->passwordStorage->isHashable($newPassword)) {
+        if ($service->isHashable($newPassword)) {
             return;
         }
 

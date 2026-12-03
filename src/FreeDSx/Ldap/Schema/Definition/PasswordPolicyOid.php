@@ -142,6 +142,15 @@ final class PasswordPolicyOid
 
     public const DESC_PWD_ACCOUNT_UNLOCKED_TIME = 'time the account was last unlocked';
 
+    /**
+     * Our own, under the FreeDSx arc: .1 LDAP, .2 attribute types, .3 the storage scheme new passwords use.
+     */
+    public const OID_PWD_STORAGE_SCHEME = '1.3.6.1.4.1.66207.1.2.3';
+
+    public const NAME_PWD_STORAGE_SCHEME = 'pwdStorageScheme';
+
+    public const DESC_PWD_STORAGE_SCHEME = 'storage scheme new passwords under this policy are stored with';
+
     public const OID_PWD_FAILURE_TIME = '1.3.6.1.4.1.42.2.27.8.1.19';
 
     public const NAME_PWD_FAILURE_TIME = 'pwdFailureTime';

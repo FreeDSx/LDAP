@@ -763,7 +763,8 @@ Password Modify requests.
 
 The scheme a new `userPassword` is stored under, applied on add, modify and Password Modify:
 `PasswordStorage::argon2id()`, `PasswordStorage::bcrypt()`, `PasswordStorage::ssha()`, or `PasswordStorage::clear()` to
-keep it cleartext for the challenge-response SASL mechanisms. Values already stored keep their own scheme.
+keep it cleartext for the challenge-response SASL mechanisms. Values already stored keep their own scheme. A governing
+policy's [`pwdStorageScheme`](Password-Policy.md#storage-scheme) overrides this default for the entries it covers.
 
 ```php
 use FreeDSx\Ldap\Server\Config\PasswordConfig;

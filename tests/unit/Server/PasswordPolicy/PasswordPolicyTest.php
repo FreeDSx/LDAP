@@ -16,9 +16,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class PasswordPolicyTest extends TestCase
@@ -182,6 +184,62 @@ final class PasswordPolicyTest extends TestCase
         self::assertNull($policy->change->safeModify);
         self::assertNull($policy->quality->maxLength);
         self::assertNull($policy->expiration->maxIdle);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: PasswordStorageScheme}>
+     */
+    public static function storageSchemeProvider(): array
+    {
+        return [
+            'argon2id' => ['argon2id', PasswordStorageScheme::Argon2],
+            'bcrypt' => ['bcrypt', PasswordStorageScheme::Bcrypt],
+            'ssha' => ['ssha', PasswordStorageScheme::Ssha],
+            'clear' => ['clear', PasswordStorageScheme::Clear],
+            'mixed case' => ['BCrypt', PasswordStorageScheme::Bcrypt],
+        ];
+    }
+
+    #[DataProvider('storageSchemeProvider')]
+    public function test_from_entry_decodes_the_storage_scheme(
+        string $value,
+        PasswordStorageScheme $expected,
+    ): void {
+        $policy = PasswordPolicy::fromEntry(Entry::fromArray(
+            'cn=scheme,ou=policies,dc=example,dc=com',
+            [
+                'pwdAttribute' => 'userPassword',
+                'pwdStorageScheme' => $value,
+            ],
+        ));
+
+        self::assertSame(
+            $expected,
+            $policy->storageScheme,
+        );
+    }
+
+    public function test_from_entry_leaves_the_storage_scheme_null_when_absent(): void
+    {
+        $policy = PasswordPolicy::fromEntry(Entry::fromArray(
+            'cn=minimal,ou=policies,dc=example,dc=com',
+            ['pwdAttribute' => 'userPassword'],
+        ));
+
+        self::assertNull($policy->storageScheme);
+    }
+
+    public function test_from_entry_rejects_an_unknown_storage_scheme(): void
+    {
+        $this->expectException(PasswordPolicyException::class);
+
+        PasswordPolicy::fromEntry(Entry::fromArray(
+            'cn=bad,ou=policies,dc=example,dc=com',
+            [
+                'pwdAttribute' => 'userPassword',
+                'pwdStorageScheme' => 'pbkdf2',
+            ],
+        ));
     }
 
     public function test_from_entry_accepts_lowercase_boolean(): void
