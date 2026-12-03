@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 
@@ -38,6 +39,7 @@ final readonly class HandlerContext
         public PagingSessions $pagingSessions,
         public HeldResponses $heldResponses,
         public WriteHandlerInterface $writeHandler,
+        public AccountChangeReporter $accountChanges,
         public ?PasswordPolicyChangeGuard $changeGuard = null,
         public ?PasswordPolicyContext $passwordPolicyContext = null,
     ) {}

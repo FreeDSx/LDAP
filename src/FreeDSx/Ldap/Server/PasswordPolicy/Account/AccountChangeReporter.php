@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Account;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -28,6 +29,19 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 readonly class AccountChangeReporter
 {
     public function __construct(private EventLogger $eventLogger) {}
+
+    /**
+     * A capture for a write's account lock, or null when neither event would be logged.
+     */
+    public function capture(): ?EntryUpdateCapture
+    {
+        $logged = $this->eventLogger->isEnabled(ServerEvent::PasswordPolicyAccountLocked)
+            || $this->eventLogger->isEnabled(ServerEvent::PasswordPolicyAccountUnlocked);
+
+        return $logged
+            ? AccountStateChange::capture()
+            : null;
+    }
 
     /**
      * @param TokenInterface|array<string, mixed> $subject

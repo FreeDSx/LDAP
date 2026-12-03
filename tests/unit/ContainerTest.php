@@ -561,6 +561,10 @@ class ContainerTest extends TestCase
             $scope->get(PasswordPolicyContext::class),
             $context->passwordPolicyContext,
         );
+        self::assertSame(
+            $scope->get(AccountChangeReporter::class),
+            $context->accountChanges,
+        );
     }
 
     public function test_every_connection_scope_shares_the_request_budget(): void

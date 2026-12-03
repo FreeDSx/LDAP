@@ -464,6 +464,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             pagingSessions: new PagingSessions(),
             heldResponses: $container->get(HeldResponses::class),
             writeHandler: $container->get(PasswordPolicyWriteHandler::class),
+            accountChanges: $container->get(AccountChangeReporter::class),
             changeGuard: $container->get(PasswordPolicyChangeGuard::class),
             passwordPolicyContext: $container->get(PasswordPolicyContext::class),
         );
