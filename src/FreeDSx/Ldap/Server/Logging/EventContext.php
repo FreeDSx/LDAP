@@ -94,6 +94,8 @@ final class EventContext
 
     public const NEW_SUPERIOR_DN = 'new_superior_dn';
 
+    public const POLICY_DN = 'policy_dn';
+
     // Set when an event was triggered by a Throwable
     public const EXCEPTION_CLASS = 'exception_class';
 

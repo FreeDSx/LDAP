@@ -156,11 +156,13 @@ final class EntryBindStrategyTest extends TestCase
             [
                 ServerEvent::PasswordPolicyStateNotRecorded->value,
                 ResultCode::ADMIN_LIMIT_EXCEEDED,
+                [EventContext::USERNAME => 'foo'],
                 [EventContext::DN => self::DN],
             ],
             [
                 $context[EventContext::EVENT] ?? null,
                 $context[EventContext::RESULT_CODE] ?? null,
+                $context[EventContext::SUBJECT] ?? null,
                 $context[EventContext::TARGET] ?? null,
             ],
         );
