@@ -101,6 +101,36 @@ final class SerializingReplicaPasswordStateStoreTest extends TestCase
         );
     }
 
+    public function test_atomic_mutate_answers_whether_the_store_ran_the_merge(): void
+    {
+        $this->store
+            ->method('atomicMutate')
+            ->willReturn(false);
+
+        self::assertFalse($this->subject->atomicMutate(
+            self::UUID,
+            null,
+            static fn(): OperationalChanges => OperationalChanges::none(),
+        ));
+    }
+
+    public function test_atomic_mutate_on_the_writer_answers_whether_the_store_ran_the_merge(): void
+    {
+        $this->store
+            ->method('atomicMutate')
+            ->willReturn(true);
+
+        self::assertTrue($this->queue->run(fn(): bool => $this->subject->atomicMutate(
+            self::UUID,
+            null,
+            static fn(): OperationalChanges => OperationalChanges::none(),
+        )));
+        self::assertSame(
+            1,
+            $this->queue->runs,
+        );
+    }
+
     public function test_mark_forwarded_runs_through_the_queue(): void
     {
         $this->store

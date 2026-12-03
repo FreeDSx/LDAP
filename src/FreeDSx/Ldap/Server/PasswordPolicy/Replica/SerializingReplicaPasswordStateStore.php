@@ -44,8 +44,8 @@ final readonly class SerializingReplicaPasswordStateStore implements ReplicaPass
         string $uuid,
         ?DateTimeImmutable $version,
         callable $merge,
-    ): void {
-        $this->submit(fn() => $this->store->atomicMutate(
+    ): bool {
+        return $this->submit(fn(): bool => $this->store->atomicMutate(
             $uuid,
             $version,
             $merge,
@@ -82,16 +82,16 @@ final readonly class SerializingReplicaPasswordStateStore implements ReplicaPass
     /**
      * Runs directly when the writer is already executing, since submitting there would block the writer on itself.
      *
-     * @param Closure(): void $write
+     * @template TResult
+     *
+     * @param Closure(): TResult $write
+     *
+     * @return TResult
      */
-    private function submit(Closure $write): void
+    private function submit(Closure $write): mixed
     {
-        if ($this->queue->isWriter()) {
-            $write();
-
-            return;
-        }
-
-        $this->queue->run($write);
+        return $this->queue->isWriter()
+            ? $write()
+            : $this->queue->run($write);
     }
 }

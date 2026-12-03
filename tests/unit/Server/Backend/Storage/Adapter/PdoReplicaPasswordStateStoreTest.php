@@ -231,6 +231,58 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         );
     }
 
+    public function test_a_merge_for_a_held_entry_reports_that_it_ran(): void
+    {
+        self::assertTrue($this->subject->atomicMutate(
+            self::UUID,
+            null,
+            fn(): OperationalChanges => $this->failureAt('20260520120000Z'),
+        ));
+    }
+
+    public function test_a_merge_deriving_no_changes_reports_that_it_ran(): void
+    {
+        self::assertTrue($this->subject->atomicMutate(
+            self::UUID,
+            null,
+            static fn(): OperationalChanges => OperationalChanges::none(),
+        ));
+    }
+
+    public function test_a_merge_leaving_the_state_as_it_was_reports_that_it_ran(): void
+    {
+        $this->applyFailure('20260520120000Z');
+
+        self::assertTrue($this->subject->atomicMutate(
+            self::UUID,
+            null,
+            fn(): OperationalChanges => $this->failureAt('20260520120000Z'),
+        ));
+    }
+
+    public function test_a_merge_for_an_entry_storage_no_longer_holds_reports_that_it_did_not_run(): void
+    {
+        self::assertFalse($this->subject->atomicMutate(
+            self::OTHER_UUID,
+            null,
+            fn(): OperationalChanges => $this->failureAt('20260520120000Z'),
+        ));
+    }
+
+    public function test_a_merge_against_an_older_password_reports_that_it_did_not_run(): void
+    {
+        $this->applyChanges(
+            $this->failureAt('20260520130000.100000Z'),
+            GeneralizedTime::parse(self::PASSWORD_TWO),
+        );
+
+        self::assertFalse($this->subject->atomicMutate(
+            self::UUID,
+            GeneralizedTime::parse(self::PASSWORD_ONE),
+            fn(): OperationalChanges => $this->failureAt('20260520130001.100000Z'),
+        ));
+    }
+
     public function test_a_recorded_change_becomes_a_pending_forward_under_its_entry_uuid(): void
     {
         $this->applyFailure('20260520120000Z');
