@@ -63,6 +63,7 @@ use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
@@ -166,12 +167,15 @@ final class HandlerContainerProvider implements ContainerProviderInterface
     ): ServerProtocolHandlerInterface {
         return new ServerPasswordPolicyForwardHandler(
             entries: $container->get(ReadEntryInterface::class),
-            writes: $container->get(WriteOperationDispatcher::class),
             policyResolver: $container->get(PasswordPolicyResolver::class),
-            merger: $container->get(ForwardedStateMerger::class),
             accessControl: $container->get(AccessControlInterface::class),
-            accountStates: $container->get(AccountStateEvaluator::class),
-            accountChanges: $context->accountChanges,
+            recorder: new ForwardedStateRecorder(
+                writes: $container->get(WriteOperationDispatcher::class),
+                merger: $container->get(ForwardedStateMerger::class),
+                accessControl: $container->get(AccessControlInterface::class),
+                accountStates: $container->get(AccountStateEvaluator::class),
+                accountChanges: $context->accountChanges,
+            ),
         );
     }
 
