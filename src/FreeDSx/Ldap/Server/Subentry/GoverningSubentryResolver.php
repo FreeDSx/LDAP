@@ -20,15 +20,20 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubtreeSpecificationParseException;
 use FreeDSx\Ldap\Exception\UnreadableSubentryException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\SearchLimits;
+use Generator;
 use SensitiveParameter;
 
 use function iterator_to_array;
+use function usort;
 
 /**
- * Finds the subentries that govern an entry, by walking its ancestry for administrative points. RFC 3672.
+ * Finds the subentries that govern an entry, or would govern one at a name no entry has. RFC 3672.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -37,6 +42,7 @@ final readonly class GoverningSubentryResolver
     public function __construct(
         private ReadBackendInterface $backend,
         private SubtreeSpecificationEvaluator $evaluator,
+        private AttributeTypeSpelling $spelling,
         private SubtreeSpecificationParser $parser = new SubtreeSpecificationParser(),
     ) {}
 
@@ -66,6 +72,95 @@ final readonly class GoverningSubentryResolver
         }
 
         return [];
+    }
+
+    /**
+     * The subentries of the given object class that would cover an entry at the DN, at the nearest point that has any.
+     *
+     * @return list<Entry>
+     *
+     * @throws UnreadableSubentryException
+     * @throws OperationException
+     */
+    public function nearestForName(
+        Dn $dn,
+        string $objectClass,
+    ): array {
+        // The name is matched as stored, as a client may spell an attribute type by an alias or its OID.
+        $position = $this->spelling->dn($dn);
+        $placeholder = new Entry($position);
+        $points = $this->pointsAbove(
+            $position,
+            $objectClass,
+        );
+
+        foreach ($points as $administrativePoint) {
+            $covering = $this->coveringAt(
+                $administrativePoint,
+                $objectClass,
+                $placeholder,
+            );
+
+            if ($covering !== []) {
+                return $covering;
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * The parents of the class's subentries that the DN falls under, nearest first.
+     *
+     * @return list<Dn>
+     *
+     * @throws OperationException
+     */
+    private function pointsAbove(
+        Dn $dn,
+        string $objectClass,
+    ): array {
+        // Found from the subentries rather than the name's ancestry, as a client chooses how deep a name goes.
+        $request = (new SearchRequest(
+            Filters::and(
+                Filters::equal(
+                    AttributeTypeOid::NAME_OBJECT_CLASS,
+                    $objectClass,
+                ),
+                Filters::equal(
+                    AttributeTypeOid::NAME_OBJECT_CLASS,
+                    ObjectClassOid::NAME_SUBENTRY,
+                ),
+            ),
+            AttributeTypeOid::NAME_OBJECT_CLASS,
+        ))
+            ->base('')
+            ->useSubtreeScope();
+        $points = [];
+
+        // Subentries are selected by the filter, so an indexed class term bounds the search rather than every subentry.
+        $subentries = $this->searchSubentries(
+            $request,
+            SubentryVisibility::All,
+        );
+
+        foreach ($subentries as $subentry) {
+            $point = $subentry->getDn()->getParent()?->normalize();
+
+            if ($point !== null && $dn->isDescendantOf($point)) {
+                $points[$point->toString()] = $point;
+            }
+        }
+
+        usort(
+            $points,
+            static fn(
+                Dn $a,
+                Dn $b,
+            ): int => $b->count() <=> $a->count(),
+        );
+
+        return $points;
     }
 
     /**
@@ -161,15 +256,32 @@ final readonly class GoverningSubentryResolver
 
         /** @var list<Entry> $subentries */
         $subentries = iterator_to_array(
-            $this->backend->search(
+            $this->searchSubentries(
                 $request,
                 SubentryVisibility::Only,
-                new ControlBag(),
-            )->entries(),
+            ),
             false,
         );
 
         return $subentries;
+    }
+
+    /**
+     * @return Generator<int, Entry, mixed, mixed>
+     *
+     * @throws OperationException
+     */
+    private function searchSubentries(
+        SearchRequest $request,
+        SubentryVisibility $visibility,
+    ): Generator {
+        // Not held to the client search limits, as the lookup is the server's own.
+        return $this->backend->search(
+            $request,
+            $visibility,
+            new ControlBag(),
+            new SearchLimits(),
+        )->entries();
     }
 
     private function isAdministrativePoint(Entry $entry): bool

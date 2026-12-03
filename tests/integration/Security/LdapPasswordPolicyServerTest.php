@@ -436,6 +436,29 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testAnUnknownNameWaitsTheDelayOfThePolicySubentryGoverningItsPosition(): void
+    {
+        $this->useSubentryPolicyServer();
+        $started = hrtime(true);
+
+        $unknown = $this->policyBind(
+            'cn=nobody,ou=delayed,dc=foo,dc=bar',
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            [
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', null],
+                true,
+            ],
+            [
+                $unknown,
+                // The bind's elapsed nanoseconds in seconds, against the one second the governing policy makes a failure wait.
+                (hrtime(true) - $started) / 1e9 >= 1.0,
+            ],
+        );
+    }
+
     public function testALockedAccountIsReportedInTheResponseControlWhenConfigured(): void
     {
         $this->useSubentryPolicyServer(['--report-account-lock']);

@@ -59,7 +59,24 @@ final readonly class PasswordPolicyResolver
     }
 
     /**
-     * The policy that applies with no entry in hand, for a bind name that resolves to nothing.
+     * The policy for a bind name that names no entry, from the subentries covering its position before the default.
+     *
+     * @throws OperationException
+     */
+    public function resolveForUnknownName(string $name): ?PasswordPolicy
+    {
+        try {
+            return $this->fromPosition($name)
+                ?? $this->fromDefaultDn()
+                ?? $this->inMemoryFallback;
+        } catch (UnreadablePasswordPolicyException) {
+            // An unusable policy waits what an account under one waits.
+            return $this->resolveDefault();
+        }
+    }
+
+    /**
+     * The server-wide default policy, for a bind with no entry or no usable policy in hand.
      *
      * @throws OperationException
      */
@@ -103,39 +120,74 @@ final readonly class PasswordPolicyResolver
      */
     private function fromSubtreePolicy(Entry $user): ?PasswordPolicy
     {
-        // Every covering policy is decoded, as an unreadable one could be the one that applies.
+        if ($this->subentries === null) {
+            return null;
+        }
+
+        try {
+            $covering = $this->subentries->nearest(
+                $user,
+                PasswordPolicyOid::NAME_PWD_POLICY,
+            );
+        } catch (UnreadableSubentryException $e) {
+            self::unreadableSubentry($e);
+        }
+
+        return self::nearestPolicy($covering);
+    }
+
+    /**
+     * The nearest governing subentry policy for an entry at the named DN.
+     *
+     * @throws UnreadablePasswordPolicyException
+     * @throws OperationException
+     */
+    private function fromPosition(string $name): ?PasswordPolicy
+    {
+        if ($this->subentries === null || !Dn::isValid($name)) {
+            return null;
+        }
+
+        try {
+            $covering = $this->subentries->nearestForName(
+                new Dn($name),
+                PasswordPolicyOid::NAME_PWD_POLICY,
+            );
+        } catch (UnreadableSubentryException $e) {
+            self::unreadableSubentry($e);
+        }
+
+        return self::nearestPolicy($covering);
+    }
+
+    /**
+     * Every covering policy is decoded, as an unreadable one could be the one that applies.
+     *
+     * @param list<Entry> $covering
+     *
+     * @throws UnreadablePasswordPolicyException
+     */
+    private static function nearestPolicy(array $covering): ?PasswordPolicy
+    {
         $policies = array_map(
             self::decode(...),
-            $this->governingPolicySubentries($user),
+            $covering,
         );
 
         return $policies[0] ?? null;
     }
 
     /**
-     * @return list<Entry>
+     * A specification that cannot be parsed leaves the governing policy unknown.
      *
      * @throws UnreadablePasswordPolicyException
-     * @throws OperationException
      */
-    private function governingPolicySubentries(Entry $user): array
+    private static function unreadableSubentry(UnreadableSubentryException $e): never
     {
-        if ($this->subentries === null) {
-            return [];
-        }
-
-        try {
-            return $this->subentries->nearest(
-                $user,
-                PasswordPolicyOid::NAME_PWD_POLICY,
-            );
-        } catch (UnreadableSubentryException $e) {
-            // A specification that cannot be parsed leaves the governing policy unknown.
-            throw new UnreadablePasswordPolicyException(
-                $e->getSubentryDn(),
-                $e,
-            );
-        }
+        throw new UnreadablePasswordPolicyException(
+            $e->getSubentryDn(),
+            $e,
+        );
     }
 
     /**

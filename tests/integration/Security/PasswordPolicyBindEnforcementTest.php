@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
@@ -1314,6 +1315,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 new GoverningSubentryResolver(
                     $this->backend,
                     new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),
+                    $container->get(AttributeTypeSpelling::class),
                 ),
             ),
             $guard,
