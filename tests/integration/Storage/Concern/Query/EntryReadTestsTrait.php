@@ -255,9 +255,9 @@ trait EntryReadTestsTrait
     /**
      * The attributes in a fixed order, a linked value compared by name and a generated value by its syntax.
      *
-     * @param array<string, array<string>> $attributes
+     * @param array<array-key, array<string>> $attributes
      *
-     * @return array<string, list<string>>
+     * @return array<array-key, list<string>>
      */
     private function comparableAttributes(array $attributes): array
     {
@@ -266,7 +266,7 @@ trait EntryReadTestsTrait
         foreach ($attributes as $name => $values) {
             $comparableValues = array_map(
                 fn(string $value): string => $this->comparableValue(
-                    $name,
+                    (string) $name,
                     $value,
                 ),
                 $values,

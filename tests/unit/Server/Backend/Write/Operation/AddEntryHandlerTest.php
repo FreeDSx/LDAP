@@ -719,6 +719,14 @@ final class AddEntryHandlerTest extends TestCase
                 $mode,
                 'sn;',
             ];
+            yield "numeric type under {$mode->name}" => [
+                $mode,
+                '1',
+            ];
+            yield "type holding an underscore under {$mode->name}" => [
+                $mode,
+                'x_y',
+            ];
         }
     }
 

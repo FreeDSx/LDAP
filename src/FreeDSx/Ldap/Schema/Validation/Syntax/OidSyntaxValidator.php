@@ -31,6 +31,8 @@ final class OidSyntaxValidator implements SyntaxValidatorInterface
 
     private const NUMERICOID_PATTERN = '/^' . self::NUMERICOID . '$/D';
 
+    private const DESCR_PATTERN = '/^' . self::DESCR . '$/D';
+
     public function isValid(string $value): bool
     {
         return preg_match(self::PATTERN, $value) === 1;
@@ -42,5 +44,16 @@ final class OidSyntaxValidator implements SyntaxValidatorInterface
     public static function isNumericForm(string $value): bool
     {
         return preg_match(self::NUMERICOID_PATTERN, $value) === 1;
+    }
+
+    /**
+     * Whether the value is a descriptor (RFC 4512 1.4 keystring), the only form a schema element's name may take.
+     */
+    public static function isDescriptor(string $value): bool
+    {
+        return preg_match(
+            self::DESCR_PATTERN,
+            $value,
+        ) === 1;
     }
 }

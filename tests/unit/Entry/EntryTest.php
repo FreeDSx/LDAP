@@ -124,6 +124,24 @@ class EntryTest extends TestCase
         );
     }
 
+    public function test_it_should_be_constructed_from_an_array_holding_a_numeric_attribute_name(): void
+    {
+        $this->subject = Entry::fromArray(
+            'cn=foobar,dc=example,dc=local',
+            ['1' => 'foobar'],
+        );
+
+        self::assertEquals(
+            [
+                new Attribute(
+                    '1',
+                    'foobar',
+                ),
+            ],
+            $this->subject->getAttributes(),
+        );
+    }
+
     public function test_it_should_get_the_entry_as_an_associative_array(): void
     {
         self::assertSame(
