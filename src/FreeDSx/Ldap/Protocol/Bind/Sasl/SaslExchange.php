@@ -137,6 +137,7 @@ final class SaslExchange
             $username,
             $optionsBuilder->getResolvedDn(),
             $completed->serverFinal,
+            $optionsBuilder->lacksSecret(),
         );
     }
 

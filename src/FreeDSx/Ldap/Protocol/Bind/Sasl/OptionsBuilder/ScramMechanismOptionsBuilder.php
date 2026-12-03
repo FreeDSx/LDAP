@@ -56,12 +56,19 @@ class ScramMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
                 );
             }
 
-            $identity = $this->requireIdentity($this->handler->getSaslIdentity(
+            $identity = $this->handler->getSaslIdentity(
                 $this->username,
                 $mechanism,
-            ));
+            );
 
-            return (new ScramOptions())->setPassword($identity->sharedSecret());
+            // A name with no secret to key on fails as a wrong password does, to be refused and delayed alike.
+            if ($identity === null) {
+                $this->lacksSecret = true;
+
+                return (new ScramOptions())->setPassword(bin2hex(random_bytes(16)));
+            }
+
+            return (new ScramOptions())->setPassword($this->requireIdentity($identity)->sharedSecret());
         }
 
         // Client-first-message: extract and store the username for the next round.

@@ -112,6 +112,18 @@ readonly class SaslBindPolicyEnforcer
     }
 
     /**
+     * Delays a failed exchange that had no stored secret to check as a name that reaches no account is, recording nothing.
+     */
+    public function delayUnknown(?string $username): void
+    {
+        if ($username === null) {
+            return;
+        }
+
+        $this->guard->delayUnknownIdentity($this->resolver->resolveDefault());
+    }
+
+    /**
      * Whether the just-enforced bind flagged that the password must be changed.
      */
     public function mustChangePassword(): bool

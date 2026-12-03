@@ -86,18 +86,38 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
         $this->subject->buildOptions('c=biws,r=fullnonce,p=proof==', MechanismName::SCRAM_SHA512);
     }
 
-    public function test_it_throws_invalid_credentials_when_user_not_found(): void
+    public function test_it_answers_an_unknown_name_with_an_unpredictable_password(): void
     {
         $this->mockHandler
             ->method('getSaslIdentity')
             ->willReturn(null);
 
-        $this->subject->buildOptions('n,,n=unknown,r=nonce', MechanismName::SCRAM_SHA256);
+        $this->subject->buildOptions(
+            'n,,n=unknown,r=nonce',
+            MechanismName::SCRAM_SHA256,
+        );
+        $first = $this->subject->buildOptions(
+            'c=biws,r=fullnonce,p=someproof==',
+            MechanismName::SCRAM_SHA256,
+        );
+        $second = $this->subject->buildOptions(
+            'c=biws,r=fullnonce,p=someproof==',
+            MechanismName::SCRAM_SHA256,
+        );
 
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
-
-        $this->subject->buildOptions('c=biws,r=fullnonce,p=someproof==', MechanismName::SCRAM_SHA256);
+        self::assertInstanceOf(
+            ScramOptions::class,
+            $first,
+        );
+        self::assertInstanceOf(
+            ScramOptions::class,
+            $second,
+        );
+        self::assertNotSame(
+            $first->getPassword(),
+            $second->getPassword(),
+        );
+        self::assertNull($this->subject->getResolvedDn());
     }
 
     public function test_it_throws_protocol_error_when_client_final_received_before_client_first(): void
@@ -174,6 +194,31 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
         $this->subject->buildOptions('n,,r=nonce-only', MechanismName::SCRAM_SHA256);
     }
 
+    public function test_a_name_with_no_secret_to_key_on_is_reported_as_lacking_one(): void
+    {
+        $this->mockHandler
+            ->method('getSaslIdentity')
+            ->willReturn(null);
+
+        $this->clientFinalFor('unknown');
+
+        self::assertTrue($this->subject->lacksSecret());
+    }
+
+    public function test_a_name_with_a_secret_to_key_on_is_not_reported_as_lacking_one(): void
+    {
+        $this->mockHandler
+            ->method('getSaslIdentity')
+            ->willReturn(new SaslIdentity(
+                ['pw'],
+                new Dn('cn=testuser,dc=example,dc=com'),
+            ));
+
+        $this->clientFinalFor('testuser');
+
+        self::assertFalse($this->subject->lacksSecret());
+    }
+
     public function test_get_resolved_dn_is_populated_after_successful_client_final(): void
     {
         $identity = new SaslIdentity(
@@ -191,6 +236,18 @@ final class ScramMechanismOptionsBuilderTest extends TestCase
         self::assertSame(
             'cn=testuser,dc=example,dc=com',
             $this->subject->getResolvedDn()?->toString(),
+        );
+    }
+
+    private function clientFinalFor(string $username): void
+    {
+        $this->subject->buildOptions(
+            'n,,n=' . $username . ',r=nonce',
+            MechanismName::SCRAM_SHA256,
+        );
+        $this->subject->buildOptions(
+            'c=biws,r=fullnonce,p=proof==',
+            MechanismName::SCRAM_SHA256,
         );
     }
 }

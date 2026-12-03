@@ -522,6 +522,44 @@ final class SaslBindTest extends TestCase
         );
     }
 
+    public function test_a_failed_exchange_with_no_secret_to_check_is_delayed_without_charging_an_account(): void
+    {
+        $enforcer = $this->createMock(SaslBindPolicyEnforcer::class);
+        $enforcer
+            ->expects(self::once())
+            ->method('delayUnknown')
+            ->with('cn=user,dc=foo,dc=bar');
+        $enforcer
+            ->expects(self::never())
+            ->method('recordFailure');
+        $subject = new SaslBind(
+            queue: $this->mockQueue,
+            exchange: $this->makeExchange(),
+            authorizer: new SaslAuthorizer($this->authzIdResolver()),
+            mechanisms: [ServerOptions::SASL_CRAM_MD5],
+            policyEnforcer: $enforcer,
+        );
+        $this->mockAuthenticator
+            ->method('getSaslIdentity')
+            ->willReturn(null);
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn(new LdapMessageRequest(
+                2,
+                new SaslBindRequest(
+                    'CRAM-MD5',
+                    'cn=user,dc=foo,dc=bar aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                ),
+            ));
+
+        $this->expectException(ResponseAlreadySentException::class);
+
+        $subject->bind(new LdapMessageRequest(
+            1,
+            new SaslBindRequest('CRAM-MD5'),
+        ));
+    }
+
     public function test_it_throws_runtime_exception_when_bind_is_called_with_a_non_sasl_request(): void
     {
         $this->mockQueue->expects(self::never())->method('sendMessage');

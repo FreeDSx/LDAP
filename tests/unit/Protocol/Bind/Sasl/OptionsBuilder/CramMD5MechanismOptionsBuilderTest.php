@@ -14,8 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\CramMD5MechanismOptionsBuilder;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
@@ -115,7 +113,7 @@ final class CramMD5MechanismOptionsBuilderTest extends TestCase
         );
     }
 
-    public function test_the_password_callable_throws_invalid_credentials_when_user_not_found(): void
+    public function test_the_password_callable_answers_an_unknown_name_with_a_digest_under_an_unpredictable_secret(): void
     {
         $this->mockHandler
             ->method('getSaslIdentity')
@@ -129,10 +127,42 @@ final class CramMD5MechanismOptionsBuilderTest extends TestCase
         $callback = $options->getPasswordCallback();
         assert(is_callable($callback));
 
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+        self::assertNotSame(
+            $callback(
+                'unknown-user',
+                'challenge',
+            ),
+            $callback(
+                'unknown-user',
+                'challenge',
+            ),
+        );
+        self::assertNull($this->subject->getResolvedDn());
+    }
 
-        $callback('unknown-user', 'challenge');
+    public function test_a_name_with_no_secret_to_key_on_is_reported_as_lacking_one(): void
+    {
+        $this->mockHandler
+            ->method('getSaslIdentity')
+            ->willReturn(null);
+
+        $this->callbackFor('unknown-user');
+
+        self::assertTrue($this->subject->lacksSecret());
+    }
+
+    public function test_a_name_with_a_secret_to_key_on_is_not_reported_as_lacking_one(): void
+    {
+        $this->mockHandler
+            ->method('getSaslIdentity')
+            ->willReturn(new SaslIdentity(
+                ['secret'],
+                new Dn('cn=user,dc=foo,dc=bar'),
+            ));
+
+        $this->callbackFor('user');
+
+        self::assertFalse($this->subject->lacksSecret());
     }
 
     public function test_get_resolved_dn_is_populated_after_successful_callback(): void
@@ -155,6 +185,22 @@ final class CramMD5MechanismOptionsBuilderTest extends TestCase
         self::assertSame(
             'cn=user,dc=foo,dc=bar',
             $this->subject->getResolvedDn()?->toString(),
+        );
+    }
+
+    private function callbackFor(string $username): void
+    {
+        $options = $this->subject->buildOptions(
+            'some-bytes',
+            MechanismName::CRAM_MD5,
+        );
+        assert($options instanceof CramMD5Options);
+        $callback = $options->getPasswordCallback();
+        assert(is_callable($callback));
+
+        $callback(
+            $username,
+            '<challenge@example.com>',
         );
     }
 }

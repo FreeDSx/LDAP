@@ -178,6 +178,22 @@ class SaslBind implements BindInterface
     }
 
     /**
+     * An exchange with no stored secret to check fails as an unknown name does, so no account is charged a failure.
+     *
+     * @throws AnswerableExceptionInterface
+     */
+    private function recordFailure(SaslExchangeResult $result): void
+    {
+        if ($result->lacksSecret()) {
+            $this->policyEnforcer?->delayUnknown($result->getUsername());
+
+            return;
+        }
+
+        $this->policyEnforcer?->recordFailure($result->getUsername());
+    }
+
+    /**
      * @throws OperationException
      * @throws EncoderException
      * @throws SaslException
@@ -191,7 +207,7 @@ class SaslBind implements BindInterface
 
         if (!$context->isAuthenticated()) {
             try {
-                $this->policyEnforcer?->recordFailure($result->getUsername());
+                $this->recordFailure($result);
             } catch (AnswerableExceptionInterface $e) {
                 throw $this->answerOn(
                     $message,
