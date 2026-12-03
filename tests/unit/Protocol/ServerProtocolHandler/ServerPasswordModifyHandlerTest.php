@@ -29,7 +29,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPasswordModifyHandler;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
@@ -86,7 +86,7 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                 accessControl: $this->createMock(AccessControlInterface::class),
                 writeDispatcher: $this->mockWriteHandler,
                 hashService: $this->fromContainer(
-                    PasswordHashService::class,
+                    PasswordStorageService::class,
                     options: TestServerOptions::cheaplyHashed(),
                 ),
             ),

@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -26,13 +26,13 @@ final class ManagerPasswordRequirementTest extends TestCase
 {
     private const HASHED_PASSWORD = '{SHA}aGFzaA==';
 
-    private PasswordHashService&MockObject $hashService;
+    private PasswordStorageService&MockObject $hashService;
 
     private ManagerPasswordRequirement $subject;
 
     protected function setUp(): void
     {
-        $this->hashService = $this->createMock(PasswordHashService::class);
+        $this->hashService = $this->createMock(PasswordStorageService::class);
         $this->subject = new ManagerPasswordRequirement(
             new ManagerIdentity(
                 new Dn('cn=manager'),

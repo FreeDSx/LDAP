@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -32,7 +32,7 @@ final class HashCostCeilingTest extends TestCase
     {
         $this->subject = new HashCostCeiling(
             new PasswordHashLimits(),
-            PasswordHashing::argon2id(),
+            PasswordStorage::argon2id(),
         );
     }
 
@@ -232,7 +232,7 @@ final class HashCostCeilingTest extends TestCase
     {
         $subject = new HashCostCeiling(
             new PasswordHashLimits(shaCryptRounds: 10_000),
-            PasswordHashing::argon2id(),
+            PasswordStorage::argon2id(),
         );
 
         self::assertFalse($subject->admits(
@@ -245,7 +245,7 @@ final class HashCostCeilingTest extends TestCase
     {
         $subject = new HashCostCeiling(
             new PasswordHashLimits(bcryptCost: 10),
-            PasswordHashing::bcrypt(12),
+            PasswordStorage::bcrypt(12),
         );
 
         self::assertTrue($subject->admits(
@@ -266,7 +266,7 @@ final class HashCostCeilingTest extends TestCase
                 argon2MemoryPasses: 1024,
                 argon2Threads: 1,
             ),
-            PasswordHashing::argon2id(
+            PasswordStorage::argon2id(
                 memoryKiB: 4096,
                 passes: 3,
             ),
@@ -286,7 +286,7 @@ final class HashCostCeilingTest extends TestCase
     {
         $subject = new HashCostCeiling(
             new PasswordHashLimits(argon2Threads: 1),
-            PasswordHashing::argon2id(
+            PasswordStorage::argon2id(
                 memoryKiB: 16,
                 passes: 1,
                 threads: 2,
@@ -307,7 +307,7 @@ final class HashCostCeilingTest extends TestCase
     {
         $subject = new HashCostCeiling(
             new PasswordHashLimits(bcryptCost: 10),
-            PasswordHashing::argon2id(),
+            PasswordStorage::argon2id(),
         );
 
         self::assertFalse($subject->admits(
@@ -336,7 +336,7 @@ final class HashCostCeilingTest extends TestCase
     {
         $subject = new HashCostCeiling(
             new PasswordHashLimits(maxPasswordLength: 64),
-            PasswordHashing::argon2id(),
+            PasswordStorage::argon2id(),
         );
 
         self::assertFalse($subject->admitsPassword(str_repeat(

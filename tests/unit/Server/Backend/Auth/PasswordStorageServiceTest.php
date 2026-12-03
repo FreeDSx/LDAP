@@ -16,8 +16,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -31,14 +31,14 @@ use function crypt;
 use function password_hash;
 use function str_repeat;
 
-final class PasswordHashServiceTest extends TestCase
+final class PasswordStorageServiceTest extends TestCase
 {
-    private PasswordHashService $subject;
+    private PasswordStorageService $subject;
 
     protected function setUp(): void
     {
-        $hashing = PasswordHashing::bcrypt(4);
-        $this->subject = new PasswordHashService(
+        $hashing = PasswordStorage::bcrypt(4);
+        $this->subject = new PasswordStorageService(
             $hashing,
             new HashCostCeiling(
                 new PasswordHashLimits(),
@@ -57,7 +57,7 @@ final class PasswordHashServiceTest extends TestCase
 
     public function test_an_argon2id_hash_carries_its_settings(): void
     {
-        $hasher = $this->hasherFor(PasswordHashing::argon2id(
+        $hasher = $this->hasherFor(PasswordStorage::argon2id(
             memoryKiB: 16,
             passes: 2,
         ));
@@ -69,15 +69,15 @@ final class PasswordHashServiceTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: PasswordHashing, 1: non-empty-string}>
+     * @return array<string, array{0: PasswordStorage, 1: non-empty-string}>
      */
     public static function schemeProvider(): array
     {
         return [
-            'ssha' => [PasswordHashing::ssha(), '{SSHA}'],
-            'bcrypt' => [PasswordHashing::bcrypt(4), '{BCRYPT}'],
+            'ssha' => [PasswordStorage::ssha(), '{SSHA}'],
+            'bcrypt' => [PasswordStorage::bcrypt(4), '{BCRYPT}'],
             'argon2' => [
-                PasswordHashing::argon2id(
+                PasswordStorage::argon2id(
                     memoryKiB: 8,
                     passes: 1,
                 ),
@@ -91,7 +91,7 @@ final class PasswordHashServiceTest extends TestCase
      */
     #[DataProvider('schemeProvider')]
     public function test_each_scheme_produces_its_prefix(
-        PasswordHashing $hashing,
+        PasswordStorage $hashing,
         string $expectedPrefix,
     ): void {
         $hashed = $this->hasherFor($hashing)->hash('secret');
@@ -104,7 +104,7 @@ final class PasswordHashServiceTest extends TestCase
 
     #[DataProvider('schemeProvider')]
     public function test_each_scheme_round_trips(
-        PasswordHashing $hashing,
+        PasswordStorage $hashing,
     ): void {
         $hashed = $this->hasherFor($hashing)->hash('mypassword');
 
@@ -116,7 +116,7 @@ final class PasswordHashServiceTest extends TestCase
 
     #[DataProvider('schemeProvider')]
     public function test_wrong_password_does_not_verify_a_freshly_hashed_value(
-        PasswordHashing $hashing,
+        PasswordStorage $hashing,
     ): void {
         $hashed = $this->hasherFor($hashing)->hash('mypassword');
 
@@ -128,7 +128,7 @@ final class PasswordHashServiceTest extends TestCase
 
     #[DataProvider('schemeProvider')]
     public function test_two_hashes_of_same_input_differ_due_to_random_salt(
-        PasswordHashing $hashing,
+        PasswordStorage $hashing,
     ): void {
         $hasher = $this->hasherFor($hashing);
 
@@ -532,7 +532,7 @@ final class PasswordHashServiceTest extends TestCase
     {
         $logger = new RecordingLogger();
         $subject = $this->hasherFor(
-            PasswordHashing::bcrypt(4),
+            PasswordStorage::bcrypt(4),
             eventLogger: new EventLogger(
                 $logger,
                 EventLogPolicy::all(),
@@ -643,7 +643,7 @@ final class PasswordHashServiceTest extends TestCase
     }
 
     #[DataProvider('schemeProvider')]
-    public function test_a_dummy_verify_accepts_a_password_holding_a_nul_byte(PasswordHashing $hashing): void
+    public function test_a_dummy_verify_accepts_a_password_holding_a_nul_byte(PasswordStorage $hashing): void
     {
         $this->expectNotToPerformAssertions();
 
@@ -687,14 +687,14 @@ final class PasswordHashServiceTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: PasswordHashing}>
+     * @return array<string, array{0: PasswordStorage}>
      */
     public static function everyByteSchemeProvider(): array
     {
         return [
-            'ssha' => [PasswordHashing::ssha()],
+            'ssha' => [PasswordStorage::ssha()],
             'argon2' => [
-                PasswordHashing::argon2id(
+                PasswordStorage::argon2id(
                     memoryKiB: 8,
                     passes: 1,
                 ),
@@ -704,7 +704,7 @@ final class PasswordHashServiceTest extends TestCase
 
     #[DataProvider('everyByteSchemeProvider')]
     public function test_a_scheme_reading_every_byte_hashes_a_password_holding_a_nul_byte(
-        PasswordHashing $hashing,
+        PasswordStorage $hashing,
     ): void {
         $hasher = $this->hasherFor($hashing);
         $hashed = $hasher->hash("my\0password");
@@ -740,7 +740,7 @@ final class PasswordHashServiceTest extends TestCase
 
     public function test_argon2id_can_hash_a_password_past_72_bytes(): void
     {
-        $hasher = $this->hasherFor(PasswordHashing::argon2id(
+        $hasher = $this->hasherFor(PasswordStorage::argon2id(
             memoryKiB: 8,
             passes: 1,
         ));
@@ -751,10 +751,10 @@ final class PasswordHashServiceTest extends TestCase
         )));
     }
 
-    private function limitedToBcryptCostFour(): PasswordHashService
+    private function limitedToBcryptCostFour(): PasswordStorageService
     {
         return $this->hasherFor(
-            PasswordHashing::bcrypt(4),
+            PasswordStorage::bcrypt(4),
             new PasswordHashLimits(bcryptCost: 4),
         );
     }
@@ -763,11 +763,11 @@ final class PasswordHashServiceTest extends TestCase
      * A service hashing as given, under a ceiling built from the same hashing as the container builds it.
      */
     private function hasherFor(
-        PasswordHashing $hashing,
+        PasswordStorage $hashing,
         PasswordHashLimits $limits = new PasswordHashLimits(),
         EventLogger $eventLogger = new EventLogger(null),
-    ): PasswordHashService {
-        return new PasswordHashService(
+    ): PasswordStorageService {
+        return new PasswordStorageService(
             $hashing,
             new HashCostCeiling(
                 $limits,

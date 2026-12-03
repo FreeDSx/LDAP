@@ -900,7 +900,7 @@ modification is needed.
 
 The `PLAIN` mechanism extracts the username and password from the SASL credentials and calls
 `PasswordAuthenticatableInterface::getSaslIdentity()`. The built-in `PasswordAuthenticator` then verifies the
-supplied password against the stored `userPassword` using `PasswordHashService`, which supports the schemes listed
+supplied password against the stored `userPassword` using `PasswordStorageService`, which supports the schemes listed
 above and plaintext. No additional configuration is needed beyond enabling the mechanism.
 
 **Note**: PLAIN transmits credentials in cleartext. Only enable it when the connection is protected by TLS (StartTLS

@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -70,7 +70,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             ForwardedStateMerger::class => $this->makeForwardedStateMerger(...),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
             PasswordModifyTargetResolver::class => $this->makePasswordModifyTargetResolver(...),
-            PasswordHashService::class => $this->makePasswordHashService(...),
+            PasswordStorageService::class => $this->makePasswordStorageService(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
         ];
     }
@@ -86,7 +86,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             new SafeModifyConstraint(),
             new MinAgeConstraint($clock),
             new QualityConstraint($options->getPasswordConfig()->getQualityChecker()),
-            new HistoryConstraint($container->get(PasswordHashService::class)),
+            new HistoryConstraint($container->get(PasswordStorageService::class)),
         ]);
     }
 
@@ -158,13 +158,13 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
     /**
      * The ceiling is built from the service's own hashing; it never refuses a hash the service made.
      */
-    private function makePasswordHashService(Container $container): PasswordHashService
+    private function makePasswordStorageService(Container $container): PasswordStorageService
     {
         $options = $container->get(ServerOptions::class);
         $config = $options->getPasswordConfig();
-        $hashing = $config->getHashing();
+        $hashing = $config->getStorage();
 
-        return new PasswordHashService(
+        return new PasswordStorageService(
             $hashing,
             new HashCostCeiling(
                 $config->getHashLimits(),

@@ -129,7 +129,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
@@ -325,7 +325,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ?? new PasswordAuthenticator(
                 $container->get(BindNameResolverInterface::class),
                 $container->get(ReadBackendInterface::class),
-                $container->get(PasswordHashService::class),
+                $container->get(PasswordStorageService::class),
             );
     }
 
@@ -498,7 +498,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         }
 
         return new StoredPasswordGuard(
-            $container->get(PasswordHashService::class),
+            $container->get(PasswordStorageService::class),
             $config->getMaxPasswordValues(),
             $config->isAllowPreHashedPasswords(),
             $administrators,
@@ -799,10 +799,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
 
         return [
-            new PasswordHashingRequirement($options->getPasswordConfig()->getHashing()),
+            new PasswordHashingRequirement($options->getPasswordConfig()->getStorage()),
             new ManagerPasswordRequirement(
                 $options->getManager(),
-                $container->get(PasswordHashService::class),
+                $container->get(PasswordStorageService::class),
             ),
             new ReplicaStorageRequirement($options),
             new ForkSafeStorageRequirement($options),

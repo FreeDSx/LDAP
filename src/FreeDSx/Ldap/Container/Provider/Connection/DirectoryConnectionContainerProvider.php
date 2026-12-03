@@ -54,7 +54,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Backend\Auth\SubjectDnCredentialMapper;
@@ -246,7 +246,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordPolicyContext::class),
             $container->get(EventLogger::class),
-            $container->get(PasswordHashService::class),
+            $container->get(PasswordStorageService::class),
         );
     }
 
@@ -268,7 +268,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(ReadBackendInterface::class),
             $container->get(AccountLockWriteHandler::class),
             $container->get(PasswordPolicyChangeGuard::class),
-            $container->get(PasswordHashService::class),
+            $container->get(PasswordStorageService::class),
         );
     }
 
@@ -295,7 +295,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $container->get(AttributeTypeSpelling::class)->dn($manager->dn()),
                 $manager->hashedPassword(),
             ),
-            $container->get(PasswordHashService::class),
+            $container->get(PasswordStorageService::class),
         );
     }
 
@@ -346,7 +346,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeMechanismOptionsBuilderFactory(Container $container): MechanismOptionsBuilderFactory
     {
         $authenticator = $this->bindAuthenticator($container);
-        $hashService = $container->get(PasswordHashService::class);
+        $hashService = $container->get(PasswordStorageService::class);
 
         if (!in_array(ServerOptions::SASL_EXTERNAL, $container->get(ServerOptions::class)->getSaslMechanisms(), true)) {
             return new MechanismOptionsBuilderFactory(

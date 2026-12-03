@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -50,7 +50,7 @@ final class ManagerAwareAuthenticatorTest extends TestCase
                 self::MANAGER_HASH,
             ),
             $this->fromContainer(
-                PasswordHashService::class,
+                PasswordStorageService::class,
                 options: TestServerOptions::cheaplyHashed(),
             ),
         );

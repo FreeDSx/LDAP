@@ -20,10 +20,10 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -477,7 +477,7 @@ final class PasswordAuthenticatorTest extends TestCase
             $this->mockResolver,
             $this->mockBackend,
             $this->fromContainer(
-                PasswordHashService::class,
+                PasswordStorageService::class,
                 options: TestServerOptions::cheaplyHashed(),
             ),
         ))->getSaslIdentity('alice', MechanismName::SCRAM_SHA256);
@@ -584,20 +584,20 @@ final class PasswordAuthenticatorTest extends TestCase
     /**
      * A bcrypt service at a cost each verify measures well above scheduling noise.
      */
-    private function measurableHashService(): PasswordHashService
+    private function measurableHashService(): PasswordStorageService
     {
         $options = TestServerOptions::cheaplyHashed();
-        $options->getPasswordConfig()->setHashing(PasswordHashing::bcrypt(self::CHEAP_BCRYPT_COST));
+        $options->getPasswordConfig()->setStorage(PasswordStorage::bcrypt(self::CHEAP_BCRYPT_COST));
 
         return $this->fromContainer(
-            PasswordHashService::class,
+            PasswordStorageService::class,
             options: $options,
         );
     }
 
     private function authenticatorFor(
         ?Entry $resolvedEntry,
-        PasswordHashService $hashService,
+        PasswordStorageService $hashService,
     ): PasswordAuthenticator {
         $resolver = $this->createMock(BindNameResolverInterface::class);
         $resolver->method('resolve')
@@ -624,7 +624,7 @@ final class PasswordAuthenticatorTest extends TestCase
             $this->mockResolver,
             $this->mockBackend,
             $this->fromContainer(
-                PasswordHashService::class,
+                PasswordStorageService::class,
                 options: TestServerOptions::cheaplyHashed(),
             ),
         );

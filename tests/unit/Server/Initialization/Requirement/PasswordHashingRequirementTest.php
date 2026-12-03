@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
 use PHPUnit\Framework\TestCase;
 
@@ -27,7 +27,7 @@ final class PasswordHashingRequirementTest extends TestCase
     {
         $this->expectNotToPerformAssertions();
 
-        (new PasswordHashingRequirement(PasswordHashing::bcrypt()))->assertMet();
+        (new PasswordHashingRequirement(PasswordStorage::bcrypt()))->assertMet();
     }
 
     public function test_argon2_hashing_is_refused_when_this_php_build_cannot_hash_it(): void
@@ -39,7 +39,7 @@ final class PasswordHashingRequirementTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('This PHP build cannot hash argon2id');
 
-        (new PasswordHashingRequirement(PasswordHashing::argon2id()))->assertMet();
+        (new PasswordHashingRequirement(PasswordStorage::argon2id()))->assertMet();
     }
 
     public function test_argon2_hashing_on_one_thread_is_met_when_this_php_build_hashes_it(): void
@@ -48,7 +48,7 @@ final class PasswordHashingRequirementTest extends TestCase
 
         $this->expectNotToPerformAssertions();
 
-        (new PasswordHashingRequirement(PasswordHashing::argon2id(threads: 1)))->assertMet();
+        (new PasswordHashingRequirement(PasswordStorage::argon2id(threads: 1)))->assertMet();
     }
 
     public function test_argon2_hashing_on_several_threads_is_refused_under_libsodium(): void
@@ -58,7 +58,7 @@ final class PasswordHashingRequirementTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('This PHP build hashes argon2id with libsodium, which supports one thread only.');
 
-        (new PasswordHashingRequirement(PasswordHashing::argon2id(threads: 2)))->assertMet();
+        (new PasswordHashingRequirement(PasswordStorage::argon2id(threads: 2)))->assertMet();
     }
 
     public function test_argon2_hashing_on_several_threads_is_met_under_libargon2(): void
@@ -67,7 +67,7 @@ final class PasswordHashingRequirementTest extends TestCase
 
         $this->expectNotToPerformAssertions();
 
-        (new PasswordHashingRequirement(PasswordHashing::argon2id(threads: 2)))->assertMet();
+        (new PasswordHashingRequirement(PasswordStorage::argon2id(threads: 2)))->assertMet();
     }
 
     private function requireArgon2(): void

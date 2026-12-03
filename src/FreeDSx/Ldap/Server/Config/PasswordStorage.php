@@ -14,18 +14,18 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashScheme;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
 
 use function sprintf;
 
 /**
- * The scheme and work factor the server hashes a new password with.
+ * The scheme and work factor the server encodes a new password with.
  *
  * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class PasswordHashing
+final readonly class PasswordStorage
 {
     private const DEFAULT_BCRYPT_COST = 12;
 
@@ -51,7 +51,7 @@ final readonly class PasswordHashing
      * @param positive-int $argon2Threads
      */
     private function __construct(
-        private PasswordHashScheme $scheme,
+        private PasswordStorageScheme $scheme,
         private int $bcryptCost = self::DEFAULT_BCRYPT_COST,
         private int $argon2Memory = self::DEFAULT_ARGON2_MEMORY,
         private int $argon2Passes = self::DEFAULT_ARGON2_PASSES,
@@ -89,7 +89,7 @@ final readonly class PasswordHashing
         );
 
         return new self(
-            PasswordHashScheme::Argon2,
+            PasswordStorageScheme::Argon2,
             argon2Memory: $memoryKiB,
             argon2Passes: $passes,
             argon2Threads: $threads,
@@ -117,7 +117,7 @@ final readonly class PasswordHashing
         );
 
         return new self(
-            PasswordHashScheme::Bcrypt,
+            PasswordStorageScheme::Bcrypt,
             bcryptCost: $cost,
         );
     }
@@ -127,10 +127,10 @@ final readonly class PasswordHashing
      */
     public static function ssha(): self
     {
-        return new self(PasswordHashScheme::Ssha);
+        return new self(PasswordStorageScheme::Ssha);
     }
 
-    public function getScheme(): PasswordHashScheme
+    public function getScheme(): PasswordStorageScheme
     {
         return $this->scheme;
     }

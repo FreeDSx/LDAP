@@ -14,9 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 /**
- * Output scheme used by {@see PasswordHashService} when hashing a new password.
+ * Storage scheme used by {@see PasswordStorageService} when encoding a new password.
  */
-enum PasswordHashScheme: string
+enum PasswordStorageScheme: string
 {
     case Ssha = '{SSHA}';
     case Bcrypt = '{BCRYPT}';

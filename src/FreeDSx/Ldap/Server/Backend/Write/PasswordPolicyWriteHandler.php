@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
@@ -43,7 +43,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         private ReadBackendInterface $backend,
         private WriteHandlerInterface $writes,
         private PasswordPolicyChangeGuard $changeGuard,
-        private PasswordHashService $hashService,
+        private PasswordStorageService $hashService,
     ) {}
 
     /**

@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Constraint;
 
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 
 /**
@@ -23,13 +23,13 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
  */
 final readonly class HistoryConstraint implements PasswordChangeConstraint
 {
-    public function __construct(private PasswordHashService $hashService) {}
+    public function __construct(private PasswordStorageService $hashService) {}
 
     /**
      * draft-behera-11 §8.2.6 checks the history and the current password attribute, since history holds only
      * superseded values.
      *
-     * Comparison goes through {@see PasswordHashService}; entries stored under a no-longer-supported
+     * Comparison goes through {@see PasswordStorageService}; entries stored under a no-longer-supported
      * scheme silently fail to match and effectively drop out of the history set (draft-behera-10 §5.3.7).
      */
     public function check(PasswordChangeAttempt $attempt): ?PasswordPolicyOutcome

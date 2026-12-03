@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\PlainMechanismOptionsBuilder;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
@@ -39,7 +39,7 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
         $this->subject = new PlainMechanismOptionsBuilder(
             $this->mockAuthenticator,
             $this->fromContainer(
-                PasswordHashService::class,
+                PasswordStorageService::class,
                 options: TestServerOptions::cheaplyHashed(),
             ),
         );
@@ -174,7 +174,7 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
     public function test_a_name_resolving_to_nothing_is_refused_at_the_cost_of_a_comparison(): void
     {
-        $hashService = $this->createMock(PasswordHashService::class);
+        $hashService = $this->createMock(PasswordStorageService::class);
         $hashService->expects(self::once())
             ->method('verifyDummy')
             ->with('wrong');
@@ -201,7 +201,7 @@ final class PlainMechanismOptionsBuilderTest extends TestCase
 
     public function test_a_resolved_name_is_not_charged_a_dummy_comparison(): void
     {
-        $hashService = $this->createMock(PasswordHashService::class);
+        $hashService = $this->createMock(PasswordStorageService::class);
         $hashService->expects(self::never())
             ->method('verifyDummy');
         $hashService->method('verify')

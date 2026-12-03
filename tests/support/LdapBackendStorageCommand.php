@@ -30,7 +30,7 @@ use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
@@ -452,7 +452,7 @@ final class LdapBackendStorageCommand extends Command
                     1,
                     (int) $this->getStringOption($input, 'max-password-values'),
                 ),
-                hashing: $this->hashingFor($input->getOption('hash-scheme')),
+                storage: $this->hashingFor($input->getOption('hash-scheme')),
             ),
         ))
             ->setAdministrators(Subject::group('cn=admins,dc=foo,dc=bar'))
@@ -831,13 +831,13 @@ final class LdapBackendStorageCommand extends Command
     /**
      * Null leaves the password configuration on its own default.
      */
-    private function hashingFor(mixed $scheme): ?PasswordHashing
+    private function hashingFor(mixed $scheme): ?PasswordStorage
     {
         return match ($scheme) {
             null => null,
-            'argon2' => PasswordHashing::argon2id(),
-            'bcrypt' => PasswordHashing::bcrypt(),
-            'ssha' => PasswordHashing::ssha(),
+            'argon2' => PasswordStorage::argon2id(),
+            'bcrypt' => PasswordStorage::bcrypt(),
+            'ssha' => PasswordStorage::ssha(),
             default => throw new RuntimeException(sprintf(
                 'Unknown --hash-scheme "%s".',
                 is_string($scheme) ? $scheme : gettype($scheme),

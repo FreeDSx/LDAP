@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
@@ -153,16 +153,16 @@ final class TestServerOptions
         return new ServerOptions(
             self::transientStorage(),
             schemaConfig: self::unvalidatedCoreSchema(),
-            passwordConfig: (new PasswordConfig())->setHashing(self::cheapHashing()),
+            passwordConfig: (new PasswordConfig())->setStorage(self::cheapHashing()),
         );
     }
 
     /**
      * The least work argon2id accepts, since hashing at the production factor dominates the runtime of a password test.
      */
-    public static function cheapHashing(): PasswordHashing
+    public static function cheapHashing(): PasswordStorage
     {
-        return PasswordHashing::argon2id(
+        return PasswordStorage::argon2id(
             memoryKiB: 8,
             passes: 1,
         );

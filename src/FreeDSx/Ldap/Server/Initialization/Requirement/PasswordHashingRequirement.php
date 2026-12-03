@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashScheme;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 
 use function constant;
@@ -30,11 +30,11 @@ use function defined;
  */
 readonly class PasswordHashingRequirement implements RequirementInterface
 {
-    public function __construct(private PasswordHashing $hashing) {}
+    public function __construct(private PasswordStorage $hashing) {}
 
     public function assertMet(): void
     {
-        if ($this->hashing->getScheme() !== PasswordHashScheme::Argon2) {
+        if ($this->hashing->getScheme() !== PasswordStorageScheme::Argon2) {
             return;
         }
 

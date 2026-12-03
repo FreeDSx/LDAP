@@ -27,13 +27,13 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
-use FreeDSx\Ldap\Server\Config\PasswordHashing;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
@@ -91,7 +91,7 @@ final class PasswordModifyServiceTest extends TestCase
             self::USER_DN,
         );
         $options = TestServerOptions::cheaplyHashed();
-        $options->getPasswordConfig()->setHashing(PasswordHashing::bcrypt(4));
+        $options->getPasswordConfig()->setStorage(PasswordStorage::bcrypt(4));
 
         $this->subject = new PasswordModifyService(
             targetResolver: new PasswordModifyTargetResolver(
@@ -101,7 +101,7 @@ final class PasswordModifyServiceTest extends TestCase
             accessControl: $this->accessControl,
             writeDispatcher: $this->writeHandler,
             hashService: $this->fromContainer(
-                PasswordHashService::class,
+                PasswordStorageService::class,
                 options: $options,
             ),
             passwordPolicyContext: $this->context,
@@ -892,7 +892,7 @@ final class PasswordModifyServiceTest extends TestCase
     private function subjectUnderPolicy(): PasswordModifyService
     {
         $hashService = $this->fromContainer(
-            PasswordHashService::class,
+            PasswordStorageService::class,
             options: TestServerOptions::cheaplyHashed(),
         );
 

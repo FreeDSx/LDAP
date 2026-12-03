@@ -29,7 +29,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\PasswordPolicyResponseInterceptor;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
@@ -143,7 +143,7 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
         $entry = $this->backend->get(new Dn(self::USER_DN));
         self::assertNotNull($entry);
         self::assertTrue(
-            $this->fromContainer(PasswordHashService::class)->verify(
+            $this->fromContainer(PasswordStorageService::class)->verify(
                 'a-fresh-password',
                 (string) $entry->get('userPassword')?->firstValue(),
             ),
@@ -421,14 +421,14 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
             ),
             $this->context,
             new EventLogger(null),
-            $container->get(PasswordHashService::class),
+            $container->get(PasswordStorageService::class),
         );
         $writes = $container->get(WriteOperationDispatcher::class);
         $policyWriteHandler = new PasswordPolicyWriteHandler(
             $this->backend,
             $writes,
             $guard,
-            $container->get(PasswordHashService::class),
+            $container->get(PasswordStorageService::class),
         );
 
         return new ServerDispatchHandler(

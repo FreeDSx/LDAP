@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 
 use function sprintf;
@@ -32,7 +32,7 @@ readonly class ManagerPasswordRequirement implements RequirementInterface
 {
     public function __construct(
         private ?ManagerIdentity $manager,
-        private PasswordHashService $hashService,
+        private PasswordStorageService $hashService,
     ) {}
 
     public function assertMet(): void
