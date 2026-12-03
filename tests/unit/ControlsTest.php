@@ -45,7 +45,12 @@ class ControlsTest extends TestCase
     public function testItShouldCreateAVlvOffsetControl(): void
     {
         $result = Controls::vlv(10, 12);
-        $expected = new VlvControl(10, 12, 1, 0);
+        $expected = new VlvControl(
+            before: 10,
+            after: 12,
+            offset: 1,
+            count: 0,
+        );
 
         $this->assertEquals($expected, $result);
     }
@@ -58,11 +63,9 @@ class ControlsTest extends TestCase
             'bar',
         );
         $expected = new VlvControl(
-            10,
-            12,
-            null,
-            null,
-            'bar',
+            before: 10,
+            after: 12,
+            assertion: 'bar',
         );
 
         $this->assertEquals(

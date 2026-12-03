@@ -211,11 +211,9 @@ final class StorageContainerProvider implements ContainerProviderInterface
      */
     private function makeAttributeContext(Container $container): AttributeContextInterface
     {
-        $schema = $container->get(ServerOptions::class)->getSchema();
-
         return new AttributeContext(
-            $schema,
-            new AttributeSyntaxResolver($schema),
+            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(AttributeSyntaxResolver::class),
         );
     }
 

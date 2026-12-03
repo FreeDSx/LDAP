@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
@@ -58,6 +59,7 @@ use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -104,6 +106,9 @@ final class ServerSearchHandlerTest extends TestCase
         $this->mockAccessControl
             ->method('readScope')
             ->willReturn(new UnrestrictedReadScope());
+        $this->mockAccessControl
+            ->method('mayFilterOnAttribute')
+            ->willReturn(true);
 
         $this->mockQueue
             ->method('sendMessages')
@@ -925,6 +930,50 @@ final class ServerSearchHandlerTest extends TestCase
         );
     }
 
+    public function test_a_sort_key_withheld_from_the_identity_never_reaches_storage(): void
+    {
+        $readable = SortKey::ascending('cn');
+        $search = new LdapMessageRequest(
+            2,
+            (new SearchRequest(Filters::present('cn')))->base('dc=foo,dc=bar'),
+            new SortingControl(
+                SortKey::ascending('sn'),
+                $readable,
+            ),
+        );
+        $sortedOn = null;
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+            ) use (&$sortedOn): EntryStream {
+                $sortedOn = $controls->get(Control::OID_SORTING);
+
+                return EntryStream::of($this->makeGenerator());
+            });
+
+        $this->drive(
+            $this->makeHandler(new RuleBasedAccessControl(AclRules::fromEmpty(
+                operations: [OperationRule::allow(Subject::anyone())],
+            )->withholdAttributes(
+                Subject::anyone(),
+                'sn',
+            ))),
+            $search,
+        );
+
+        self::assertInstanceOf(
+            SortingControl::class,
+            $sortedOn,
+        );
+        self::assertSame(
+            [$readable],
+            $sortedOn->getSortKeys(),
+        );
+    }
+
     public function test_sort_by_an_integer_type_with_no_ordering_rule_reports_success(): void
     {
         $search = new LdapMessageRequest(
@@ -1307,6 +1356,10 @@ final class ServerSearchHandlerTest extends TestCase
                 ],
             ),
             schema: $this->schema,
+            withheldSortKeys: $this->fromContainer(
+                WithheldSortKeyFilter::class,
+                [AccessControlInterface::class => $accessControl],
+            ),
             limits: $limits ?? new SearchLimits(),
         );
     }

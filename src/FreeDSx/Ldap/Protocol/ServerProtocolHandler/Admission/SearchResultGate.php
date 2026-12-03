@@ -58,6 +58,11 @@ final class SearchResultGate
      */
     private array $linkedReads;
 
+    /**
+     * @var array<string, ReadVerdict> Verdicts for the attributes asked about by name, until a reload.
+     */
+    private array $readVerdicts = [];
+
     public function __construct(
         private readonly AccessControlInterface $accessControl,
         private readonly StrippedEntryMatcher $strippedMatcher,
@@ -140,6 +145,26 @@ final class SearchResultGate
     }
 
     /**
+     * Whether the identity may read the attribute on an entry already admitted.
+     */
+    public function mayRead(
+        Entry $entry,
+        string $attribute,
+    ): bool {
+        $name = Attribute::normalizeName($attribute);
+        $verdict = $this->readVerdicts[$name] ??= $this->scope->verdict($name);
+
+        return match ($verdict) {
+            ReadVerdict::Allow => true,
+            ReadVerdict::Deny => false,
+            ReadVerdict::PerEntry => $this->scope->isReadableOn(
+                $name,
+                $entry->getDn(),
+            ),
+        };
+    }
+
+    /**
      * A reload replaces the policy for the entries still to come, as it does for every other decision.
      */
     private function followReload(): void
@@ -150,6 +175,7 @@ final class SearchResultGate
 
         $this->scope = $this->accessControl->readScope($this->token);
         $this->linkedReads = $this->linkedReadsOf($this->scope);
+        $this->readVerdicts = [];
         $this->admissions = new ArrayAccessMemo(
             self::MAX_REMEMBERED_DESCRIPTIONS,
             MemoScope::Request,

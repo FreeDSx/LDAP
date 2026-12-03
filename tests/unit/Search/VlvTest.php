@@ -106,12 +106,10 @@ final class VlvTest extends TestCase
             ->with(
                 $this->anything(),
                 $this->equalTo(new VlvControl(
-                    0,
-                    100,
-                    1000,
-                    0,
-                    null,
-                    null,
+                    before: 0,
+                    after: 100,
+                    offset: 1000,
+                    count: 0,
                 )),
                 $this->anything(),
             )->willReturn($this::makeSearchResponseFromEntries(
@@ -130,12 +128,10 @@ final class VlvTest extends TestCase
             ->with(
                 $this->anything(),
                 $this->equalTo(new VlvControl(
-                    0,
-                    100,
-                    1000,
-                    0,
-                    null,
-                    null,
+                    before: 0,
+                    after: 100,
+                    offset: 1000,
+                    count: 0,
                 )),
                 $this->anything(),
             )->willReturn($this::makeSearchResponseFromEntries(
@@ -154,12 +150,9 @@ final class VlvTest extends TestCase
             ->with(
                 $this->anything(),
                 $this->equalTo(new VlvControl(
-                    0,
-                    100,
-                    null,
-                    null,
-                    'Smith',
-                    null,
+                    before: 0,
+                    after: 100,
+                    assertion: 'Smith',
                 )),
                 $this->anything(),
             )->willReturn($this::makeSearchResponseFromEntries(
@@ -183,12 +176,10 @@ final class VlvTest extends TestCase
             ->with(
                 $this->anything(),
                 $this->equalTo(new VlvControl(
-                    0,
-                    100,
-                    1,
-                    0,
-                    null,
-                    null,
+                    before: 0,
+                    after: 100,
+                    offset: 1,
+                    count: 0,
                 )),
                 $this->anything(),
             )->willReturn($this::makeSearchResponseFromEntries(
@@ -212,12 +203,10 @@ final class VlvTest extends TestCase
             ->with(
                 $this->anything(),
                 $this->equalTo(new VlvControl(
-                    0,
-                    100,
-                    1,
-                    100,
-                    null,
-                    null,
+                    before: 0,
+                    after: 100,
+                    offset: 1,
+                    count: 100,
                 )),
                 $this->anything(),
             )->willReturn($this::makeSearchResponseFromEntries(
@@ -310,10 +299,10 @@ final class VlvTest extends TestCase
 
         self::assertEquals(
             new VlvControl(
-                0,
-                100,
-                1,
-                0,
+                before: 0,
+                after: 100,
+                offset: 1,
+                count: 0,
             ),
             $sent[1],
         );
@@ -333,10 +322,10 @@ final class VlvTest extends TestCase
 
         self::assertEquals(
             new VlvControl(
-                0,
-                100,
-                101,
-                0,
+                before: 0,
+                after: 100,
+                offset: 101,
+                count: 0,
             ),
             $sent[0],
         );
@@ -356,10 +345,10 @@ final class VlvTest extends TestCase
 
         self::assertEquals(
             new VlvControl(
-                0,
-                100,
-                1,
-                0,
+                before: 0,
+                after: 100,
+                offset: 1,
+                count: 0,
             ),
             $sent[1],
         );
@@ -379,10 +368,10 @@ final class VlvTest extends TestCase
 
         self::assertEquals(
             new VlvControl(
-                0,
-                100,
-                50,
-                0,
+                before: 0,
+                after: 100,
+                offset: 50,
+                count: 0,
             ),
             $sent[0],
         );
@@ -403,10 +392,10 @@ final class VlvTest extends TestCase
 
         self::assertEquals(
             new VlvControl(
-                0,
-                100,
-                47,
-                150,
+                before: 0,
+                after: 100,
+                offset: 47,
+                count: 150,
             ),
             $sent[1],
         );
@@ -426,12 +415,11 @@ final class VlvTest extends TestCase
 
         self::assertEquals(
             new VlvControl(
-                0,
-                100,
-                1,
-                150,
-                null,
-                'ctx',
+                before: 0,
+                after: 100,
+                offset: 1,
+                count: 150,
+                contextId: 'ctx',
             ),
             $sent[1],
         );
@@ -566,7 +554,12 @@ final class VlvTest extends TestCase
             ->method('sendAndReceive')
             ->with(
                 $this->anything(),
-                $this->equalTo(new VlvControl(25, 75, 1, 0)),
+                $this->equalTo(new VlvControl(
+                    before: 25,
+                    after: 75,
+                    offset: 1,
+                    count: 0,
+                )),
                 $this->anything(),
             )->willReturn($this::makeSearchResponseFromEntries(
                 controls: [new VlvResponseControl(1, 200, 0, 'foo')],
@@ -585,7 +578,12 @@ final class VlvTest extends TestCase
             ->method('sendAndReceive')
             ->with(
                 $this->anything(),
-                $this->equalTo(new VlvControl(0, 100, 1, 100)),
+                $this->equalTo(new VlvControl(
+                    before: 0,
+                    after: 100,
+                    offset: 1,
+                    count: 100,
+                )),
                 $this->anything(),
             )->willReturn($this::makeSearchResponseFromEntries(
                 controls: [new VlvResponseControl(150, 200, 0, 'foo')],
@@ -666,9 +664,7 @@ final class VlvTest extends TestCase
      */
     private function sentControls(VlvResponseControl $response): ArrayObject
     {
-        /**
-         * @var ArrayObject<int, VlvControl> $sent
-         */
+        /** @var ArrayObject<int, VlvControl> $sent */
         $sent = new ArrayObject();
         $this->mockClient
             ->method('sendAndReceive')

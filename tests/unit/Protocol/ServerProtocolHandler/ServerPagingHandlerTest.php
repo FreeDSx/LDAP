@@ -53,6 +53,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
@@ -71,6 +72,7 @@ use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -135,6 +137,9 @@ class ServerPagingHandlerTest extends TestCase
             ->willReturn(new UnrestrictedReadScope());
         $this->mockAccessControl
             ->method('isEntryVisible')
+            ->willReturn(true);
+        $this->mockAccessControl
+            ->method('mayFilterOnAttribute')
             ->willReturn(true);
 
         $this->mockQueue
@@ -575,6 +580,63 @@ class ServerPagingHandlerTest extends TestCase
         self::assertSame(
             ResultCode::OPERATIONS_ERROR,
             $done->getResultCode(),
+        );
+    }
+
+    public function test_a_sort_key_withheld_from_the_identity_never_reaches_storage(): void
+    {
+        $readable = SortKey::ascending('cn');
+        $sortedOn = null;
+        $stream = $this->sliceAware();
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                mixed ...$rest,
+            ) use (
+                &$sortedOn,
+                $stream,
+            ): EntryStream {
+                $sortedOn = $controls->get(Control::OID_SORTING);
+
+                return $stream(
+                    $request,
+                    $subentries,
+                    $controls,
+                    ...$rest,
+                );
+            });
+
+        $this->drive(
+            $this->makeHandler(new RuleBasedAccessControl(AclRules::fromEmpty(
+                operations: [OperationRule::allow(Subject::anyone())],
+            )->withholdAttributes(
+                Subject::anyone(),
+                'sn',
+            ))),
+            new LdapMessageRequest(
+                2,
+                $this->makeSearchRequest(),
+                new PagingControl(
+                    1,
+                    '',
+                ),
+                new SortingControl(
+                    SortKey::ascending('sn'),
+                    $readable,
+                ),
+            ),
+        );
+
+        self::assertInstanceOf(
+            SortingControl::class,
+            $sortedOn,
+        );
+        self::assertSame(
+            [$readable],
+            $sortedOn->getSortKeys(),
         );
     }
 
@@ -1718,6 +1780,10 @@ class ServerPagingHandlerTest extends TestCase
                 ),
                 $heldResponses,
                 $limits,
+            ),
+            withheldSortKeys: $this->fromContainer(
+                WithheldSortKeyFilter::class,
+                [AccessControlInterface::class => $accessControl],
             ),
         );
     }

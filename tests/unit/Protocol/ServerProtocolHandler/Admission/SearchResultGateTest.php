@@ -304,6 +304,72 @@ final class SearchResultGateTest extends TestCase
         );
     }
 
+    public function test_an_attribute_is_readable_only_where_the_identity_may_read_it(): void
+    {
+        $gate = $this->gate($this->allowing(
+            AttributeRule::deny(
+                Subject::anyone(),
+                Target::subtree('ou=hidden,dc=foo,dc=bar'),
+                'mail',
+            )->forRead(),
+            AttributeRule::deny(
+                Subject::anyone(),
+                Target::any(),
+                'userPassword',
+            )->forRead(),
+        ));
+        $shown = $this->person('cn=a,ou=shown,dc=foo,dc=bar');
+
+        self::assertSame(
+            [true, false, false],
+            [
+                $gate->mayRead(
+                    $shown,
+                    'MAIL',
+                ),
+                $gate->mayRead(
+                    $this->person('cn=a,ou=hidden,dc=foo,dc=bar'),
+                    'mail',
+                ),
+                $gate->mayRead(
+                    $shown,
+                    'userPassword',
+                ),
+            ],
+        );
+    }
+
+    public function test_a_reload_decides_what_the_identity_may_read_on_the_entries_still_to_come(): void
+    {
+        $accessControl = new ReloadableAccessControl($this->allowing());
+        $gate = $this->gate($accessControl);
+        $before = $this->person('cn=a,dc=foo,dc=bar');
+        $after = $this->person('cn=b,dc=foo,dc=bar');
+
+        $gate->admit($before);
+        $readableBefore = $gate->mayRead(
+            $before,
+            'mail',
+        );
+        $accessControl->replace($this->allowing(AttributeRule::deny(
+            Subject::anyone(),
+            Target::any(),
+            'mail',
+        )->forRead()));
+        $gate->admit($after);
+
+        self::assertSame(
+            [true, false],
+            [
+                $readableBefore,
+                $gate->mayRead(
+                    $after,
+                    'mail',
+                ),
+            ],
+        );
+    }
+
     public function test_an_option_bearing_form_is_decided_by_its_type(): void
     {
         $returned = $this->gate($this->allowing(AttributeRule::deny(

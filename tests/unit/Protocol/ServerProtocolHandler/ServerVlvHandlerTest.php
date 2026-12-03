@@ -43,7 +43,9 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -52,7 +54,9 @@ use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
+use FreeDSx\Ldap\Server\Vlv\VlvRefusedException;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -87,19 +91,10 @@ final class ServerVlvHandlerTest extends TestCase
             new CallbackSleeper(),
             $this->createMock(SystemResources::class),
         );
-        $this->entries = array_map(
-            static fn(string $cn): Entry => Entry::create(
-                sprintf(
-                    'cn=%s,dc=foo,dc=bar',
-                    $cn,
-                ),
-                ['cn' => $cn],
-            ),
-            range(
-                'a',
-                'h',
-            ),
-        );
+        $this->entries = $this->entriesNamed(...range(
+            'a',
+            'h',
+        ));
         $this->subject = $this->makeHandler();
     }
 
@@ -179,6 +174,284 @@ final class ServerVlvHandlerTest extends TestCase
             ['d'],
             4,
         ];
+        yield 'a typedown to a value an entry holds' => [
+            new VlvControl(
+                before: 1,
+                after: 1,
+                assertion: 'C',
+            ),
+            ['b', 'c', 'd'],
+            3,
+        ];
+        yield 'a typedown between two values' => [
+            new VlvControl(
+                before: 1,
+                after: 1,
+                assertion: 'cc',
+            ),
+            ['c', 'd', 'e'],
+            4,
+        ];
+        yield 'a typedown past every value' => [
+            new VlvControl(
+                before: 1,
+                after: 1,
+                assertion: 'z',
+            ),
+            ['h'],
+            9,
+        ];
+    }
+
+    /**
+     * @param list<string> $listed
+     * @param list<string> $withheld
+     * @param list<string> $expected
+     */
+    #[DataProvider('typedownsOverSortKeys')]
+    public function testATypedownTargetsTheFirstEntryReachingTheValueInTheKeyOrder(
+        array $listed,
+        SortingControl $sort,
+        array $withheld,
+        array $expected,
+        int $target,
+    ): void {
+        $this->listing($this->entriesNamed(...$listed));
+        $this->subject = $this->makeHandler(withheld: $withheld);
+
+        $responses = $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 1,
+                after: 1,
+                assertion: 'cc',
+            ),
+            sort: $sort,
+        ));
+
+        self::assertSame(
+            [$expected, $target, ResultCode::SUCCESS],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->sortResponse($responses)->getResult(),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, SortingControl, list<string>, list<string>, int}>
+     */
+    public static function typedownsOverSortKeys(): iterable
+    {
+        $ascending = range(
+            'a',
+            'h',
+        );
+        $descending = array_reverse($ascending);
+
+        yield 'a descending key' => [
+            $descending,
+            new SortingControl(SortKey::descending('cn')),
+            [],
+            ['d', 'c', 'b'],
+            6,
+        ];
+        yield 'an ascending key withheld from the identity' => [
+            $ascending,
+            new SortingControl(SortKey::ascending('cn')),
+            ['cn'],
+            ['a', 'b'],
+            1,
+        ];
+        yield 'a descending key withheld from the identity' => [
+            $descending,
+            new SortingControl(SortKey::descending('cn')),
+            ['cn'],
+            ['a'],
+            9,
+        ];
+        yield 'a readable key ahead of one withheld from the identity' => [
+            $ascending,
+            new SortingControl(
+                SortKey::ascending('cn'),
+                SortKey::ascending('sn'),
+            ),
+            ['sn'],
+            ['c', 'd', 'e'],
+            4,
+        ];
+    }
+
+    public function testATypedownComparesTheValuesHeldUnderEveryOptionOfTheKey(): void
+    {
+        $this->listing([
+            Entry::create(
+                'cn=a,dc=foo,dc=bar',
+                ['cn' => 'a'],
+            ),
+            Entry::create(
+                'cn=zz,dc=foo,dc=bar',
+                [
+                    'cn' => 'zz',
+                    'cn;lang-fr' => 'cd',
+                ],
+            ),
+            Entry::create(
+                'cn=n,dc=foo,dc=bar',
+                ['cn' => 'n'],
+            ),
+        ]);
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 0,
+            after: 0,
+            assertion: 'm',
+        )));
+
+        self::assertSame(
+            3,
+            $this->vlvResponse($responses)->getOffset(),
+        );
+    }
+
+    /**
+     * @param list<string> $withheld
+     */
+    #[DataProvider('vlvControlsForStorage')]
+    public function testStorageIsHandedTheVlvControlOnlyForATypedownComparingItsKey(
+        VlvControl $vlv,
+        array $withheld,
+        bool $expected,
+    ): void {
+        $handedOn = null;
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+            ) use (&$handedOn): EntryStream {
+                $handedOn = $controls->has(Control::OID_VLV);
+
+                return $this->streamOf($this->entries);
+            });
+        $this->subject = $this->makeHandler(withheld: $withheld);
+
+        $this->responsesTo($this->vlvMessage($vlv));
+
+        self::assertSame(
+            $expected,
+            $handedOn,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{VlvControl, list<string>, bool}>
+     */
+    public static function vlvControlsForStorage(): iterable
+    {
+        $typedown = new VlvControl(
+            before: 0,
+            after: 0,
+            assertion: 'c',
+        );
+
+        yield 'an offset' => [
+            self::offset(
+                1,
+                0,
+            ),
+            [],
+            false,
+        ];
+        yield 'a typedown' => [
+            $typedown,
+            [],
+            true,
+        ];
+        yield 'a typedown on a withheld key' => [
+            $typedown,
+            ['cn'],
+            false,
+        ];
+    }
+
+    public function testASortKeyWithheldFromTheIdentityNeverReachesStorage(): void
+    {
+        $readable = SortKey::ascending('cn');
+        $sortedOn = null;
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+            ) use (&$sortedOn): EntryStream {
+                $sortedOn = $controls->get(Control::OID_SORTING);
+
+                return $this->streamOf($this->entries);
+            });
+        $this->subject = $this->makeHandler(withheld: ['sn']);
+
+        $this->responsesTo($this->vlvMessage(
+            self::offset(
+                1,
+                0,
+            ),
+            sort: new SortingControl(
+                $readable,
+                SortKey::ascending('sn'),
+            ),
+        ));
+
+        self::assertInstanceOf(
+            SortingControl::class,
+            $sortedOn,
+        );
+        self::assertSame(
+            [$readable],
+            $sortedOn->getSortKeys(),
+        );
+    }
+
+    public function testASortItCannotPerformIsRefusedAlsoWhenTheKeyIsWithheld(): void
+    {
+        $this->listing($this->entries);
+        $this->subject = $this->makeHandler(withheld: ['cn']);
+
+        $this->expectException(VlvRefusedException::class);
+        $this->expectExceptionCode(ResultCode::VIRTUAL_LIST_VIEW_ERROR);
+
+        $this->responsesTo($this->vlvMessage(
+            self::offset(
+                1,
+                0,
+            ),
+            sort: new SortingControl(SortKey::ascending(
+                'cn',
+                'caseExactOrderingMatch',
+            )),
+        ));
+    }
+
+    public function testATypedownOnAnEmptyListTargetsPositionOne(): void
+    {
+        $this->listing([]);
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            assertion: 'c',
+        )));
+
+        self::assertSame(
+            [[], 1, 0],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
     }
 
     public function testItReturnsTheFirstEntriesOfAWindowPastTheServerSizeLimit(): void
@@ -448,6 +721,49 @@ final class ServerVlvHandlerTest extends TestCase
             ResultCode::INAPPROPRIATE_MATCHING,
             ResultCode::INAPPROPRIATE_MATCHING,
         ];
+        yield 'a sort on a derived attribute' => [
+            [
+                self::offset(
+                    1,
+                    0,
+                ),
+                new SortingControl(SortKey::ascending(
+                    'entryDN',
+                    'distinguishedNameMatch',
+                )),
+            ],
+            ResultCode::VIRTUAL_LIST_VIEW_ERROR,
+            ResultCode::UNWILLING_TO_PERFORM,
+            ResultCode::UNWILLING_TO_PERFORM,
+        ];
+        yield 'a typedown value the ordering rule cannot compare' => [
+            [
+                new VlvControl(
+                    before: 0,
+                    after: 0,
+                    assertion: 'c',
+                ),
+                new SortingControl(SortKey::ascending(
+                    'cn',
+                    'integerOrderingMatch',
+                )),
+            ],
+            ResultCode::VIRTUAL_LIST_VIEW_ERROR,
+            ResultCode::INAPPROPRIATE_MATCHING,
+            null,
+        ];
+        yield 'a sort control without keys' => [
+            [
+                self::offset(
+                    1,
+                    0,
+                ),
+                new SortingControl(),
+            ],
+            ResultCode::VIRTUAL_LIST_VIEW_ERROR,
+            ResultCode::SORT_CONTROL_MISSING,
+            null,
+        ];
         yield 'a content count past maxInt' => [
             [
                 self::offset(
@@ -488,15 +804,29 @@ final class ServerVlvHandlerTest extends TestCase
         );
     }
 
+    /**
+     * @param list<string> $withheld
+     */
     private function makeHandler(
         int $shareLimit = 0,
         ClockInterface $clock = new SystemClock(),
         SearchLimits $limits = new SearchLimits(),
+        array $withheld = [],
     ): ServerVlvHandler {
         $accessControl = $this->createMock(AccessControlInterface::class);
         $accessControl
             ->method('readScope')
             ->willReturn(new UnrestrictedReadScope());
+        $accessControl
+            ->method('mayFilterOnAttribute')
+            ->willReturnCallback(static fn(
+                TokenInterface $token,
+                string $attribute,
+            ): bool => !in_array(
+                $attribute,
+                $withheld,
+                true,
+            ));
         $filterEvaluator = $this->createMock(FilterEvaluatorInterface::class);
         $filterEvaluator
             ->method('evaluate')
@@ -520,11 +850,34 @@ final class ServerVlvHandlerTest extends TestCase
                         $shareLimit,
                     ),
                 ),
+                $this->fromContainer(SortKeyComparator::class),
                 $clock,
                 $limits,
             ),
             schema: $this->schema,
+            withheldSortKeys: $this->fromContainer(
+                WithheldSortKeyFilter::class,
+                [AccessControlInterface::class => $accessControl],
+            ),
+            valueTargets: $this->fromContainer(ValueTargetValidator::class),
         );
+    }
+
+    /**
+     * @return list<Entry>
+     */
+    private function entriesNamed(string ...$names): array
+    {
+        return array_values(array_map(
+            static fn(string $cn): Entry => Entry::create(
+                sprintf(
+                    'cn=%s,dc=foo,dc=bar',
+                    $cn,
+                ),
+                ['cn' => $cn],
+            ),
+            $names,
+        ));
     }
 
     /**
@@ -560,12 +913,13 @@ final class ServerVlvHandlerTest extends TestCase
     private function vlvMessage(
         VlvControl $vlv,
         int $timeLimit = 0,
+        SortingControl $sort = new SortingControl(new SortKey('cn')),
     ): LdapMessageRequest {
         return new LdapMessageRequest(
             1,
             $this->search($timeLimit),
             $vlv,
-            new SortingControl(SortKey::ascending('cn')),
+            $sort,
         );
     }
 
@@ -600,6 +954,34 @@ final class ServerVlvHandlerTest extends TestCase
         }
 
         return $names;
+    }
+
+    /**
+     * @param list<LdapMessageResponse> $responses
+     */
+    private function vlvResponse(array $responses): VlvResponseControl
+    {
+        $control = $this->done($responses)->controls()->get(Control::OID_VLV_RESPONSE);
+        self::assertInstanceOf(
+            VlvResponseControl::class,
+            $control,
+        );
+
+        return $control;
+    }
+
+    /**
+     * @param list<LdapMessageResponse> $responses
+     */
+    private function sortResponse(array $responses): SortingResponseControl
+    {
+        $control = $this->done($responses)->controls()->get(Control::OID_SORTING_RESPONSE);
+        self::assertInstanceOf(
+            SortingResponseControl::class,
+            $control,
+        );
+
+        return $control;
     }
 
     /**

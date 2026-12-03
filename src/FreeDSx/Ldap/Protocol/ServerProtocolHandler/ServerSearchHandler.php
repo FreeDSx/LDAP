@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -44,6 +45,7 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
         private readonly ReadBackendInterface $backend,
         private readonly SearchResultGateFactory $gateFactory,
         private readonly Schema $schema,
+        private readonly WithheldSortKeyFilter $withheldSortKeys,
         private readonly SearchLimits $limits = new SearchLimits(),
     ) {}
 
@@ -61,10 +63,14 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
         $this->assertBaseDnProvided($request);
 
         $sortControl = $this->sortingControl($message);
-        $sortResponse = $this->sortingResponseControl(
-            $sortControl,
-            $this->schema,
-        );
+        $sortResponse = $sortControl === null
+            ? null
+            : $this->sortResultThenStrip(
+                $sortControl,
+                $this->schema,
+                $this->withheldSortKeys,
+                $token,
+            );
 
         $refusal = $this->refuseUnsortableCriticalSearch(
             $message,

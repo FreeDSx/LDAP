@@ -98,6 +98,142 @@ trait VlvControlTestsTrait
         );
     }
 
+    #[DataProvider('typedownOrders')]
+    public function testAVlvTypedownTargetsTheFirstEntryReachingTheValueInTheSortOrder(SortingControl $sort): void
+    {
+        $this->authenticateUser();
+        $alice = 'cn=alice,ou=people,dc=foo,dc=bar';
+        $sorted = $this->dnsOf($this->ldapClient()->search(
+            self::vlvSearch(),
+            $sort,
+        ));
+
+        $response = $this->ldapClient()->sendAndReceive(
+            self::vlvSearch()->setAttributes(SearchRequest::ATTRIBUTES_NONE),
+            new VlvControl(
+                before: 0,
+                after: 0,
+                assertion: 'ALICE',
+            ),
+            $sort,
+        );
+
+        self::assertSame(
+            [
+                [$alice],
+                array_search(
+                    $alice,
+                    $sorted,
+                    true,
+                ) + 1,
+                count($sorted),
+            ],
+            [
+                $this->dnsOf($this->entriesOf($response)),
+                $this->vlvResponseOf($response->controls())?->getOffset(),
+                $this->vlvResponseOf($response->controls())?->getCount(),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{SortingControl}>
+     */
+    public static function typedownOrders(): iterable
+    {
+        yield 'ascending' => [new SortingControl(SortKey::ascending('cn'))];
+        yield 'descending' => [new SortingControl(SortKey::descending('cn'))];
+    }
+
+    #[DataProvider('listsHoldingTheKey')]
+    public function testAVlvTypedownPastEveryValueTargetsPastTheEndOfTheList(SearchRequest $search): void
+    {
+        $this->authenticateUser();
+        $sorted = $this->dnsOf($this->ldapClient()->search(
+            $search,
+            self::sortByCn(),
+        ));
+
+        $response = $this->ldapClient()->sendAndReceive(
+            $search,
+            new VlvControl(
+                before: 1,
+                after: 1,
+                assertion: 'zzz',
+            ),
+            self::sortByCn(),
+        );
+
+        self::assertSame(
+            [
+                array_slice(
+                    $sorted,
+                    -1,
+                ),
+                count($sorted) + 1,
+                count($sorted),
+            ],
+            [
+                $this->dnsOf($this->entriesOf($response)),
+                $this->vlvResponseOf($response->controls())?->getOffset(),
+                $this->vlvResponseOf($response->controls())?->getCount(),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{SearchRequest}>
+     */
+    public static function listsHoldingTheKey(): iterable
+    {
+        yield 'a subtree' => [
+            Operations::search(Filters::present('cn'))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope()
+                ->setAttributes(SearchRequest::ATTRIBUTES_NONE),
+        ];
+        yield 'a base object' => [
+            Operations::search(Filters::present('objectClass'))
+                ->base('cn=alice,ou=people,dc=foo,dc=bar')
+                ->useBaseScope()
+                ->setAttributes(SearchRequest::ATTRIBUTES_NONE),
+        ];
+    }
+
+    public function testTheClientHelperTypesDownAVlvList(): void
+    {
+        $this->authenticateUser();
+        $alice = 'cn=alice,ou=people,dc=foo,dc=bar';
+        $sorted = $this->sortedDns();
+        $position = (int) array_search(
+            $alice,
+            $sorted,
+            true,
+        ) + 1;
+        $vlv = $this->ldapClient()->vlv(
+            self::vlvSearch(),
+            'cn',
+            1,
+        );
+
+        $entries = $vlv->startAtValue('alice')->getEntries();
+
+        self::assertSame(
+            [
+                array_slice(
+                    $sorted,
+                    $position - 1,
+                    2,
+                ),
+                $position,
+            ],
+            [
+                $this->dnsOf($entries),
+                $vlv->listOffset(),
+            ],
+        );
+    }
+
     /**
      * @param list<Control> $controls
      */
@@ -157,16 +293,32 @@ trait VlvControlTestsTrait
             ResultCode::SORT_CONTROL_MISSING,
             null,
         ];
-        yield 'a target given by value' => [
+        yield 'a sort control without keys' => [
             [
                 new VlvControl(
                     before: 0,
                     after: 0,
-                    assertion: 'M',
+                    offset: 1,
+                    count: 0,
                 ),
-                self::sortByCn(),
+                new SortingControl(),
             ],
-            ResultCode::UNWILLING_TO_PERFORM,
+            ResultCode::SORT_CONTROL_MISSING,
+            null,
+        ];
+        yield 'a typedown value the ordering rule cannot compare' => [
+            [
+                new VlvControl(
+                    before: 0,
+                    after: 0,
+                    assertion: 'alice',
+                ),
+                new SortingControl(SortKey::ascending(
+                    'cn',
+                    'integerOrderingMatch',
+                )),
+            ],
+            ResultCode::INAPPROPRIATE_MATCHING,
             null,
         ];
         yield 'a sort the server cannot perform' => [

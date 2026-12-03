@@ -43,10 +43,13 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
+use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
@@ -68,6 +71,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
@@ -89,7 +93,31 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $c->get(AccessControlInterface::class),
             ),
             SearchResultGateFactory::class => $this->makeSearchResultGateFactory(...),
+            WithheldAttributePolicy::class => $this->makeWithheldAttributePolicy(...),
+            WithheldSortKeyFilter::class => $this->makeWithheldSortKeyFilter(...),
+            ValueTargetValidator::class => $this->makeValueTargetValidator(...),
         ];
+    }
+
+    private function makeWithheldAttributePolicy(Container $container): WithheldAttributePolicy
+    {
+        return new WithheldAttributePolicy(
+            $container->get(AccessControlInterface::class),
+            $container->get(ServerOptions::class)->getSchema(),
+        );
+    }
+
+    private function makeWithheldSortKeyFilter(Container $container): WithheldSortKeyFilter
+    {
+        return new WithheldSortKeyFilter($container->get(WithheldAttributePolicy::class));
+    }
+
+    private function makeValueTargetValidator(Container $container): ValueTargetValidator
+    {
+        return new ValueTargetValidator(
+            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(AttributeSyntaxResolver::class),
+        );
     }
 
     private function makeFactoryMap(Container $container): ProtocolHandlerFactoryMap
@@ -278,10 +306,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new ServerCompareHandler(
             backend: $container->get(ReadBackendInterface::class),
             assertions: $container->get(AssertionEvaluator::class),
-            withheld: new WithheldAttributePolicy(
-                $container->get(AccessControlInterface::class),
-                $container->get(ServerOptions::class)->getSchema(),
-            ),
+            withheld: $container->get(WithheldAttributePolicy::class),
         );
     }
 
@@ -295,6 +320,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             backend: $container->get(ReadBackendInterface::class),
             gateFactory: $container->get(SearchResultGateFactory::class),
             schema: $options->getSchema(),
+            withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
             limits: $searchLimits ?? $options->makeSearchLimits(),
         );
     }
@@ -321,6 +347,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $context->heldResponses,
                 $limits,
             ),
+            withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
         );
     }
 
@@ -336,10 +363,13 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $container->get(ReadBackendInterface::class),
                 $container->get(SearchResultGateFactory::class),
                 $context->heldResponses,
+                $container->get(SortKeyComparator::class),
                 $container->get(ClockInterface::class),
                 $searchLimits ?? $options->makeSearchLimits(),
             ),
             schema: $options->getSchema(),
+            withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
+            valueTargets: $container->get(ValueTargetValidator::class),
         );
     }
 

@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ReadEntry\PreReadResponseControl;
 use FreeDSx\Ldap\Control\Sorting\SortingControl;
+use FreeDSx\Ldap\Control\Sorting\SortingResponseControl;
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Control\Vlv\VlvResponseControl;
@@ -1184,6 +1185,73 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
+    public function testAVlvTypedownOnAWithheldKeyTargetsTheStartOfTheList(): void
+    {
+        $this->authenticateAdmin();
+        $byAdmin = $this->bobsTypedownTo('200');
+
+        $this->authenticateUser();
+        $byUser = $this->bobsTypedownTo('200');
+
+        self::assertSame(
+            [
+                [2, ResultCode::SUCCESS, ['bob']],
+                [1, ResultCode::SUCCESS, ['bob', 'bob2']],
+            ],
+            [
+                $byAdmin,
+                $byUser,
+            ],
+        );
+    }
+
+    public function testASortResponseDoesNotRevealThatItsKeyIsWithheld(): void
+    {
+        $this->authenticateAdmin();
+        $byAdmin = $this->sortResultOnEmployeeNumber();
+
+        $this->authenticateUser();
+        $byUser = $this->sortResultOnEmployeeNumber();
+
+        self::assertSame(
+            [
+                ResultCode::UNWILLING_TO_PERFORM,
+                ResultCode::UNWILLING_TO_PERFORM,
+            ],
+            [
+                $byAdmin,
+                $byUser,
+            ],
+        );
+    }
+
+    public function testAVlvTypedownReadsAKeyValueTheIdentityCannotReadAsAbsent(): void
+    {
+        $this->authenticateUser();
+
+        $response = $this->ldapClient()->sendAndReceive(
+            Operations::search(Filters::present('objectClass'))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+            new VlvControl(
+                before: 0,
+                after: 0,
+                assertion: 'E',
+            ),
+            new SortingControl(SortKey::ascending('sn')),
+        );
+        $window = $response->getResponse();
+
+        self::assertInstanceOf(
+            SearchResponse::class,
+            $window,
+        );
+        self::assertSame(
+            [LdapAclCommand::DELEGATE_DN],
+            $this->dnsOf($window->getEntries()),
+        );
+    }
+
     /**
      * @param callable(string): FilterInterface $assertion
      */
@@ -1822,6 +1890,70 @@ final class AclIntegrationTest extends ServerTestCase
         }
 
         return $uids;
+    }
+
+    /**
+     * The sort result for employeeNumber, an attribute that declares no ordering rule.
+     */
+    private function sortResultOnEmployeeNumber(): ?int
+    {
+        $response = $this->ldapClient()->sendAndReceive(
+            Operations::search(Filters::startsWith(
+                'uid',
+                'bob',
+            ))
+                ->base('ou=people,dc=foo,dc=bar')
+                ->useSubtreeScope(),
+            Controls::sort(SortKey::ascending('employeeNumber')),
+        );
+        $sort = $response->controls()->get(Control::OID_SORTING_RESPONSE);
+
+        return $sort instanceof SortingResponseControl
+            ? $sort->getResult()
+            : null;
+    }
+
+    /**
+     * @return array{?int, ?int, list<string>}
+     */
+    private function bobsTypedownTo(string $employeeNumber): array
+    {
+        $response = $this->ldapClient()->sendAndReceive(
+            Operations::search(
+                Filters::startsWith(
+                    'uid',
+                    'bob',
+                ),
+                'uid',
+            )
+                ->base('ou=people,dc=foo,dc=bar')
+                ->useSubtreeScope(),
+            new VlvControl(
+                before: 0,
+                after: 1,
+                assertion: $employeeNumber,
+            ),
+            Controls::sort(SortKey::ascending(
+                'employeeNumber',
+                'caseIgnoreOrderingMatch',
+            )),
+        );
+        $window = $response->getResponse();
+        $vlv = $response->controls()->get(Control::OID_VLV_RESPONSE);
+        $sort = $response->controls()->get(Control::OID_SORTING_RESPONSE);
+        self::assertInstanceOf(
+            SearchResponse::class,
+            $window,
+        );
+
+        return [
+            $vlv instanceof VlvResponseControl ? $vlv->getOffset() : null,
+            $sort instanceof SortingResponseControl ? $sort->getResult() : null,
+            array_values(array_map(
+                static fn(Entry $entry): string => (string) $entry->get('uid')?->firstValue(),
+                $window->getEntries()->toArray(),
+            )),
+        ];
     }
 
     /**

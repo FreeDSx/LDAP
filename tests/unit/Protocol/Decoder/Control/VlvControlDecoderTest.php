@@ -49,10 +49,10 @@ final class VlvControlDecoderTest extends TestCase
     {
         self::assertEquals(
             new VlvControl(
-                2,
-                5,
-                10,
-                0,
+                before: 2,
+                after: 5,
+                offset: 10,
+                count: 0,
             ),
             $this->subject->decode(
                 self::encodedControl(
@@ -78,11 +78,9 @@ final class VlvControlDecoderTest extends TestCase
     {
         self::assertEquals(
             new VlvControl(
-                2,
-                5,
-                null,
-                null,
-                'Smith',
+                before: 2,
+                after: 5,
+                assertion: 'Smith',
             ),
             $this->subject->decode(
                 self::encodedControl(
@@ -152,10 +150,10 @@ final class VlvControlDecoderTest extends TestCase
     public static function trailingComponents(): iterable
     {
         $withoutContextId = new VlvControl(
-            2,
-            5,
-            10,
-            0,
+            before: 2,
+            after: 5,
+            offset: 10,
+            count: 0,
         );
 
         yield 'after the context ID' => [
@@ -166,12 +164,11 @@ final class VlvControlDecoderTest extends TestCase
                 Asn1::octetString('ctx'),
             )),
             new VlvControl(
-                2,
-                5,
-                10,
-                0,
-                null,
-                'ctx',
+                before: 2,
+                after: 5,
+                offset: 10,
+                count: 0,
+                contextId: 'ctx',
             ),
         ];
         yield 'in place of the context ID' => [
@@ -238,12 +235,10 @@ final class VlvControlDecoderTest extends TestCase
     {
         $encoder = new LdapEncoder();
         $original = (new VlvControl(
-            2,
-            5,
-            null,
-            null,
-            'Smith',
-            'ctx',
+            before: 2,
+            after: 5,
+            assertion: 'Smith',
+            contextId: 'ctx',
         ))->setCriticality(true);
 
         self::assertSame(

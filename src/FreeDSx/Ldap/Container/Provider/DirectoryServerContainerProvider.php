@@ -213,6 +213,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             DerivedResolver::class => $this->makeDerivedResolver(...),
             BacklinkReader::class => $this->makeBacklinkReader(...),
             SchemaValidator::class => $this->buildSchemaValidator(...),
+            AttributeSyntaxResolver::class => $this->makeAttributeSyntaxResolver(...),
             EqualityComparatorResolver::class => $this->makeEqualityComparatorResolver(...),
             DirectoryDumper::class => $this->makeDirectoryDumper(...),
             OperationalAttributeGenerator::class => $this->makeOperationalAttributeGenerator(...),
@@ -368,7 +369,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         return new AssertionPreconditions(
             $container->get(ServerOptions::class)->getSchema(),
-            $this->makeAttributeSyntaxResolver($container),
+            $container->get(AttributeSyntaxResolver::class),
         );
     }
 
@@ -641,7 +642,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function buildSchemaValidator(Container $container): SchemaValidator
     {
         $options = $container->get(ServerOptions::class);
-        $syntaxResolver = $this->makeAttributeSyntaxResolver($container);
+        $syntaxResolver = $container->get(AttributeSyntaxResolver::class);
 
         return new SchemaValidator(
             $options->getSchema(),
