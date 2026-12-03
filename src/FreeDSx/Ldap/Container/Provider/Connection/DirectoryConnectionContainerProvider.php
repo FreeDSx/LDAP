@@ -88,10 +88,15 @@ use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
@@ -122,6 +127,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ServerQueue::class => $this->makeServerQueue(...),
             SessionTeardownInterface::class => static fn(): NoSessionTeardown => new NoSessionTeardown(),
             PasswordPolicyContext::class => static fn(): PasswordPolicyContext => new PasswordPolicyContext(),
+            PasswordPolicyBindStrategyInterface::class => $this->makeBindStrategy(...),
             BindOutcomeReporter::class => $this->makeBindOutcomeReporter(...),
             PasswordPolicyBindGuard::class => $this->makePasswordPolicyBindGuard(...),
             PasswordPolicyChangeGuard::class => $this->makePasswordPolicyChangeGuard(...),
@@ -186,6 +192,30 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         }
 
         return $interceptors;
+    }
+
+    /**
+     * The pre-bind strategy: replica-local worst-outcome state on a read-only replica, authoritative entry state otherwise.
+     */
+    private function makeBindStrategy(Container $container): PasswordPolicyBindStrategyInterface
+    {
+        $accountStates = $container->get(AccountStateEvaluator::class);
+
+        if ($container->get(ServerOptions::class)->isReadOnly()) {
+            return new ReplicaBindStrategy(
+                $accountStates,
+                $container->get(ForwardedStateMerger::class),
+                $container->get(ReplicaPasswordStateStoreInterface::class),
+                $container->get(ReadBackendInterface::class),
+                $container->get(ClockInterface::class),
+            );
+        }
+
+        return new EntryBindStrategy(
+            $accountStates,
+            $container->get(WriteOperationDispatcher::class),
+            $container->get(EventLogger::class),
+        );
     }
 
     private function makeBindOutcomeReporter(Container $container): BindOutcomeReporter
