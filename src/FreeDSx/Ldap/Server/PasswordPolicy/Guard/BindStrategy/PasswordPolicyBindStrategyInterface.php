@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy;
 
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
-use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
@@ -26,9 +26,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 interface PasswordPolicyBindStrategyInterface
 {
     /**
-     * The pre-bind lockout decision (worst-outcome across every state that governs the bind).
+     * The account's state for the bind, the highest-ranked across every state that governs it.
      */
-    public function preBindOutcome(PasswordBindAttempt $attempt): PasswordPolicyOutcome;
+    public function accountState(PasswordBindAttempt $attempt): AccountState;
 
     /**
      * Atomically read the subject's current state, run $decide against it, persist the changes it yields, and return

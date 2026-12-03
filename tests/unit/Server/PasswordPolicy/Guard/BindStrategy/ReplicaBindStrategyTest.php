@@ -29,7 +29,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
-use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
@@ -84,6 +85,8 @@ final class ReplicaBindStrategyTest extends TestCase
 
     private FrozenClock $clock;
 
+    private ReplicaBindStrategy $strategy;
+
     private PasswordPolicyBindGuard $subject;
 
     private PasswordPolicyBindGuard $storedEntrySubject;
@@ -116,27 +119,78 @@ final class ReplicaBindStrategyTest extends TestCase
             BindSuccessRecorder::class,
             $replicaStamping,
         );
-        $preBind = $this->fromContainer(
-            PreBindEvaluator::class,
+        $accountStates = $this->fromContainer(
+            AccountStateEvaluator::class,
             [ClockInterface::class => $this->clock],
         );
         $merger = $this->fromContainer(
             ForwardedStateMerger::class,
             [ClockInterface::class => $this->clock],
         );
+        $this->strategy = new ReplicaBindStrategy(
+            $accountStates,
+            $merger,
+            $this->store,
+            $this->backend,
+            $this->clock,
+        );
         $this->subject = $this->guardOver(
             $failureRecorder,
             $successRecorder,
-            $preBind,
-            $merger,
-            $this->backend,
+            $this->strategy,
         );
         $this->storedEntrySubject = $this->guardOver(
             $failureRecorder,
             $successRecorder,
-            $preBind,
-            $merger,
-            $this->fromContainer(ReadBackendInterface::class),
+            new ReplicaBindStrategy(
+                $accountStates,
+                $merger,
+                $this->store,
+                $this->fromContainer(ReadBackendInterface::class),
+                $this->clock,
+            ),
+        );
+    }
+
+    public function test_a_local_lockout_outranks_the_entrys_own_refusal(): void
+    {
+        $policy = $this->idleLockoutPolicy();
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $policy,
+        ));
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $policy,
+        ));
+
+        self::assertSame(
+            AccountState::LockedOut,
+            $this->strategy->accountState($this->attempt(
+                new UserPasswordState(lastSuccess: $this->secondsAgo(7200)),
+                $policy,
+            )),
+        );
+    }
+
+    public function test_an_entry_disable_outranks_a_local_lockout(): void
+    {
+        $policy = $this->idleLockoutPolicy();
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $policy,
+        ));
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $policy,
+        ));
+
+        self::assertSame(
+            AccountState::Disabled,
+            $this->strategy->accountState($this->attempt(
+                new UserPasswordState(permanentlyLocked: true),
+                $policy,
+            )),
         );
     }
 
@@ -774,20 +828,12 @@ final class ReplicaBindStrategyTest extends TestCase
     private function guardOver(
         BindFailureRecorder $failureRecorder,
         BindSuccessRecorder $successRecorder,
-        PreBindEvaluator $preBind,
-        ForwardedStateMerger $merger,
-        ReadBackendInterface $backend,
+        ReplicaBindStrategy $strategy,
     ): PasswordPolicyBindGuard {
         return new PasswordPolicyBindGuard(
             $failureRecorder,
             $successRecorder,
-            new ReplicaBindStrategy(
-                $preBind,
-                $merger,
-                $this->store,
-                $backend,
-                $this->clock,
-            ),
+            $strategy,
             new BindOutcomeReporter(
                 $this->context,
                 new EventLogger(
@@ -897,6 +943,17 @@ final class ReplicaBindStrategyTest extends TestCase
             maxAge: 86400,
             graceAuthnLimit: 2,
         ));
+    }
+
+    private function idleLockoutPolicy(): PasswordPolicy
+    {
+        return new PasswordPolicy(
+            expiration: new PasswordExpirationRules(maxIdle: 3600),
+            lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 2,
+            ),
+        );
     }
 
     /**

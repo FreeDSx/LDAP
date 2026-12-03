@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
+use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
@@ -22,6 +23,7 @@ use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -45,10 +47,12 @@ final readonly class PasswordPolicyBindGuard
      */
     public function preBind(PasswordBindAttempt $attempt): void
     {
-        $outcome = $this->strategy->preBindOutcome($attempt);
-        if (!$outcome->denied) {
+        if ($this->strategy->accountState($attempt)->allowsBind()) {
             return;
         }
+
+        // The client sees every refusing state as a lock.
+        $outcome = PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
 
         $this->reporter->locked(
             $attempt,
