@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordChangeDecision;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
@@ -125,20 +126,24 @@ final readonly class PasswordModifyService
         $this->assertNewPasswordStorable($newPassword);
 
         $hashed = $this->hashService->hash($newPassword);
-        $deltas = $this->changeGuard?->enforce(new PasswordModifyAttempt(
+        $decision = $this->changeGuard?->enforce(new PasswordModifyAttempt(
             target: $entry,
             newPassword: $newPassword,
             oldPassword: $request->getOldPassword(),
             isSelf: $isSelf,
             passwordIsCleartext: true,
-        )) ?? OperationalChanges::none();
+        )) ?? PasswordChangeDecision::none();
 
         $this->applyPasswordChange(
             $targetDn,
             $hashed,
-            $deltas,
+            $decision->changes,
             $token,
             $controls,
+        );
+        $this->changeGuard?->reportStored(
+            $decision,
+            $targetDn,
         );
 
         // A successful self-change satisfies any pwdReset requirement, so lift the session restriction immediately.

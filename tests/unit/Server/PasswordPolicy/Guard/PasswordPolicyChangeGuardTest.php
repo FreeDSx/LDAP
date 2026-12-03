@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 use DateInterval;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -75,7 +76,7 @@ final class PasswordPolicyChangeGuardTest extends TestCase
     {
         $changes = $this->guard(null)->enforce(
             $this->attempt($this->entry(), 'whatever'),
-        );
+        )->changes;
 
         self::assertTrue($changes->isEmpty());
         self::assertNull($this->context->getOutcome());
@@ -154,7 +155,7 @@ final class PasswordPolicyChangeGuardTest extends TestCase
             $this->entry([PasswordPolicyOid::NAME_PWD_RESET => 'TRUE']),
             'a-fresh-password',
             '{BCRYPT}' . password_hash('a-fresh-password', PASSWORD_BCRYPT, ['cost' => 4]),
-        ));
+        ))->changes;
 
         self::assertNull($this->context->getOutcome());
         $names = $this->changedAttributes($changes->changes);
@@ -185,7 +186,7 @@ final class PasswordPolicyChangeGuardTest extends TestCase
             ]),
             'admin-set-password',
             isSelf: false,
-        ));
+        ))->changes;
 
         self::assertNull($this->context->getOutcome());
         self::assertContains(
@@ -194,14 +195,20 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         );
     }
 
-    public function test_a_change_warns_of_history_values_it_cannot_read_naming_only_the_entry_and_attribute(): void
+    public function test_a_stored_change_warns_of_history_values_it_cannot_read_naming_only_the_entry_and_attribute(): void
     {
-        $this->guard(new PasswordPolicy(
+        $guard = $this->guard(new PasswordPolicy(
             quality: new PasswordQualityRules(inHistory: 3),
-        ))->enforce($this->attempt(
+        ));
+        $decision = $guard->enforce($this->attempt(
             $this->entry([PasswordPolicyOid::NAME_PWD_HISTORY => self::UNREADABLE_HISTORY]),
             'a-fresh-password',
         ));
+
+        $guard->reportStored(
+            $decision,
+            new Dn(self::DN),
+        );
 
         $context = $this->contextOf(ServerEvent::PasswordPolicyHistoryUnreadable);
         self::assertSame(
@@ -230,7 +237,7 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         ))->enforce($this->attempt(
             $this->entry([PasswordPolicyOid::NAME_PWD_HISTORY => [$readable, ...self::UNREADABLE_HISTORY]]),
             'a-fresh-password',
-        ));
+        ))->changes;
 
         self::assertSame(
             [$readable],
@@ -240,10 +247,16 @@ final class PasswordPolicyChangeGuardTest extends TestCase
 
     public function test_a_change_under_a_policy_keeping_no_history_does_not_warn_of_its_values(): void
     {
-        $this->guard(new PasswordPolicy())->enforce($this->attempt(
+        $guard = $this->guard(new PasswordPolicy());
+        $decision = $guard->enforce($this->attempt(
             $this->entry([PasswordPolicyOid::NAME_PWD_HISTORY => self::UNREADABLE_HISTORY]),
             'a-fresh-password',
         ));
+
+        $guard->reportStored(
+            $decision,
+            new Dn(self::DN),
+        );
 
         self::assertNotContains(
             ServerEvent::PasswordPolicyHistoryUnreadable->value,
