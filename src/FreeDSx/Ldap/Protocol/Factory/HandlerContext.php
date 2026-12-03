@@ -15,8 +15,10 @@ namespace FreeDSx\Ldap\Protocol\Factory;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
+use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 
 /**
@@ -27,11 +29,16 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
  */
 final readonly class HandlerContext
 {
+    /**
+     * @param WriteHandlerInterface $writeHandler the connection's entry point for client writes
+     */
     public function __construct(
         public ConnectionControl $connection,
         public EventLogger $eventLogger,
         public PagingSessions $pagingSessions,
         public HeldResponses $heldResponses,
+        public WriteHandlerInterface $writeHandler,
+        public ?PasswordPolicyChangeGuard $changeGuard = null,
         public ?PasswordPolicyContext $passwordPolicyContext = null,
     ) {}
 }

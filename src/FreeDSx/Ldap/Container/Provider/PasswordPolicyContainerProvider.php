@@ -21,8 +21,6 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Backend\Write\AccountLockWriteHandler;
-use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
@@ -37,7 +35,6 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\QualityConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\SafeModifyConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyComponentFactory;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -75,8 +72,6 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             PasswordModifyTargetResolver::class => $this->makePasswordModifyTargetResolver(...),
             PasswordHashService::class => $this->makePasswordHashService(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
-            PasswordPolicyComponentFactory::class => $this->makePasswordPolicyComponentFactory(...),
-            AccountLockWriteHandler::class => $this->makeAccountLockWriteHandler(...),
         ];
     }
 
@@ -198,27 +193,6 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
                 $backend,
                 new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),
             ),
-        );
-    }
-
-    private function makeAccountLockWriteHandler(Container $container): AccountLockWriteHandler
-    {
-        return new AccountLockWriteHandler(
-            $container->get(WriteOperationDispatcher::class),
-            $container->get(ServerOptions::class)->getSchema(),
-            $container->get(ClockInterface::class),
-        );
-    }
-
-    private function makePasswordPolicyComponentFactory(Container $container): PasswordPolicyComponentFactory
-    {
-        return new PasswordPolicyComponentFactory(
-            backend: $container->get(ReadBackendInterface::class),
-            writeDispatcher: $container->get(AccountLockWriteHandler::class),
-            changeConstraints: $container->get(PasswordChangeConstraintChain::class),
-            changeRecorder: $container->get(PasswordChangeRecorder::class),
-            policyResolver: $container->get(PasswordPolicyResolver::class),
-            hashService: $container->get(PasswordHashService::class),
         );
     }
 }

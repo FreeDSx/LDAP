@@ -59,6 +59,10 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Backend\Auth\SubjectDnCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Write\AccountLockWriteHandler;
+use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
+use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -89,7 +93,10 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
+use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordResetGate;
@@ -117,6 +124,9 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             PasswordPolicyContext::class => static fn(): PasswordPolicyContext => new PasswordPolicyContext(),
             BindOutcomeReporter::class => $this->makeBindOutcomeReporter(...),
             PasswordPolicyBindGuard::class => $this->makePasswordPolicyBindGuard(...),
+            PasswordPolicyChangeGuard::class => $this->makePasswordPolicyChangeGuard(...),
+            AccountLockWriteHandler::class => $this->makeAccountLockWriteHandler(...),
+            PasswordPolicyWriteHandler::class => $this->makePasswordPolicyWriteHandler(...),
             PasswordPolicyAwareAuthenticator::class => $this->makePasswordPolicyAwareAuthenticator(...),
             ManagerAwareAuthenticator::class => $this->makeManagerAwareAuthenticator(...),
             AuthzIdResolver::class => $this->makeAuthzIdResolver(...),
@@ -195,6 +205,40 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(PasswordPolicyBindStrategyInterface::class),
             $container->get(BindOutcomeReporter::class),
             $container->get(SleeperInterface::class),
+        );
+    }
+
+    private function makePasswordPolicyChangeGuard(Container $container): PasswordPolicyChangeGuard
+    {
+        return new PasswordPolicyChangeGuard(
+            $container->get(PasswordChangeConstraintChain::class),
+            $container->get(PasswordChangeRecorder::class),
+            $container->get(PasswordPolicyResolver::class),
+            $container->get(PasswordPolicyContext::class),
+            $container->get(EventLogger::class),
+            $container->get(PasswordHashService::class),
+        );
+    }
+
+    private function makeAccountLockWriteHandler(Container $container): AccountLockWriteHandler
+    {
+        return new AccountLockWriteHandler(
+            $container->get(WriteOperationDispatcher::class),
+            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(ClockInterface::class),
+        );
+    }
+
+    /**
+     * The entry point for a connection's client writes, with the password policy enforced on them.
+     */
+    private function makePasswordPolicyWriteHandler(Container $container): PasswordPolicyWriteHandler
+    {
+        return new PasswordPolicyWriteHandler(
+            $container->get(ReadBackendInterface::class),
+            $container->get(AccountLockWriteHandler::class),
+            $container->get(PasswordPolicyChangeGuard::class),
+            $container->get(PasswordHashService::class),
         );
     }
 
@@ -384,6 +428,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             eventLogger: $container->get(EventLogger::class),
             pagingSessions: new PagingSessions(),
             heldResponses: $container->get(HeldResponses::class),
+            writeHandler: $container->get(PasswordPolicyWriteHandler::class),
+            changeGuard: $container->get(PasswordPolicyChangeGuard::class),
             passwordPolicyContext: $container->get(PasswordPolicyContext::class),
         );
     }

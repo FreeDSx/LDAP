@@ -60,7 +60,6 @@ use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyComponentFactory;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -139,7 +138,6 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         Container $container,
         HandlerContext $context,
     ): ServerPasswordModifyHandler {
-        $policyComponentFactory = $container->get(PasswordPolicyComponentFactory::class);
         $maxElements = $container->get(ServerOptions::class)
             ->getNetworkConfig()
             ->getMaxRequestElements();
@@ -150,10 +148,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 accessControl: $container->get(AccessControlInterface::class),
                 writeDispatcher: $container->get(WriteOperationDispatcher::class),
                 hashService: $container->get(PasswordHashService::class),
-                changeGuard: $policyComponentFactory->makeChangeGuard(
-                    $context->eventLogger,
-                    $context->passwordPolicyContext,
-                ),
+                changeGuard: $context->changeGuard,
                 passwordPolicyContext: $context->passwordPolicyContext,
             ),
             requestDecoder: $container->get(PasswordModifyRequestDecoder::class),
@@ -240,12 +235,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         HandlerContext $context,
     ): ServerDispatchHandler {
         return new ServerDispatchHandler(
-            router: new WriteRequestRouter(
-                $container->get(PasswordPolicyComponentFactory::class)->makeWriteDispatcher(
-                    $context->eventLogger,
-                    $context->passwordPolicyContext,
-                ),
-            ),
+            router: new WriteRequestRouter($context->writeHandler),
             assertions: $container->get(AssertionEvaluator::class),
             derived: $container->get(DerivedResolver::class),
             backlinks: $container->get(BacklinkReader::class),
