@@ -19,12 +19,12 @@ use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
-use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
  * Reports a bind's password-policy outcome to the response control and the event log.
@@ -37,6 +37,7 @@ readonly class BindOutcomeReporter
     public function __construct(
         private PasswordPolicyContext $context,
         private EventLogger $eventLogger,
+        private AccountChangeReporter $accountChanges,
         private bool $reportAccountLock = false,
     ) {}
 
@@ -57,16 +58,28 @@ readonly class BindOutcomeReporter
     }
 
     /**
-     * Reports a lockout a failed bind began.
+     * Reports a lockout a failed bind began to the response control.
      */
-    public function locked(
-        PasswordBindAttempt $attempt,
-        PasswordPolicyOutcome $outcome,
-    ): void {
+    public function locked(PasswordPolicyOutcome $outcome): void
+    {
         $this->context->setOutcome($this->lockAsReported($outcome));
-        $this->recordFor(
-            $attempt,
-            ServerEvent::PasswordPolicyAccountLocked,
+    }
+
+    /**
+     * Reports the lockout or unlock a bind stored, naming the bind's name as its subject.
+     */
+    public function changed(
+        PasswordBindAttempt $attempt,
+        RecordedOutcome $recorded,
+    ): void {
+        if ($recorded->accountChange === null) {
+            return;
+        }
+
+        $this->accountChanges->report(
+            $recorded->accountChange,
+            $attempt->dn,
+            [EventContext::USERNAME => $attempt->name],
         );
     }
 
@@ -103,16 +116,15 @@ readonly class BindOutcomeReporter
     }
 
     /**
-     * Reports an accepted bind with the warnings it carries and any unlock or grace login it stored.
+     * Reports an accepted bind with the warnings it carries and any grace login it stored.
      */
     public function succeeded(
         PasswordBindAttempt $attempt,
-        UserPasswordState $state,
         RecordedOutcome $recorded,
     ): void {
         $outcome = $recorded->outcome;
 
-        // A grace login or unlock that was not stored is not reported as one.
+        // A grace login that was not stored is not reported as one.
         if (!$recorded->stored) {
             $outcome = $outcome->withoutGraceRemaining();
         }
@@ -120,24 +132,14 @@ readonly class BindOutcomeReporter
         $this->context->setOutcome($outcome);
         $this->emitSuccessEvents(
             $attempt,
-            $state,
             $outcome,
-            $recorded->stored,
         );
     }
 
     private function emitSuccessEvents(
         PasswordBindAttempt $attempt,
-        UserPasswordState $state,
         PasswordPolicyOutcome $outcome,
-        bool $stored,
     ): void {
-        if ($stored && $state->isLocked() && !$state->permanentlyLocked) {
-            $this->recordFor(
-                $attempt,
-                ServerEvent::PasswordPolicyAccountUnlocked,
-            );
-        }
         if ($outcome->graceRemaining !== null) {
             $this->recordFor(
                 $attempt,

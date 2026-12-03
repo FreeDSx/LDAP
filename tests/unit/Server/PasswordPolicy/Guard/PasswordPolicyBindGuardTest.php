@@ -29,7 +29,10 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
@@ -44,6 +47,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
@@ -68,11 +72,15 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
     private OperationalChanges $recordedChanges;
 
+    private ?AccountStateChange $storedChange = null;
+
+    private BindFailureRecorder $failureRecorder;
+
+    private BindSuccessRecorder $successRecorder;
+
+    private PasswordPolicyBindStrategyInterface&MockObject $strategy;
+
     private PasswordPolicyBindGuard $subject;
-
-    private PasswordPolicyBindGuard $reportingSubject;
-
-    private PasswordPolicyBindGuard $unstoredSubject;
 
     protected function setUp(): void
     {
@@ -85,24 +93,24 @@ final class PasswordPolicyBindGuardTest extends TestCase
             AccountStateEvaluator::class,
             [ClockInterface::class => $this->clock],
         );
-        $failureRecorder = $this->fromContainer(
+        $this->failureRecorder = $this->fromContainer(
             BindFailureRecorder::class,
             [ClockInterface::class => $this->clock],
         );
-        $successRecorder = $this->fromContainer(
+        $this->successRecorder = $this->fromContainer(
             BindSuccessRecorder::class,
             [ClockInterface::class => $this->clock],
         );
 
         // Stands in for the strategy's storage, running the decision on the attempt's state and keeping its changes.
-        $strategy = $this->createMock(PasswordPolicyBindStrategyInterface::class);
-        $strategy->method('accountState')->willReturnCallback(
+        $this->strategy = $this->createMock(PasswordPolicyBindStrategyInterface::class);
+        $this->strategy->method('accountState')->willReturnCallback(
             fn(PasswordBindAttempt $attempt): AccountState => $accountStates->stateOf(
                 $attempt->state,
                 $attempt->policy,
             ),
         );
-        $strategy->method('record')->willReturnCallback(
+        $this->strategy->method('record')->willReturnCallback(
             function (PasswordBindAttempt $attempt, callable $decide): RecordedOutcome {
                 $recorded = $decide($attempt->state);
                 if (!$recorded instanceof RecordedOutcome) {
@@ -110,60 +118,11 @@ final class PasswordPolicyBindGuardTest extends TestCase
                 }
                 $this->recordedChanges = $recorded->changes;
 
-                return $recorded;
+                return $recorded->withAccountChange($this->storedChange);
             },
         );
 
-        $eventLogger = new EventLogger(
-            $this->logger,
-            EventLogPolicy::all(),
-        );
-        $lockReporter = new BindOutcomeReporter(
-            $this->context,
-            $eventLogger,
-            reportAccountLock: true,
-        );
-
-        $this->subject = new PasswordPolicyBindGuard(
-            $failureRecorder,
-            $successRecorder,
-            $strategy,
-            new BindOutcomeReporter(
-                $this->context,
-                $eventLogger,
-            ),
-            $this->sleeper,
-        );
-        $this->reportingSubject = new PasswordPolicyBindGuard(
-            $failureRecorder,
-            $successRecorder,
-            $strategy,
-            $lockReporter,
-            $this->sleeper,
-        );
-
-        $unstoring = $this->createMock(PasswordPolicyBindStrategyInterface::class);
-        $unstoring->method('record')->willReturnCallback(
-            static function (
-                PasswordBindAttempt $attempt,
-                callable $decide,
-            ): RecordedOutcome {
-                $recorded = $decide($attempt->state);
-
-                if (!$recorded instanceof RecordedOutcome) {
-                    throw new LogicException('The decide callback must return a RecordedOutcome.');
-                }
-
-                return $recorded->unstored();
-            },
-        );
-        $this->unstoredSubject = new PasswordPolicyBindGuard(
-            $failureRecorder,
-            $successRecorder,
-            $unstoring,
-            $lockReporter,
-            $this->sleeper,
-        );
+        $this->subject = $this->guardOver($this->strategy);
     }
 
     public function test_preBind_allows_an_unlocked_account(): void
@@ -346,7 +305,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
     public function test_preBind_reports_a_locked_account_when_configured(): void
     {
         try {
-            $this->reportingSubject->preBind($this->attempt(new UserPasswordState(permanentlyLocked: true)));
+            $this->reportingGuard()->preBind($this->attempt(new UserPasswordState(permanentlyLocked: true)));
             self::fail('Expected an OperationException.');
         } catch (OperationException) {
         }
@@ -381,12 +340,20 @@ final class PasswordPolicyBindGuardTest extends TestCase
         self::assertTrue($this->context->getOutcome()?->denied);
         self::assertNull($this->context->getOutcome()->errorCode);
         $this->assertWroteAttribute(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+    }
+
+    public function test_recordFailure_logs_the_lockout_its_write_stored(): void
+    {
+        $this->storedChange = $this->lockoutBegun();
+
+        $this->subject->recordFailure($this->attemptAtThreshold());
+
         $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
     }
 
     public function test_recordFailure_reports_the_lock_it_trips_when_configured(): void
     {
-        $this->reportingSubject->recordFailure($this->attemptAtThreshold());
+        $this->reportingGuard()->recordFailure($this->attemptAtThreshold());
 
         self::assertSame(
             PwdPolicyError::ACCOUNT_LOCKED,
@@ -496,6 +463,14 @@ final class PasswordPolicyBindGuardTest extends TestCase
         ));
 
         $this->assertWroteAttribute(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+    }
+
+    public function test_recordSuccess_logs_the_unlock_its_write_stored(): void
+    {
+        $this->storedChange = $this->lockoutEnded();
+
+        $this->subject->recordSuccess($this->attempt(new UserPasswordState()));
+
         $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountUnlocked);
     }
 
@@ -517,7 +492,9 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
     public function test_recordFailure_reports_no_lock_its_state_could_not_store(): void
     {
-        $this->unstoredSubject->recordFailure($this->attemptAtThreshold());
+        $this->storedChange = $this->lockoutBegun();
+
+        $this->unstoredGuard()->recordFailure($this->attemptAtThreshold());
 
         self::assertNull($this->context->getOutcome());
         $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
@@ -525,7 +502,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
     public function test_recordFailure_still_delays_a_bind_its_state_could_not_store(): void
     {
-        $this->unstoredSubject->recordFailure($this->attempt(
+        $this->unstoredGuard()->recordFailure($this->attempt(
             new UserPasswordState(),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
@@ -548,7 +525,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
 
-        $this->unstoredSubject->recordSuccess($this->attempt(
+        $this->unstoredGuard()->recordSuccess($this->attempt(
             new UserPasswordState(changedAt: $this->minutesAgo(120)),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(maxAge: 3600),
@@ -558,7 +535,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
     public function test_recordSuccess_reports_no_grace_login_its_state_could_not_store(): void
     {
-        $this->unstoredSubject->recordSuccess($this->attempt(
+        $this->unstoredGuard()->recordSuccess($this->attempt(
             new UserPasswordState(changedAt: $this->minutesAgo(120)),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(
@@ -574,7 +551,9 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
     public function test_recordSuccess_reports_no_unlock_its_state_could_not_store(): void
     {
-        $this->unstoredSubject->recordSuccess($this->attempt(
+        $this->storedChange = $this->lockoutEnded();
+
+        $this->unstoredGuard()->recordSuccess($this->attempt(
             new UserPasswordState(accountLockedAt: $this->minutesAgo(120)),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
@@ -613,6 +592,89 @@ final class PasswordPolicyBindGuardTest extends TestCase
                     maxFailure: 3,
                 ),
             ),
+        );
+    }
+
+    /**
+     * The guard over the default strategy, reporting a lock's reason in the response control.
+     */
+    private function reportingGuard(): PasswordPolicyBindGuard
+    {
+        return $this->guardOver(
+            $this->strategy,
+            true,
+        );
+    }
+
+    /**
+     * A guard over a strategy that decides each bind but stores none of it, reporting a lock's reason.
+     */
+    private function unstoredGuard(): PasswordPolicyBindGuard
+    {
+        $unstoring = $this->createMock(PasswordPolicyBindStrategyInterface::class);
+        $unstoring->method('record')->willReturnCallback(
+            function (
+                PasswordBindAttempt $attempt,
+                callable $decide,
+            ): RecordedOutcome {
+                $recorded = $decide($attempt->state);
+
+                if (!$recorded instanceof RecordedOutcome) {
+                    throw new LogicException('The decide callback must return a RecordedOutcome.');
+                }
+
+                return $recorded
+                    ->withAccountChange($this->storedChange)
+                    ->unstored();
+            },
+        );
+
+        return $this->guardOver(
+            $unstoring,
+            true,
+        );
+    }
+
+    private function guardOver(
+        PasswordPolicyBindStrategyInterface $strategy,
+        bool $reportAccountLock = false,
+    ): PasswordPolicyBindGuard {
+        $eventLogger = new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        );
+
+        return new PasswordPolicyBindGuard(
+            $this->failureRecorder,
+            $this->successRecorder,
+            $strategy,
+            new BindOutcomeReporter(
+                $this->context,
+                $eventLogger,
+                new AccountChangeReporter($eventLogger),
+                $reportAccountLock,
+            ),
+            $this->sleeper,
+        );
+    }
+
+    private function lockoutBegun(): AccountStateChange
+    {
+        return new AccountStateChange(
+            [],
+            ['20260520115900Z'],
+            AccountChangeReason::Failures,
+            AccountChangeReason::Expired,
+        );
+    }
+
+    private function lockoutEnded(): AccountStateChange
+    {
+        return new AccountStateChange(
+            ['20260520095900Z'],
+            [],
+            AccountChangeReason::Failures,
+            AccountChangeReason::Expired,
         );
     }
 

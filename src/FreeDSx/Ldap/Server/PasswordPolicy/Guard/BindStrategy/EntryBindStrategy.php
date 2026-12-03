@@ -23,7 +23,9 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
@@ -59,14 +61,22 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
         callable $decide,
     ): RecordedOutcome {
         $recorded = null;
-        $capture = new EntryUpdateCapture();
+        $found = AccountState::Active;
+        $capture = AccountStateChange::capture();
 
         try {
             $this->writes->handle(
                 new ComputeUpdateCommand(
                     $attempt->dn,
-                    function (Entry $entry) use ($decide, &$recorded): array {
-                        $recorded = $decide(UserPasswordState::fromEntry($entry));
+                    function (Entry $entry) use ($attempt, $decide, &$recorded, &$found): array {
+                        $state = UserPasswordState::fromEntry($entry);
+                        $recorded = $decide($state);
+
+                        // Read after the decision, a lock in force here was in force for the decision too.
+                        $found = $this->accountStates->lockStateOf(
+                            $state,
+                            $attempt->policy,
+                        );
 
                         return $recorded->changes->changes;
                     },
@@ -77,24 +87,64 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
                 )->withUpdateCapture($capture),
             );
         } catch (OperationException $e) {
-            $this->eventLogger->recordFailure(
-                ServerEvent::PasswordPolicyStateNotRecorded,
+            $this->logUnrecorded(
+                $attempt,
                 $e,
-                [EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()]],
-                subject: [EventContext::USERNAME => $attempt->name],
             );
 
             return ($recorded ?? $decide($attempt->state))->unstored();
         }
 
+        return $this->committed(
+            $attempt,
+            $decide,
+            $recorded,
+            $capture,
+            $found,
+        );
+    }
+
+    /**
+     * The decision the committed attempt stored, carrying what it did to the lock, or a decision marked unstored.
+     *
+     * @param callable(UserPasswordState): RecordedOutcome $decide
+     */
+    private function committed(
+        PasswordBindAttempt $attempt,
+        callable $decide,
+        ?RecordedOutcome $recorded,
+        EntryUpdateCapture $capture,
+        AccountState $found,
+    ): RecordedOutcome {
         // Nothing is computed when the entry is gone, and the bind still gets its decision.
         if ($recorded === null) {
             return $decide($attempt->state)->unstored();
         }
 
         // A decision from an earlier attempt was rolled back with it when the committed attempt stored nothing.
-        return $capture->isStored()
-            ? $recorded
-            : $recorded->unstored();
+        if (!$capture->isStored()) {
+            return $recorded->unstored();
+        }
+
+        return $recorded->withAccountChange(AccountStateChange::fromCapture(
+            $capture,
+            AccountChangeReason::Failures,
+            AccountChangeReason::forUnlockFrom($found),
+        ));
+    }
+
+    /**
+     * Logs a bind whose state the write refused, naming the bind's name and its entry.
+     */
+    private function logUnrecorded(
+        PasswordBindAttempt $attempt,
+        OperationException $refusal,
+    ): void {
+        $this->eventLogger->recordFailure(
+            ServerEvent::PasswordPolicyStateNotRecorded,
+            $refusal,
+            [EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()]],
+            subject: [EventContext::USERNAME => $attempt->name],
+        );
     }
 }

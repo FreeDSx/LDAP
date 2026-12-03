@@ -174,7 +174,7 @@ enum ServerEvent: string
             self::NoticeOfDisconnectSent => 'A notice of disconnection was sent to the client.',
             self::PasswordPolicyBindRefused => 'A bind was refused by the state of its account.',
             self::PasswordPolicyAccountLocked => 'An account was locked by the password policy.',
-            self::PasswordPolicyAccountUnlocked => 'A locked account was unlocked once its lockout expired.',
+            self::PasswordPolicyAccountUnlocked => 'A locked out account was unlocked.',
             self::PasswordPolicyExpired => 'A bind was refused because the password has expired.',
             self::PasswordPolicyMustChange => 'The password was reset and must be changed before anything else.',
             self::PasswordPolicyGraceLogin => 'A bind used one of an expired password\'s grace logins.',

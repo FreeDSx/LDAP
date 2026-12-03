@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
@@ -23,16 +24,21 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
@@ -84,17 +90,21 @@ final class ReplicaBindStrategyTest extends TestCase
 
     private RecordingSleeper $sleeper;
 
+    private RecordingLogger $logger;
+
     private FrozenClock $clock;
+
+    private BindFailureRecorder $failureRecorder;
+
+    private BindSuccessRecorder $successRecorder;
+
+    private AccountStateEvaluator $accountStates;
+
+    private ForwardedStateMerger $merger;
 
     private ReplicaBindStrategy $strategy;
 
     private PasswordPolicyBindGuard $subject;
-
-    private PasswordPolicyBindGuard $storedEntrySubject;
-
-    private ReplicaPasswordStateStoreInterface&MockObject $rolledBackStore;
-
-    private PasswordPolicyBindGuard $rolledBackSubject;
 
     protected function setUp(): void
     {
@@ -109,6 +119,7 @@ final class ReplicaBindStrategyTest extends TestCase
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->context = new PasswordPolicyContext();
         $this->sleeper = new RecordingSleeper();
+        $this->logger = new RecordingLogger();
         $this->clock = FrozenClock::fromString(self::NOW);
 
         // These options are not read-only, so the replica's stamping is pinned rather than left to the container.
@@ -116,62 +127,33 @@ final class ReplicaBindStrategyTest extends TestCase
             ClockInterface::class => $this->clock,
             UniquePolicyTimeFactory::class => UniquePolicyTimeFactory::atClock($this->clock),
         ];
-        $failureRecorder = $this->fromContainer(
+        $this->failureRecorder = $this->fromContainer(
             BindFailureRecorder::class,
             $replicaStamping,
         );
-        $successRecorder = $this->fromContainer(
+        $this->successRecorder = $this->fromContainer(
             BindSuccessRecorder::class,
             $replicaStamping,
         );
-        $accountStates = $this->fromContainer(
+        $this->accountStates = $this->fromContainer(
             AccountStateEvaluator::class,
             [ClockInterface::class => $this->clock],
         );
-        $merger = $this->fromContainer(
+        $this->merger = $this->fromContainer(
             ForwardedStateMerger::class,
             [ClockInterface::class => $this->clock],
         );
-        $this->strategy = new ReplicaBindStrategy(
-            $accountStates,
-            $merger,
+        $this->strategy = $this->strategyWith(
             $this->store,
             $this->backend,
-            $this->clock,
         );
-        $this->subject = $this->guardOver(
-            $failureRecorder,
-            $successRecorder,
-            $this->strategy,
-        );
-        $this->storedEntrySubject = $this->guardOver(
-            $failureRecorder,
-            $successRecorder,
-            new ReplicaBindStrategy(
-                $accountStates,
-                $merger,
-                $this->store,
-                $this->fromContainer(ReadBackendInterface::class),
-                $this->clock,
-            ),
-        );
-        $this->rolledBackStore = $this->createMock(ReplicaPasswordStateStoreInterface::class);
-        $this->rolledBackSubject = $this->guardOver(
-            $failureRecorder,
-            $successRecorder,
-            new ReplicaBindStrategy(
-                $accountStates,
-                $merger,
-                $this->rolledBackStore,
-                $this->backend,
-                $this->clock,
-            ),
-        );
+        $this->subject = $this->guardOver($this->strategy);
     }
 
     public function test_a_failure_whose_merge_was_rolled_back_with_an_earlier_attempt_reports_no_lock(): void
     {
-        $this->rolledBackStore
+        $store = $this->createMock(ReplicaPasswordStateStoreInterface::class);
+        $store
             ->method('atomicMutate')
             ->willReturnCallback(static function (
                 string $uuid,
@@ -183,12 +165,71 @@ final class ReplicaBindStrategyTest extends TestCase
                 return false;
             });
 
-        $this->rolledBackSubject->recordFailure($this->attempt(
+        $this->guardOver($this->strategyWith(
+            $store,
+            $this->backend,
+        ))->recordFailure($this->attempt(
             new UserPasswordState(),
             $this->lockoutPolicy(1),
         ));
 
         self::assertNull($this->context->getOutcome());
+        self::assertSame(
+            [],
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_local_lockout_is_logged_with_failures_as_its_reason(): void
+    {
+        $this->subject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $this->lockoutPolicy(1),
+        ));
+
+        self::assertSame(
+            ['failures'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyAccountLocked,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_lapsed_local_lockout_a_success_clears_is_logged_as_expired(): void
+    {
+        $this->lockLocallyAt($this->secondsAgo(7200));
+
+        $this->subject->recordSuccess($this->attempt(
+            new UserPasswordState(),
+            $this->timedLockoutPolicy(),
+        ));
+
+        self::assertSame(
+            ['expired'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyAccountUnlocked,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_local_lockout_still_in_force_a_success_ends_is_logged_as_ended_by_success(): void
+    {
+        $this->lockLocallyAt($this->secondsAgo(60));
+
+        $this->subject->recordSuccess($this->attempt(
+            new UserPasswordState(),
+            $this->timedLockoutPolicy(),
+        ));
+
+        self::assertSame(
+            ['success'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyAccountUnlocked,
+                EventContext::REASON,
+            ),
+        );
     }
 
     public function test_a_local_lockout_outranks_the_entrys_own_refusal(): void
@@ -413,7 +454,7 @@ final class ReplicaBindStrategyTest extends TestCase
             ),
         ));
 
-        $this->storedEntrySubject->recordFailure($this->attempt(
+        $this->storedEntryGuard()->recordFailure($this->attempt(
             new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
             $this->lockoutPolicy(3),
         ));
@@ -503,7 +544,7 @@ final class ReplicaBindStrategyTest extends TestCase
                 ),
             ));
 
-        $this->storedEntrySubject->recordFailure($this->attempt(
+        $this->storedEntryGuard()->recordFailure($this->attempt(
             new UserPasswordState(),
             $this->lockoutPolicy(3),
         ));
@@ -864,21 +905,45 @@ final class ReplicaBindStrategyTest extends TestCase
         return TestServerOptions::sqlite();
     }
 
-    private function guardOver(
-        BindFailureRecorder $failureRecorder,
-        BindSuccessRecorder $successRecorder,
-        ReplicaBindStrategy $strategy,
-    ): PasswordPolicyBindGuard {
+    private function strategyWith(
+        ReplicaPasswordStateStoreInterface $store,
+        ReadBackendInterface $backend,
+    ): ReplicaBindStrategy {
+        return new ReplicaBindStrategy(
+            $this->accountStates,
+            $this->merger,
+            $store,
+            $backend,
+            $this->clock,
+        );
+    }
+
+    /**
+     * A guard whose strategy re-reads the subject from storage rather than from the mocked backend.
+     */
+    private function storedEntryGuard(): PasswordPolicyBindGuard
+    {
+        return $this->guardOver($this->strategyWith(
+            $this->store,
+            $this->fromContainer(ReadBackendInterface::class),
+        ));
+    }
+
+    private function guardOver(ReplicaBindStrategy $strategy): PasswordPolicyBindGuard
+    {
+        $eventLogger = new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        );
+
         return new PasswordPolicyBindGuard(
-            $failureRecorder,
-            $successRecorder,
+            $this->failureRecorder,
+            $this->successRecorder,
             $strategy,
             new BindOutcomeReporter(
                 $this->context,
-                new EventLogger(
-                    new RecordingLogger(),
-                    EventLogPolicy::all(),
-                ),
+                $eventLogger,
+                new AccountChangeReporter($eventLogger),
                 reportAccountLock: true,
             ),
             $this->sleeper,
@@ -991,6 +1056,28 @@ final class ReplicaBindStrategyTest extends TestCase
             lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
+            ),
+        );
+    }
+
+    private function lockLocallyAt(DateTimeImmutable $lockedAt): void
+    {
+        $this->store->atomicMutate(
+            self::UUID,
+            null,
+            static fn(): OperationalChanges => OperationalChanges::of(Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                GeneralizedTime::formatWithFraction($lockedAt),
+            )),
+        );
+    }
+
+    private function timedLockoutPolicy(): PasswordPolicy
+    {
+        return new PasswordPolicy(
+            lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 3600,
             ),
         );
     }
