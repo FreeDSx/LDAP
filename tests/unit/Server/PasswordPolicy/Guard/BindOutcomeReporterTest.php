@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
@@ -63,6 +64,56 @@ final class BindOutcomeReporterTest extends TestCase
             $this->context,
             $eventLogger,
             reportAccountLock: true,
+        );
+    }
+
+    public function test_a_refusal_reaches_the_response_without_its_reason(): void
+    {
+        $this->subject->refused(
+            $this->attempt(),
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+            AccountState::Disabled,
+        );
+
+        self::assertEquals(
+            PasswordPolicyOutcome::refused(null),
+            $this->context->getOutcome(),
+        );
+    }
+
+    public function test_a_refusal_reaches_the_response_with_its_reason_when_configured(): void
+    {
+        $this->reportingSubject->refused(
+            $this->attempt(),
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+            AccountState::Disabled,
+        );
+
+        self::assertEquals(
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+            $this->context->getOutcome(),
+        );
+    }
+
+    public function test_a_refusal_is_logged_with_the_state_that_refused_it_and_not_as_a_lock(): void
+    {
+        $this->subject->refused(
+            $this->attempt(),
+            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+            AccountState::Idle,
+        );
+
+        self::assertSame(
+            [ServerEvent::PasswordPolicyBindRefused->value],
+            $this->logger->events(),
+        );
+        self::assertSame(
+            ['foo', self::DN, 'idle'],
+            [
+                $this->logger->records[0]['context'][EventContext::USERNAME] ?? null,
+                $this->logger->records[0]['context'][EventContext::DN] ?? null,
+                $this->logger->records[0]['context'][EventContext::REASON] ?? null,
+            ],
         );
     }
 

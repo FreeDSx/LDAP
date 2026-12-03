@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Logging;
 
 use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Psr\Log\AbstractLogger;
 use Stringable;
 
@@ -55,5 +56,25 @@ final class RecordingLogger extends AbstractLogger
             static fn(array $record): mixed => $record['context'][EventContext::EVENT] ?? null,
             $this->records,
         );
+    }
+
+    /**
+     * The value of a context key on each record of an event, in the order they were logged.
+     *
+     * @return list<mixed>
+     */
+    public function valuesOf(
+        ServerEvent $event,
+        string $key,
+    ): array {
+        $values = [];
+
+        foreach ($this->records as $record) {
+            if (($record['context'][EventContext::EVENT] ?? null) === $event->value) {
+                $values[] = $record['context'][$key] ?? null;
+            }
+        }
+
+        return $values;
     }
 }

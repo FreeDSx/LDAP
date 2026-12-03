@@ -820,7 +820,7 @@ that is locked, idle or outside its `pwdStartTime` / `pwdEndTime` window, and th
 each reported as `accountLocked`. The diagnostic message is the same as for a wrong password regardless, and the
 server logs every refusal.
 
-It is off by default because the reason goes to any client that asks, before its password is checked. With it on,
+It is off by default because the reason goes to any client that asks, whatever its password. With it on,
 anyone can learn that a name belongs to a real account and that the account is locked, which confirms that an attempt
 to lock it out worked. Section 12 of the password policy draft warns about exactly this.
 

@@ -70,6 +70,7 @@ final readonly class EventLogPolicy
             ServerEvent::WriteTimeout,
             ServerEvent::IdleTimeout,
             ServerEvent::ReadTimeout,
+            ServerEvent::PasswordPolicyBindRefused,
             ServerEvent::PasswordPolicyAccountLocked,
             ServerEvent::PasswordPolicyAccountUnlocked,
             ServerEvent::PasswordPolicyExpired,

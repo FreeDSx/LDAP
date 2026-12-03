@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
@@ -40,7 +41,25 @@ readonly class BindOutcomeReporter
     ) {}
 
     /**
-     * Reports an account refused before its password was proven.
+     * Reports a bind its account's state refused, naming that state.
+     */
+    public function refused(
+        PasswordBindAttempt $attempt,
+        PasswordPolicyOutcome $outcome,
+        AccountState $state,
+    ): void {
+        $this->context->setOutcome($this->lockAsReported($outcome));
+        $this->eventLogger->record(
+            ServerEvent::PasswordPolicyBindRefused,
+            [
+                ...$this->subjectFor($attempt),
+                EventContext::REASON => $state->value,
+            ],
+        );
+    }
+
+    /**
+     * Reports a lockout a failed bind began.
      */
     public function locked(
         PasswordBindAttempt $attempt,
@@ -136,7 +155,7 @@ readonly class BindOutcomeReporter
     }
 
     /**
-     * A refusal before the password is proven reaches the response control without its reason unless reporting it.
+     * A refusal by the account's state reaches the response control without its reason unless reporting it.
      */
     private function lockAsReported(PasswordPolicyOutcome $outcome): PasswordPolicyOutcome
     {

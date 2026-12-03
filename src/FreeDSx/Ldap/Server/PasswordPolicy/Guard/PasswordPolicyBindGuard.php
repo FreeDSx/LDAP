@@ -47,16 +47,19 @@ final readonly class PasswordPolicyBindGuard
      */
     public function preBind(PasswordBindAttempt $attempt): void
     {
-        if ($this->strategy->accountState($attempt)->allowsBind()) {
+        $state = $this->strategy->accountState($attempt);
+
+        if ($state->allowsBind()) {
             return;
         }
 
         // The client sees every refusing state as a lock.
         $outcome = PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
 
-        $this->reporter->locked(
+        $this->reporter->refused(
             $attempt,
             $outcome,
+            $state,
         );
         // Otherwise a refused account answers measurably faster than a name that does not exist.
         $this->sleeper->sleep($this->failureRecorder->initialDelay($attempt->policy));
