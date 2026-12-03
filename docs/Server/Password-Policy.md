@@ -439,5 +439,5 @@ remain, and, within `pwdExpireWarning`, when the password expires. It learns tha
 ## Not Yet Enforced / Limitations
 
 - Policy is assumed to apply to `userPassword`. Custom password attributes are not supported.
-- A plain `ldapmodify` stores the submitted value verbatim. Pre-hashed values cannot be inspected, and only
-  administrators may supply them by default.
+- A pre-encoded `userPassword` value supplied directly cannot be checked against policy; only administrators may
+  supply one, unless pre-encoded values are explicitly allowed.

@@ -760,10 +760,9 @@ Password Modify requests.
 ------------------
 #### PasswordConfig:setStorage
 
-The scheme and work factor Password Modify hashes a new password with: `PasswordStorage::argon2id()`,
-`PasswordStorage::bcrypt()` or `PasswordStorage::ssha()`. Values already stored keep verifying under their own scheme.
-`{CRYPT}` and `{BCRYPT}` never match a password holding a NUL byte. While bcrypt is the configured scheme, Password
-Modify refuses a new password holding one, or longer than the 72 bytes bcrypt reads, with `constraintViolation`.
+The scheme a new `userPassword` is stored under, applied on add, modify and Password Modify:
+`PasswordStorage::argon2id()`, `PasswordStorage::bcrypt()`, `PasswordStorage::ssha()`, or `PasswordStorage::clear()` to
+keep it cleartext for the challenge-response SASL mechanisms. Values already stored keep their own scheme.
 
 ```php
 use FreeDSx\Ldap\Server\Config\PasswordConfig;

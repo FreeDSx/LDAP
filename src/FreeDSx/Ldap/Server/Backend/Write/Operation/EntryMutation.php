@@ -35,7 +35,7 @@ readonly class EntryMutation
         private WriteEntryOperationHandler $entryHandler,
         private SchemaViolationGate $schemaGate,
         private OperationalAttributeGenerator $operationalAttrs,
-        private StoredPasswordGuard $passwords,
+        private StoredPassword $password,
     ) {}
 
     /**
@@ -50,9 +50,9 @@ readonly class EntryMutation
         LinkDelta $links = new LinkDelta(),
     ): Entry {
         // Read first, since applying the changes alters the entry in place.
-        $passwordsBefore = $this->passwords->valuesOf($entry);
+        $passwordsBefore = $this->password->valuesOf($entry);
         $updated = $this->entryHandler->apply($entry, $command);
-        $this->passwords->assertStorable(
+        $this->password->prepareForStorage(
             $updated,
             $passwordsBefore,
             $context,
@@ -82,9 +82,9 @@ readonly class EntryMutation
         MoveCommand $command,
         WriteContext $context,
     ): Entry {
-        $passwordsBefore = $this->passwords->valuesOf($entry);
+        $passwordsBefore = $this->password->valuesOf($entry);
         $moved = $this->entryHandler->apply($entry, $command);
-        $this->passwords->assertStorable(
+        $this->password->prepareForStorage(
             $moved,
             $passwordsBefore,
             $context,

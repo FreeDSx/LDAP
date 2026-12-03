@@ -176,9 +176,15 @@ final class StorageReadBackendTest extends TestCase
 
     public function test_a_lowercase_filter_matches_a_mixed_case_attribute(): void
     {
+        $this->seed(new Entry(
+            new Dn('cn=mixed,dc=example,dc=com'),
+            new Attribute('cn', 'mixed'),
+            new Attribute('displayName', 'Shown'),
+        ));
+
         self::assertSame(
-            ['cn=Alice,dc=example,dc=com'],
-            $this->searchDns(Filters::equal('userpassword', 'secret')),
+            ['cn=mixed,dc=example,dc=com'],
+            $this->searchDns(Filters::equal('displayname', 'Shown')),
         );
     }
 
