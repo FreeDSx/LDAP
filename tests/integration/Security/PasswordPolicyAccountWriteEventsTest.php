@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
@@ -175,6 +176,39 @@ final class PasswordPolicyAccountWriteEventsTest extends TestCase
         );
     }
 
+    public function test_an_unlock_a_password_modify_makes_is_logged_as_a_password_change(): void
+    {
+        $this->send(
+            $this->user(self::LOCKED),
+            new PasswordModifyRequest(
+                userIdentity: self::USER_DN,
+                newPassword: 'a-new-password',
+            ),
+        );
+
+        self::assertSame(
+            [
+                ['password_change'],
+                [
+                    [
+                        EventContext::USERNAME => self::ADMIN_DN,
+                        EventContext::DN => self::ADMIN_DN,
+                    ],
+                ],
+            ],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::PasswordPolicyAccountUnlocked,
+                    EventContext::REASON,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::PasswordPolicyAccountUnlocked,
+                    EventContext::SUBJECT,
+                ),
+            ],
+        );
+    }
+
     public function test_disabling_an_account_while_changing_its_password_logs_the_disable_only(): void
     {
         $this->send(
@@ -246,7 +280,8 @@ final class PasswordPolicyAccountWriteEventsTest extends TestCase
             ->setLogger($this->logger)
             ->setAclRules(AclRules::secureDefault()
                 ->withFullAccess(Subject::dn(self::ADMIN_DN))
-                ->withAccountUnlock(Subject::dn(self::ADMIN_DN)))
+                ->withAccountUnlock(Subject::dn(self::ADMIN_DN))
+                ->withCredentialProtection(Subject::dn(self::ADMIN_DN)))
             ->setPasswordConfig((new PasswordConfig())->setPolicy(new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 3600,

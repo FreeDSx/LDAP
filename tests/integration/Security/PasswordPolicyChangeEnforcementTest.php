@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
@@ -422,6 +423,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
                 accessControl: $this->createMock(AccessControlInterface::class),
                 writeDispatcher: $container->get(WriteOperationDispatcher::class),
                 hashService: $container->get(PasswordStorageService::class),
+                accountChanges: new AccountChangeReporter(new EventLogger(null)),
                 changeGuard: new PasswordPolicyChangeGuard(
                     $this->fromContainer(
                         PasswordChangeConstraintChain::class,

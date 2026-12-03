@@ -166,6 +166,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 accessControl: $container->get(AccessControlInterface::class),
                 writeDispatcher: $container->get(WriteOperationDispatcher::class),
                 hashService: $container->get(PasswordStorageService::class),
+                accountChanges: $context->accountChanges,
                 changeGuard: $context->changeGuard,
                 passwordPolicyContext: $context->passwordPolicyContext,
             ),

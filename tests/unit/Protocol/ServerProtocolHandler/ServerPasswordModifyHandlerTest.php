@@ -32,9 +32,11 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\PasswordModifyOperationResult;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -89,6 +91,7 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                     PasswordStorageService::class,
                     options: TestServerOptions::cheaplyHashed(),
                 ),
+                accountChanges: new AccountChangeReporter(new EventLogger(null)),
             ),
             requestDecoder: $this->fromContainer(PasswordModifyRequestDecoder::class),
             elementBudget: self::ELEMENT_BUDGET,

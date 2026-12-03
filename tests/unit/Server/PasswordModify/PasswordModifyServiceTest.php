@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
@@ -104,6 +105,7 @@ final class PasswordModifyServiceTest extends TestCase
                 PasswordStorageService::class,
                 options: $options,
             ),
+            accountChanges: new AccountChangeReporter(new EventLogger(null)),
             passwordPolicyContext: $this->context,
         );
     }
@@ -904,6 +906,7 @@ final class PasswordModifyServiceTest extends TestCase
             accessControl: $this->accessControl,
             writeDispatcher: $this->writeHandler,
             hashService: $hashService,
+            accountChanges: new AccountChangeReporter(new EventLogger(null)),
             changeGuard: new PasswordPolicyChangeGuard(
                 $this->fromContainer(PasswordChangeConstraintChain::class),
                 $this->fromContainer(PasswordChangeRecorder::class),
