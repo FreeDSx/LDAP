@@ -35,6 +35,8 @@ final class EventLogPolicyTest extends TestCase
         ServerEvent::PasswordPolicyBindRefused,
         ServerEvent::PasswordPolicyAccountLocked,
         ServerEvent::PasswordPolicyAccountUnlocked,
+        ServerEvent::PasswordPolicyAccountDisabled,
+        ServerEvent::PasswordPolicyAccountEnabled,
         ServerEvent::PasswordPolicyExpired,
         ServerEvent::PasswordPolicyMustChange,
         ServerEvent::PasswordPolicyGraceLogin,

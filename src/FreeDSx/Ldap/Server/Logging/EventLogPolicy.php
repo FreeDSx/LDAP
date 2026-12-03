@@ -73,6 +73,8 @@ final readonly class EventLogPolicy
             ServerEvent::PasswordPolicyBindRefused,
             ServerEvent::PasswordPolicyAccountLocked,
             ServerEvent::PasswordPolicyAccountUnlocked,
+            ServerEvent::PasswordPolicyAccountDisabled,
+            ServerEvent::PasswordPolicyAccountEnabled,
             ServerEvent::PasswordPolicyExpired,
             ServerEvent::PasswordPolicyMustChange,
             ServerEvent::PasswordPolicyGraceLogin,

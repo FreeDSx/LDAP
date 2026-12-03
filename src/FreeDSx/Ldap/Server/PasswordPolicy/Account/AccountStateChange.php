@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use InvalidArgumentException;
 
 /**
- * What one write did to an account's stored lock, told from the lock's values as the write found and stored them.
+ * What one write did to an account's stored lock and disable, told from the lock's values as found and as stored.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -38,6 +38,8 @@ readonly class AccountStateChange
      */
     private array $lockoutAfter;
 
+    private bool $disabledBefore;
+
     private bool $disabledAfter;
 
     /**
@@ -52,6 +54,7 @@ readonly class AccountStateChange
     ) {
         $this->lockoutBefore = self::lockoutOf($before);
         $this->lockoutAfter = self::lockoutOf($after);
+        $this->disabledBefore = count($before) !== count($this->lockoutBefore);
         $this->disabledAfter = count($after) !== count($this->lockoutAfter);
     }
 
@@ -121,6 +124,22 @@ readonly class AccountStateChange
         return !$this->disabledAfter
             && $this->lockoutBefore !== []
             && $this->lockoutAfter === [];
+    }
+
+    /**
+     * Whether the write disabled an account that was enabled.
+     */
+    public function disables(): bool
+    {
+        return !$this->disabledBefore && $this->disabledAfter;
+    }
+
+    /**
+     * Whether the write enabled an account that was disabled.
+     */
+    public function enables(): bool
+    {
+        return $this->disabledBefore && !$this->disabledAfter;
     }
 
     /**

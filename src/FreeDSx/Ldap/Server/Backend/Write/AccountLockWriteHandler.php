@@ -24,10 +24,13 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
- * Limits a client's writes of an account's lock to disabling or unlocking it, clearing failures on an unlock.
+ * Limits a client's writes of an account's lock to disabling or unlocking it, logging what a Modify stored to it.
  *
  * @internal
  */
@@ -37,6 +40,7 @@ final readonly class AccountLockWriteHandler implements WriteHandlerInterface
         private WriteHandlerInterface $writes,
         private Schema $schema,
         private ClockInterface $clock,
+        private AccountChangeReporter $accountChanges,
     ) {}
 
     /**
@@ -46,22 +50,105 @@ final readonly class AccountLockWriteHandler implements WriteHandlerInterface
         WriteRequestInterface $request,
         WriteContext $context,
     ): void {
-        $this->writes->handle(
-            $context->isSystem() ? $request : $this->checked($request),
-            $context,
-        );
+        match (true) {
+            $context->isSystem() => $this->writes->handle(
+                $request,
+                $context,
+            ),
+            $request instanceof UpdateCommand => $this->modify(
+                $request,
+                $context,
+            ),
+            $request instanceof AddCommand => $this->writes->handle(
+                $this->checkedAdd($request),
+                $context,
+            ),
+            default => $this->writes->handle(
+                $request,
+                $context,
+            ),
+        };
     }
 
     /**
      * @throws OperationException
      */
-    private function checked(WriteRequestInterface $request): WriteRequestInterface
+    private function modify(
+        UpdateCommand $request,
+        WriteContext $context,
+    ): void {
+        $command = $this->checkedUpdate($request);
+        $capture = $this->touchesLock($command)
+            ? $this->accountChanges->capture()
+            : null;
+
+        $this->writes->handle(
+            $command,
+            $context->withUpdateCapture($capture),
+        );
+
+        $this->reportStored(
+            $capture,
+            $command,
+            $context,
+        );
+    }
+
+    /**
+     * Logs what the Modify stored to the lock, as the client's own change or as a password change's unlock.
+     */
+    private function reportStored(
+        ?EntryUpdateCapture $capture,
+        UpdateCommand $command,
+        WriteContext $context,
+    ): void {
+        $stored = $capture?->after();
+
+        if ($capture === null || $stored === null) {
+            return;
+        }
+
+        $reason = $this->ownLockChanges($command) === []
+            ? AccountChangeReason::PasswordChange
+            : AccountChangeReason::Administrative;
+        $change = AccountStateChange::fromCapture(
+            $capture,
+            $reason,
+            $reason,
+        );
+
+        if ($change === null) {
+            return;
+        }
+
+        // The account is named as stored, however the request spelled its DN.
+        $this->accountChanges->report(
+            $change,
+            $stored->getDn(),
+            $context->getToken(),
+        );
+    }
+
+    private function touchesLock(UpdateCommand $command): bool
     {
-        return match (true) {
-            $request instanceof UpdateCommand => $this->checkedUpdate($request),
-            $request instanceof AddCommand => $this->checkedAdd($request),
-            default => $request,
-        };
+        return $this->ownLockChanges($command) !== []
+            || array_filter(
+                $command->systemChanges,
+                $this->changesLock(...),
+            ) !== [];
+    }
+
+    /**
+     * Only an untagged change counts as the lock's own, as an attribute option names a separate attribute.
+     *
+     * @return list<Change>
+     */
+    private function ownLockChanges(UpdateCommand $command): array
+    {
+        return array_values(array_filter(
+            $command->changes,
+            fn(Change $change): bool => $this->changesLock($change) && !self::isTagged($change->getAttribute()),
+        ));
     }
 
     /**
@@ -75,11 +162,7 @@ final readonly class AccountLockWriteHandler implements WriteHandlerInterface
                 $this->assertDisablesOnly($change->getAttribute());
             }
         }
-        // Only an untagged change counts as the lock's own, as an attribute option names a separate attribute.
-        $lockChanges = array_values(array_filter(
-            $request->changes,
-            fn(Change $change): bool => $this->changesLock($change) && !self::isTagged($change->getAttribute()),
-        ));
+        $lockChanges = $this->ownLockChanges($request);
 
         if ($lockChanges === []) {
             return $request;

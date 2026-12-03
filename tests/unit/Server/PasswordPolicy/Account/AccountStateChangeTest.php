@@ -139,6 +139,69 @@ final class AccountStateChangeTest extends TestCase
         );
     }
 
+    /**
+     * @return array<string, array{list<string>, list<string>, bool, bool}>
+     */
+    public static function storedDisableProvider(): array
+    {
+        return [
+            'a disable begun' => [
+                [],
+                [PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+                true,
+                false,
+            ],
+            'a disable replacing a lockout' => [
+                [self::LOCKED],
+                [PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+                true,
+                false,
+            ],
+            'a disable ended' => [
+                [PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+                [],
+                false,
+                true,
+            ],
+            'a disable kept' => [
+                [PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+                [PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+                false,
+                false,
+            ],
+        ];
+    }
+
+    /**
+     * @param list<string> $before
+     * @param list<string> $after
+     */
+    #[DataProvider('storedDisableProvider')]
+    public function test_a_disable_or_an_enable_is_told_from_the_lock_values_found_and_stored(
+        array $before,
+        array $after,
+        bool $disables,
+        bool $enables,
+    ): void {
+        $change = new AccountStateChange(
+            $before,
+            $after,
+            AccountChangeReason::Administrative,
+            AccountChangeReason::Administrative,
+        );
+
+        self::assertSame(
+            [
+                $disables,
+                $enables,
+            ],
+            [
+                $change->disables(),
+                $change->enables(),
+            ],
+        );
+    }
+
     public function test_a_captured_write_that_stored_nothing_made_no_change(): void
     {
         $capture = AccountStateChange::capture();

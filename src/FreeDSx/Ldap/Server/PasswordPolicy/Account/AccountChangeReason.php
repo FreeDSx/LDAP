@@ -24,6 +24,8 @@ enum AccountChangeReason: string
     case Failures = 'failures';
     case Expired = 'expired';
     case Success = 'success';
+    case Administrative = 'administrative';
+    case PasswordChange = 'password_change';
 
     /**
      * Why a bind or a forwarded state ended a lockout, from the lock state the write found.
