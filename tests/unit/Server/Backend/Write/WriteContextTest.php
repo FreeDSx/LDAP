@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\Backend\Write\BulkLoadOptions;
+use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -134,5 +135,45 @@ final class WriteContextTest extends TestCase
         self::assertTrue($context->isSystem());
         self::assertTrue($context->keepsModifyMetadata());
         self::assertNull($context->controlEvaluator());
+    }
+
+    public function test_a_context_given_no_update_capture_captures_nothing(): void
+    {
+        $context = new WriteContext(
+            new AnonToken(),
+            new ControlBag(),
+        );
+
+        self::assertNull($context->updateCapture());
+    }
+
+    public function test_a_context_with_an_update_capture_keeps_its_mode(): void
+    {
+        $capture = new EntryUpdateCapture('description');
+        $context = WriteContext::bookkeeping(
+            new SystemToken(),
+            new ControlBag(),
+        )->withUpdateCapture($capture);
+
+        self::assertSame(
+            $capture,
+            $context->updateCapture(),
+        );
+        self::assertTrue($context->isSystem());
+        self::assertTrue($context->keepsModifyMetadata());
+    }
+
+    public function test_a_context_without_its_control_evaluator_keeps_its_update_capture(): void
+    {
+        $capture = new EntryUpdateCapture('description');
+        $context = WriteContext::bookkeeping(
+            new SystemToken(),
+            new ControlBag(),
+        )->withUpdateCapture($capture)->withoutControlEvaluator();
+
+        self::assertSame(
+            $capture,
+            $context->updateCapture(),
+        );
     }
 }

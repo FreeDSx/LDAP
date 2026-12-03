@@ -40,6 +40,7 @@ final readonly class WriteContext
         private SchemaViolations $schemaViolations = new SchemaViolations(),
         private ?WriteControlEvaluator $controlEvaluator = null,
         private ControlBag $responseControls = new ControlBag(),
+        private ?EntryUpdateCapture $updateCapture = null,
     ) {
         $this->mode = $mode ?? WriteMode::client();
     }
@@ -161,6 +162,34 @@ final readonly class WriteContext
     }
 
     /**
+     * Present when the write keeps chosen attributes of the entry it updates, as it found and stored them.
+     *
+     * @internal
+     */
+    public function updateCapture(): ?EntryUpdateCapture
+    {
+        return $this->updateCapture;
+    }
+
+    /**
+     * The same context keeping what its update finds and stores, for a write that opens its own transaction.
+     *
+     * @internal
+     */
+    public function withUpdateCapture(?EntryUpdateCapture $updateCapture): self
+    {
+        return new self(
+            $this->token,
+            $this->controls,
+            $this->mode,
+            $this->schemaViolations,
+            $this->controlEvaluator,
+            $this->responseControls,
+            $updateCapture,
+        );
+    }
+
+    /**
      * The same context for a later transaction of one write, whose controls were evaluated in its first.
      *
      * @internal
@@ -174,6 +203,7 @@ final readonly class WriteContext
             $this->schemaViolations,
             null,
             $this->responseControls,
+            $this->updateCapture,
         );
     }
 }

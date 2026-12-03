@@ -13,20 +13,29 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Write\Operation;
 
+use Closure;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\ReadEntry\PreReadControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\ModifiedEntry;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\TransactionalEntryWrite;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteControlEvaluator;
 use FreeDSx\Ldap\Server\Token\AnonToken;
+use FreeDSx\Ldap\Server\Token\SystemToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Backend\Storage\ReissuingTransaction;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class TransactionalEntryWriteTest extends TestCase
 {
@@ -34,11 +43,19 @@ final class TransactionalEntryWriteTest extends TestCase
 
     private const GROUP = 'cn=Admins,dc=example,dc=com';
 
+    private const USER = 'cn=foo,dc=example,dc=com';
+
     private ReadEntryInterface&MockObject $reader;
 
     private AssertionEvaluator $assertions;
 
     private TransactionalEntryWrite $subject;
+
+    private InMemoryStorage $storage;
+
+    private EntryUpdateCapture $capture;
+
+    private WriteContext $capturing;
 
     protected function setUp(): void
     {
@@ -48,6 +65,19 @@ final class TransactionalEntryWriteTest extends TestCase
             TransactionalEntryWrite::class,
             [ReadEntryInterface::class => $this->reader],
         );
+
+        $this->storage = EntryFixture::inMemoryStorage(Entry::fromArray(
+            self::USER,
+            [
+                'cn' => ['foo'],
+                'description' => ['found'],
+            ],
+        ));
+        $this->capture = new EntryUpdateCapture('description');
+        $this->capturing = WriteContext::bookkeeping(
+            new SystemToken(),
+            new ControlBag(),
+        )->withUpdateCapture($this->capture);
     }
 
     public function test_a_delete_a_control_reads_loads_every_link_of_its_target(): void
@@ -81,6 +111,151 @@ final class TransactionalEntryWriteTest extends TestCase
                 new ControlBag(),
             ),
             static function (): void {},
+        );
+    }
+
+    public function test_an_update_captures_its_entry_as_found_and_as_stored(): void
+    {
+        $this->storingWrites()->update(
+            new Dn(self::USER),
+            new EntryProjection(),
+            $this->capturing,
+            static fn(Entry $current): ModifiedEntry => new ModifiedEntry(
+                $current->set(
+                    'description',
+                    'stored',
+                ),
+                LinkDelta::untouched(),
+            ),
+        );
+
+        self::assertSame(
+            ['description' => ['found']],
+            $this->capture->before()?->toArray(),
+        );
+        self::assertSame(
+            ['description' => ['stored']],
+            $this->capture->after()?->toArray(),
+        );
+    }
+
+    public function test_a_server_raised_update_captures_its_entry_as_found_and_as_stored(): void
+    {
+        $this->storingWrites()->updateIfPresent(
+            new Dn(self::USER),
+            $this->capturing,
+            static fn(Entry $current): Entry => $current->set(
+                'description',
+                'stored',
+            ),
+        );
+
+        self::assertSame(
+            ['description' => ['found']],
+            $this->capture->before()?->toArray(),
+        );
+        self::assertSame(
+            ['description' => ['stored']],
+            $this->capture->after()?->toArray(),
+        );
+    }
+
+    public function test_a_reissued_update_captures_what_its_committed_attempt_found_and_stored(): void
+    {
+        $writes = $this->reissuingWrites(fn() => $this->storage->store(EntryFixture::withUuid(Entry::fromArray(
+            self::USER,
+            [
+                'cn' => ['foo'],
+                'description' => ['changed'],
+            ],
+        ))));
+
+        $writes->updateIfPresent(
+            new Dn(self::USER),
+            $this->capturing,
+            static fn(Entry $current): Entry => $current->set(
+                'description',
+                'stored',
+            ),
+        );
+
+        self::assertSame(
+            ['description' => ['changed']],
+            $this->capture->before()?->toArray(),
+        );
+        self::assertSame(
+            ['description' => ['stored']],
+            $this->capture->after()?->toArray(),
+        );
+    }
+
+    public function test_a_reissued_update_whose_committed_attempt_finds_the_entry_gone_captures_nothing(): void
+    {
+        $writes = $this->reissuingWrites(fn() => $this->storage->remove(new Dn(self::USER)));
+
+        $writes->updateIfPresent(
+            new Dn(self::USER),
+            $this->capturing,
+            static fn(Entry $current): Entry => $current->set(
+                'description',
+                'stored',
+            ),
+        );
+
+        self::assertFalse($this->capture->isStored());
+    }
+
+    public function test_a_reissued_update_whose_committed_attempt_writes_nothing_captures_nothing(): void
+    {
+        $attempts = 0;
+
+        $this->reissuingWrites(static function (): void {})->update(
+            new Dn(self::USER),
+            new EntryProjection(),
+            $this->capturing,
+            static function (Entry $current) use (&$attempts): ?ModifiedEntry {
+                return ++$attempts > 1
+                    ? null
+                    : new ModifiedEntry(
+                        $current->set(
+                            'description',
+                            'stored',
+                        ),
+                        LinkDelta::untouched(),
+                    );
+            },
+        );
+
+        self::assertFalse($this->capture->isStored());
+    }
+
+    /**
+     * Writes through the production wiring to this test's storage.
+     */
+    private function storingWrites(): TransactionalEntryWrite
+    {
+        return $this->fromContainer(
+            TransactionalEntryWrite::class,
+            [InMemoryStorage::class => $this->storage],
+        );
+    }
+
+    /**
+     * The same writes, with the first transaction rolled back and reissued once the given change is made.
+     *
+     * @param Closure(): void $betweenAttempts
+     */
+    private function reissuingWrites(Closure $betweenAttempts): TransactionalEntryWrite
+    {
+        return $this->fromContainer(
+            TransactionalEntryWrite::class,
+            [
+                InMemoryStorage::class => $this->storage,
+                TransactionalWriteInterface::class => new ReissuingTransaction(
+                    $this->storage,
+                    $betweenAttempts,
+                ),
+            ],
         );
     }
 
