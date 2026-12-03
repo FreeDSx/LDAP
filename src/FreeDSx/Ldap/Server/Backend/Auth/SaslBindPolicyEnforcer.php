@@ -59,8 +59,7 @@ readonly class SaslBindPolicyEnforcer
         );
 
         if ($entry === null) {
-            // Otherwise a name that exists is measurably slower to refuse than one that does not.
-            $this->guard->delayUnknownIdentity($this->resolver->resolveDefault());
+            $this->delayUnknown($username);
 
             return;
         }
@@ -120,7 +119,8 @@ readonly class SaslBindPolicyEnforcer
             return;
         }
 
-        $this->guard->delayUnknownIdentity($this->resolver->resolveDefault());
+        // Otherwise a name that exists is measurably slower to refuse than one that does not.
+        $this->guard->delayUnknownIdentity($this->resolver->resolveForUnknownName($username));
     }
 
     /**

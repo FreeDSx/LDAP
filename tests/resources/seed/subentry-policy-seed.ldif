@@ -79,6 +79,22 @@ uid: exempt-user
 sn: User
 userPassword: 12345
 
+dn: ou=delayed,dc=foo,dc=bar
+objectClass: organizationalUnit
+ou: delayed
+administrativeRole: 2.5.23.4
+
+# Delays a failed bind anywhere under ou=delayed, including one for a name no entry has
+dn: cn=policy,ou=delayed,dc=foo,dc=bar
+objectClass: subentry
+objectClass: pwdPolicy
+cn: policy
+subtreeSpecification: { }
+pwdAttribute: userPassword
+pwdLockout: FALSE
+pwdMinDelay: 1
+pwdMaxDelay: 1
+
 dn: ou=secure-oid,dc=foo,dc=bar
 objectClass: organizationalUnit
 ou: secure-oid

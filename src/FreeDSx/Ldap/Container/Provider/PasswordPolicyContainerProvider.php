@@ -192,6 +192,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             new GoverningSubentryResolver(
                 $backend,
                 new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),
+                $container->get(AttributeTypeSpelling::class),
             ),
         );
     }

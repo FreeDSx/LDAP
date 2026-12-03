@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
@@ -38,6 +39,8 @@ final class PasswordPolicyResolverTest extends TestCase
     use ServerContainerTrait;
 
     private const USER_DN = 'uid=alice,dc=example,dc=com';
+
+    private const UNKNOWN_DN = 'uid=nobody,dc=example,dc=com';
 
     private const SUBENTRY_DN = 'cn=subentry-policy,ou=policies,dc=example,dc=com';
 
@@ -419,6 +422,38 @@ final class PasswordPolicyResolverTest extends TestCase
         self::assertNull($resolver->resolveDefault());
     }
 
+    public function test_an_unknown_name_that_is_not_a_dn_takes_the_default_policy(): void
+    {
+        $fallback = new PasswordPolicy();
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: $fallback,
+            subentries: $this->governedBy(['pwdMinLength' => '9']),
+        );
+
+        self::assertSame(
+            $fallback,
+            $resolver->resolveForUnknownName('=nobody,dc=example,dc=com'),
+        );
+    }
+
+    public function test_an_unknown_dn_under_an_unreadable_subentry_policy_takes_the_default_policy(): void
+    {
+        $fallback = new PasswordPolicy();
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: $fallback,
+            subentries: $this->governedBy(pwdAttribute: false),
+        );
+
+        self::assertSame(
+            $fallback,
+            $resolver->resolveForUnknownName(self::UNKNOWN_DN),
+        );
+    }
+
     /**
      * A real resolver over a backend that hosts one administrative point holding one subentry.
      *
@@ -454,7 +489,7 @@ final class PasswordPolicyResolverTest extends TestCase
                 )
                 : null);
         $backend->method('search')
-            ->willReturn(EntryStream::of((static function () use ($subentry): Generator {
+            ->willReturnCallback(static fn(): EntryStream => EntryStream::of((static function () use ($subentry): Generator {
                 yield $subentry;
 
                 return null;
@@ -465,6 +500,7 @@ final class PasswordPolicyResolverTest extends TestCase
             new SubtreeSpecificationEvaluator(
                 $this->fromContainer(FilterEvaluatorInterface::class),
             ),
+            $this->fromContainer(AttributeTypeSpelling::class),
         );
     }
 

@@ -19,9 +19,11 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -39,6 +41,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
+use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -101,6 +105,39 @@ final class SaslBindPolicyEnforcerTest extends TestCase
 
         self::assertSame(
             [2.0],
+            $this->sleeper->durations,
+        );
+    }
+
+    public function test_a_failure_for_an_unknown_dn_is_delayed_by_the_policy_subentry_governing_its_position(): void
+    {
+        $this->enforcer(
+            $this->delayPolicy(),
+            [],
+            Entry::fromArray(
+                'ou=delayed,dc=foo,dc=bar',
+                [
+                    'objectClass' => ['organizationalUnit'],
+                    'administrativeRole' => ['2.5.23.4'],
+                ],
+            ),
+            Entry::fromArray(
+                'cn=policy,ou=delayed,dc=foo,dc=bar',
+                [
+                    'objectClass' => [
+                        'subentry',
+                        PasswordPolicyOid::NAME_PWD_POLICY,
+                    ],
+                    'subtreeSpecification' => ['{ }'],
+                    'pwdAttribute' => ['userPassword'],
+                    'pwdMinDelay' => ['3'],
+                    'pwdMaxDelay' => ['3'],
+                ],
+            ),
+        )->recordFailure('cn=nobody,ou=delayed,dc=foo,dc=bar');
+
+        self::assertSame(
+            [3.0],
             $this->sleeper->durations,
         );
     }
@@ -296,6 +333,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
     private function enforcer(
         ?PasswordPolicy $policy,
         array $userAttrs = [],
+        Entry ...$others,
     ): SaslBindPolicyEnforcer {
         $container = $this->containerFor(EntryFixture::inMemoryStorage(
             Entry::fromArray(
@@ -314,6 +352,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
                     'userPassword' => ['12345'],
                 ] + $userAttrs,
             ),
+            ...$others,
         ));
         $this->backend = $container->get(StorageReadBackend::class);
 
@@ -352,6 +391,11 @@ final class SaslBindPolicyEnforcerTest extends TestCase
                 $this->backend,
                 null,
                 $policy,
+                new GoverningSubentryResolver(
+                    $this->backend,
+                    new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),
+                    $container->get(AttributeTypeSpelling::class),
+                ),
             ),
             $guard,
             $this->context,
