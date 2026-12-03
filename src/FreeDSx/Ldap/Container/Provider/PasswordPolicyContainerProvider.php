@@ -24,10 +24,10 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
-use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\AllowUserChangeConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\HistoryConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\MinAgeConstraint;
@@ -60,7 +60,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             FailureLockout::class => static fn(Container $container): FailureLockout => new FailureLockout(
                 $container->get(ClockInterface::class),
             ),
-            PreBindEvaluator::class => static fn(Container $container): PreBindEvaluator => new PreBindEvaluator(
+            AccountStateEvaluator::class => static fn(Container $container): AccountStateEvaluator => new AccountStateEvaluator(
                 $container->get(ClockInterface::class),
                 $container->get(FailureLockout::class),
             ),

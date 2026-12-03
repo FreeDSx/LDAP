@@ -47,7 +47,7 @@ use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
@@ -99,12 +99,12 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
      */
     private function makeBindStrategy(Container $container): PasswordPolicyBindStrategyInterface
     {
-        $preBind = $container->get(PreBindEvaluator::class);
+        $accountStates = $container->get(AccountStateEvaluator::class);
         $options = $container->get(ServerOptions::class);
 
         if ($options->isReadOnly()) {
             return new ReplicaBindStrategy(
-                $preBind,
+                $accountStates,
                 $container->get(ForwardedStateMerger::class),
                 $container->get(ReplicaPasswordStateStoreInterface::class),
                 $container->get(ReadBackendInterface::class),
@@ -113,7 +113,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
         }
 
         return new EntryBindStrategy(
-            $preBind,
+            $accountStates,
             $container->get(WriteOperationDispatcher::class),
             new EventLogger(
                 $options->getLogger(),

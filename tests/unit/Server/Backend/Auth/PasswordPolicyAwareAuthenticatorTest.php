@@ -35,7 +35,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
-use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -393,7 +393,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             ),
             new EntryBindStrategy(
                 $this->fromContainer(
-                    PreBindEvaluator::class,
+                    AccountStateEvaluator::class,
                     [ClockInterface::class => $clock],
                 ),
                 $updates,

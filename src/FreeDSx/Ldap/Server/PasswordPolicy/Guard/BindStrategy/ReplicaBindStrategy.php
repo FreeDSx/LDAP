@@ -20,10 +20,10 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
-use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
-use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
@@ -40,7 +40,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyInterface
 {
     public function __construct(
-        private PreBindEvaluator $preBind,
+        private AccountStateEvaluator $accountStates,
         private ForwardedStateMerger $merger,
         private ReplicaPasswordStateStoreInterface $store,
         private ReadBackendInterface $backend,
@@ -48,38 +48,38 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
     ) {}
 
     /**
-     * Deny on the primary's entry decision (validity / idle / lock), otherwise on the replica-local failure lock.
+     * The highest-ranked of the primary's entry state (validity, idle, lock) and the replica-local failure lock.
      */
-    public function preBindOutcome(PasswordBindAttempt $attempt): PasswordPolicyOutcome
+    public function accountState(PasswordBindAttempt $attempt): AccountState
     {
-        $entryOutcome = $this->preBind->evaluate(
+        $entryState = $this->accountStates->stateOf(
             $attempt->state,
             $attempt->policy,
         );
 
-        if ($entryOutcome->denied) {
-            return $entryOutcome;
+        // A disable outranks any local state.
+        if ($entryState === AccountState::Disabled) {
+            return $entryState;
         }
 
         // Local state is read before the entry: applying a replicated entry drops the state it supersedes.
         $local = $this->store->load($attempt->uuid);
         $current = $this->currentState($attempt);
-        $localOutcome = $this->localLockoutOutcome(
-            $attempt,
-            $local,
-            $current,
-        );
 
-        if ($localOutcome->denied) {
-            return $localOutcome;
-        }
-
-        return $current === null
-            ? PasswordPolicyOutcome::allow()
-            : $this->preBind->evaluate(
+        return AccountState::first(
+            $entryState,
+            $this->localLockState(
+                $attempt,
+                $local,
                 $current,
-                $attempt->policy,
-            );
+            ),
+            $current === null
+                ? AccountState::Active
+                : $this->accountStates->stateOf(
+                    $current,
+                    $attempt->policy,
+                ),
+        );
     }
 
     public function record(
@@ -104,16 +104,16 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
     /**
      * The replica-local failure lock, counted only when recorded against the password the entry holds now.
      */
-    private function localLockoutOutcome(
+    private function localLockState(
         PasswordBindAttempt $attempt,
         ReplicaPasswordState $local,
         ?UserPasswordState $current,
-    ): PasswordPolicyOutcome {
+    ): AccountState {
         if (!$local->isRecordedAgainst(self::versionOf($current, $attempt))) {
-            return PasswordPolicyOutcome::allow();
+            return AccountState::Active;
         }
 
-        return $this->preBind->evaluateLocalLockout(
+        return $this->accountStates->lockStateOf(
             $local->toUserPasswordState($attempt->dn),
             $attempt->policy,
         );

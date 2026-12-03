@@ -40,7 +40,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
-use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
@@ -1022,7 +1022,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             ),
             new EntryBindStrategy(
                 $this->fromContainer(
-                    PreBindEvaluator::class,
+                    AccountStateEvaluator::class,
                     [ClockInterface::class => $this->clock],
                 ),
                 $container->get(WriteOperationDispatcher::class),

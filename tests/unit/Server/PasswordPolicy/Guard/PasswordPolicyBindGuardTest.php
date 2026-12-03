@@ -28,9 +28,9 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
-use FreeDSx\Ldap\Server\PasswordPolicy\Bind\PreBindEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
-use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
@@ -42,6 +42,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
@@ -79,8 +80,8 @@ final class PasswordPolicyBindGuardTest extends TestCase
         $this->context = new PasswordPolicyContext();
         $this->sleeper = new RecordingSleeper();
         $this->recordedChanges = OperationalChanges::none();
-        $preBind = $this->fromContainer(
-            PreBindEvaluator::class,
+        $accountStates = $this->fromContainer(
+            AccountStateEvaluator::class,
             [ClockInterface::class => $this->clock],
         );
         $failureRecorder = $this->fromContainer(
@@ -94,8 +95,8 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
         // Stands in for the strategy's storage, running the decision on the attempt's state and keeping its changes.
         $strategy = $this->createMock(PasswordPolicyBindStrategyInterface::class);
-        $strategy->method('preBindOutcome')->willReturnCallback(
-            fn(PasswordBindAttempt $attempt): PasswordPolicyOutcome => $preBind->evaluate(
+        $strategy->method('accountState')->willReturnCallback(
+            fn(PasswordBindAttempt $attempt): AccountState => $accountStates->stateOf(
                 $attempt->state,
                 $attempt->policy,
             ),
@@ -191,6 +192,56 @@ final class PasswordPolicyBindGuardTest extends TestCase
         self::assertTrue($this->context->getOutcome()?->denied);
         self::assertNull($this->context->getOutcome()->errorCode);
         $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
+    }
+
+    /**
+     * @return array<string, array{UserPasswordState, PasswordPolicy}>
+     */
+    public static function refusingStateProvider(): array
+    {
+        $now = new DateTimeImmutable(self::NOW);
+
+        return [
+            'disabled' => [
+                new UserPasswordState(permanentlyLocked: true),
+                new PasswordPolicy(),
+            ],
+            'locked out' => [
+                new UserPasswordState(accountLockedAt: $now->modify('-5 minutes')),
+                new PasswordPolicy(lockout: new PasswordLockoutRules(enabled: true)),
+            ],
+            'not yet valid' => [
+                new UserPasswordState(startTime: $now->modify('+1 hour')),
+                new PasswordPolicy(),
+            ],
+            'no longer valid' => [
+                new UserPasswordState(endTime: $now),
+                new PasswordPolicy(),
+            ],
+            'idle' => [
+                new UserPasswordState(lastSuccess: $now->modify('-120 minutes')),
+                new PasswordPolicy(expiration: new PasswordExpirationRules(maxIdle: 3600)),
+            ],
+        ];
+    }
+
+    #[DataProvider('refusingStateProvider')]
+    public function test_preBind_refuses_every_state_that_bars_a_bind_as_a_wrong_password(
+        UserPasswordState $state,
+        PasswordPolicy $policy,
+    ): void {
+        try {
+            $this->subject->preBind($this->attempt(
+                $state,
+                $policy,
+            ));
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
     }
 
     public function test_refuseUnreadablePolicy_answers_as_a_wrong_password_and_reports_it(): void
