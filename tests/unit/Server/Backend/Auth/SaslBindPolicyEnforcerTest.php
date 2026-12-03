@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
@@ -338,6 +339,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
                     null,
                     EventLogPolicy::all(),
                 ),
+                new AccountChangeReporter(new EventLogger(null)),
                 reportAccountLock: true,
             ),
             $this->sleeper,

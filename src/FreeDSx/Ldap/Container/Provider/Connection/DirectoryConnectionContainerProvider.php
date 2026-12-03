@@ -88,6 +88,7 @@ use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
@@ -128,6 +129,9 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             SessionTeardownInterface::class => static fn(): NoSessionTeardown => new NoSessionTeardown(),
             PasswordPolicyContext::class => static fn(): PasswordPolicyContext => new PasswordPolicyContext(),
             PasswordPolicyBindStrategyInterface::class => $this->makeBindStrategy(...),
+            AccountChangeReporter::class => static fn(Container $container): AccountChangeReporter => new AccountChangeReporter(
+                $container->get(EventLogger::class),
+            ),
             BindOutcomeReporter::class => $this->makeBindOutcomeReporter(...),
             PasswordPolicyBindGuard::class => $this->makePasswordPolicyBindGuard(...),
             PasswordPolicyChangeGuard::class => $this->makePasswordPolicyChangeGuard(...),
@@ -223,6 +227,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         return new BindOutcomeReporter(
             $container->get(PasswordPolicyContext::class),
             $container->get(EventLogger::class),
+            $container->get(AccountChangeReporter::class),
             $container->get(ServerOptions::class)->getPasswordConfig()->isReportAccountLock(),
         );
     }

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
-use DateTimeImmutable;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
@@ -23,7 +22,10 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
@@ -45,26 +47,11 @@ final class BindOutcomeReporterTest extends TestCase
 
     private BindOutcomeReporter $subject;
 
-    private BindOutcomeReporter $reportingSubject;
-
     protected function setUp(): void
     {
         $this->logger = new RecordingLogger();
         $this->context = new PasswordPolicyContext();
-        $eventLogger = new EventLogger(
-            $this->logger,
-            EventLogPolicy::all(),
-        );
-
-        $this->subject = new BindOutcomeReporter(
-            $this->context,
-            $eventLogger,
-        );
-        $this->reportingSubject = new BindOutcomeReporter(
-            $this->context,
-            $eventLogger,
-            reportAccountLock: true,
-        );
+        $this->subject = $this->reporter();
     }
 
     public function test_a_refusal_reaches_the_response_without_its_reason(): void
@@ -83,7 +70,7 @@ final class BindOutcomeReporterTest extends TestCase
 
     public function test_a_refusal_reaches_the_response_with_its_reason_when_configured(): void
     {
-        $this->reportingSubject->refused(
+        $this->reporter(reportAccountLock: true)->refused(
             $this->attempt(),
             PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
             AccountState::Disabled,
@@ -115,10 +102,7 @@ final class BindOutcomeReporterTest extends TestCase
 
     public function test_a_lock_reaches_the_response_without_its_reason(): void
     {
-        $this->subject->locked(
-            $this->attempt(),
-            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
-        );
+        $this->subject->locked(PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED));
 
         self::assertEquals(
             PasswordPolicyOutcome::refused(null),
@@ -128,10 +112,7 @@ final class BindOutcomeReporterTest extends TestCase
 
     public function test_a_lock_reaches_the_response_with_its_reason_when_configured(): void
     {
-        $this->reportingSubject->locked(
-            $this->attempt(),
-            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
-        );
+        $this->reporter(reportAccountLock: true)->locked(PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED));
 
         self::assertEquals(
             PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
@@ -139,11 +120,16 @@ final class BindOutcomeReporterTest extends TestCase
         );
     }
 
-    public function test_a_lock_is_logged_with_the_bind_name_as_its_subject_and_the_entry_as_its_target(): void
+    public function test_a_stored_lockout_is_logged_with_the_bind_name_as_its_subject_and_the_entry_as_its_target(): void
     {
-        $this->subject->locked(
+        $this->subject->changed(
             $this->attempt(),
-            PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED),
+            $this->recorded(PasswordPolicyOutcome::allow())->withAccountChange(new AccountStateChange(
+                [],
+                ['20260520120000Z'],
+                AccountChangeReason::Failures,
+                AccountChangeReason::Expired,
+            )),
         );
 
         self::assertSame(
@@ -151,6 +137,19 @@ final class BindOutcomeReporterTest extends TestCase
             $this->logger->events(),
         );
         $this->assertLoggedAgainstTheBind($this->logger->records[0]['context']);
+    }
+
+    public function test_a_bind_that_stored_no_account_change_logs_none(): void
+    {
+        $this->subject->changed(
+            $this->attempt(),
+            $this->recorded(PasswordPolicyOutcome::allow()),
+        );
+
+        self::assertSame(
+            [],
+            $this->logger->events(),
+        );
     }
 
     public function test_a_refusal_is_logged_with_the_bind_name_as_its_subject_and_the_entry_as_its_target(): void
@@ -234,40 +233,10 @@ final class BindOutcomeReporterTest extends TestCase
         );
     }
 
-    public function test_a_stored_success_logs_the_unlock_of_a_locked_account(): void
+    public function test_an_unstored_success_reports_no_grace_login(): void
     {
         $this->subject->succeeded(
             $this->attempt(),
-            new UserPasswordState(accountLockedAt: new DateTimeImmutable('2026-05-20T10:00:00Z')),
-            $this->recorded(PasswordPolicyOutcome::allow()),
-        );
-
-        self::assertSame(
-            [ServerEvent::PasswordPolicyAccountUnlocked->value],
-            $this->logger->events(),
-        );
-        $this->assertLoggedAgainstTheBind($this->logger->records[0]['context']);
-    }
-
-    public function test_a_success_logs_no_unlock_of_a_permanently_locked_account(): void
-    {
-        $this->subject->succeeded(
-            $this->attempt(),
-            new UserPasswordState(permanentlyLocked: true),
-            $this->recorded(PasswordPolicyOutcome::allow()),
-        );
-
-        self::assertSame(
-            [],
-            $this->logger->events(),
-        );
-    }
-
-    public function test_an_unstored_success_reports_neither_its_grace_login_nor_its_unlock(): void
-    {
-        $this->subject->succeeded(
-            $this->attempt(),
-            new UserPasswordState(accountLockedAt: new DateTimeImmutable('2026-05-20T10:00:00Z')),
             $this->recorded(PasswordPolicyOutcome::allowWithGraceWarning(2))->unstored(),
         );
 
@@ -285,7 +254,6 @@ final class BindOutcomeReporterTest extends TestCase
     {
         $this->subject->succeeded(
             $this->attempt(),
-            new UserPasswordState(),
             $this->recorded(PasswordPolicyOutcome::allowWithGraceWarning(2)),
         );
 
@@ -303,7 +271,6 @@ final class BindOutcomeReporterTest extends TestCase
     {
         $this->subject->succeeded(
             $this->attempt(),
-            new UserPasswordState(),
             $this->recorded(PasswordPolicyOutcome::allowWithError(PwdPolicyError::CHANGE_AFTER_RESET)),
         );
 
@@ -314,6 +281,21 @@ final class BindOutcomeReporterTest extends TestCase
         self::assertSame(
             [ServerEvent::PasswordPolicyMustChange->value],
             $this->logger->events(),
+        );
+    }
+
+    private function reporter(bool $reportAccountLock = false): BindOutcomeReporter
+    {
+        $eventLogger = new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        );
+
+        return new BindOutcomeReporter(
+            $this->context,
+            $eventLogger,
+            new AccountChangeReporter($eventLogger),
+            $reportAccountLock,
         );
     }
 

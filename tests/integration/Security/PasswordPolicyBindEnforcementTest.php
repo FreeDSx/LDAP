@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use DateInterval;
+use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -25,11 +26,13 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordHashService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -43,6 +46,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -361,7 +365,114 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             $this->storedValue(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
             'A successful bind past the lockout duration should clear the lock.',
         );
-        $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountUnlocked);
+        self::assertSame(
+            ['expired'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyAccountUnlocked,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_lockout_failed_binds_begin_is_logged_with_failures_as_its_reason(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            $this->lockoutAfter(2),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertSame(
+            [
+                ['failures'],
+                [[EventContext::DN => self::USER_DN]],
+                [[EventContext::USERNAME => self::USER_DN]],
+            ],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::PasswordPolicyAccountLocked,
+                    EventContext::REASON,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::PasswordPolicyAccountLocked,
+                    EventContext::TARGET,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::PasswordPolicyAccountLocked,
+                    EventContext::SUBJECT,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_lapsed_lockout_a_failed_bind_clears_is_logged_as_expired(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user([PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => $this->minutesAgo(120)]),
+            $this->lockoutAfter(3),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertSame(
+            [ServerEvent::PasswordPolicyAccountUnlocked->value],
+            $this->accountEvents(),
+        );
+        self::assertSame(
+            ['expired'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyAccountUnlocked,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_lapsed_lockout_a_failed_bind_replaces_is_logged_as_a_lockout_alone(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user([PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => $this->minutesAgo(120)]),
+            $this->lockoutAfter(1),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertSame(
+            [ServerEvent::PasswordPolicyAccountLocked->value],
+            $this->accountEvents(),
+        );
+    }
+
+    public function test_a_lockout_whose_write_was_refused_is_not_logged(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->userHoldingTwoPasswords(),
+            $this->lockoutAfter(1),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertSame(
+            [],
+            $this->accountEvents(),
+        );
+        $this->assertEventRecorded(ServerEvent::PasswordPolicyStateNotRecorded);
     }
 
     public function test_bind_within_expiry_warning_returns_seconds_remaining(): void
@@ -1068,6 +1179,47 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         );
     }
 
+    public function test_a_replica_logs_the_local_lockout_failed_binds_begin(): void
+    {
+        $authenticator = $this->replicaAuthenticatorFor($this->lockoutAfter(1));
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertSame(
+            ['failures'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyAccountLocked,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_replica_logs_a_lapsed_local_lockout_a_good_bind_clears_as_expired(): void
+    {
+        $authenticator = $this->replicaAuthenticatorFor($this->lockoutAfter(1));
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+        $this->clock->setTo($this->clock->now()->modify('+2 hours'));
+
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ['expired'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyAccountUnlocked,
+                EventContext::REASON,
+            ),
+        );
+    }
+
     /**
      * An entry the userPassword schema cap of one value would refuse today, as one stored before the cap could be.
      */
@@ -1141,6 +1293,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             new BindOutcomeReporter(
                 $this->context,
                 $eventLogger,
+                new AccountChangeReporter($eventLogger),
                 reportAccountLock: true,
             ),
             $this->sleeper,
@@ -1165,6 +1318,30 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             ),
             $guard,
         );
+    }
+
+    /**
+     * A connection's authenticator on a read-only replica holding the user, recording binds in its local state.
+     */
+    private function replicaAuthenticatorFor(PasswordPolicy $policy): PasswordPolicyAwareAuthenticator
+    {
+        $options = TestServerOptions::replicaOn(PdoConfig::forSqlite(':memory:'))
+            ->setLogger($this->logger)
+            ->setPasswordConfig((new PasswordConfig())->setPolicy($policy));
+        $container = Container::forServer(
+            $options,
+            [ClockInterface::class => $this->clock],
+        );
+        $writes = $container->get(WriteEntryInterface::class);
+
+        foreach ($this->directoryHolding($this->user()) as $entry) {
+            $writes->store(EntryFixture::withUuid($entry));
+        }
+
+        return $container->forConnection(
+            $this->createMock(Socket::class),
+            new ConnectionContext(),
+        )->get(PasswordPolicyAwareAuthenticator::class);
     }
 
     /**
@@ -1294,6 +1471,38 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         self::assertNotContains(
             $event->value,
             $this->logger->events(),
+        );
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function accountEvents(): array
+    {
+        return array_values(array_filter(
+            $this->logger->events(),
+            static fn(mixed $event): bool => in_array(
+                $event,
+                [
+                    ServerEvent::PasswordPolicyAccountLocked->value,
+                    ServerEvent::PasswordPolicyAccountUnlocked->value,
+                ],
+                true,
+            ),
+        ));
+    }
+
+    /**
+     * @param positive-int $maxFailure
+     */
+    private function lockoutAfter(int $maxFailure): PasswordPolicy
+    {
+        return new PasswordPolicy(
+            lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 3600,
+                maxFailure: $maxFailure,
+            ),
         );
     }
 

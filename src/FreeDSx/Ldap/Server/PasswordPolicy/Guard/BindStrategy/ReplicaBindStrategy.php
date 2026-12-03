@@ -20,7 +20,9 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
@@ -170,17 +172,29 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         // The entry is read again after the local state, as pre-bind reads them.
         $entry = $this->currentState($attempt) ?? $current ?? $attempt->state;
         $local = $localState->toUserPasswordState($attempt->dn);
-        $decided = $decide($this->combine(
+        $combined = $this->combine(
             $entry,
             $local,
             $attempt->policy,
-        ));
-
-        return $decided->withChanges(self::ownChanges(
+        );
+        $decided = $decide($combined);
+        $own = self::ownChanges(
             $decided->changes,
             $entry,
             $local,
-        ));
+        );
+
+        return $decided
+            ->withChanges($own)
+            ->withAccountChange(AccountStateChange::between(
+                $local,
+                $localState->withChanges($own)->toUserPasswordState($attempt->dn),
+                AccountChangeReason::Failures,
+                AccountChangeReason::forUnlockFrom($this->accountStates->lockStateOf(
+                    $combined,
+                    $attempt->policy,
+                )),
+            ));
     }
 
     /**

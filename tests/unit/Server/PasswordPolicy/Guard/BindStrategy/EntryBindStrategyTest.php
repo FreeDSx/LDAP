@@ -31,12 +31,14 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -56,46 +58,93 @@ final class EntryBindStrategyTest extends TestCase
 
     private RecordingLogger $logger;
 
+    private AccountStateEvaluator $accountStates;
+
     private EntryBindStrategy $subject;
-
-    private EntryBindStrategy $storingSubject;
-
-    private EntryBindStrategy $reissuingSubject;
 
     protected function setUp(): void
     {
         $this->writes = $this->createMock(WriteHandlerInterface::class);
         $this->logger = new RecordingLogger();
-        $accountStates = $this->fromContainer(
+        $this->accountStates = $this->fromContainer(
             AccountStateEvaluator::class,
             [ClockInterface::class => FrozenClock::fromString('2026-05-20T12:00:00Z')],
         );
         $this->subject = new EntryBindStrategy(
-            $accountStates,
+            $this->accountStates,
             $this->writes,
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::all(),
             ),
         );
+    }
 
-        $storage = EntryFixture::inMemoryStorage(Entry::fromArray(
-            self::DN,
-            [
-                'objectClass' => ['person'],
-                'cn' => ['foo'],
-                'sn' => ['foo'],
-            ],
-        ));
-        $this->storingSubject = new EntryBindStrategy(
-            $accountStates,
-            $this->fromContainer(
-                WriteOperationDispatcher::class,
-                [InMemoryStorage::class => $storage],
-            ),
+    public function test_a_lockout_its_write_stored_is_carried_with_failures_as_its_reason(): void
+    {
+        $recorded = $this->storingStrategy($this->user())->record(
+            $this->attempt(),
+            fn(UserPasswordState $state): RecordedOutcome => $this->deciding(Change::replace(
+                'pwdAccountLockedTime',
+                '20260520120000Z',
+            )),
         );
-        $this->reissuingSubject = new EntryBindStrategy(
-            $accountStates,
+
+        self::assertSame(
+            [
+                true,
+                AccountChangeReason::Failures,
+            ],
+            [
+                $recorded->accountChange?->locksOut(),
+                $recorded->accountChange?->lockReason,
+            ],
+        );
+    }
+
+    public function test_a_lockout_in_force_its_write_ended_was_ended_by_success(): void
+    {
+        $recorded = $this->storingStrategy($this->user('20260520115900Z'))->record(
+            $this->attempt($this->lockoutPolicy()),
+            fn(UserPasswordState $state): RecordedOutcome => $this->deciding(Change::reset('pwdAccountLockedTime')),
+        );
+
+        self::assertSame(
+            [
+                true,
+                AccountChangeReason::Success,
+            ],
+            [
+                $recorded->accountChange?->unlocks(),
+                $recorded->accountChange?->unlockReason,
+            ],
+        );
+    }
+
+    public function test_a_lapsed_lockout_its_write_ended_has_expired(): void
+    {
+        $recorded = $this->storingStrategy($this->user('20260520090000Z'))->record(
+            $this->attempt($this->lockoutPolicy()),
+            fn(UserPasswordState $state): RecordedOutcome => $this->deciding(Change::reset('pwdAccountLockedTime')),
+        );
+
+        self::assertSame(
+            [
+                true,
+                AccountChangeReason::Expired,
+            ],
+            [
+                $recorded->accountChange?->unlocks(),
+                $recorded->accountChange?->unlockReason,
+            ],
+        );
+    }
+
+    public function test_a_decision_rolled_back_with_an_attempt_whose_reissue_finds_the_entry_gone_is_not_stored(): void
+    {
+        $storage = EntryFixture::inMemoryStorage($this->user());
+        $subject = new EntryBindStrategy(
+            $this->accountStates,
             $this->fromContainer(
                 WriteOperationDispatcher::class,
                 [
@@ -107,21 +156,8 @@ final class EntryBindStrategyTest extends TestCase
                 ],
             ),
         );
-    }
 
-    public function test_a_decision_its_write_stored_is_stored(): void
-    {
-        $recorded = $this->storingSubject->record(
-            $this->attempt(),
-            fn(UserPasswordState $state): RecordedOutcome => $this->failed(),
-        );
-
-        self::assertTrue($recorded->stored);
-    }
-
-    public function test_a_decision_rolled_back_with_an_attempt_whose_reissue_finds_the_entry_gone_is_not_stored(): void
-    {
-        $recorded = $this->reissuingSubject->record(
+        $recorded = $subject->record(
             $this->attempt(),
             fn(UserPasswordState $state): RecordedOutcome => $this->failed(),
         );
@@ -263,13 +299,58 @@ final class EntryBindStrategyTest extends TestCase
 
     private function failed(): RecordedOutcome
     {
+        return $this->deciding(Change::replace(
+            'pwdFailureTime',
+            '20260520120000Z',
+        ));
+    }
+
+    private function deciding(Change $change): RecordedOutcome
+    {
         return new RecordedOutcome(
             PasswordPolicyOutcome::allow(),
-            OperationalChanges::of(Change::replace(
-                'pwdFailureTime',
-                '20260520120000Z',
-            )),
+            OperationalChanges::of($change),
         );
+    }
+
+    /**
+     * The strategy writing through the production write path to storage holding only the given user.
+     */
+    private function storingStrategy(Entry $user): EntryBindStrategy
+    {
+        return new EntryBindStrategy(
+            $this->accountStates,
+            $this->fromContainer(
+                WriteOperationDispatcher::class,
+                [InMemoryStorage::class => EntryFixture::inMemoryStorage($user)],
+            ),
+        );
+    }
+
+    private function user(?string $lockedAt = null): Entry
+    {
+        $attributes = [
+            'objectClass' => ['person'],
+            'cn' => ['foo'],
+            'sn' => ['foo'],
+        ];
+
+        if ($lockedAt !== null) {
+            $attributes['pwdAccountLockedTime'] = [$lockedAt];
+        }
+
+        return EntryFixture::withUuid(Entry::fromArray(
+            self::DN,
+            $attributes,
+        ));
+    }
+
+    private function lockoutPolicy(): PasswordPolicy
+    {
+        return new PasswordPolicy(lockout: new PasswordLockoutRules(
+            enabled: true,
+            duration: 3600,
+        ));
     }
 
     private function allowed(): RecordedOutcome
@@ -280,14 +361,14 @@ final class EntryBindStrategyTest extends TestCase
         );
     }
 
-    private function attempt(): PasswordBindAttempt
+    private function attempt(PasswordPolicy $policy = new PasswordPolicy()): PasswordBindAttempt
     {
         return new PasswordBindAttempt(
             'foo',
             new Dn(self::DN),
             '6c5d4e3f-2a1b-4c0d-9e8f-7a6b5c4d3e2f',
             new UserPasswordState(),
-            new PasswordPolicy(),
+            $policy,
         );
     }
 }

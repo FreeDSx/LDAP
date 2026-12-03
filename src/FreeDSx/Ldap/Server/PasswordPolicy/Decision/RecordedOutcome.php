@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Decision;
 
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
+
 /**
  * Result of recording a bind: the bookkeeping deltas plus the outcome to surface.
  */
@@ -20,12 +22,14 @@ final readonly class RecordedOutcome
 {
     /**
      * @param bool $stored Whether the changes were kept and the state the outcome reports holds.
+     * @param ?AccountStateChange $accountChange What the stored changes did to the account's lock, once known.
      */
     public function __construct(
         public PasswordPolicyOutcome $outcome,
         public OperationalChanges $changes,
         public float $delaySeconds = 0.0,
         public bool $stored = true,
+        public ?AccountStateChange $accountChange = null,
     ) {}
 
     /**
@@ -51,6 +55,21 @@ final readonly class RecordedOutcome
             $changes,
             $this->delaySeconds,
             $this->stored,
+            $this->accountChange,
+        );
+    }
+
+    /**
+     * The same decision carrying what its stored changes did to the account's lock.
+     */
+    public function withAccountChange(?AccountStateChange $accountChange): self
+    {
+        return new self(
+            $this->outcome,
+            $this->changes,
+            $this->delaySeconds,
+            $this->stored,
+            $accountChange,
         );
     }
 }

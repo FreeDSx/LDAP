@@ -15,6 +15,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
@@ -98,6 +100,68 @@ final class RecordedOutcomeTest extends TestCase
                 $copy->delaySeconds,
                 $copy->stored,
             ],
+        );
+    }
+
+    public function test_a_copy_with_an_account_change_keeps_the_decision_and_carries_the_change(): void
+    {
+        $outcome = PasswordPolicyOutcome::allow();
+        $change = $this->lockoutEnded();
+
+        $copy = (new RecordedOutcome(
+            $outcome,
+            OperationalChanges::none(),
+            1.5,
+        ))->withAccountChange($change);
+
+        self::assertSame(
+            [
+                $outcome,
+                1.5,
+                true,
+                $change,
+            ],
+            [
+                $copy->outcome,
+                $copy->delaySeconds,
+                $copy->stored,
+                $copy->accountChange,
+            ],
+        );
+    }
+
+    public function test_a_copy_with_other_changes_keeps_its_account_change(): void
+    {
+        $change = $this->lockoutEnded();
+
+        $copy = (new RecordedOutcome(
+            PasswordPolicyOutcome::allow(),
+            OperationalChanges::none(),
+        ))->withAccountChange($change)->withChanges(OperationalChanges::none());
+
+        self::assertSame(
+            $change,
+            $copy->accountChange,
+        );
+    }
+
+    public function test_an_unstored_copy_carries_no_account_change(): void
+    {
+        $unstored = (new RecordedOutcome(
+            PasswordPolicyOutcome::allow(),
+            OperationalChanges::none(),
+        ))->withAccountChange($this->lockoutEnded())->unstored();
+
+        self::assertNull($unstored->accountChange);
+    }
+
+    private function lockoutEnded(): AccountStateChange
+    {
+        return new AccountStateChange(
+            ['20260520100000Z'],
+            [],
+            AccountChangeReason::Failures,
+            AccountChangeReason::Expired,
         );
     }
 }

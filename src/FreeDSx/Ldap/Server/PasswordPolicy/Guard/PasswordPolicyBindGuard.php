@@ -123,11 +123,12 @@ final readonly class PasswordPolicyBindGuard
 
         // A lock that was not stored is not reported as one.
         if ($recorded->outcome->denied && $recorded->stored) {
-            $this->reporter->locked(
-                $attempt,
-                $recorded->outcome,
-            );
+            $this->reporter->locked($recorded->outcome);
         }
+        $this->reporter->changed(
+            $attempt,
+            $recorded,
+        );
 
         $this->sleeper->sleep($recorded->delaySeconds);
     }
@@ -137,17 +138,16 @@ final readonly class PasswordPolicyBindGuard
      */
     public function recordSuccess(PasswordBindAttempt $attempt): void
     {
-        $state = null;
         $recorded = $this->strategy->record(
             $attempt,
-            function (UserPasswordState $current) use ($attempt, &$state): RecordedOutcome {
-                $state = $current;
-
-                return $this->successRecorder->record(
-                    $current,
-                    $attempt->policy,
-                );
-            },
+            fn(UserPasswordState $current): RecordedOutcome => $this->successRecorder->record(
+                $current,
+                $attempt->policy,
+            ),
+        );
+        $this->reporter->changed(
+            $attempt,
+            $recorded,
         );
         $outcome = $recorded->outcome;
 
@@ -165,7 +165,6 @@ final readonly class PasswordPolicyBindGuard
 
         $this->reporter->succeeded(
             $attempt,
-            $state ?? $attempt->state,
             $recorded,
         );
     }

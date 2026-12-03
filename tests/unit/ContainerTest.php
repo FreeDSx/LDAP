@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
@@ -946,6 +947,7 @@ class ContainerTest extends TestCase
             [SessionTeardownInterface::class],
             [PasswordPolicyContext::class],
             [PasswordPolicyBindStrategyInterface::class],
+            [AccountChangeReporter::class],
             [BindOutcomeReporter::class],
             [PasswordPolicyBindGuard::class],
             [PasswordPolicyChangeGuard::class],

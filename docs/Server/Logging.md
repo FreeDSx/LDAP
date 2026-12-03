@@ -63,8 +63,8 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `ldap.sync.entry_skipped`             | on      | warning | An entry with an unusable entryUUID was left out of a content synchronization |
 | `ldap.subtree.deleted`                | on      | info    | A subtree delete removed entries, carrying how many and whether it completed |
 | `ldap.password_policy.bind_refused`   | on      | notice  | A bind was refused by its account's state, whatever its password, with that state in `reason` |
-| `ldap.password_policy.account_locked` | on      | warning | Failed binds locked an account                            |
-| `ldap.password_policy.account_unlocked` | on    | info    | A locked account bound again once its lockout lapsed      |
+| `ldap.password_policy.account_locked` | on      | warning | Failed binds locked an account out, once the lockout was stored, with the cause in `reason` |
+| `ldap.password_policy.account_unlocked` | on    | info    | A bind removed an account's lockout, once that was stored, with the cause in `reason` |
 | `ldap.password_policy.expired`        | on      | notice  | A bind was refused because the password expired           |
 | `ldap.password_policy.must_change`    | on      | info    | A bind succeeded with a reset password that must be changed first |
 | `ldap.password_policy.grace_login`    | on      | info    | A bind used one of an expired password's grace logins     |
@@ -145,6 +145,7 @@ Every event carries a structured `context` array with a stable shape:
 | `reason`                                                   | `server.client.rejected`, `server.reload.ignored`, `server.socket.unusable`, `server.task.failed` | `connection_limit`, `shutting_down` or `not_started` for a rejection; `no_reloader` or `unsupported` for a reload; `not_writeable` or `not_removable` for a socket; `error`, `not_started` or `exited` for a task. |
 | `reason`                                                   | `server.concurrency_limited`                                       | What limits concurrency; see [Concurrency Limits](Configuration.md#concurrency-limits).            |
 | `reason`                                                   | `ldap.password_policy.bind_refused`                                | `disabled`, `locked_out`, `not_yet_valid`, `no_longer_valid` or `idle`. When several apply, the first in that order. |
+| `reason`                                                   | `ldap.password_policy.account_locked`, `ldap.password_policy.account_unlocked` | `failures` for a lockout. For an unlock, `expired` when the lockout had lapsed, or `success` when a successful bind ended one still in force. |
 | `task`                                                     | `server.task.failed`                                               | The background task's name.                                                                        |
 | `socket`, `requested_workers`                              | `server.socket.unusable`, `server.concurrency_limited`             | The unix socket path, and the worker count that was configured.                                    |
 | `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Swoole worker, the PCNTL client process, and the signal that caused the event.                 |
