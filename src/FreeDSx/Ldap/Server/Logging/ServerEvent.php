@@ -41,6 +41,7 @@ enum ServerEvent: string
     case PasswordModifySuccess          = 'ldap.password_modify.success';
     case PasswordModifyFailed           = 'ldap.password_modify.failed';
     case PasswordHashOverLimits         = 'ldap.password.hash_over_limits';
+    case CleartextPasswordStorage       = 'ldap.password.cleartext_storage';
     case AuthorizationDeniedWrite       = 'ldap.authz.denied.write';
     case AuthorizationDeniedRead        = 'ldap.authz.denied.read';
     case ProxyAuthorizationDenied       = 'ldap.authz.denied.proxy';
@@ -116,6 +117,7 @@ enum ServerEvent: string
             self::ClientNotifyFailed,
             self::MetricsSnapshotFailed,
             self::PasswordHashOverLimits,
+            self::CleartextPasswordStorage,
             self::PasswordPolicyStateNotRecorded,
             self::PasswordPolicyUnreadable,
             self::PasswordPolicyHistoryUnreadable,
@@ -165,6 +167,7 @@ enum ServerEvent: string
             self::PasswordModifySuccess => 'A password was modified.',
             self::PasswordModifyFailed => 'A password modify was rejected.',
             self::PasswordHashOverLimits => 'A stored password hash was over the hash limits and was not verified.',
+            self::CleartextPasswordStorage => 'Passwords are stored as cleartext under the configured scheme.',
             self::AuthorizationDeniedWrite => 'Access control denied a write.',
             self::AuthorizationDeniedRead => 'Access control denied a read.',
             self::ProxyAuthorizationDenied => 'Proxied authorization was denied.',

@@ -54,7 +54,7 @@ final readonly class PasswordModifyService
         private PasswordModifyTargetResolver $targetResolver,
         private AccessControlInterface $accessControl,
         private WriteHandlerInterface $writeDispatcher,
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
         private AccountChangeReporter $accountChanges,
         private ?PasswordPolicyChangeGuard $changeGuard = null,
         private ?PasswordPolicyContext $passwordPolicyContext = null,
@@ -120,12 +120,12 @@ final readonly class PasswordModifyService
         $generated = null;
 
         if ($newPassword === null) {
-            $generated = $this->hashService->generate();
+            $generated = $this->passwordStorage->generate();
             $newPassword = $generated;
         }
         $this->assertNewPasswordStorable($newPassword);
 
-        $hashed = $this->hashService->hash($newPassword);
+        $encoded = $this->passwordStorage->encode($newPassword);
         $decision = $this->changeGuard?->enforce(new PasswordModifyAttempt(
             target: $entry,
             newPassword: $newPassword,
@@ -136,7 +136,7 @@ final readonly class PasswordModifyService
 
         $this->applyPasswordChange(
             $targetDn,
-            $hashed,
+            $encoded,
             $decision->changes,
             $token,
             $controls,
@@ -233,7 +233,7 @@ final readonly class PasswordModifyService
         }
 
         foreach ($entry->get('userPassword')?->getValues() ?? [] as $stored) {
-            if ($this->hashService->verify($oldPassword, $stored, $entry->getDn())) {
+            if ($this->passwordStorage->verify($oldPassword, $stored, $entry->getDn())) {
                 return;
             }
         }
@@ -259,13 +259,13 @@ final readonly class PasswordModifyService
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }
-        if (!$this->hashService->isWithinMaxLength($newPassword)) {
+        if (!$this->passwordStorage->isWithinMaxLength($newPassword)) {
             throw new OperationException(
                 'The new password is longer than the configured hash limits allow.',
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }
-        if ($this->hashService->isHashable($newPassword)) {
+        if ($this->passwordStorage->isHashable($newPassword)) {
             return;
         }
 
@@ -280,7 +280,7 @@ final readonly class PasswordModifyService
      */
     private function applyPasswordChange(
         Dn $targetDn,
-        string $hashed,
+        string $encoded,
         OperationalChanges $deltas,
         AuthenticatedTokenInterface $token,
         ControlBag $controls,
@@ -294,7 +294,7 @@ final readonly class PasswordModifyService
                 [
                     Change::replace(
                         'userPassword',
-                        $hashed,
+                        $encoded,
                     ),
                 ],
                 $deltas->changes,

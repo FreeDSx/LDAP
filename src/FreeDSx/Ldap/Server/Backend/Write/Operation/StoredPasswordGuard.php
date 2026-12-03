@@ -47,7 +47,7 @@ readonly class StoredPasswordGuard
      * @param positive-int $maxValues
      */
     public function __construct(
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
         private int $maxValues = 1,
         private bool $allowPreHashed = false,
         private ?SubjectMatcherInterface $administrators = null,
@@ -121,7 +121,7 @@ readonly class StoredPasswordGuard
         Dn $dn,
         WriteContext $context,
     ): void {
-        if (!$this->hashService->isHashed($value)) {
+        if (!$this->passwordStorage->hasScheme($value)) {
             $this->assertNotEmpty(
                 $value,
                 $context,
@@ -130,7 +130,7 @@ readonly class StoredPasswordGuard
 
             return;
         }
-        if (!$this->hashService->isWithinLimits($value)) {
+        if (!$this->passwordStorage->isWithinLimits($value)) {
             throw new OperationException(
                 sprintf(
                     'A pre-hashed "%s" value asks for more work than the configured hash limits allow.',
@@ -182,7 +182,7 @@ readonly class StoredPasswordGuard
         #[SensitiveParameter]
         string $value,
     ): void {
-        if ($this->hashService->isWithinMaxLength($value)) {
+        if ($this->passwordStorage->isWithinMaxLength($value)) {
             return;
         }
 

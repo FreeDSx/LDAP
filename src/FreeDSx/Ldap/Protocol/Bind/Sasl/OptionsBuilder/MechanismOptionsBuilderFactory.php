@@ -32,7 +32,7 @@ final readonly class MechanismOptionsBuilderFactory
      */
     public function __construct(
         private PasswordAuthenticatableInterface $authenticator,
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
         private ?Closure $externalBuilderFactory = null,
     ) {}
 
@@ -45,7 +45,7 @@ final readonly class MechanismOptionsBuilderFactory
             $mechanism === MechanismName::PLAIN
                 => new PlainMechanismOptionsBuilder(
                     $this->authenticator,
-                    $this->hashService,
+                    $this->passwordStorage,
                 ),
             $mechanism === MechanismName::CRAM_MD5
                 => new CramMD5MechanismOptionsBuilder($this->authenticator),

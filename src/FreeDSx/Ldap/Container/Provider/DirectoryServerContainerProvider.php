@@ -133,6 +133,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
@@ -797,7 +798,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $accessControl,
             $container->get(AclRuleNames::class),
             $this->makeRequirements($container),
-            [new BlockingSqliteAdvisory($container->get(ServerOptions::class))],
+            [
+                new BlockingSqliteAdvisory($container->get(ServerOptions::class)),
+                new CleartextPasswordStorageAdvisory(
+                    $container->get(ServerOptions::class)->getPasswordConfig()->getStorage(),
+                ),
+            ],
         );
     }
 

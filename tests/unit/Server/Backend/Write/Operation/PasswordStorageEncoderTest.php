@@ -31,14 +31,14 @@ final class PasswordStorageEncoderTest extends TestCase
 {
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
-    private PasswordStorageService $hashService;
+    private PasswordStorageService $passwordStorage;
 
     private PasswordStorageEncoder $subject;
 
     protected function setUp(): void
     {
-        $this->hashService = $this->serviceFor(PasswordStorage::bcrypt(4));
-        $this->subject = new PasswordStorageEncoder($this->hashService);
+        $this->passwordStorage = $this->serviceFor(PasswordStorage::bcrypt(4));
+        $this->subject = new PasswordStorageEncoder($this->passwordStorage);
     }
 
     public function test_it_encodes_a_supplied_cleartext_value(): void
@@ -51,8 +51,8 @@ final class PasswordStorageEncoderTest extends TestCase
         );
 
         $stored = $entry->get('userPassword')?->firstValue() ?? '';
-        self::assertTrue($this->hashService->isHashed($stored));
-        self::assertTrue($this->hashService->verify(
+        self::assertTrue($this->passwordStorage->hasScheme($stored));
+        self::assertTrue($this->passwordStorage->verify(
             'secret',
             $stored,
         ));
@@ -121,7 +121,7 @@ final class PasswordStorageEncoderTest extends TestCase
             'held',
             $values[0] ?? null,
         );
-        self::assertTrue($this->hashService->verify(
+        self::assertTrue($this->passwordStorage->verify(
             'fresh',
             $values[1] ?? '',
         ));

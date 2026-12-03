@@ -101,7 +101,7 @@ final class PasswordModifyServiceTest extends TestCase
             ),
             accessControl: $this->accessControl,
             writeDispatcher: $this->writeHandler,
-            hashService: $this->fromContainer(
+            passwordStorage: $this->fromContainer(
                 PasswordStorageService::class,
                 options: $options,
             ),
@@ -893,7 +893,7 @@ final class PasswordModifyServiceTest extends TestCase
 
     private function subjectUnderPolicy(): PasswordModifyService
     {
-        $hashService = $this->fromContainer(
+        $passwordStorage = $this->fromContainer(
             PasswordStorageService::class,
             options: TestServerOptions::cheaplyHashed(),
         );
@@ -905,7 +905,7 @@ final class PasswordModifyServiceTest extends TestCase
             ),
             accessControl: $this->accessControl,
             writeDispatcher: $this->writeHandler,
-            hashService: $hashService,
+            passwordStorage: $passwordStorage,
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
             changeGuard: new PasswordPolicyChangeGuard(
                 $this->fromContainer(PasswordChangeConstraintChain::class),
@@ -920,7 +920,7 @@ final class PasswordModifyServiceTest extends TestCase
                     null,
                     EventLogPolicy::all(),
                 ),
-                $hashService,
+                $passwordStorage,
             ),
             passwordPolicyContext: $this->context,
         );

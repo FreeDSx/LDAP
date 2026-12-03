@@ -352,18 +352,18 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeMechanismOptionsBuilderFactory(Container $container): MechanismOptionsBuilderFactory
     {
         $authenticator = $this->bindAuthenticator($container);
-        $hashService = $container->get(PasswordStorageService::class);
+        $passwordStorage = $container->get(PasswordStorageService::class);
 
         if (!in_array(ServerOptions::SASL_EXTERNAL, $container->get(ServerOptions::class)->getSaslMechanisms(), true)) {
             return new MechanismOptionsBuilderFactory(
                 $authenticator,
-                $hashService,
+                $passwordStorage,
             );
         }
 
         return new MechanismOptionsBuilderFactory(
             $authenticator,
-            $hashService,
+            $passwordStorage,
             $this->makeExternalOptionsBuilderFactory($container),
         );
     }

@@ -26,25 +26,25 @@ final class ManagerPasswordRequirementTest extends TestCase
 {
     private const HASHED_PASSWORD = '{SHA}aGFzaA==';
 
-    private PasswordStorageService&MockObject $hashService;
+    private PasswordStorageService&MockObject $passwordStorage;
 
     private ManagerPasswordRequirement $subject;
 
     protected function setUp(): void
     {
-        $this->hashService = $this->createMock(PasswordStorageService::class);
+        $this->passwordStorage = $this->createMock(PasswordStorageService::class);
         $this->subject = new ManagerPasswordRequirement(
             new ManagerIdentity(
                 new Dn('cn=manager'),
                 self::HASHED_PASSWORD,
             ),
-            $this->hashService,
+            $this->passwordStorage,
         );
     }
 
     public function test_a_manager_password_a_bind_could_verify_is_met(): void
     {
-        $this->hashService
+        $this->passwordStorage
             ->expects(self::once())
             ->method('assertVerifiable')
             ->with(self::HASHED_PASSWORD);
@@ -54,7 +54,7 @@ final class ManagerPasswordRequirementTest extends TestCase
 
     public function test_a_manager_password_no_bind_could_verify_is_refused_with_why(): void
     {
-        $this->hashService
+        $this->passwordStorage
             ->method('assertVerifiable')
             ->willThrowException(new InvalidArgumentException('The "{SHA}" password scheme is not supported.'));
 
@@ -68,13 +68,13 @@ final class ManagerPasswordRequirementTest extends TestCase
 
     public function test_a_server_without_a_manager_is_met(): void
     {
-        $this->hashService
+        $this->passwordStorage
             ->expects(self::never())
             ->method('assertVerifiable');
 
         (new ManagerPasswordRequirement(
             null,
-            $this->hashService,
+            $this->passwordStorage,
         ))->assertMet();
     }
 }

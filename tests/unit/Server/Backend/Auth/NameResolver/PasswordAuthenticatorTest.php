@@ -539,14 +539,14 @@ final class PasswordAuthenticatorTest extends TestCase
 
     public function test_a_name_resolving_to_nothing_is_refused_at_the_cost_of_a_comparison(): void
     {
-        $hashService = $this->measurableHashService();
+        $passwordStorage = $this->measurablePasswordStorage();
         $entry = new Entry(
             new Dn('cn=Alice,dc=example,dc=com'),
-            new Attribute('userPassword', $hashService->hash('secret')),
+            new Attribute('userPassword', $passwordStorage->encode('secret')),
         );
 
-        $compared = self::timeRefusedBind($this->authenticatorFor($entry, $hashService));
-        $unresolved = self::timeRefusedBind($this->authenticatorFor(null, $hashService));
+        $compared = self::timeRefusedBind($this->authenticatorFor($entry, $passwordStorage));
+        $unresolved = self::timeRefusedBind($this->authenticatorFor(null, $passwordStorage));
 
         self::assertGreaterThan(
             $compared * self::MIN_COMPARISON_COST_RATIO,
@@ -556,18 +556,18 @@ final class PasswordAuthenticatorTest extends TestCase
 
     public function test_an_entry_without_a_password_is_refused_at_the_cost_of_a_comparison(): void
     {
-        $hashService = $this->measurableHashService();
+        $passwordStorage = $this->measurablePasswordStorage();
         $entry = new Entry(
             new Dn('cn=Alice,dc=example,dc=com'),
-            new Attribute('userPassword', $hashService->hash('secret')),
+            new Attribute('userPassword', $passwordStorage->encode('secret')),
         );
         $passwordless = new Entry(
             new Dn('cn=Bob,dc=example,dc=com'),
             new Attribute('cn', 'Bob'),
         );
 
-        $compared = self::timeRefusedBind($this->authenticatorFor($entry, $hashService));
-        $uncompared = self::timeRefusedBind($this->authenticatorFor($passwordless, $hashService));
+        $compared = self::timeRefusedBind($this->authenticatorFor($entry, $passwordStorage));
+        $uncompared = self::timeRefusedBind($this->authenticatorFor($passwordless, $passwordStorage));
 
         self::assertGreaterThan(
             $compared * self::MIN_COMPARISON_COST_RATIO,
@@ -577,16 +577,16 @@ final class PasswordAuthenticatorTest extends TestCase
 
     public function test_a_password_over_the_length_limit_is_refused_at_the_cost_of_a_comparison(): void
     {
-        $hashService = $this->measurableHashService();
+        $passwordStorage = $this->measurablePasswordStorage();
         $authenticator = $this->authenticatorFor(
             new Entry(
                 new Dn('cn=Alice,dc=example,dc=com'),
                 new Attribute(
                     'userPassword',
-                    $hashService->hash('secret'),
+                    $passwordStorage->encode('secret'),
                 ),
             ),
-            $hashService,
+            $passwordStorage,
         );
 
         $compared = self::timeRefusedBind($authenticator);
@@ -636,7 +636,7 @@ final class PasswordAuthenticatorTest extends TestCase
     /**
      * A bcrypt service at a cost each verify measures well above scheduling noise.
      */
-    private function measurableHashService(): PasswordStorageService
+    private function measurablePasswordStorage(): PasswordStorageService
     {
         $options = TestServerOptions::cheaplyHashed();
         $options->getPasswordConfig()->setStorage(PasswordStorage::bcrypt(self::CHEAP_BCRYPT_COST));
@@ -649,7 +649,7 @@ final class PasswordAuthenticatorTest extends TestCase
 
     private function authenticatorFor(
         ?Entry $resolvedEntry,
-        PasswordStorageService $hashService,
+        PasswordStorageService $passwordStorage,
     ): PasswordAuthenticator {
         $resolver = $this->createMock(BindNameResolverInterface::class);
         $resolver->method('resolve')
@@ -658,7 +658,7 @@ final class PasswordAuthenticatorTest extends TestCase
         return new PasswordAuthenticator(
             $resolver,
             $this->mockBackend,
-            $hashService,
+            $passwordStorage,
         );
     }
 

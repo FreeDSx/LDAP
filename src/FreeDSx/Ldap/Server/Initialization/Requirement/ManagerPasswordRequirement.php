@@ -32,7 +32,7 @@ readonly class ManagerPasswordRequirement implements RequirementInterface
 {
     public function __construct(
         private ?ManagerIdentity $manager,
-        private PasswordStorageService $hashService,
+        private PasswordStorageService $passwordStorage,
     ) {}
 
     public function assertMet(): void
@@ -42,7 +42,7 @@ readonly class ManagerPasswordRequirement implements RequirementInterface
         }
 
         try {
-            $this->hashService->assertVerifiable($this->manager->hashedPassword());
+            $this->passwordStorage->assertVerifiable($this->manager->hashedPassword());
         } catch (InvalidArgumentException $e) {
             throw new RuntimeException(
                 sprintf(

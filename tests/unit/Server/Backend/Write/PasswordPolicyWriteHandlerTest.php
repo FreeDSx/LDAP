@@ -64,7 +64,7 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
 
     private StorageReadBackend $backend;
 
-    private PasswordStorageService $hashService;
+    private PasswordStorageService $passwordStorage;
 
     private PasswordPolicyContext $context;
 
@@ -123,7 +123,7 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
 
         $entry = $this->backend->get(new Dn(self::USER_DN));
         self::assertNotNull($entry);
-        self::assertTrue($this->hashService->verify(
+        self::assertTrue($this->passwordStorage->verify(
             'a-fresh-password',
             $entry->get('userPassword')?->firstValue() ?? '',
         ));
@@ -366,7 +366,7 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
             1,
             $values,
         );
-        self::assertTrue($this->hashService->verify(
+        self::assertTrue($this->passwordStorage->verify(
             'a-fresh-password',
             $values[0],
         ));
@@ -414,7 +414,7 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
 
         $entry = $this->backend->get(new Dn(self::USER_DN));
         self::assertNotNull($entry);
-        self::assertTrue($this->hashService->verify(
+        self::assertTrue($this->passwordStorage->verify(
             'a-fresh-password',
             $entry->get('userPassword')?->firstValue() ?? '',
         ));
@@ -480,7 +480,7 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
             $options,
         );
         $this->backend = $container->get(StorageReadBackend::class);
-        $this->hashService = $container->get(PasswordStorageService::class);
+        $this->passwordStorage = $container->get(PasswordStorageService::class);
         $writes ??= $container->get(WriteOperationDispatcher::class);
 
         $guard = new PasswordPolicyChangeGuard(

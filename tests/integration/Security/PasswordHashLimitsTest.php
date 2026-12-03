@@ -132,7 +132,7 @@ final class PasswordHashLimitsTest extends TestCase
 
     public function test_the_server_verifies_its_own_hashes_when_its_hashing_asks_for_more_than_the_limits(): void
     {
-        $hashService = $this->fromContainer(
+        $passwordStorage = $this->fromContainer(
             PasswordStorageService::class,
             options: TestServerOptions::defaults()->setPasswordConfig(new PasswordConfig(
                 new PasswordHashLimits(
@@ -146,9 +146,9 @@ final class PasswordHashLimitsTest extends TestCase
             )),
         );
 
-        self::assertTrue($hashService->verify(
+        self::assertTrue($passwordStorage->verify(
             self::PASSWORD,
-            $hashService->hash(self::PASSWORD),
+            $passwordStorage->encode(self::PASSWORD),
         ));
     }
 
