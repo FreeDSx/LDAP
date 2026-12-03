@@ -29,6 +29,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -49,7 +51,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
+use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
@@ -1015,6 +1019,52 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $authenticator->authenticate(
             self::USER_DN,
             'wrong',
+        );
+    }
+
+    public function test_an_unrecorded_bind_state_is_logged_with_its_connection(): void
+    {
+        $policy = new PasswordPolicy(lockout: new PasswordLockoutRules());
+        $options = TestServerOptions::defaults()
+            ->setLogger($this->logger)
+            ->setPasswordConfig((new PasswordConfig())->setPolicy($policy));
+        $authenticator = $this->containerFor(
+            EntryFixture::inMemoryStorage(...$this->directoryHolding($this->userHoldingTwoPasswords())),
+            $options,
+        )->forConnection(
+            $this->createMock(Socket::class),
+            new ConnectionContext(
+                pid: 4242,
+                connId: 7,
+                remoteIp: '192.0.2.10',
+            ),
+        )->get(PasswordPolicyAwareAuthenticator::class);
+
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            [4242],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyStateNotRecorded,
+                EventContext::PID,
+            ),
+        );
+        self::assertSame(
+            [7],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyStateNotRecorded,
+                EventContext::CONN_ID,
+            ),
+        );
+        self::assertSame(
+            ['192.0.2.10'],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyStateNotRecorded,
+                EventContext::REMOTE_IP,
+            ),
         );
     }
 

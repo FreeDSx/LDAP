@@ -25,7 +25,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -45,14 +44,6 @@ use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
-use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
-use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
-use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
-use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\ReplicaBindStrategy;
-use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
-use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
@@ -62,7 +53,7 @@ use function array_map;
 
 /**
  * Registers the connection-independent collaborators the per-connection graph composes: stateless middleware,
- * response interceptors, the bind strategy, and search-limit resolution.
+ * response interceptors, and search-limit resolution.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -71,7 +62,6 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
     public function factories(): array
     {
         return [
-            PasswordPolicyBindStrategyInterface::class => $this->makeBindStrategy(...),
             SearchLimitResolver::class => $this->makeSearchLimitResolver(...),
             AssertionEvaluator::class => $this->makeAssertionEvaluator(...),
             MetricsResponseInterceptor::class => $this->makeMetricsResponseInterceptor(...),
@@ -92,34 +82,6 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
                     ?? throw new RuntimeException('The read-only middleware requires a consumer config.'),
             ),
         ];
-    }
-
-    /**
-     * The pre-bind strategy: replica-local worst-outcome state on a read-only replica, authoritative entry state otherwise.
-     */
-    private function makeBindStrategy(Container $container): PasswordPolicyBindStrategyInterface
-    {
-        $accountStates = $container->get(AccountStateEvaluator::class);
-        $options = $container->get(ServerOptions::class);
-
-        if ($options->isReadOnly()) {
-            return new ReplicaBindStrategy(
-                $accountStates,
-                $container->get(ForwardedStateMerger::class),
-                $container->get(ReplicaPasswordStateStoreInterface::class),
-                $container->get(ReadBackendInterface::class),
-                $container->get(ClockInterface::class),
-            );
-        }
-
-        return new EntryBindStrategy(
-            $accountStates,
-            $container->get(WriteOperationDispatcher::class),
-            new EventLogger(
-                $options->getLogger(),
-                $options->getEventLogPolicy(),
-            ),
-        );
     }
 
     private function makeSearchLimitResolver(Container $container): SearchLimitResolver
