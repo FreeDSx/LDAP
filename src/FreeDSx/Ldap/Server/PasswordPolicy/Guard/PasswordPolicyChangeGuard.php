@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -24,7 +25,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
-use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordChangeDecision;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -49,7 +50,7 @@ final readonly class PasswordPolicyChangeGuard
     /**
      * @throws OperationException|PasswordPolicyException when the new password violates the governing policy.
      */
-    public function enforce(PasswordModifyAttempt $attempt): OperationalChanges
+    public function enforce(PasswordModifyAttempt $attempt): PasswordChangeDecision
     {
         return $this->enforceAll([$attempt]);
     }
@@ -60,12 +61,12 @@ final readonly class PasswordPolicyChangeGuard
      * @param non-empty-list<PasswordModifyAttempt> $attempts one per new password value being set
      * @throws OperationException|PasswordPolicyException when any new value violates the governing policy.
      */
-    public function enforceAll(array $attempts): OperationalChanges
+    public function enforceAll(array $attempts): PasswordChangeDecision
     {
         $primary = $attempts[0];
         $policy = $this->resolver->resolveFor($primary->target);
         if ($policy === null) {
-            return OperationalChanges::none();
+            return PasswordChangeDecision::none();
         }
 
         $state = UserPasswordState::fromEntry($primary->target);
@@ -97,17 +98,35 @@ final readonly class PasswordPolicyChangeGuard
             $policy,
             $primary,
         );
-        $this->reportUnreadableHistory(
-            $state,
-            $policy,
-            $primary,
-        );
 
-        return $this->changeRecorder->record(
-            $replaced,
-            $state,
-            $policy,
-            $primary->isSelf,
+        return new PasswordChangeDecision(
+            $this->changeRecorder->record(
+                $replaced,
+                $state,
+                $policy,
+                $primary->isSelf,
+            ),
+            $state->unreadableHistoryValues > 0 && ($policy->quality->inHistory ?? 0) > 0,
+        );
+    }
+
+    /**
+     * Warns of the history values a stored change dropped, naming only the entry and the attribute.
+     */
+    public function reportStored(
+        PasswordChangeDecision $decision,
+        Dn $target,
+    ): void {
+        if (!$decision->dropsUnreadableHistory) {
+            return;
+        }
+
+        $this->eventLogger->record(
+            ServerEvent::PasswordPolicyHistoryUnreadable,
+            [
+                EventContext::TARGET => [EventContext::DN => $target->toString()],
+                EventContext::ATTRIBUTE => PasswordPolicyOid::NAME_PWD_HISTORY,
+            ],
         );
     }
 
@@ -138,27 +157,6 @@ final readonly class PasswordPolicyChangeGuard
                 diagnostic: 'The supplied existing password is incorrect.',
             ),
             $attempt,
-        );
-    }
-
-    /**
-     * Warns of history values the change is about to drop, naming only the entry and the attribute.
-     */
-    private function reportUnreadableHistory(
-        UserPasswordState $state,
-        PasswordPolicy $policy,
-        PasswordModifyAttempt $attempt,
-    ): void {
-        if ($state->unreadableHistoryValues === 0 || ($policy->quality->inHistory ?? 0) === 0) {
-            return;
-        }
-
-        $this->eventLogger->record(
-            ServerEvent::PasswordPolicyHistoryUnreadable,
-            [
-                EventContext::TARGET => [EventContext::DN => $attempt->target->getDn()->toString()],
-                EventContext::ATTRIBUTE => PasswordPolicyOid::NAME_PWD_HISTORY,
-            ],
         );
     }
 

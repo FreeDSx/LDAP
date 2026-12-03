@@ -88,7 +88,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             return;
         }
 
-        $deltas = $this->changeGuard->enforceAll($this->attemptsFor(
+        $decision = $this->changeGuard->enforceAll($this->attemptsFor(
             $request->entry,
             $newPasswords,
             null,
@@ -101,9 +101,14 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         $this->writes->handle(
             new AddCommand(
                 $request->entry,
-                $deltas->changes,
+                $decision->changes->changes,
             ),
             $context,
+        );
+
+        $this->changeGuard->reportStored(
+            $decision,
+            $request->entry->getDn(),
         );
     }
 
@@ -129,7 +134,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             $context,
             $request->dn,
         );
-        $deltas = $this->changeGuard->enforceAll($this->attemptsFor(
+        $decision = $this->changeGuard->enforceAll($this->attemptsFor(
             $entry,
             $newPasswords,
             $this->userPasswordValues($request, [Change::TYPE_DELETE])[0] ?? null,
@@ -141,9 +146,14 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             new UpdateCommand(
                 $request->dn,
                 $request->changes,
-                $deltas->changes,
+                $decision->changes->changes,
             ),
             $context,
+        );
+
+        $this->changeGuard->reportStored(
+            $decision,
+            $entry->getDn(),
         );
 
         // A successful self-change satisfies any pwdReset requirement. no re-bind needed.
