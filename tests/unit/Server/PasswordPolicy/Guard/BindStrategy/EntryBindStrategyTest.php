@@ -54,6 +54,8 @@ final class EntryBindStrategyTest extends TestCase
 
     private const DN = 'cn=foo,dc=example,dc=com';
 
+    private const UUID = '6c5d4e3f-2a1b-4c0d-9e8f-7a6b5c4d3e2f';
+
     private WriteHandlerInterface&MockObject $writes;
 
     private RecordingLogger $logger;
@@ -136,6 +138,28 @@ final class EntryBindStrategyTest extends TestCase
             [
                 $recorded->accountChange?->unlocks(),
                 $recorded->accountChange?->unlockReason,
+            ],
+        );
+    }
+
+    public function test_a_bind_whose_dn_now_holds_another_entry_stores_nothing_on_it(): void
+    {
+        $recorded = $this->storingStrategy($this->user(
+            '20260520115900Z',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        ))->record(
+            $this->attempt($this->lockoutPolicy()),
+            fn(UserPasswordState $state): RecordedOutcome => $this->deciding(Change::reset('pwdAccountLockedTime')),
+        );
+
+        self::assertSame(
+            [
+                false,
+                null,
+            ],
+            [
+                $recorded->stored,
+                $recorded->accountChange,
             ],
         );
     }
@@ -269,7 +293,7 @@ final class EntryBindStrategyTest extends TestCase
         $this->writes
             ->method('handle')
             ->willReturnCallback(function (ComputeUpdateCommand $command): void {
-                ($command->compute)(new Entry(new Dn(self::DN)));
+                ($command->compute)($this->user());
             });
 
         $this->subject->record(
@@ -288,7 +312,7 @@ final class EntryBindStrategyTest extends TestCase
         $this->writes
             ->method('handle')
             ->willReturnCallback(function (ComputeUpdateCommand $command): void {
-                ($command->compute)(new Entry(new Dn(self::DN)));
+                ($command->compute)($this->user());
 
                 throw new OperationException(
                     'Attribute "userPassword" holds 2 values, which is beyond the limit of 1.',
@@ -327,22 +351,25 @@ final class EntryBindStrategyTest extends TestCase
         );
     }
 
-    private function user(?string $lockedAt = null): Entry
-    {
+    private function user(
+        ?string $lockedAt = null,
+        string $uuid = self::UUID,
+    ): Entry {
         $attributes = [
             'objectClass' => ['person'],
             'cn' => ['foo'],
             'sn' => ['foo'],
+            'entryUUID' => [$uuid],
         ];
 
         if ($lockedAt !== null) {
             $attributes['pwdAccountLockedTime'] = [$lockedAt];
         }
 
-        return EntryFixture::withUuid(Entry::fromArray(
+        return Entry::fromArray(
             self::DN,
             $attributes,
-        ));
+        );
     }
 
     private function lockoutPolicy(): PasswordPolicy
@@ -366,7 +393,7 @@ final class EntryBindStrategyTest extends TestCase
         return new PasswordBindAttempt(
             'foo',
             new Dn(self::DN),
-            '6c5d4e3f-2a1b-4c0d-9e8f-7a6b5c4d3e2f',
+            self::UUID,
             new UserPasswordState(),
             $policy,
         );
