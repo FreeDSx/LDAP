@@ -13,13 +13,16 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Vlv;
 
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessage;
 
+use function in_array;
 use function max;
 use function min;
+use function reset;
 
 /**
  * The window a VLV request asks for, refused when its fields fall outside the ranges the draft gives them.
@@ -32,32 +35,42 @@ readonly class VlvRequest
     private function __construct(
         public int $before,
         public int $after,
-        public OffsetTarget $target,
+        public OffsetTarget|ValueTarget $target,
     ) {}
 
     /**
-     * The request a VLV control makes, ignoring any context ID.
+     * The request a VLV control makes over the sort keys as the client sent them, ignoring any context ID.
      *
+     * @param SortKey[] $sentKeys
+     * @param SortKey[] $keptKeys The sent keys left once those withheld from the identity are stripped.
      * @throws OperationException
      */
-    public static function fromControl(VlvControl $control): self
-    {
+    public static function fromControl(
+        VlvControl $control,
+        array $sentKeys,
+        array $keptKeys,
+    ): self {
         self::assertCountInRange($control->getBefore());
         self::assertCountInRange($control->getAfter());
-
-        if ($control->getAssertion() !== null) {
+        $primaryKey = reset($sentKeys);
+        if ($primaryKey === false) {
             throw new VlvRefusedException(
-                ResultCode::UNWILLING_TO_PERFORM,
-                'A VLV target given by value is not supported.',
+                ResultCode::SORT_CONTROL_MISSING,
+                'A VLV search requires a sort control with at least one key.',
             );
         }
 
         return new self(
             $control->getBefore(),
             $control->getAfter(),
-            self::offsetTarget(
-                (int) $control->getOffset(),
-                (int) $control->getCount(),
+            self::targetOf(
+                $control,
+                $primaryKey,
+                !in_array(
+                    $primaryKey,
+                    $keptKeys,
+                    true,
+                ),
             ),
         );
     }
@@ -100,6 +113,29 @@ readonly class VlvRequest
         throw new OperationException(
             'The VLV before and after counts must be between 0 and maxInt.',
             ResultCode::PROTOCOL_ERROR,
+        );
+    }
+
+    /**
+     * @throws VlvRefusedException
+     */
+    private static function targetOf(
+        VlvControl $control,
+        SortKey $primaryKey,
+        bool $isConcealed,
+    ): OffsetTarget|ValueTarget {
+        $assertion = $control->getAssertion();
+        if ($assertion !== null) {
+            return new ValueTarget(
+                $assertion,
+                $primaryKey,
+                $isConcealed,
+            );
+        }
+
+        return self::offsetTarget(
+            (int) $control->getOffset(),
+            (int) $control->getCount(),
         );
     }
 

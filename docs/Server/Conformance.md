@@ -22,7 +22,9 @@ Conformance
     * [Password Policy on Compare](#password-policy-on-compare)
     * [A Locked Account Is Not Reported by Default](#a-locked-account-is-not-reported-by-default)
     * [Replication Sends Full Entries](#replication-sends-full-entries)
-    * [VLV Keeps No List State](#vlv-keeps-no-list-state)
+    * [Virtual List View](#virtual-list-view)
+        * [No List State](#no-list-state)
+        * [Typedown Compares Only Readable Values](#typedown-compares-only-readable-values)
 * [Not Implemented](#not-implemented)
 
 This collects the identifiers the server defines for itself and the places where it departs
@@ -216,17 +218,24 @@ Confidential attributes are always replicated too. Only the entry-level visibili
 visible entry is sent whole. Granting the sync control grants a full copy, and a replica holding partial
 entries is not a replica.
 
-## VLV Keeps No List State
+## Virtual List View
 
-Section 6.1 of `draft-ietf-ldapext-ldapv3-vlv-09` says a server receiving an invalid context ID "SHALL fail the search
-operation". The server keeps no list state between VLV requests: it never returns a context ID, and it ignores one it
-receives rather than failing the search. Other implementations do not enforce this rule either.
+Both deviations are from section 6.1 of `draft-ietf-ldapext-ldapv3-vlv-09`.
+
+### No List State
+
+An invalid context ID "SHALL fail the search operation". The server keeps no list state: it never returns a context ID
+and ignores any it receives. Other implementations do not enforce this either.
+
+### Typedown Compares Only Readable Values
+
+A value the identity may not read on an entry compares as absent, the largest value (RFC 2891 section 2.2). A primary
+sort key withheld from the identity targets the start of an ascending list and past the end of a descending one.
 
 # Not Implemented
 
 The following RFCs are not current implemented.
 
-* A server-side VLV target given by value. A VLV search naming one is answered with a VLV error.
 * SASL GSSAPI. The server offers PLAIN, CRAM-MD5, EXTERNAL and the SCRAM family.
 * SASL DIGEST-MD5, which RFC 6331 moved to Historic. Use the SCRAM family instead.
 * The full string preparation algorithm of RFC 4518. Only a subset of the steps runs. See [Schema Validation](Schema.md#string-matching-and-internationalization-rfc-4518).

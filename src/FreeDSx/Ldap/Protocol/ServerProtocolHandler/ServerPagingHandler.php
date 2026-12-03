@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Paging\CollectedPage;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingRequest;
@@ -47,6 +48,7 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
         private readonly PagingSessionTracker $sessions,
         private readonly Schema $schema,
         private readonly PageFiller $pageFiller,
+        private readonly WithheldSortKeyFilter $withheldSortKeys,
     ) {}
 
     /**
@@ -58,10 +60,14 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
         TokenInterface $token,
     ): ResponseStream {
         $sortControl = $this->sortingControl($message);
-        $sortResponse = $this->sortingResponseControl(
-            $sortControl,
-            $this->schema,
-        );
+        $sortResponse = $sortControl === null
+            ? null
+            : $this->sortResultThenStrip(
+                $sortControl,
+                $this->schema,
+                $this->withheldSortKeys,
+                $token,
+            );
         $pagingRequest = $this->makePagingRequest(
             $message,
             $sortResponse,

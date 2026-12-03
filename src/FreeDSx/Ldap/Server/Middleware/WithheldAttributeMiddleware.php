@@ -13,20 +13,17 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Middleware;
 
-use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\AccessControl\WithheldFilterRewriter;
-use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\AccessControl\WithheldValueModifyGuard;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 
 /**
- * Withholds attributes from search assertions, sort keys, and value-level modifies, before storage.
+ * Withholds attributes from search assertions and value-level modifies, before storage.
  *
  * @internal
  *
@@ -36,7 +33,6 @@ final readonly class WithheldAttributeMiddleware implements MiddlewareInterface
 {
     public function __construct(
         private WithheldFilterRewriter $rewriter,
-        private WithheldSortKeyFilter $sortKeys,
         private WithheldValueModifyGuard $valueModify,
     ) {}
 
@@ -47,7 +43,10 @@ final readonly class WithheldAttributeMiddleware implements MiddlewareInterface
         $request = $context->message->getRequest();
 
         if ($request instanceof SearchRequest) {
-            return $this->processSearch($context, $next, $request);
+            $request->setFilter($this->rewriter->rewrite(
+                $request->getFilter(),
+                $context->tokenOrFail(),
+            ));
         }
         if ($request instanceof ModifyRequest) {
             $this->valueModify->assertAllowed(
@@ -55,28 +54,6 @@ final readonly class WithheldAttributeMiddleware implements MiddlewareInterface
                 $context->tokenOrFail(),
             );
         }
-
-        return $next->handle($context);
-    }
-
-    private function processSearch(
-        ServerRequestContext $context,
-        MiddlewareHandlerInterface $next,
-        SearchRequest $request,
-    ): ResponseStream {
-        $token = $context->tokenOrFail();
-
-        $sort = $context->message->controls()->get(Control::OID_SORTING);
-        if ($sort instanceof SortingControl) {
-            $this->sortKeys->stripWithheld(
-                $sort,
-                $token,
-            );
-        }
-        $request->setFilter($this->rewriter->rewrite(
-            $request->getFilter(),
-            $token,
-        ));
 
         return $next->handle($context);
     }

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support;
 
 use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
@@ -52,6 +53,55 @@ final class SortKeyComparator
     }
 
     /**
+     * Whether an entry holding these values sits at or past the assertion in the key's order (VLV typedown).
+     *
+     * @param list<string> $values
+     */
+    public function reaches(
+        array $values,
+        SortKey $sortKey,
+        string $assertion,
+    ): bool {
+        $ordering = $this->orderingFor($sortKey);
+        $cmp = $this->rawCompare(
+            $this->minValue(
+                $values,
+                $ordering,
+            ),
+            $assertion,
+            $ordering,
+        );
+
+        return $sortKey->getUseReverseOrder()
+            ? $cmp <= 0
+            : $cmp >= 0;
+    }
+
+    /**
+     * The values an entry holds for the attribute, under any of its options.
+     *
+     * @return list<string>
+     */
+    public function valuesOf(
+        Entry $entry,
+        string $attribute,
+    ): array {
+        $type = new Attribute($attribute);
+        $values = [];
+
+        foreach ($entry->getAttributes() as $held) {
+            if ($held->equals($type)) {
+                array_push(
+                    $values,
+                    ...array_values($held->getValues()),
+                );
+            }
+        }
+
+        return $values;
+    }
+
+    /**
      * @param SortKey[] $sortKeys
      */
     private function compare(
@@ -82,13 +132,17 @@ final class SortKeyComparator
         $ordering = $this->orderingFor($sortKey);
         $cmp = $this->rawCompare(
             $this->minValue(
-                $a,
-                $sortKey->getAttribute(),
+                $this->valuesOf(
+                    $a,
+                    $sortKey->getAttribute(),
+                ),
                 $ordering,
             ),
             $this->minValue(
-                $b,
-                $sortKey->getAttribute(),
+                $this->valuesOf(
+                    $b,
+                    $sortKey->getAttribute(),
+                ),
                 $ordering,
             ),
             $ordering,
@@ -162,21 +216,16 @@ final class SortKeyComparator
     /**
      * RFC 2891 §2.2: a multi-valued key sorts on its least value under the ordering rule, not its least spelling.
      *
-     * Null when the attribute is absent or empty.
+     * Null when there are no values.
+     *
+     * @param list<string> $values
      */
     private function minValue(
-        Entry $entry,
-        string $attribute,
+        array $values,
         ?MatchingRuleComparatorInterface $ordering,
     ): ?string {
-        $attr = $entry->get($attribute);
-
-        if ($attr === null) {
-            return null;
-        }
-
         $min = null;
-        foreach ($attr->getValues() as $value) {
+        foreach ($values as $value) {
             if ($min === null || $this->rawCompare($value, $min, $ordering) < 0) {
                 $min = $value;
             }

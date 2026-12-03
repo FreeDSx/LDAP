@@ -163,11 +163,9 @@ final class RequestMessageDecoderTest extends TestCase
             2,
             Operations::search(Filters::present('objectClass'))->base('dc=foo,dc=bar'),
             new VlvControl(
-                1,
-                9,
-                null,
-                null,
-                'Smith',
+                before: 1,
+                after: 9,
+                assertion: 'Smith',
             ),
         )));
 

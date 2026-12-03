@@ -482,6 +482,34 @@ trait SortControlTestsTrait
         );
     }
 
+    public function testSortControlRefusesADerivedAttribute(): void
+    {
+        $this->authenticateUser();
+
+        $response = $this->ldapClient()->send(
+            Operations::search(
+                Filters::present('objectClass'),
+                'entryDN',
+            )
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+            new SortingControl(SortKey::ascending(
+                'entryDN',
+                'distinguishedNameMatch',
+            )),
+        );
+
+        $sortResponse = $response?->controls()->get(Control::OID_SORTING_RESPONSE);
+        self::assertInstanceOf(
+            SortingResponseControl::class,
+            $sortResponse,
+        );
+        self::assertSame(
+            ResultCode::UNWILLING_TO_PERFORM,
+            $sortResponse->getResult(),
+        );
+    }
+
     public function testSortControlOrdersByTheDnsALinkedAttributeNames(): void
     {
         $this->seedLinkedSortEntries();

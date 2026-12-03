@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class SortKeyComparatorTest extends TestCase
@@ -99,6 +100,35 @@ final class SortKeyComparatorTest extends TestCase
             $aEntry,
             $sorted[0],
             'Entry whose minimum value (Apple) is less than Mango should sort first',
+        );
+    }
+
+    public function test_values_under_an_option_count_toward_the_minimum_value(): void
+    {
+        $tagged = new Entry(
+            new Dn('cn=A,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Zebra',
+            ),
+            new Attribute(
+                'cn;lang-fr',
+                'Apple',
+            ),
+        );
+        $plain = $this->entry(
+            'cn=B,dc=example,dc=com',
+            'Mango',
+        );
+
+        $sorted = $this->subject->sort(
+            [$plain, $tagged],
+            [SortKey::ascending('cn')],
+        );
+
+        self::assertSame(
+            [$tagged, $plain],
+            $sorted,
         );
     }
 
@@ -206,6 +236,65 @@ final class SortKeyComparatorTest extends TestCase
             $bob,
             $original[0],
         );
+    }
+
+    /**
+     * @param list<string> $values
+     */
+    #[DataProvider('typedowns')]
+    public function test_values_reach_an_assertion_at_or_past_it_in_the_key_order(
+        array $values,
+        SortKey $sortKey,
+        bool $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            $this->subject->reaches(
+                $values,
+                $sortKey,
+                'mango',
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, SortKey, bool}>
+     */
+    public static function typedowns(): iterable
+    {
+        yield 'an equal value in another case' => [
+            ['Mango'],
+            SortKey::ascending('cn'),
+            true,
+        ];
+        yield 'a lesser value' => [
+            ['Apple'],
+            SortKey::ascending('cn'),
+            false,
+        ];
+        yield 'a multi-valued key by its least value' => [
+            [
+                'Zebra',
+                'Apple',
+            ],
+            SortKey::ascending('cn'),
+            false,
+        ];
+        yield 'an absent value' => [
+            [],
+            SortKey::ascending('cn'),
+            true,
+        ];
+        yield 'a lesser value in reverse order' => [
+            ['Apple'],
+            SortKey::descending('cn'),
+            true,
+        ];
+        yield 'an absent value in reverse order' => [
+            [],
+            SortKey::descending('cn'),
+            false,
+        ];
     }
 
     private function entry(

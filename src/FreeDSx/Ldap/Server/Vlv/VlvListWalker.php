@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -47,6 +48,7 @@ readonly class VlvListWalker
         private ReadBackendInterface $backend,
         private SearchResultGateFactory $gateFactory,
         private HeldResponses $heldResponses,
+        private SortKeyComparator $comparator,
         private ClockInterface $clock,
         private SearchLimits $limits = new SearchLimits(),
     ) {}
@@ -67,12 +69,16 @@ readonly class VlvListWalker
             $request,
             $token,
         );
-        $listSize = iterator_count($this->visibleEntries(
-            $request,
-            $controls,
+        [$listSize, $target] = $this->locate(
+            $this->visibleEntries(
+                $request,
+                $controls,
+                $gate,
+                null,
+            ),
+            $vlv->target,
             $gate,
-            null,
-        ));
+        );
 
         return $this->window(
             $this->visibleEntries(
@@ -82,7 +88,7 @@ readonly class VlvListWalker
                 $deadline,
             ),
             $vlv,
-            $vlv->target->positionIn($listSize),
+            $target,
             $listSize,
             $this->effectiveLimit(
                 $request->getSizeLimit(),
@@ -92,7 +98,71 @@ readonly class VlvListWalker
     }
 
     /**
-     * @param Generator<Entry> $entries
+     * The size of the list and the target's position in it.
+     *
+     * @param Generator<Entry, Entry> $entries
+     * @return array{int, int}
+     * @throws OperationException
+     */
+    private function locate(
+        Generator $entries,
+        OffsetTarget|ValueTarget $target,
+        SearchResultGate $gate,
+    ): array {
+        if ($target instanceof OffsetTarget) {
+            $listSize = iterator_count($entries);
+
+            return [
+                $listSize,
+                $target->positionIn($listSize),
+            ];
+        }
+        $listSize = 0;
+        $reachedAt = null;
+
+        foreach ($entries as $raw => $visible) {
+            $listSize++;
+
+            if ($reachedAt === null && $this->reaches($target, $raw, $gate)) {
+                $reachedAt = $listSize;
+            }
+        }
+
+        return [
+            $listSize,
+            $reachedAt ?? $listSize + 1,
+        ];
+    }
+
+    /**
+     * An unreadable or concealed primary key reads as absent on the entry.
+     */
+    private function reaches(
+        ValueTarget $target,
+        Entry $raw,
+        SearchResultGate $gate,
+    ): bool {
+        $attribute = $target->primaryKey->getAttribute();
+        $isReadable = !$target->isConcealed && $gate->mayRead(
+            $raw,
+            $attribute,
+        );
+        $values = $isReadable
+            ? $this->comparator->valuesOf(
+                $raw,
+                $attribute,
+            )
+            : [];
+
+        return $this->comparator->reaches(
+            $values,
+            $target->primaryKey,
+            $target->assertion,
+        );
+    }
+
+    /**
+     * @param Generator<Entry, Entry> $entries
      * @throws OperationException
      */
     private function window(
@@ -127,7 +197,7 @@ readonly class VlvListWalker
     /**
      * The entries at the list positions from first to last.
      *
-     * @param Generator<Entry> $entries
+     * @param Generator<Entry, Entry> $entries
      * @throws OperationException
      */
     private function collect(
@@ -160,9 +230,9 @@ readonly class VlvListWalker
     }
 
     /**
-     * The entries the identity may see in list order, read only once the generator is first advanced.
+     * The entries the identity may see in list order, keyed by the stored entry and read lazily.
      *
-     * @return Generator<Entry>
+     * @return Generator<Entry, Entry>
      * @throws OperationException
      */
     private function visibleEntries(
@@ -184,7 +254,7 @@ readonly class VlvListWalker
         foreach ($stream->entries() as $entry) {
             $visible = $gate->admit($entry);
             if ($visible !== null) {
-                yield $visible;
+                yield $entry => $visible;
             }
         }
     }

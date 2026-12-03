@@ -31,7 +31,6 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\WithheldFilterRewriter;
-use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\AccessControl\WithheldValueModifyGuard;
 use FreeDSx\Ldap\Server\Middleware\AliasDereferenceMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
@@ -162,14 +161,10 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
 
     private function makeWithheldAttributeMiddleware(Container $container): WithheldAttributeMiddleware
     {
-        $policy = new WithheldAttributePolicy(
-            $container->get(AccessControlInterface::class),
-            $container->get(ServerOptions::class)->getSchema(),
-        );
+        $policy = $container->get(WithheldAttributePolicy::class);
 
         return new WithheldAttributeMiddleware(
             new WithheldFilterRewriter($policy),
-            new WithheldSortKeyFilter($policy),
             new WithheldValueModifyGuard($policy),
         );
     }

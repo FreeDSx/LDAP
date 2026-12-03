@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Control\Sorting\SortingResponseControl;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Control\Vlv\VlvResponseControl;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -25,8 +26,11 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Server\Vlv\ValueTarget;
+use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvRefusedException;
 use FreeDSx\Ldap\Server\Vlv\VlvRequest;
@@ -45,6 +49,8 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
     public function __construct(
         private VlvListWalker $walker,
         private Schema $schema,
+        private WithheldSortKeyFilter $withheldSortKeys,
+        private ValueTargetValidator $valueTargets,
     ) {}
 
     /**
@@ -57,22 +63,56 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
         $request = $this->getSearchRequestFromMessage($message);
         $this->assertBaseDnProvided($request);
         $this->refuseCriticalPaging($message);
-        $vlv = VlvRequest::fromControl($this->vlvControl($message));
-        $sortResponse = $this->sortResponseFor($message);
+        $sortControl = $this->sortingControl($message) ?? new SortingControl();
+        $sentKeys = $sortControl->getSortKeys();
+        $sortResponse = $this->sortResultThenStrip(
+            $sortControl,
+            $this->schema,
+            $this->withheldSortKeys,
+            $token,
+        );
+        $vlv = $this->vlvRequestFor(
+            $message,
+            $sentKeys,
+            $sortControl,
+            $sortResponse,
+        );
 
         return $this->windowStream(
             $message,
             $this->walker->walk(
                 $request,
-                $this->controlsForBackend(
+                $this->vlvControlsForBackend(
                     $message,
                     $sortResponse,
+                    $vlv,
                 ),
                 $vlv,
                 $token,
             ),
             $sortResponse,
         );
+    }
+
+    /**
+     * Storage reads the primary sort key only for a typedown that compares it, signalled by passing the VLV control on.
+     *
+     * @throws OperationException
+     */
+    private function vlvControlsForBackend(
+        LdapMessageRequest $message,
+        SortingResponseControl $sortResponse,
+        VlvRequest $vlv,
+    ): ControlBag {
+        $controls = $this->controlsForBackend(
+            $message,
+            $sortResponse,
+        );
+        if (!$vlv->target instanceof ValueTarget || $vlv->target->isConcealed) {
+            return $controls;
+        }
+
+        return $controls->add($this->vlvControl($message));
     }
 
     /**
@@ -110,32 +150,32 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
     }
 
     /**
-     * The sort response for the order of the list.
+     * The request the VLV control makes over a list it can order, once the withheld sort keys are stripped.
      *
+     * @param SortKey[] $sentKeys
      * @throws OperationException
      */
-    private function sortResponseFor(LdapMessageRequest $message): SortingResponseControl
-    {
-        $sortControl = $this->sortingControl($message);
-        if ($sortControl === null) {
-            throw new VlvRefusedException(
-                ResultCode::SORT_CONTROL_MISSING,
-                'A VLV search requires a sort control.',
-            );
-        }
-        $sortResponse = $this->sortResultFor(
+    private function vlvRequestFor(
+        LdapMessageRequest $message,
+        array $sentKeys,
+        SortingControl $sortControl,
+        SortingResponseControl $sortResponse,
+    ): VlvRequest {
+        $vlv = VlvRequest::fromControl(
+            $this->vlvControl($message),
+            $sentKeys,
+            $sortControl->getSortKeys(),
+        );
+        $this->assertSortable(
             $sortControl,
-            $this->schema,
+            $sortResponse,
         );
 
-        if ($sortResponse->getResult() !== ResultCode::SUCCESS) {
-            $this->refuseUnsortable(
-                $sortControl,
-                $sortResponse,
-            );
+        if ($vlv->target instanceof ValueTarget) {
+            $this->valueTargets->assertValid($vlv->target);
         }
 
-        return $sortResponse;
+        return $vlv;
     }
 
     /**
@@ -143,10 +183,14 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
      *
      * @throws OperationException
      */
-    private function refuseUnsortable(
+    private function assertSortable(
         SortingControl $sortControl,
         SortingResponseControl $sortResponse,
-    ): never {
+    ): void {
+        if ($sortResponse->getResult() === ResultCode::SUCCESS) {
+            return;
+        }
+
         if ($sortControl->getCriticality()) {
             throw new OperationException(
                 'The requested sort could not be performed.',

@@ -38,11 +38,16 @@ use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filter\FilterAttributes;
+use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
+use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
 
 trait ServerSearchTrait
 {
+    use DerivedAttributeTrait;
+
     /**
      * Yields a SearchResultEntry per backend entry followed by the terminal SearchResultDone.
      * Yields nothing for abandoned requests; yields CANCELED + SUCCESS for cancelled requests.
@@ -278,7 +283,7 @@ trait ServerSearchTrait
         $filtered = array_filter(
             $message->controls()->toArray(),
             static fn(Control $control): bool => match ($control->getTypeOid()) {
-                Control::OID_PAGING => false,
+                Control::OID_PAGING, Control::OID_VLV => false,
                 Control::OID_SORTING => $sorts,
                 default => true,
             },
@@ -385,18 +390,25 @@ trait ServerSearchTrait
         );
     }
 
-    private function sortingResponseControl(
-        ?SortingControl $sortControl,
+    /**
+     * Judged on the keys as sent, before the withheld ones are stripped, the response cannot tell which are withheld.
+     */
+    private function sortResultThenStrip(
+        SortingControl $sortControl,
         Schema $schema,
-    ): ?SortingResponseControl {
-        if ($sortControl === null) {
-            return null;
-        }
-
-        return $this->sortResultFor(
+        WithheldSortKeyFilter $withheldSortKeys,
+        TokenInterface $token,
+    ): SortingResponseControl {
+        $sortResponse = $this->sortResultFor(
             $sortControl,
             $schema,
         );
+        $withheldSortKeys->stripWithheld(
+            $sortControl,
+            $token,
+        );
+
+        return $sortResponse;
     }
 
     /**
@@ -424,6 +436,14 @@ trait ServerSearchTrait
             if ($attributeType === null) {
                 return new SortingResponseControl(
                     ResultCode::NO_SUCH_ATTRIBUTE,
+                    $attribute,
+                );
+            }
+
+            // A derived type is computed after the read, leaving storage no value to order by.
+            if (self::describesAnyDerivedAttribute($attribute)) {
+                return new SortingResponseControl(
+                    ResultCode::UNWILLING_TO_PERFORM,
                     $attribute,
                 );
             }

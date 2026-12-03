@@ -117,6 +117,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
                 $baseDn,
                 $request,
                 $subentries,
+                $controls,
                 $effectiveLimits,
             );
         }
@@ -177,11 +178,13 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         Dn $baseDn,
         SearchRequest $request,
         SubentryVisibility $subentries,
+        ControlBag $controls,
         ?SearchLimits $effectiveLimits,
     ): EntryStream {
         $projection = $this->listOptions->projectionFor(
             $request,
             $effectiveLimits,
+            $controls,
         );
         $entry = $this->reader->find(
             $normBase,

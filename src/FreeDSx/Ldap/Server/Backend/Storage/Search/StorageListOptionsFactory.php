@@ -16,6 +16,8 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Search;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\Sorting\SortingControl;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
@@ -38,6 +40,7 @@ use function array_keys;
 use function array_map;
 use function in_array;
 use function min;
+use function reset;
 use function strtolower;
 
 /**
@@ -68,7 +71,6 @@ final readonly class StorageListOptionsFactory
         ?PageSlice $slice = null,
     ): StorageListOptions {
         $limits = $effectiveLimits ?? $this->limits;
-        $sortingControl = $controls->get(Control::OID_SORTING);
         $timeLimit = $this->effectiveTimeLimit(
             $request->getTimeLimit(),
             $limits,
@@ -84,10 +86,9 @@ final readonly class StorageListOptionsFactory
             projection: $this->projectionFor(
                 $request,
                 $limits,
+                $controls,
             ),
-            sortKeys: $sortingControl instanceof SortingControl
-                ? $sortingControl->getSortKeys()
-                : [],
+            sortKeys: $this->sortKeysOf($controls),
             bounds: new ReadBounds(
                 deadline: $slice->deadline ?? ($timeLimit > 0
                     ? microtime(true) + $timeLimit
@@ -106,16 +107,41 @@ final readonly class StorageListOptionsFactory
     public function projectionFor(
         SearchRequest $request,
         ?SearchLimits $effectiveLimits = null,
+        ControlBag $controls = new ControlBag(),
     ): EntryProjection {
+        $typedownKeys = $this->typedownKeysOf($controls);
+
         return new EntryProjection(
-            attributes: $this->materializedAttributes($request),
+            attributes: $this->materializedAttributes(
+                $request,
+                $typedownKeys,
+            ),
             linkCap: EntryProjection::linkCapFor(($effectiveLimits ?? $this->limits)->maxLinkedValues()),
             withHasSubordinates: $this->wantsHasSubordinates($request),
             windows: $this->linkWindows($request),
             backlinks: $this->linked
                 ->backlinks()
-                ->selectedBy($request->getAttributes()),
+                ->selectedBy([...$request->getAttributes(), ...$typedownKeys]),
         );
+    }
+
+    /**
+     * A VLV typedown compares the primary sort key of every entry in the list, whether or not the request returns it.
+     *
+     * @return list<Attribute>
+     */
+    private function typedownKeysOf(ControlBag $controls): array
+    {
+        $vlv = $controls->get(Control::OID_VLV);
+        if (!$vlv instanceof VlvControl || $vlv->getAssertion() === null) {
+            return [];
+        }
+        $sortKeys = $this->sortKeysOf($controls);
+        $primaryKey = reset($sortKeys);
+
+        return $primaryKey === false
+            ? []
+            : [new Attribute($primaryKey->getAttribute())];
     }
 
     /**
@@ -200,12 +226,27 @@ final readonly class StorageListOptionsFactory
     }
 
     /**
-     * Base attribute names storage must materialize (requested plus filter-referenced), or null to materialize all.
+     * @return array<SortKey>
+     */
+    private function sortKeysOf(ControlBag $controls): array
+    {
+        $sortingControl = $controls->get(Control::OID_SORTING);
+
+        return $sortingControl instanceof SortingControl
+            ? $sortingControl->getSortKeys()
+            : [];
+    }
+
+    /**
+     * Base attribute names storage must materialize (requested, filtered or typed down on), or null for all of them.
      *
+     * @param list<Attribute> $typedownKeys
      * @return list<string>|null
      */
-    private function materializedAttributes(SearchRequest $request): ?array
-    {
+    private function materializedAttributes(
+        SearchRequest $request,
+        array $typedownKeys,
+    ): ?array {
         $names = array_map(
             static fn(Attribute $attribute): string => strtolower($attribute->getName()),
             $request->getAttributes(),
@@ -220,8 +261,13 @@ final readonly class StorageListOptionsFactory
             return null;
         }
 
+        $typedDown = array_map(
+            static fn(Attribute $attribute): string => strtolower($attribute->getName()),
+            $typedownKeys,
+        );
         $materialized = [];
-        foreach ([...$names, ...$filterAttributes] as $name) {
+
+        foreach ([...$names, ...$filterAttributes, ...$typedDown] as $name) {
             if ($name === SearchRequest::ATTRIBUTES_NONE) {
                 continue;
             }

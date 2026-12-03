@@ -14,6 +14,9 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Search;
 
 use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Control\Sorting\SortingControl;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Search\Filters;
@@ -84,6 +87,60 @@ final class StorageListOptionsFactoryTest extends TestCase
                 'surname',
             ],
             $this->subject->projectionFor($request)->attributes,
+        );
+    }
+
+    public function test_a_vlv_typedown_materializes_its_primary_sort_key(): void
+    {
+        $request = (new SearchRequest(Filters::equal(
+            'cn',
+            'x',
+        )))->setAttributes(SearchRequest::ATTRIBUTES_NONE);
+
+        self::assertEqualsCanonicalizing(
+            [
+                'cn',
+                'commonname',
+                'sn',
+                'surname',
+            ],
+            $this->subject->projectionFor(
+                $request,
+                null,
+                $this->typedownOn('sn'),
+            )->attributes,
+        );
+    }
+
+    public function test_a_sort_alone_materializes_nothing_more(): void
+    {
+        $request = (new SearchRequest(Filters::equal(
+            'cn',
+            'x',
+        )))->setAttributes(SearchRequest::ATTRIBUTES_NONE);
+
+        self::assertEqualsCanonicalizing(
+            [
+                'cn',
+                'commonname',
+            ],
+            $this->subject->projectionFor(
+                $request,
+                null,
+                new ControlBag(new SortingControl(SortKey::descending('sn'))),
+            )->attributes,
+        );
+    }
+
+    public function test_a_vlv_typedown_reads_the_backlink_it_sorts_on(): void
+    {
+        self::assertSame(
+            ['memberof'],
+            $this->subject->projectionFor(
+                $this->request->setAttributes(SearchRequest::ATTRIBUTES_NONE),
+                null,
+                $this->typedownOn('memberOf'),
+            )->backlinks,
         );
     }
 
@@ -207,6 +264,18 @@ final class StorageListOptionsFactoryTest extends TestCase
             $subentries,
             $limits,
             $slice,
+        );
+    }
+
+    private function typedownOn(string $attribute): ControlBag
+    {
+        return new ControlBag(
+            new VlvControl(
+                before: 0,
+                after: 0,
+                assertion: 'x',
+            ),
+            new SortingControl(SortKey::ascending($attribute)),
         );
     }
 }
