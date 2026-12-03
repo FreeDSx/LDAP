@@ -35,6 +35,11 @@ final class UnrestrictedReadScope implements ReadScopeInterface
         return true;
     }
 
+    public function isEveryEntryVisible(): bool
+    {
+        return true;
+    }
+
     public function verdict(string $name): ReadVerdict
     {
         return ReadVerdict::Allow;

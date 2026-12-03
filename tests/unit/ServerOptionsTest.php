@@ -527,6 +527,24 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
+    public function test_max_search_vlv_lookthrough_defaults_to_0(): void
+    {
+        self::assertSame(
+            0,
+            $this->subject->getMaxSearchVlvLookthrough(),
+        );
+    }
+
+    public function test_it_can_set_max_search_vlv_lookthrough(): void
+    {
+        $this->subject->setMaxSearchVlvLookthrough(100000);
+
+        self::assertSame(
+            100000,
+            $this->subject->getMaxSearchVlvLookthrough(),
+        );
+    }
+
     public function test_search_limit_rules_default_to_empty(): void
     {
         self::assertTrue($this->subject->getSearchLimitRules()->isEmpty());
@@ -553,6 +571,7 @@ final class ServerOptionsTest extends TestCase
             ->setMaxSearchPageSize(250)
             ->setMaxSearchLookthrough(5000)
             ->setMaxSearchPagedLookthrough(100000)
+            ->setMaxSearchVlvLookthrough(20000)
             ->setMaxPagingSessions(5);
 
         self::assertEquals(
@@ -563,6 +582,7 @@ final class ServerOptionsTest extends TestCase
                 maxSearchLookthrough: 5000,
                 maxSearchPagedLookthrough: 100000,
                 maxPagingSessions: 5,
+                maxSearchVlvLookthrough: 20000,
             ),
             $this->subject->makeSearchLimits(),
         );

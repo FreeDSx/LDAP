@@ -18,24 +18,19 @@ use FreeDSx\Ldap\Entry\Entries;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\SearchLimits;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
 
-use function ceil;
 use function iterator_count;
 
 /**
- * Reads a VLV window by counting the list the identity can see, then reading it again only as far as the window.
+ * Reads a VLV window by walking the list the identity can see.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -46,15 +41,13 @@ readonly class VlvListWalker
 
     public function __construct(
         private ReadBackendInterface $backend,
-        private SearchResultGateFactory $gateFactory,
         private HeldResponses $heldResponses,
         private SortKeyComparator $comparator,
-        private ClockInterface $clock,
         private SearchLimits $limits = new SearchLimits(),
     ) {}
 
     /**
-     * The window around the target, with both reads held to one deadline.
+     * Counts the list the identity can see, then reads it again only as far as the window.
      *
      * @throws OperationException
      */
@@ -62,13 +55,9 @@ readonly class VlvListWalker
         SearchRequest $request,
         ControlBag $controls,
         VlvRequest $vlv,
-        TokenInterface $token,
+        SearchResultGate $gate,
+        ReadDeadline $deadline,
     ): VlvWindow {
-        $deadline = $this->deadlineFor($request);
-        $gate = $this->gateFactory->forRequest(
-            $request,
-            $token,
-        );
         [$listSize, $target] = $this->locate(
             $this->visibleEntries(
                 $request,
@@ -87,13 +76,21 @@ readonly class VlvListWalker
                 $gate,
                 $deadline,
             ),
-            $vlv,
+            $vlv->spanAround(
+                $target,
+                $listSize,
+                $this->sizeLimitFor($request),
+            ),
             $target,
             $listSize,
-            $this->effectiveLimit(
-                $request->getSizeLimit(),
-                $this->limits->maxSearchSize(),
-            ),
+        );
+    }
+
+    private function sizeLimitFor(SearchRequest $request): int
+    {
+        return $this->effectiveLimit(
+            $request->getSizeLimit(),
+            $this->limits->maxSearchSize(),
         );
     }
 
@@ -167,29 +164,22 @@ readonly class VlvListWalker
      */
     private function window(
         Generator $entries,
-        VlvRequest $vlv,
+        WindowSpan $span,
         int $target,
         int $listSize,
-        int $sizeLimit,
     ): VlvWindow {
-        $first = $vlv->firstPosition($target);
-        $last = $vlv->lastPosition(
-            $target,
-            $listSize,
-        );
-        $isSizeLimited = $sizeLimit > 0 && $last - $first + 1 > $sizeLimit;
         $held = $this->heldResponses->start();
 
         return new VlvWindow(
             $this->collect(
                 $entries,
                 $held,
-                $first,
-                $isSizeLimited ? $first + $sizeLimit - 1 : $last,
+                $span->first,
+                $span->last,
             ),
             $target,
             $listSize,
-            $isSizeLimited,
+            $span->isSizeLimited,
             $held,
         );
     }
@@ -239,7 +229,7 @@ readonly class VlvListWalker
         SearchRequest $request,
         ControlBag $controls,
         SearchResultGate $gate,
-        ?float $deadline,
+        ?ReadDeadline $deadline,
     ): Generator {
         $stream = $this->backend->search(
             $request,
@@ -248,7 +238,7 @@ readonly class VlvListWalker
                 $request,
             ),
             $controls,
-            $this->limitsUntil($deadline),
+            $deadline?->limitsLeft() ?? $this->limits,
         );
 
         foreach ($stream->entries() as $entry) {
@@ -257,47 +247,5 @@ readonly class VlvListWalker
                 yield $entry => $visible;
             }
         }
-    }
-
-    private function deadlineFor(SearchRequest $request): ?float
-    {
-        $timeLimit = $this->effectiveLimit(
-            $request->getTimeLimit(),
-            $this->limits->maxSearchTimeLimit(),
-        );
-
-        return $timeLimit > 0
-            ? $this->now() + $timeLimit
-            : null;
-    }
-
-    /**
-     * The limits for a read, given only the time left before the deadline.
-     *
-     * @throws OperationException
-     */
-    private function limitsUntil(?float $deadline): SearchLimits
-    {
-        if ($deadline === null) {
-            return $this->limits;
-        }
-        $remaining = $deadline - $this->now();
-        if ($remaining <= 0) {
-            throw new OperationException(
-                'Time limit exceeded.',
-                ResultCode::TIME_LIMIT_EXCEEDED,
-            );
-        }
-
-        return new SearchLimits(
-            maxSearchTimeLimit: (int) ceil($remaining),
-            maxSearchLookthrough: $this->limits->maxSearchLookthrough(),
-            maxLinkedValues: $this->limits->maxLinkedValues(),
-        );
-    }
-
-    private function now(): float
-    {
-        return (float) $this->clock->now()->format('U.u');
     }
 }

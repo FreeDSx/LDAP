@@ -174,6 +174,102 @@ final class EntryListerTest extends TestCase
         );
     }
 
+    #[DataProvider('countedLists')]
+    public function test_a_count_is_what_the_list_yields(
+        FilterInterface $filter,
+        bool $subtree,
+        int $expected,
+    ): void {
+        $this->store(
+            'cn=Alice,dc=example,dc=com',
+            new Attribute(
+                'cn',
+                'Alice',
+            ),
+            new Attribute(
+                'sn',
+                'Smith',
+            ),
+        );
+        $this->store(
+            'cn=Bob,dc=example,dc=com',
+            new Attribute(
+                'cn',
+                'Bob',
+            ),
+        );
+        $options = $this->matching(
+            $filter,
+            $subtree,
+        );
+
+        self::assertSame(
+            [$expected, $expected],
+            [
+                count($this->dns($options)),
+                $this->subject->countListed($options),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{FilterInterface, bool, int}>
+     */
+    public static function countedLists(): iterable
+    {
+        yield 'a subtree' => [
+            Filters::present('cn'),
+            true,
+            2,
+        ];
+        yield 'one level' => [
+            Filters::present('cn'),
+            false,
+            2,
+        ];
+        yield 'a value' => [
+            Filters::equal(
+                'sn',
+                'Smith',
+            ),
+            true,
+            1,
+        ];
+    }
+
+    public function test_a_count_stops_one_past_the_lookthrough_limit(): void
+    {
+        foreach (['Alice', 'Bob', 'Carol'] as $name) {
+            $this->store(
+                sprintf(
+                    'cn=%s,dc=example,dc=com',
+                    $name,
+                ),
+                new Attribute(
+                    'cn',
+                    $name,
+                ),
+            );
+        }
+
+        self::assertSame(
+            2,
+            $this->subject->countListed(new StorageListOptions(
+                scope: $this->subtreeScope(),
+                filter: Filters::present('cn'),
+                bounds: new ReadBounds(lookthroughLimit: 1),
+            )),
+        );
+    }
+
+    public function test_a_filter_storage_cannot_decide_alone_is_not_counted(): void
+    {
+        self::assertNull($this->subject->countListed($this->matching(Filters::equal(
+            'bogusAttr',
+            'x',
+        ))));
+    }
+
     public function test_interleaved_lists_do_not_share_cursor_state(): void
     {
         $this->store('cn=Alice,dc=example,dc=com');

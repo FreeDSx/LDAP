@@ -570,6 +570,49 @@ trait VlvControlTestsTrait
         }
     }
 
+    public function testAVlvLookthroughLimitReplacesTheRegularOneForVlvSearchesOnly(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--seed-entries=10',
+                '--max-search-lookthrough=3',
+                '--max-search-vlv-lookthrough=100',
+            ],
+        );
+        $this->authenticateUser();
+
+        $response = $this->ldapClient()->sendAndReceive(
+            self::vlvSearch(),
+            new VlvControl(
+                before: 0,
+                after: 0,
+                offset: 1,
+                count: 0,
+            ),
+            self::sortByCn(),
+        );
+
+        self::assertSame(
+            [ResultCode::SUCCESS, 1],
+            [
+                $this->vlvResponseOf($response->controls())?->getResult(),
+                $this->vlvResponseOf($response->controls())?->getOffset(),
+            ],
+        );
+        self::assertGreaterThan(
+            10,
+            $this->vlvResponseOf($response->controls())?->getCount(),
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->sortedDns();
+    }
+
     private static function vlvSearch(): SearchRequest
     {
         return Operations::search(Filters::present('objectClass'))

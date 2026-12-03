@@ -28,6 +28,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\ServerOptions;
+use Generator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -248,6 +250,50 @@ final class StorageReadBackendTest extends TestCase
         );
     }
 
+    #[DataProvider('lookthroughLimitsACountFits')]
+    public function test_a_count_the_lookthrough_limit_allows_is_every_match(int $lookthrough): void
+    {
+        self::assertSame(
+            5,
+            $this->duplicatesBackend($lookthrough)->countMatches(
+                $this->duplicatesSearch(),
+                SubentryVisibility::All,
+            ),
+        );
+    }
+
+    /**
+     * @return Generator<string, array{int}>
+     */
+    public static function lookthroughLimitsACountFits(): Generator
+    {
+        yield 'a limit the count reaches' => [5];
+        yield 'no limit' => [0];
+    }
+
+    public function test_a_count_past_the_lookthrough_limit_is_refused(): void
+    {
+        $backend = $this->duplicatesBackend(4);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $backend->countMatches(
+            $this->duplicatesSearch(),
+            SubentryVisibility::All,
+        );
+    }
+
+    public function test_a_base_object_search_is_not_counted(): void
+    {
+        self::assertNull($this->subject->countMatches(
+            (new SearchRequest(Filters::present('cn')))
+                ->base('cn=Alice,dc=example,dc=com')
+                ->useBaseScope(),
+            SubentryVisibility::All,
+        ));
+    }
+
     public function test_a_subtree_base_does_not_match_a_suffix_collision_through_an_escaped_comma(): void
     {
         $this->seed(new Entry(
@@ -428,6 +474,30 @@ final class StorageReadBackendTest extends TestCase
         $container->get(LdapImporter::class)->importEntries($entries);
 
         return $container->get(StorageReadBackend::class);
+    }
+
+    private function duplicatesBackend(int $lookthrough): StorageReadBackend
+    {
+        return $this->seededBackend(
+            TestServerOptions::sqlite()->setMaxSearchLookthrough($lookthrough),
+            ...$this->namedEntries(
+                ['Ann', 'Bob', 'Cyd', 'Dan', 'Eve'],
+                new Attribute(
+                    'st',
+                    'dup',
+                ),
+            ),
+        );
+    }
+
+    private function duplicatesSearch(): SearchRequest
+    {
+        return (new SearchRequest(Filters::equal(
+            'st',
+            'dup',
+        )))
+            ->base(self::BASE)
+            ->useSubtreeScope();
     }
 
     /**

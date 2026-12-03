@@ -46,6 +46,19 @@ interface ReadBackendInterface
     ): EntryStream;
 
     /**
+     * The entries a search would match before access control, or null when only reading them can tell.
+     *
+     * @param ?SearchLimits $effectiveLimits Per-request effective limits (lookthrough); null uses backend defaults.
+     * @throws OperationException when more match than the lookthrough limit allows
+     */
+    public function countMatches(
+        SearchRequest $request,
+        SubentryVisibility $subentries,
+        ControlBag $controls = new ControlBag(),
+        ?SearchLimits $effectiveLimits = null,
+    ): ?int;
+
+    /**
      * Fetch a single entry by DN, or return null if it does not exist; linked values are bounded unless asked otherwise.
      */
     public function get(

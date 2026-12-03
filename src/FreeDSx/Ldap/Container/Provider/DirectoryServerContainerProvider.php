@@ -68,6 +68,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\CompareEvaluator;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\EntryValueSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlanner;
@@ -282,6 +283,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 MoveCommand::class => $c->get(MoveEntryHandler::class)->handle(...),
             ]),
             StorageReadBackend::class => $this->makeBackend(...),
+            CompareEvaluator::class => $this->makeCompareEvaluator(...),
             ReadBackendInterface::class => static fn(Container $c): ReadBackendInterface => $c->get(StorageReadBackend::class),
             WriteRequestReplayer::class => $this->makeWriteRequestReplayer(...),
             ServerProtocolFactory::class => $this->makeServerProtocolFactory(...),
@@ -475,9 +477,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             lister: $container->get(ListEntryInterface::class),
             searchStream: $container->get(SearchStreamBuilder::class),
             listOptions: $container->get(StorageListOptionsFactory::class),
-            filterEvaluator: $container->get(FilterEvaluatorInterface::class),
             locator: $container->get(EntryLocator::class),
-            linkedLeaves: $container->get(LinkedLeafWitness::class),
+            comparer: $container->get(CompareEvaluator::class),
+        );
+    }
+
+    private function makeCompareEvaluator(Container $container): CompareEvaluator
+    {
+        return new CompareEvaluator(
+            $container->get(FilterEvaluatorInterface::class),
+            $container->get(LinkedLeafWitness::class),
         );
     }
 

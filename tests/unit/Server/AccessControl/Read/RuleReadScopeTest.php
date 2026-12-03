@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -343,6 +344,92 @@ final class RuleReadScopeTest extends TestCase
 
         self::assertTrue($scope->isEntryVisible(new Entry(new Dn('cn=user,dc=foo,dc=bar'))));
         self::assertFalse($scope->isEntryVisible(new Entry(new Dn('cn=other,dc=foo,dc=bar'))));
+    }
+
+    /**
+     * @param list<OperationRule> $rules
+     */
+    #[DataProvider('identityWideVisibility')]
+    public function test_every_entry_is_visible_only_when_no_search_rule_hides_a_stored_one(
+        array $rules,
+        bool $expected,
+    ): void {
+        $scope = (new RuleBasedAccessControl(AclRules::fromEmpty(operations: $rules)))->readScope($this->user);
+
+        self::assertSame(
+            $expected,
+            $scope->isEveryEntryVisible(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{list<OperationRule>, bool}>
+     */
+    public static function identityWideVisibility(): iterable
+    {
+        $everywhere = OperationRule::allow(
+            Subject::anyone(),
+            Target::any(),
+            OperationType::Search,
+        );
+
+        yield 'a rule admitting every entry' => [
+            [$everywhere],
+            true,
+        ];
+        yield 'an entry hidden ahead of it' => [
+            [
+                OperationRule::deny(
+                    Subject::anyone(),
+                    Target::dn('cn=hidden,dc=foo,dc=bar'),
+                    OperationType::Search,
+                ),
+                $everywhere,
+            ],
+            false,
+        ];
+        yield 'a generated entry hidden ahead of it' => [
+            [
+                OperationRule::deny(
+                    Subject::anyone(),
+                    Target::dn('cn=Subschema'),
+                    OperationType::Search,
+                ),
+                $everywhere,
+            ],
+            true,
+        ];
+        yield 'an entry admitted ahead of it' => [
+            [
+                OperationRule::allow(
+                    Subject::anyone(),
+                    Target::dn('cn=shown,dc=foo,dc=bar'),
+                    OperationType::Search,
+                ),
+                $everywhere,
+            ],
+            true,
+        ];
+        yield 'a rule admitting only a subtree' => [
+            [
+                OperationRule::allow(
+                    Subject::anyone(),
+                    Target::subtree('ou=shown,dc=foo,dc=bar'),
+                    OperationType::Search,
+                ),
+            ],
+            false,
+        ];
+        yield 'no rule admitting the identity' => [
+            [
+                OperationRule::allow(
+                    Subject::dn('cn=other,dc=foo,dc=bar'),
+                    Target::any(),
+                    OperationType::Search,
+                ),
+            ],
+            false,
+        ];
     }
 
     private function policy(AttributeRule ...$rules): RuleBasedAccessControl

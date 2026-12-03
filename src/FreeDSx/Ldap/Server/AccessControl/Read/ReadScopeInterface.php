@@ -33,6 +33,11 @@ interface ReadScopeInterface
     public function isEntryVisible(Entry $entry): bool;
 
     /**
+     * Whether every stored entry is visible, decided for the identity alone and never for where a rule points.
+     */
+    public function isEveryEntryVisible(): bool;
+
+    /**
      * The read decision for an attribute wherever it is held, or PerEntry when the entry holding it decides.
      */
     public function verdict(string $name): ReadVerdict;

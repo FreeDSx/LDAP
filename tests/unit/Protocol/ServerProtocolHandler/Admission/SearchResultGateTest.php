@@ -452,6 +452,40 @@ final class SearchResultGateTest extends TestCase
         );
     }
 
+    public function test_every_match_is_admitted_when_the_identity_reads_each_type_the_filter_does_everywhere(): void
+    {
+        self::assertTrue($this->gate($this->allowing(AttributeRule::deny(
+            Subject::anyone(),
+            Target::any(),
+            'userPassword',
+        )->forRead()))->admitsEveryMatch());
+    }
+
+    public function test_not_every_match_is_admitted_when_a_type_the_filter_reads_is_withheld_on_some_entries(): void
+    {
+        self::assertFalse($this->gate($this->allowing(AttributeRule::deny(
+            Subject::anyone(),
+            Target::subtree('ou=hidden,dc=foo,dc=bar'),
+            'cn',
+        )->forRead()))->admitsEveryMatch());
+    }
+
+    public function test_a_reload_withholding_a_type_the_filter_reads_stops_admitting_every_match(): void
+    {
+        $accessControl = new ReloadableAccessControl($this->allowing());
+        $gate = $this->gate($accessControl);
+
+        self::assertTrue($gate->admitsEveryMatch());
+
+        $accessControl->replace($this->allowing(AttributeRule::deny(
+            Subject::anyone(),
+            Target::any(),
+            'cn',
+        )->forRead()));
+
+        self::assertFalse($gate->admitsEveryMatch());
+    }
+
     /**
      * @param list<Attribute> $selected
      */

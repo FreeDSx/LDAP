@@ -133,6 +133,14 @@ final class InMemoryStorage implements
         return isset($this->entries[$dn->normalizedString()]);
     }
 
+    /**
+     * Only reading the entries counts them, as memory filters each one as it is read.
+     */
+    public function countListed(StorageListOptions $options): ?int
+    {
+        return null;
+    }
+
     public function list(StorageListOptions $options): EntryStream
     {
         return $this->listFromArray(

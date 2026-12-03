@@ -1116,7 +1116,8 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
-    public function testAVlvWindowHoldsOnlyTheEntriesTheIdentityCanSee(): void
+    #[DataProvider('vlvWindowSizes')]
+    public function testAVlvWindowHoldsOnlyTheEntriesTheIdentityCanSee(int $after): void
     {
         $this->authenticateUser();
         $search = Operations::search(Filters::present('objectClass'))
@@ -1132,7 +1133,7 @@ final class AclIntegrationTest extends ServerTestCase
             $search,
             new VlvControl(
                 before: 0,
-                after: 100,
+                after: $after,
                 offset: 1,
                 count: 0,
             ),
@@ -1154,9 +1155,25 @@ final class AclIntegrationTest extends ServerTestCase
             $visible,
         );
         self::assertSame(
-            [$visible, count($visible)],
+            [
+                array_slice(
+                    $visible,
+                    0,
+                    $after + 1,
+                ),
+                count($visible),
+            ],
             [$this->dnsOf($window->getEntries()), $vlv->getCount()],
         );
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function vlvWindowSizes(): iterable
+    {
+        yield 'a window holding the whole list' => [100];
+        yield 'a window of one entry' => [0];
     }
 
     public function testASortOnAWithheldAttributeDoesNotOrderTheResults(): void

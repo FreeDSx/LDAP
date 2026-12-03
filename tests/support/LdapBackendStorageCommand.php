@@ -304,6 +304,13 @@ final class LdapBackendStorageCommand extends Command
                 '0',
             )
             ->addOption(
+                'max-search-vlv-lookthrough',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Maximum entries examined per VLV search (0 = the regular lookthrough)',
+                '0',
+            )
+            ->addOption(
                 'max-search-size',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -458,6 +465,7 @@ final class LdapBackendStorageCommand extends Command
             ->setAdministrators(Subject::group('cn=admins,dc=foo,dc=bar'))
             ->setMonitorEnabled((bool) $input->getOption('monitor'))
             ->setMaxSearchLookthrough((int) $this->getStringOption($input, 'max-search-lookthrough'))
+            ->setMaxSearchVlvLookthrough((int) $this->getStringOption($input, 'max-search-vlv-lookthrough'))
             ->setMaxSearchSize((int) $this->getStringOption($input, 'max-search-size'))
             ->setMaxPagingSessions((int) $this->getStringOption($input, 'max-paging-sessions'))
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));

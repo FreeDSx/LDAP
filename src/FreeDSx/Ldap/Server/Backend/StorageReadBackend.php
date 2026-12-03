@@ -26,13 +26,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\UndefinedCause;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\CompareEvaluator;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchStreamBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryDetector;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -50,9 +49,8 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         private ListEntryInterface $lister,
         private SearchStreamBuilder $searchStream,
         private StorageListOptionsFactory $listOptions,
-        private FilterEvaluatorInterface $filterEvaluator,
         private EntryLocator $locator,
-        private LinkedLeafWitness $linkedLeaves,
+        private CompareEvaluator $comparer,
     ) {}
 
     public function get(
@@ -85,15 +83,8 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         Entry $entry,
         EqualityFilter $filter,
     ): bool {
-        // RFC 4511 4.10: only compareTrue and compareFalse may report a match, so Undefined needs its own code.
-        $this->assertComparable($filter);
-
-        // A comparison is an equality assertion, so it answers through the same evaluation a filter would get.
-        return $this->filterEvaluator->evaluate(
-            $this->linkedLeaves->witness(
-                $entry,
-                $filter,
-            ),
+        return $this->comparer->matches(
+            $entry,
             $filter,
         );
     }
@@ -108,33 +99,22 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         ?SearchLimits $effectiveLimits = null,
         ?PageSlice $slice = null,
     ): EntryStream {
-        $baseDn = $request->getBaseDn() ?? new Dn('');
-        $normBase = $baseDn->normalize();
-
         if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
             return $this->searchBaseObject(
-                $normBase,
-                $baseDn,
                 $request,
                 $subentries,
                 $controls,
                 $effectiveLimits,
             );
         }
-
-        $this->assertSearchBaseExists(
-            $normBase,
-            $baseDn,
-        );
-        // Built first, so the absolute false still refuses an attribute selection any other filter would.
-        $options = $this->listOptions->make(
+        $options = $this->listOptionsFor(
             $request,
-            $normBase,
-            $controls,
             $subentries,
+            $controls,
             $effectiveLimits,
             $slice,
         );
+
         if (Filters::isAbsoluteFalse($request->getFilter())) {
             return self::emptyStream();
         }
@@ -149,23 +129,37 @@ final readonly class StorageReadBackend implements ReadBackendInterface
     /**
      * @throws OperationException
      */
-    private function assertComparable(EqualityFilter $filter): void
-    {
-        $cause = $this->filterEvaluator->undefinedCause($filter);
-        if ($cause === null) {
-            return;
+    public function countMatches(
+        SearchRequest $request,
+        SubentryVisibility $subentries,
+        ControlBag $controls = new ControlBag(),
+        ?SearchLimits $effectiveLimits = null,
+    ): ?int {
+        if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
+            return null;
+        }
+        $options = $this->listOptionsFor(
+            $request,
+            $subentries,
+            $controls,
+            $effectiveLimits,
+        );
+
+        if (Filters::isAbsoluteFalse($request->getFilter())) {
+            return 0;
+        }
+        $count = $this->lister->countListed($options);
+        $lookthrough = $options->bounds->lookthroughLimit;
+
+        // A list past the lookthrough limit is refused however it is read, as a walk of it would be.
+        if ($count !== null && $lookthrough > 0 && $count > $lookthrough) {
+            throw new OperationException(
+                'Administrative limit exceeded.',
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+            );
         }
 
-        throw match ($cause) {
-            UndefinedCause::UnrecognizedAttributeType => new OperationException(
-                sprintf('Undefined attribute type: "%s".', $filter->getAttribute()),
-                ResultCode::UNDEFINED_ATTRIBUTE_TYPE,
-            ),
-            UndefinedCause::InvalidAssertionValue => new OperationException(
-                sprintf('The assertion value is not valid for attribute "%s".', $filter->getAttribute()),
-                ResultCode::INVALID_ATTRIBUTE_SYNTAX,
-            ),
-        };
+        return $count;
     }
 
     /**
@@ -174,13 +168,13 @@ final readonly class StorageReadBackend implements ReadBackendInterface
      * @throws OperationException
      */
     private function searchBaseObject(
-        Dn $normBase,
-        Dn $baseDn,
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls,
         ?SearchLimits $effectiveLimits,
     ): EntryStream {
+        $baseDn = $request->getBaseDn() ?? new Dn('');
+        $normBase = $baseDn->normalize();
         $projection = $this->listOptions->projectionFor(
             $request,
             $effectiveLimits,
@@ -205,6 +199,35 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         return $this->searchStream->buildForBaseObject(
             $entry,
             $request,
+        );
+    }
+
+    /**
+     * The options for a list below the base, built before any absolute false so it refuses what any other filter would.
+     *
+     * @throws OperationException
+     */
+    private function listOptionsFor(
+        SearchRequest $request,
+        SubentryVisibility $subentries,
+        ControlBag $controls,
+        ?SearchLimits $effectiveLimits,
+        ?PageSlice $slice = null,
+    ): StorageListOptions {
+        $baseDn = $request->getBaseDn() ?? new Dn('');
+        $normBase = $baseDn->normalize();
+        $this->assertSearchBaseExists(
+            $normBase,
+            $baseDn,
+        );
+
+        return $this->listOptions->make(
+            $request,
+            $normBase,
+            $controls,
+            $subentries,
+            $effectiveLimits,
+            $slice,
         );
     }
 

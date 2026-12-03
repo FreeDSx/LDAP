@@ -31,10 +31,10 @@ use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Vlv\ValueTarget;
 use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
-use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvRefusedException;
 use FreeDSx\Ldap\Server\Vlv\VlvRequest;
 use FreeDSx\Ldap\Server\Vlv\VlvWindow;
+use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 
 /**
  * Serves a VLV search, returning the window of the sorted list around a target (draft-ietf-ldapext-ldapv3-vlv-09).
@@ -47,7 +47,7 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
     use ServerSearchTrait;
 
     public function __construct(
-        private VlvListWalker $walker,
+        private VlvWindowReader $windows,
         private Schema $schema,
         private WithheldSortKeyFilter $withheldSortKeys,
         private ValueTargetValidator $valueTargets,
@@ -80,7 +80,7 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
 
         return $this->windowStream(
             $message,
-            $this->walker->walk(
+            $this->windows->read(
                 $request,
                 $this->vlvControlsForBackend(
                     $message,

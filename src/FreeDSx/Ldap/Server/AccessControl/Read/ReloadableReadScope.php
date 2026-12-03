@@ -43,6 +43,11 @@ final readonly class ReloadableReadScope implements ReadScopeInterface
         return $this->inner->isEntryVisible($entry);
     }
 
+    public function isEveryEntryVisible(): bool
+    {
+        return $this->inner->isEveryEntryVisible();
+    }
+
     public function verdict(string $name): ReadVerdict
     {
         return $this->inner->verdict($name);

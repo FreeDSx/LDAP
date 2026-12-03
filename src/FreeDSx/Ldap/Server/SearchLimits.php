@@ -26,6 +26,7 @@ final readonly class SearchLimits
         private ?int $maxSearchPagedLookthrough = null,
         private ?int $maxPagingSessions = null,
         private ?int $maxLinkedValues = null,
+        private ?int $maxSearchVlvLookthrough = null,
     ) {}
 
     /**
@@ -41,6 +42,26 @@ final readonly class SearchLimits
             maxSearchPagedLookthrough: $this->maxSearchPagedLookthrough ?? $default->maxSearchPagedLookthrough,
             maxPagingSessions: $this->maxPagingSessions ?? $default->maxPagingSessions,
             maxLinkedValues: $this->maxLinkedValues ?? $default->maxLinkedValues,
+            maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough ?? $default->maxSearchVlvLookthrough,
+        );
+    }
+
+    /**
+     * These limits for a VLV search, whose own lookthrough replaces the regular one when set.
+     */
+    public function forVlvSearch(): self
+    {
+        return new self(
+            maxSearchSize: $this->maxSearchSize,
+            maxSearchTimeLimit: $this->maxSearchTimeLimit,
+            maxSearchPageSize: $this->maxSearchPageSize,
+            maxSearchLookthrough: ($this->maxSearchVlvLookthrough ?? 0) > 0
+                ? $this->maxSearchVlvLookthrough
+                : $this->maxSearchLookthrough,
+            maxSearchPagedLookthrough: $this->maxSearchPagedLookthrough,
+            maxPagingSessions: $this->maxPagingSessions,
+            maxLinkedValues: $this->maxLinkedValues,
+            maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough,
         );
     }
 
