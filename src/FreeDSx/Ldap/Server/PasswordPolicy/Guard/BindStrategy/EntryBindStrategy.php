@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\ComputeUpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -58,6 +59,7 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
         callable $decide,
     ): RecordedOutcome {
         $recorded = null;
+        $capture = new EntryUpdateCapture();
 
         try {
             $this->writes->handle(
@@ -72,7 +74,7 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
                 WriteContext::bookkeeping(
                     new SystemToken(),
                     new ControlBag(),
-                ),
+                )->withUpdateCapture($capture),
             );
         } catch (OperationException $e) {
             $this->eventLogger->recordFailure(
@@ -86,6 +88,13 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
         }
 
         // Nothing is computed when the entry is gone, and the bind still gets its decision.
-        return $recorded ?? $decide($attempt->state)->unstored();
+        if ($recorded === null) {
+            return $decide($attempt->state)->unstored();
+        }
+
+        // A decision from an earlier attempt was rolled back with it when the committed attempt stored nothing.
+        return $capture->isStored()
+            ? $recorded
+            : $recorded->unstored();
     }
 }

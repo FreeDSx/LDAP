@@ -14,13 +14,17 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy;
 
 use FreeDSx\Ldap\Control\PwdPolicyError;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Command\ComputeUpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -36,9 +40,11 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Backend\Storage\ReissuingTransaction;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class EntryBindStrategyTest extends TestCase
 {
@@ -52,21 +58,75 @@ final class EntryBindStrategyTest extends TestCase
 
     private EntryBindStrategy $subject;
 
+    private EntryBindStrategy $storingSubject;
+
+    private EntryBindStrategy $reissuingSubject;
+
     protected function setUp(): void
     {
         $this->writes = $this->createMock(WriteHandlerInterface::class);
         $this->logger = new RecordingLogger();
+        $accountStates = $this->fromContainer(
+            AccountStateEvaluator::class,
+            [ClockInterface::class => FrozenClock::fromString('2026-05-20T12:00:00Z')],
+        );
         $this->subject = new EntryBindStrategy(
-            $this->fromContainer(
-                AccountStateEvaluator::class,
-                [ClockInterface::class => FrozenClock::fromString('2026-05-20T12:00:00Z')],
-            ),
+            $accountStates,
             $this->writes,
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::all(),
             ),
         );
+
+        $storage = EntryFixture::inMemoryStorage(Entry::fromArray(
+            self::DN,
+            [
+                'objectClass' => ['person'],
+                'cn' => ['foo'],
+                'sn' => ['foo'],
+            ],
+        ));
+        $this->storingSubject = new EntryBindStrategy(
+            $accountStates,
+            $this->fromContainer(
+                WriteOperationDispatcher::class,
+                [InMemoryStorage::class => $storage],
+            ),
+        );
+        $this->reissuingSubject = new EntryBindStrategy(
+            $accountStates,
+            $this->fromContainer(
+                WriteOperationDispatcher::class,
+                [
+                    InMemoryStorage::class => $storage,
+                    TransactionalWriteInterface::class => new ReissuingTransaction(
+                        $storage,
+                        static fn() => $storage->remove(new Dn(self::DN)),
+                    ),
+                ],
+            ),
+        );
+    }
+
+    public function test_a_decision_its_write_stored_is_stored(): void
+    {
+        $recorded = $this->storingSubject->record(
+            $this->attempt(),
+            fn(UserPasswordState $state): RecordedOutcome => $this->failed(),
+        );
+
+        self::assertTrue($recorded->stored);
+    }
+
+    public function test_a_decision_rolled_back_with_an_attempt_whose_reissue_finds_the_entry_gone_is_not_stored(): void
+    {
+        $recorded = $this->reissuingSubject->record(
+            $this->attempt(),
+            fn(UserPasswordState $state): RecordedOutcome => $this->failed(),
+        );
+
+        self::assertFalse($recorded->stored);
     }
 
     public function test_a_refused_write_keeps_the_decision_already_made(): void
@@ -199,6 +259,17 @@ final class EntryBindStrategyTest extends TestCase
                     ResultCode::ADMIN_LIMIT_EXCEEDED,
                 );
             });
+    }
+
+    private function failed(): RecordedOutcome
+    {
+        return new RecordedOutcome(
+            PasswordPolicyOutcome::allow(),
+            OperationalChanges::of(Change::replace(
+                'pwdFailureTime',
+                '20260520120000Z',
+            )),
+        );
     }
 
     private function allowed(): RecordedOutcome

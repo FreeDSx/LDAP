@@ -60,13 +60,13 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
         string $uuid,
         ?DateTimeImmutable $version,
         callable $merge,
-    ): void {
-        $this->connection->atomic(function () use ($uuid, $version, $merge): void {
+    ): bool {
+        return $this->connection->atomic(function () use ($uuid, $version, $merge): bool {
             $this->lockStateRow($uuid);
 
             $record = $this->recordFor($uuid);
             if ($record === null || $record->state->isNewerThan($version)) {
-                return;
+                return false;
             }
 
             // State recorded against another password no longer counts; the merge starts from empty.
@@ -76,18 +76,18 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
             $changes = $merge($base);
 
             if ($changes->isEmpty()) {
-                return;
+                return true;
             }
 
             $next = $base
                 ->withChanges($changes)
                 ->withVersion($version);
 
-            if ($record->state->equals($next)) {
-                return;
+            if (!$record->state->equals($next)) {
+                $this->upsert($record->applied($next));
             }
 
-            $this->upsert($record->applied($next));
+            return true;
         });
     }
 

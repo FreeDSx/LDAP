@@ -37,12 +37,14 @@ interface ReplicaPasswordStateStoreInterface
      * @param ?DateTimeImmutable $version The entry's pwdChangedTime; state recorded under another is replaced and a
      *     write under an older one is dropped.
      * @param callable(ReplicaPasswordState): OperationalChanges $merge
+     *
+     * @return bool whether the attempt that committed ran $merge, as a reissued attempt may find the subject gone
      */
     public function atomicMutate(
         string $uuid,
         ?DateTimeImmutable $version,
         callable $merge,
-    ): void;
+    ): bool;
 
     /**
      * Subjects whose local state has advanced past the last forwarded watermark, oldest first, capped at $limit.

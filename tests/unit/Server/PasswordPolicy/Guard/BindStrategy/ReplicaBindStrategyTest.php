@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -90,6 +91,10 @@ final class ReplicaBindStrategyTest extends TestCase
     private PasswordPolicyBindGuard $subject;
 
     private PasswordPolicyBindGuard $storedEntrySubject;
+
+    private ReplicaPasswordStateStoreInterface&MockObject $rolledBackStore;
+
+    private PasswordPolicyBindGuard $rolledBackSubject;
 
     protected function setUp(): void
     {
@@ -150,6 +155,40 @@ final class ReplicaBindStrategyTest extends TestCase
                 $this->clock,
             ),
         );
+        $this->rolledBackStore = $this->createMock(ReplicaPasswordStateStoreInterface::class);
+        $this->rolledBackSubject = $this->guardOver(
+            $failureRecorder,
+            $successRecorder,
+            new ReplicaBindStrategy(
+                $accountStates,
+                $merger,
+                $this->rolledBackStore,
+                $this->backend,
+                $this->clock,
+            ),
+        );
+    }
+
+    public function test_a_failure_whose_merge_was_rolled_back_with_an_earlier_attempt_reports_no_lock(): void
+    {
+        $this->rolledBackStore
+            ->method('atomicMutate')
+            ->willReturnCallback(static function (
+                string $uuid,
+                ?DateTimeImmutable $version,
+                callable $merge,
+            ): bool {
+                $merge(ReplicaPasswordState::empty());
+
+                return false;
+            });
+
+        $this->rolledBackSubject->recordFailure($this->attempt(
+            new UserPasswordState(),
+            $this->lockoutPolicy(1),
+        ));
+
+        self::assertNull($this->context->getOutcome());
     }
 
     public function test_a_local_lockout_outranks_the_entrys_own_refusal(): void

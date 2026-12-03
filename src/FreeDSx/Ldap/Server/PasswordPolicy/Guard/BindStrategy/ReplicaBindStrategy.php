@@ -132,7 +132,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
     ): ?RecordedOutcome {
         $recorded = null;
 
-        $this->store->atomicMutate(
+        $merged = $this->store->atomicMutate(
             $attempt->uuid,
             self::versionOf(
                 $current,
@@ -150,7 +150,10 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             },
         );
 
-        return $recorded;
+        // A decision from an earlier attempt was rolled back with it.
+        return $merged
+            ? $recorded
+            : null;
     }
 
     /**
