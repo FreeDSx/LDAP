@@ -84,21 +84,25 @@ final readonly class TransactionalEntryWrite
         WriteContext $context,
         Closure $produce,
     ): ?Entry {
-        return $this->locked->withEntry(
-            $dn,
+        return $this->committed(
             $context,
-            function (Entry $current) use ($produce, $context): ?Entry {
-                $modified = $produce($current);
+            $this->locked->withEntry(
+                $dn,
+                $context,
+                function (Entry $current) use ($produce, $context): ?Entry {
+                    $context->updateCapture()?->found($current);
+                    $modified = $produce($current);
 
-                return $modified === null
-                    ? null
-                    : $this->stored(
-                        $modified->entry,
-                        $modified->links,
-                        $context,
-                    );
-            },
-            $projection,
+                    return $modified === null
+                        ? null
+                        : $this->stored(
+                            $modified->entry,
+                            $modified->links,
+                            $context,
+                        );
+                },
+                $projection,
+            ),
         );
     }
 
@@ -114,12 +118,19 @@ final readonly class TransactionalEntryWrite
         WriteContext $context,
         Closure $produce,
     ): ?Entry {
-        return $this->locked->withEntryIfPresent(
-            $dn,
-            fn(Entry $current): ?Entry => $this->stored(
-                $produce($current),
-                LinkDelta::untouched(),
-                $context,
+        return $this->committed(
+            $context,
+            $this->locked->withEntryIfPresent(
+                $dn,
+                function (Entry $current) use ($produce, $context): ?Entry {
+                    $context->updateCapture()?->found($current);
+
+                    return $this->stored(
+                        $produce($current),
+                        LinkDelta::untouched(),
+                        $context,
+                    );
+                },
             ),
         );
     }
@@ -173,6 +184,7 @@ final readonly class TransactionalEntryWrite
             $context,
         );
         $context->controlEvaluator()?->captureResult($entry);
+        $context->updateCapture()?->stored($entry);
 
         $this->changeRecorder->recordModify(
             $entry,
@@ -180,6 +192,20 @@ final readonly class TransactionalEntryWrite
         );
 
         return $entry;
+    }
+
+    /**
+     * The committed attempt's entry, clearing what an earlier reissued attempt captured when this one stored nothing.
+     */
+    private function committed(
+        WriteContext $context,
+        ?Entry $stored,
+    ): ?Entry {
+        if ($stored === null) {
+            $context->updateCapture()?->clear();
+        }
+
+        return $stored;
     }
 
     /**
