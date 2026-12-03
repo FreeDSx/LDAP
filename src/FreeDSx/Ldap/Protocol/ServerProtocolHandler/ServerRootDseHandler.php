@@ -64,6 +64,7 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
             'supportedControl' => [
                 Control::OID_PAGING,
                 Control::OID_SORTING,
+                Control::OID_VLV,
                 Control::OID_RELAX_RULES,
                 Control::OID_PROXY_AUTHORIZATION,
                 Control::OID_MANAGE_DSA_IT,

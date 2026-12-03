@@ -31,6 +31,7 @@ use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\PagingControlTestsTrait
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\SearchLimitTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\SearchScopeTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\SortControlTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\VlvControlTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Write\AttributeTypeSpellingTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Write\AttributeValueLimitTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Write\DnSpellingTestsTrait;
@@ -74,6 +75,7 @@ abstract class LdapBackendStorageTestCase extends ServerTestCase
     use SubtreeDeleteTestsTrait;
     use PagingControlTestsTrait;
     use SortControlTestsTrait;
+    use VlvControlTestsTrait;
     use ReadEntryControlTestsTrait;
     use AssertionControlTestsTrait;
     use ControlValidationTestsTrait;

@@ -175,7 +175,6 @@ class Vlv
             return $pos;
         }
         $count = $this->listCount();
-
         if ($count === 0) {
             return 0;
         }
@@ -200,7 +199,6 @@ class Vlv
         }
 
         $control = $this->control;
-
         if ((((int) $control->getOffset() + $this->after) >= $this->listCount())) {
             return true;
         }

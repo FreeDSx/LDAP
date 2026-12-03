@@ -33,8 +33,33 @@ enum HandlerId: string
     case Monitor = 'monitor';
     case Paging = 'paging';
     case Sync = 'sync';
+    case Vlv = 'vlv';
     case Search = 'search';
     case Unbind = 'unbind';
     case Compare = 'compare';
     case Dispatch = 'dispatch';
+
+    /**
+     * Whether the route reads under the search base and is authorized there before it runs.
+     */
+    public function authorizesSearchBase(): bool
+    {
+        return match ($this) {
+            self::Search, self::Paging, self::Vlv => true,
+            self::Abandon,
+            self::Cancel,
+            self::WhoAmI,
+            self::PasswordModify,
+            self::PasswordPolicyForward,
+            self::StartTls,
+            self::UnsupportedExtended,
+            self::RootDse,
+            self::Subschema,
+            self::Monitor,
+            self::Sync,
+            self::Unbind,
+            self::Compare,
+            self::Dispatch => false,
+        };
+    }
 }

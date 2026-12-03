@@ -75,9 +75,20 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         $this->next = new RecordingMiddlewareHandler(new CallLog());
     }
 
-    public function test_search_route_authorizes_the_search_operation_then_continues(): void
+    /**
+     * @return iterable<string, array{HandlerId}>
+     */
+    public static function searchRoutes(): iterable
     {
-        $this->routeResolvesTo(HandlerId::Search);
+        yield 'search' => [HandlerId::Search];
+        yield 'paging' => [HandlerId::Paging];
+        yield 'vlv' => [HandlerId::Vlv];
+    }
+
+    #[DataProvider('searchRoutes')]
+    public function test_search_route_authorizes_the_search_operation_then_continues(HandlerId $routeId): void
+    {
+        $this->routeResolvesTo($routeId);
         $this->accessControl
             ->expects(self::once())
             ->method('authorizeOperation')

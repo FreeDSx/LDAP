@@ -847,6 +847,7 @@ the attributes it wants. The entry always advertises:
 - `supportedControl`:
     - paged results (RFC 2696)
     - server-side sort (RFC 2891)
+    - virtual list view (draft-ietf-ldapext-ldapv3-vlv-09)
     - relax rules
     - proxied authorization (RFC 4370)
     - ManageDsaIT (RFC 3296)

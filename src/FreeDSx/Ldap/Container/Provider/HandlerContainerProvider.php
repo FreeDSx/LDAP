@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSubschemaHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSyncHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnbindHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnsupportedExtendedHandler;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerVlvHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
@@ -54,6 +55,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
+use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
@@ -63,6 +65,7 @@ use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
@@ -123,6 +126,14 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 => $this->makePagingHandler($container, $context, $limits),
             HandlerId::Sync->value => fn(HandlerContext $context, ?SearchLimits $limits): ServerProtocolHandlerInterface
                 => $this->makeSyncHandler($container, $context, $limits),
+            HandlerId::Vlv->value => fn(
+                HandlerContext $context,
+                ?SearchLimits $limits,
+            ): ServerProtocolHandlerInterface => $this->makeVlvHandler(
+                $container,
+                $context,
+                $limits,
+            ),
             HandlerId::Search->value => fn(HandlerContext $context, ?SearchLimits $limits): ServerProtocolHandlerInterface
                 => $this->makeSearchHandler($container, $limits),
             HandlerId::Unbind->value => static fn(): ServerProtocolHandlerInterface
@@ -300,6 +311,27 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $context->heldResponses,
                 $limits,
             ),
+        );
+    }
+
+    private function makeVlvHandler(
+        Container $container,
+        HandlerContext $context,
+        ?SearchLimits $searchLimits,
+    ): ServerVlvHandler {
+        $options = $container->get(ServerOptions::class);
+
+        return new ServerVlvHandler(
+            walker: new VlvListWalker(
+                $container->get(ReadBackendInterface::class),
+                $this->makeStrippedEntryMatcher($container),
+                $container->get(AccessControlInterface::class),
+                $options->getSchema(),
+                $context->heldResponses,
+                $container->get(ClockInterface::class),
+                $searchLimits ?? $options->makeSearchLimits(),
+            ),
+            schema: $options->getSchema(),
         );
     }
 

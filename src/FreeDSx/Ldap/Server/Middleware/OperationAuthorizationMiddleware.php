@@ -90,7 +90,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         );
         $this->authorizeControlledReads($context);
 
-        if ($routeId === HandlerId::Search || $routeId === HandlerId::Paging) {
+        if ($routeId->authorizesSearchBase()) {
             $this->authorizeSearch(
                 $context->message,
                 $context->tokenOrFail(),

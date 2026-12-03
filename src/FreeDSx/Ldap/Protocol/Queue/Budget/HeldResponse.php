@@ -114,7 +114,7 @@ class HeldResponse
     }
 
     /**
-     * Refuses a response with no room for its first entry, as past the admin limit when that entry could never fit.
+     * Refuses a response with no room for its next entry, as past the admin limit when the response could never fit.
      *
      * @throws OperationException
      */
@@ -125,6 +125,12 @@ class HeldResponse
         if ($estimate > $this->share->limit) {
             throw new OperationException(
                 'The entry is larger than the server can hold.',
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+            );
+        }
+        if ($this->bytes + $estimate > $this->share->limit) {
+            throw new OperationException(
+                'The response is larger than the server can hold.',
                 ResultCode::ADMIN_LIMIT_EXCEEDED,
             );
         }

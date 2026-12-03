@@ -81,9 +81,13 @@ final class ServerControlRegistry
         Control::OID_ASSERTION,
     ];
 
+    /**
+     * Paging is taken so the handler itself answers a critical paging control beside a VLV.
+     */
     private const VLV_CONTROLS = [
         Control::OID_VLV,
         Control::OID_SORTING,
+        Control::OID_PAGING,
         Control::OID_ASSERTION,
         Control::OID_SUBENTRIES,
     ];
@@ -211,6 +215,7 @@ final class ServerControlRegistry
             HandlerId::Dispatch => $this->dispatchControlsFor($request),
             HandlerId::Compare => self::COMPARE_CONTROLS,
             HandlerId::Sync => self::SYNC_CONTROLS,
+            HandlerId::Vlv => self::VLV_CONTROLS,
             default => [],
         };
     }
