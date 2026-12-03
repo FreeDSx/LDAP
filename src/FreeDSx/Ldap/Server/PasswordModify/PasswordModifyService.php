@@ -28,8 +28,12 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
@@ -50,6 +54,7 @@ final readonly class PasswordModifyService
         private AccessControlInterface $accessControl,
         private WriteHandlerInterface $writeDispatcher,
         private PasswordStorageService $hashService,
+        private AccountChangeReporter $accountChanges,
         private ?PasswordPolicyChangeGuard $changeGuard = null,
         private ?PasswordPolicyContext $passwordPolicyContext = null,
     ) {}
@@ -275,6 +280,8 @@ final readonly class PasswordModifyService
         AuthenticatedTokenInterface $token,
         ControlBag $controls,
     ): void {
+        $capture = $this->accountChanges->capture();
+
         // The policy's bookkeeping rides as system changes, applied against the entry as it stands at the write.
         $this->writeDispatcher->handle(
             new UpdateCommand(
@@ -290,7 +297,40 @@ final readonly class PasswordModifyService
             WriteContext::system(
                 $token,
                 $controls,
-            ),
+            )->withUpdateCapture($capture),
+        );
+
+        $this->reportStored(
+            $capture,
+            $targetDn,
+            $token,
+        );
+    }
+
+    /**
+     * Logs the unlock the password change stored, naming who changed the password.
+     */
+    private function reportStored(
+        ?EntryUpdateCapture $capture,
+        Dn $targetDn,
+        AuthenticatedTokenInterface $token,
+    ): void {
+        $change = $capture === null
+            ? null
+            : AccountStateChange::fromCapture(
+                $capture,
+                AccountChangeReason::PasswordChange,
+                AccountChangeReason::PasswordChange,
+            );
+
+        if ($change === null) {
+            return;
+        }
+
+        $this->accountChanges->report(
+            $change,
+            $targetDn,
+            $token,
         );
     }
 }
