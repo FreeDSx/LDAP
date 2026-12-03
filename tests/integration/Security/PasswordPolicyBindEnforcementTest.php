@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -40,6 +41,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
@@ -203,6 +205,26 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             $this->context->getOutcome()?->errorCode,
         );
         $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
+        $this->assertRefusedAs(AccountState::LockedOut);
+    }
+
+    public function test_a_disabled_account_is_refused_and_logged_as_disabled_and_not_as_a_lock(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user([
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => '000001010000Z',
+            ]),
+            new PasswordPolicy(),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            self::PASSWORD,
+        );
+
+        self::assertTrue($this->context->getOutcome()?->denied);
+        $this->assertRefusedAs(AccountState::Disabled);
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
     }
 
     public function test_a_lock_is_stored_at_the_failure_that_trips_it(): void
@@ -478,6 +500,8 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 PwdPolicyError::ACCOUNT_LOCKED,
                 $this->context->getOutcome()?->errorCode,
             );
+            $this->assertRefusedAs(AccountState::Idle);
+            $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
         }
     }
 
@@ -575,6 +599,8 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 PwdPolicyError::ACCOUNT_LOCKED,
                 $this->context->getOutcome()?->errorCode,
             );
+            $this->assertRefusedAs(AccountState::NotYetValid);
+            $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
         }
     }
 
@@ -600,6 +626,8 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 PwdPolicyError::ACCOUNT_LOCKED,
                 $this->context->getOutcome()?->errorCode,
             );
+            $this->assertRefusedAs(AccountState::NoLongerValid);
+            $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
         }
     }
 
@@ -1176,6 +1204,25 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         self::assertContains(
             $event->value,
             $events,
+        );
+    }
+
+    private function assertNoEventRecorded(ServerEvent $event): void
+    {
+        self::assertNotContains(
+            $event->value,
+            $this->logger->events(),
+        );
+    }
+
+    private function assertRefusedAs(AccountState $state): void
+    {
+        self::assertSame(
+            [$state->value],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyBindRefused,
+                EventContext::REASON,
+            ),
         );
     }
 }

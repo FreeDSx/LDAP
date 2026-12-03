@@ -51,6 +51,7 @@ enum ServerEvent: string
     case PagingSessionEvicted           = 'ldap.paging.session_evicted';
     case MessageDecodeFailed            = 'ldap.message.decode_failed';
     case NoticeOfDisconnectSent         = 'ldap.session.disconnect_notice';
+    case PasswordPolicyBindRefused      = 'ldap.password_policy.bind_refused';
     case PasswordPolicyAccountLocked    = 'ldap.password_policy.account_locked';
     case PasswordPolicyAccountUnlocked  = 'ldap.password_policy.account_unlocked';
     case PasswordPolicyExpired          = 'ldap.password_policy.expired';
@@ -132,6 +133,7 @@ enum ServerEvent: string
             self::IdleTimeout,
             self::ReadTimeout,
             self::PagingSessionEvicted,
+            self::PasswordPolicyBindRefused,
             self::PasswordPolicyExpired,
             self::PasswordPolicyChangeRejected => LogLevel::NOTICE,
             default => LogLevel::INFO,
@@ -170,6 +172,7 @@ enum ServerEvent: string
             self::PagingSessionEvicted => 'The least recently started paged search was discarded to make room for another.',
             self::MessageDecodeFailed => 'A message could not be decoded.',
             self::NoticeOfDisconnectSent => 'A notice of disconnection was sent to the client.',
+            self::PasswordPolicyBindRefused => 'A bind was refused by the state of its account.',
             self::PasswordPolicyAccountLocked => 'An account was locked by the password policy.',
             self::PasswordPolicyAccountUnlocked => 'A locked account was unlocked once its lockout expired.',
             self::PasswordPolicyExpired => 'A bind was refused because the password has expired.',

@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -191,11 +192,12 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
         self::assertTrue($this->context->getOutcome()?->denied);
         self::assertNull($this->context->getOutcome()->errorCode);
-        $this->assertEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
+        $this->assertEventRecorded(ServerEvent::PasswordPolicyBindRefused);
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountLocked);
     }
 
     /**
-     * @return array<string, array{UserPasswordState, PasswordPolicy}>
+     * @return array<string, array{UserPasswordState, PasswordPolicy, AccountState}>
      */
     public static function refusingStateProvider(): array
     {
@@ -205,30 +207,36 @@ final class PasswordPolicyBindGuardTest extends TestCase
             'disabled' => [
                 new UserPasswordState(permanentlyLocked: true),
                 new PasswordPolicy(),
+                AccountState::Disabled,
             ],
             'locked out' => [
                 new UserPasswordState(accountLockedAt: $now->modify('-5 minutes')),
                 new PasswordPolicy(lockout: new PasswordLockoutRules(enabled: true)),
+                AccountState::LockedOut,
             ],
             'not yet valid' => [
                 new UserPasswordState(startTime: $now->modify('+1 hour')),
                 new PasswordPolicy(),
+                AccountState::NotYetValid,
             ],
             'no longer valid' => [
                 new UserPasswordState(endTime: $now),
                 new PasswordPolicy(),
+                AccountState::NoLongerValid,
             ],
             'idle' => [
                 new UserPasswordState(lastSuccess: $now->modify('-120 minutes')),
                 new PasswordPolicy(expiration: new PasswordExpirationRules(maxIdle: 3600)),
+                AccountState::Idle,
             ],
         ];
     }
 
     #[DataProvider('refusingStateProvider')]
-    public function test_preBind_refuses_every_state_that_bars_a_bind_as_a_wrong_password(
+    public function test_preBind_refuses_every_state_that_bars_a_bind_as_a_wrong_password_and_logs_the_state(
         UserPasswordState $state,
         PasswordPolicy $policy,
+        AccountState $expected,
     ): void {
         try {
             $this->subject->preBind($this->attempt(
@@ -242,6 +250,14 @@ final class PasswordPolicyBindGuardTest extends TestCase
                 [$e->getCode(), $e->getMessage()],
             );
         }
+
+        self::assertSame(
+            [$expected->value],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyBindRefused,
+                EventContext::REASON,
+            ),
+        );
     }
 
     public function test_refuseUnreadablePolicy_answers_as_a_wrong_password_and_reports_it(): void

@@ -32,6 +32,7 @@ final class EventLogPolicyTest extends TestCase
         ServerEvent::CriticalControlRejected,
         ServerEvent::SchemaViolation,
         ServerEvent::NoticeOfDisconnectSent,
+        ServerEvent::PasswordPolicyBindRefused,
         ServerEvent::PasswordPolicyAccountLocked,
         ServerEvent::PasswordPolicyAccountUnlocked,
         ServerEvent::PasswordPolicyExpired,
