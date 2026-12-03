@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerVlvHandler;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
@@ -43,12 +44,8 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoLinkedValues;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
@@ -63,9 +60,12 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\SequenceClock;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class ServerVlvHandlerTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private ReadBackendInterface&MockObject $mockBackend;
 
     private Schema $schema;
@@ -505,18 +505,13 @@ final class ServerVlvHandlerTest extends TestCase
         return new ServerVlvHandler(
             walker: new VlvListWalker(
                 $this->mockBackend,
-                new StrippedEntryMatcher(
-                    $filterEvaluator,
-                    $this->schema,
-                    new LinkedAttributes($this->schema),
-                    new LinkedLeafWitness(
-                        new NoLinkedValues(),
-                        new LinkedAttributes($this->schema),
-                        $this->schema,
-                    ),
+                $this->fromContainer(
+                    SearchResultGateFactory::class,
+                    [
+                        AccessControlInterface::class => $accessControl,
+                        FilterEvaluatorInterface::class => $filterEvaluator,
+                    ],
                 ),
-                $accessControl,
-                $this->schema,
                 new HeldResponses(
                     $this->budget,
                     $shareLimit > 0 ? 100_000 : 0,

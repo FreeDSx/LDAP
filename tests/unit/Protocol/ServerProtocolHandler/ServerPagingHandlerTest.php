@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPagingHandler;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
@@ -64,11 +65,7 @@ use FreeDSx\Ldap\Server\Paging\PagingRequestFingerprint;
 use FreeDSx\Ldap\Server\Paging\PagingSession;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoLinkedValues;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
@@ -1712,18 +1709,13 @@ class ServerPagingHandlerTest extends TestCase
             schema: $this->schema,
             pageFiller: new PageFiller(
                 $backend,
-                new StrippedEntryMatcher(
-                    $filterEvaluator ?? $this->mockFilterEvaluator,
-                    $this->schema,
-                    new LinkedAttributes($this->schema),
-                    new LinkedLeafWitness(
-                        new NoLinkedValues(),
-                        new LinkedAttributes($this->schema),
-                        $this->schema,
-                    ),
+                $this->fromContainer(
+                    SearchResultGateFactory::class,
+                    [
+                        AccessControlInterface::class => $accessControl,
+                        FilterEvaluatorInterface::class => $filterEvaluator ?? $this->mockFilterEvaluator,
+                    ],
                 ),
-                $accessControl,
-                $this->schema,
                 $heldResponses,
                 $limits,
             ),

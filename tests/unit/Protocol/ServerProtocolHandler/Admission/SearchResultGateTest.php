@@ -16,10 +16,9 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
-use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -33,8 +32,6 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -47,24 +44,13 @@ final class SearchResultGateTest extends TestCase
 
     private const STAFF = 'cn=staff,dc=foo,dc=bar';
 
-    private Schema $schema;
-
     private FilterEvaluatorInterface&MockObject $mockEvaluator;
-
-    private StrippedEntryMatcher $strippedMatcher;
 
     private BindToken $token;
 
     protected function setUp(): void
     {
-        $this->schema = SchemaResource::Core->load();
         $this->mockEvaluator = $this->createMock(FilterEvaluatorInterface::class);
-        $this->strippedMatcher = new StrippedEntryMatcher(
-            $this->mockEvaluator,
-            $this->schema,
-            new LinkedAttributes($this->schema),
-            $this->fromContainer(LinkedLeafWitness::class),
-        );
         $this->token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
         $this->fromContainer(InMemoryStorage::class)->store(EntryFixture::withUuid(new Entry(
             new Dn(self::STAFF),
@@ -409,16 +395,19 @@ final class SearchResultGateTest extends TestCase
         array $selected = [],
         bool $typesOnly = false,
     ): SearchResultGate {
-        return SearchResultGate::forRequest(
-            $accessControl,
-            $this->strippedMatcher,
-            AttributeProjection::forRequest(
-                $selected,
-                $typesOnly,
-                $this->schema,
-            ),
+        return $this->fromContainer(
+            SearchResultGateFactory::class,
+            [
+                AccessControlInterface::class => $accessControl,
+                FilterEvaluatorInterface::class => $this->mockEvaluator,
+                LinkedLeafWitness::class => $this->fromContainer(LinkedLeafWitness::class),
+            ],
+        )->forRequest(
+            (new SearchRequest(
+                $filter ?? Filters::present('cn'),
+                ...$selected,
+            ))->setAttributesOnly($typesOnly),
             $this->token,
-            $filter ?? Filters::present('cn'),
         );
     }
 

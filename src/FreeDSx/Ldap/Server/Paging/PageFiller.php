@@ -20,14 +20,11 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
-use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
-use FreeDSx\Ldap\Server\Backend\Storage\Filter\StrippedEntryMatcher;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -47,9 +44,7 @@ final readonly class PageFiller
 
     public function __construct(
         private ReadBackendInterface $backend,
-        private StrippedEntryMatcher $strippedMatcher,
-        private AccessControlInterface $accessControl,
-        private Schema $schema,
+        private SearchResultGateFactory $gateFactory,
         private HeldResponses $heldResponses,
         private SearchLimits $limits = new SearchLimits(),
     ) {}
@@ -68,12 +63,9 @@ final readonly class PageFiller
         $page = $this->startPage($pagingRequest, $resumeFrom);
         $held = $this->heldResponses->start();
         $budget = $this->budgetFor($request);
-        $gate = SearchResultGate::forRequest(
-            $this->accessControl,
-            $this->strippedMatcher,
-            $this->projectionFor($request),
+        $gate = $this->gateFactory->forRequest(
+            $request,
             $token,
-            $request->getFilter(),
         );
         $exhausted = false;
         $hasFurtherMatch = false;
@@ -277,15 +269,6 @@ final readonly class PageFiller
                 maxLinkedValues: $this->limits->maxLinkedValues(),
             ),
             $slice,
-        );
-    }
-
-    private function projectionFor(SearchRequest $request): AttributeProjection
-    {
-        return AttributeProjection::forRequest(
-            $request->getAttributes(),
-            $request->getAttributesOnly(),
-            $this->schema,
         );
     }
 }

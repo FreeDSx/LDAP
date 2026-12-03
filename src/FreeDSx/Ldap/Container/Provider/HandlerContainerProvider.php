@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPagingHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPasswordModifyHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPasswordPolicyForwardHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\GeneratedEntryResponder;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerRootDseHandler;
@@ -73,7 +74,7 @@ use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
 
 /**
- * Registers the per-route handler factories; each finishes construction from a per-connection HandlerContext.
+ * Registers the per-route handler factories and the services they share across routes.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -87,6 +88,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $c->get(ReadBackendInterface::class),
                 $c->get(AccessControlInterface::class),
             ),
+            SearchResultGateFactory::class => $this->makeSearchResultGateFactory(...),
         ];
     }
 
@@ -290,8 +292,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
 
         return new ServerSearchHandler(
             backend: $container->get(ReadBackendInterface::class),
-            strippedMatcher: $this->makeStrippedEntryMatcher($container),
-            accessControl: $container->get(AccessControlInterface::class),
+            gateFactory: $container->get(SearchResultGateFactory::class),
             schema: $options->getSchema(),
             limits: $searchLimits ?? $options->makeSearchLimits(),
         );
@@ -303,8 +304,6 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerPagingHandler {
         $options = $container->get(ServerOptions::class);
-        $backend = $container->get(ReadBackendInterface::class);
-        $accessControl = $container->get(AccessControlInterface::class);
         $limits = $searchLimits ?? $options->makeSearchLimits();
 
         return new ServerPagingHandler(
@@ -316,10 +315,8 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             ),
             schema: $options->getSchema(),
             pageFiller: new PageFiller(
-                $backend,
-                $this->makeStrippedEntryMatcher($container),
-                $accessControl,
-                $options->getSchema(),
+                $container->get(ReadBackendInterface::class),
+                $container->get(SearchResultGateFactory::class),
                 $context->heldResponses,
                 $limits,
             ),
@@ -336,9 +333,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new ServerVlvHandler(
             walker: new VlvListWalker(
                 $container->get(ReadBackendInterface::class),
-                $this->makeStrippedEntryMatcher($container),
-                $container->get(AccessControlInterface::class),
-                $options->getSchema(),
+                $container->get(SearchResultGateFactory::class),
                 $context->heldResponses,
                 $container->get(ClockInterface::class),
                 $searchLimits ?? $options->makeSearchLimits(),
@@ -347,13 +342,19 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         );
     }
 
-    private function makeStrippedEntryMatcher(Container $container): StrippedEntryMatcher
+    private function makeSearchResultGateFactory(Container $container): SearchResultGateFactory
     {
-        return new StrippedEntryMatcher(
-            $container->get(FilterEvaluatorInterface::class),
-            $container->get(ServerOptions::class)->getSchema(),
-            $container->get(LinkedAttributes::class),
-            $container->get(LinkedLeafWitness::class),
+        $schema = $container->get(ServerOptions::class)->getSchema();
+
+        return new SearchResultGateFactory(
+            $container->get(AccessControlInterface::class),
+            new StrippedEntryMatcher(
+                $container->get(FilterEvaluatorInterface::class),
+                $schema,
+                $container->get(LinkedAttributes::class),
+                $container->get(LinkedLeafWitness::class),
+            ),
+            $schema,
         );
     }
 
