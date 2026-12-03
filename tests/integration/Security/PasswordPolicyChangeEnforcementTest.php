@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use DateInterval;
 use DateTimeImmutable;
+use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Control\PwdPolicyResponseControl;
 use FreeDSx\Ldap\Entry\Dn;
@@ -23,34 +24,27 @@ use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Protocol\Decoder\Request\PasswordModifyRequestDecoder;
+use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\PasswordPolicyResponseInterceptor;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
-use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
-use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
-use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
-use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPasswordModifyHandler;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -69,6 +63,8 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
+    private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
+
     private const OLD_PASSWORD = '12345';
 
     private FrozenClock $clock;
@@ -82,8 +78,6 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
     protected function setUp(): void
     {
         $this->clock = FrozenClock::fromString(self::NOW);
-        $this->context = new PasswordPolicyContext();
-        $this->context->setResponseRequested(true);
     }
 
     public function test_reused_password_is_rejected_with_history_control(): void
@@ -396,60 +390,49 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
     private function handlerFor(
         PasswordPolicy $policy,
         array $extra = [],
-    ): ServerPasswordModifyHandler {
-        $container = $this->containerFor(EntryFixture::inMemoryStorage(
-            Entry::fromArray(
-                'dc=foo,dc=bar',
-                [
-                    'objectClass' => ['domain'],
-                    'dc' => ['foo'],
-                ],
-            ),
-            Entry::fromArray(
-                self::USER_DN,
-                [
-                    'objectClass' => ['inetOrgPerson'],
-                    'cn' => ['user'],
-                    'sn' => ['User'],
-                    'userPassword' => [self::OLD_PASSWORD],
-                ] + $extra,
-            ),
-        ));
-        $this->backend = $container->get(StorageReadBackend::class);
-
-        return new ServerPasswordModifyHandler(
-            service: new PasswordModifyService(
-                targetResolver: $container->get(PasswordModifyTargetResolver::class),
-                accessControl: $this->createMock(AccessControlInterface::class),
-                writeDispatcher: $container->get(WriteOperationDispatcher::class),
-                hashService: $container->get(PasswordStorageService::class),
-                accountChanges: new AccountChangeReporter(new EventLogger(null)),
-                changeGuard: new PasswordPolicyChangeGuard(
-                    $this->fromContainer(
-                        PasswordChangeConstraintChain::class,
-                        [ClockInterface::class => $this->clock],
-                    ),
-                    $this->fromContainer(
-                        PasswordChangeRecorder::class,
-                        [ClockInterface::class => $this->clock],
-                    ),
-                    new PasswordPolicyResolver(
-                        $this->backend,
-                        null,
-                        $policy,
-                    ),
-                    $this->context,
-                    new EventLogger(null, EventLogPolicy::all()),
-                    $container->get(PasswordStorageService::class),
+    ): ServerProtocolHandlerInterface {
+        $options = TestServerOptions::cheaplyHashed()->setAclRules(
+            AclRules::secureDefault()->withCredentialProtection(Subject::dn(self::ADMIN_DN)),
+        );
+        $options->getPasswordConfig()->setPolicy($policy);
+        $container = $this->containerFor(
+            EntryFixture::inMemoryStorage(
+                Entry::fromArray(
+                    'dc=foo,dc=bar',
+                    [
+                        'objectClass' => ['domain'],
+                        'dc' => ['foo'],
+                    ],
                 ),
-                passwordPolicyContext: $this->context,
+                Entry::fromArray(
+                    self::USER_DN,
+                    [
+                        'objectClass' => ['inetOrgPerson'],
+                        'cn' => ['user'],
+                        'sn' => ['User'],
+                        'userPassword' => [self::OLD_PASSWORD],
+                    ] + $extra,
+                ),
             ),
-            requestDecoder: $container->get(PasswordModifyRequestDecoder::class),
+            $options,
+            [ClockInterface::class => $this->clock],
+        );
+        $this->backend = $container->get(StorageReadBackend::class);
+        $connection = $container->forConnection(
+            $this->createMock(Socket::class),
+            new ConnectionContext(),
+        );
+        $this->context = $connection->get(PasswordPolicyContext::class);
+        $this->context->setResponseRequested(true);
+
+        return $connection->get(ProtocolHandlerProvider::class)->get(
+            new PasswordModifyRequest(),
+            new ControlBag(),
         );
     }
 
     private function handle(
-        ServerPasswordModifyHandler $handler,
+        ServerProtocolHandlerInterface $handler,
         LdapMessageRequest $request,
         TokenInterface $token,
     ): void {
@@ -481,9 +464,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
     private function adminToken(): BindToken
     {
-        return BindToken::fromDn(
-            'cn=admin,dc=foo,dc=bar',
-        );
+        return BindToken::fromDn(self::ADMIN_DN);
     }
 
     private function minutesAgo(int $minutes): string
