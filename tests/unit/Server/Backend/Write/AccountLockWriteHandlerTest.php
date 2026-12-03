@@ -26,10 +26,14 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
 final class AccountLockWriteHandlerTest extends TestCase
 {
@@ -37,20 +41,30 @@ final class AccountLockWriteHandlerTest extends TestCase
 
     private ?WriteRequestInterface $dispatched = null;
 
+    private ?WriteContext $dispatchedContext = null;
+
     private AccountLockWriteHandler $subject;
 
     protected function setUp(): void
     {
         $writes = $this->createMock(WriteHandlerInterface::class);
         $writes->method('handle')
-            ->willReturnCallback(function (WriteRequestInterface $request): void {
+            ->willReturnCallback(function (
+                WriteRequestInterface $request,
+                WriteContext $context,
+            ): void {
                 $this->dispatched = $request;
+                $this->dispatchedContext = $context;
             });
 
         $this->subject = new AccountLockWriteHandler(
             $writes,
             SchemaResource::Core->load()->merge(SchemaResource::PasswordPolicy->load()),
             FrozenClock::fromString('2026-05-20T12:00:00.250000Z'),
+            new AccountChangeReporter(new EventLogger(
+                new RecordingLogger(),
+                EventLogPolicy::all(),
+            )),
         );
     }
 
@@ -363,7 +377,7 @@ final class AccountLockWriteHandlerTest extends TestCase
         );
     }
 
-    public function test_a_write_leaving_the_lock_is_passed_on_as_it_is(): void
+    public function test_a_modify_leaving_the_lock_is_passed_on_as_it_is_with_no_capture(): void
     {
         $update = $this->update(Change::replace(
             'description',
@@ -376,8 +390,14 @@ final class AccountLockWriteHandlerTest extends TestCase
         );
 
         self::assertSame(
-            $update,
-            $this->dispatched,
+            [
+                $update,
+                null,
+            ],
+            [
+                $this->dispatched,
+                $this->dispatchedContext?->updateCapture(),
+            ],
         );
     }
 

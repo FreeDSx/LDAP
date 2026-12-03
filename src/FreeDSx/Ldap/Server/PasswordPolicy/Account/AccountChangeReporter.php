@@ -21,26 +21,34 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
- * Logs the lockout or unlock a write stored on an account, once that write has committed.
+ * Logs the lockout, unlock, disable or enable a write stored on an account, once that write has committed.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 readonly class AccountChangeReporter
 {
+    private const EVENTS = [
+        ServerEvent::PasswordPolicyAccountLocked,
+        ServerEvent::PasswordPolicyAccountUnlocked,
+        ServerEvent::PasswordPolicyAccountDisabled,
+        ServerEvent::PasswordPolicyAccountEnabled,
+    ];
+
     public function __construct(private EventLogger $eventLogger) {}
 
     /**
-     * A capture for a write's account lock, or null when neither event would be logged.
+     * A capture for a write's account lock, or null when none of the account events would be logged.
      */
     public function capture(): ?EntryUpdateCapture
     {
-        $logged = $this->eventLogger->isEnabled(ServerEvent::PasswordPolicyAccountLocked)
-            || $this->eventLogger->isEnabled(ServerEvent::PasswordPolicyAccountUnlocked);
+        foreach (self::EVENTS as $event) {
+            if ($this->eventLogger->isEnabled($event)) {
+                return AccountStateChange::capture();
+            }
+        }
 
-        return $logged
-            ? AccountStateChange::capture()
-            : null;
+        return null;
     }
 
     /**
@@ -51,10 +59,26 @@ readonly class AccountChangeReporter
         Dn $account,
         TokenInterface|array $subject,
     ): void {
+        if ($change->disables()) {
+            $this->record(
+                ServerEvent::PasswordPolicyAccountDisabled,
+                [],
+                $account,
+                $subject,
+            );
+        }
+        if ($change->enables()) {
+            $this->record(
+                ServerEvent::PasswordPolicyAccountEnabled,
+                [],
+                $account,
+                $subject,
+            );
+        }
         if ($change->locksOut()) {
             $this->record(
                 ServerEvent::PasswordPolicyAccountLocked,
-                $change->lockReason,
+                [EventContext::REASON => $change->lockReason->value],
                 $account,
                 $subject,
             );
@@ -62,7 +86,7 @@ readonly class AccountChangeReporter
         if ($change->unlocks()) {
             $this->record(
                 ServerEvent::PasswordPolicyAccountUnlocked,
-                $change->unlockReason,
+                [EventContext::REASON => $change->unlockReason->value],
                 $account,
                 $subject,
             );
@@ -70,11 +94,12 @@ readonly class AccountChangeReporter
     }
 
     /**
+     * @param array<string, string> $context
      * @param TokenInterface|array<string, mixed> $subject
      */
     private function record(
         ServerEvent $event,
-        AccountChangeReason $reason,
+        array $context,
         Dn $account,
         TokenInterface|array $subject,
     ): void {
@@ -82,7 +107,7 @@ readonly class AccountChangeReporter
             $event,
             [
                 EventContext::TARGET => [EventContext::DN => $account->toString()],
-                EventContext::REASON => $reason->value,
+                ...$context,
             ],
             subject: $subject,
         );

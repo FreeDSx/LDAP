@@ -54,6 +54,8 @@ enum ServerEvent: string
     case PasswordPolicyBindRefused      = 'ldap.password_policy.bind_refused';
     case PasswordPolicyAccountLocked    = 'ldap.password_policy.account_locked';
     case PasswordPolicyAccountUnlocked  = 'ldap.password_policy.account_unlocked';
+    case PasswordPolicyAccountDisabled  = 'ldap.password_policy.account_disabled';
+    case PasswordPolicyAccountEnabled   = 'ldap.password_policy.account_enabled';
     case PasswordPolicyExpired          = 'ldap.password_policy.expired';
     case PasswordPolicyMustChange       = 'ldap.password_policy.must_change';
     case PasswordPolicyGraceLogin       = 'ldap.password_policy.grace_login';
@@ -134,6 +136,7 @@ enum ServerEvent: string
             self::ReadTimeout,
             self::PagingSessionEvicted,
             self::PasswordPolicyBindRefused,
+            self::PasswordPolicyAccountDisabled,
             self::PasswordPolicyExpired,
             self::PasswordPolicyChangeRejected => LogLevel::NOTICE,
             default => LogLevel::INFO,
@@ -175,6 +178,8 @@ enum ServerEvent: string
             self::PasswordPolicyBindRefused => 'A bind was refused by the state of its account.',
             self::PasswordPolicyAccountLocked => 'An account was locked by the password policy.',
             self::PasswordPolicyAccountUnlocked => 'A locked out account was unlocked.',
+            self::PasswordPolicyAccountDisabled => 'An account was disabled.',
+            self::PasswordPolicyAccountEnabled => 'An account was enabled.',
             self::PasswordPolicyExpired => 'A bind was refused because the password has expired.',
             self::PasswordPolicyMustChange => 'The password was reset and must be changed before anything else.',
             self::PasswordPolicyGraceLogin => 'A bind used one of an expired password\'s grace logins.',

@@ -100,6 +100,14 @@ final class ServerEventTest extends TestCase
                 ServerEvent::PasswordPolicyBindRefused,
                 LogLevel::NOTICE,
             ],
+            'account_disabled is a notice' => [
+                ServerEvent::PasswordPolicyAccountDisabled,
+                LogLevel::NOTICE,
+            ],
+            'account_enabled is informational' => [
+                ServerEvent::PasswordPolicyAccountEnabled,
+                LogLevel::INFO,
+            ],
             'expired is a notice' => [ServerEvent::PasswordPolicyExpired, LogLevel::NOTICE],
             'change_rejected is a notice' => [ServerEvent::PasswordPolicyChangeRejected, LogLevel::NOTICE],
             'account_unlocked is informational' => [ServerEvent::PasswordPolicyAccountUnlocked, LogLevel::INFO],

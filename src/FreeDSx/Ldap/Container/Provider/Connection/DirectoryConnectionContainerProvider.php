@@ -261,6 +261,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(WriteOperationDispatcher::class),
             $container->get(ServerOptions::class)->getSchema(),
             $container->get(ClockInterface::class),
+            $container->get(AccountChangeReporter::class),
         );
     }
 
