@@ -87,6 +87,26 @@ final class ServerControlRegistryTest extends TestCase
         );
     }
 
+    public function test_vlv_supports_the_sort_it_needs_and_the_paging_it_refuses(): void
+    {
+        self::assertSame(
+            [
+                Control::OID_PROXY_AUTHORIZATION,
+                Control::OID_MANAGE_DSA_IT,
+                Control::OID_PWD_POLICY,
+                Control::OID_VLV,
+                Control::OID_SORTING,
+                Control::OID_PAGING,
+                Control::OID_ASSERTION,
+                Control::OID_SUBENTRIES,
+            ],
+            $this->subject->supportedControlsFor(
+                HandlerId::Vlv,
+                self::searchRequest(),
+            ),
+        );
+    }
+
     /**
      * @return iterable<string, array{RequestInterface, list<string>}>
      */

@@ -15,13 +15,18 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ReadEntry\PreReadResponseControl;
+use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Control\Vlv\VlvControl;
+use FreeDSx\Ldap\Control\Vlv\VlvResponseControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Entries;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\Response\SearchResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
@@ -1110,6 +1115,49 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
+    public function testAVlvWindowHoldsOnlyTheEntriesTheIdentityCanSee(): void
+    {
+        $this->authenticateUser();
+        $search = Operations::search(Filters::present('objectClass'))
+            ->base('ou=people,dc=foo,dc=bar')
+            ->useSubtreeScope();
+        $sort = new SortingControl(SortKey::ascending('cn'));
+        $visible = $this->dnsOf($this->ldapClient()->search(
+            $search,
+            $sort,
+        ));
+
+        $response = $this->ldapClient()->sendAndReceive(
+            $search,
+            new VlvControl(
+                before: 0,
+                after: 100,
+                offset: 1,
+                count: 0,
+            ),
+            $sort,
+        );
+        $window = $response->getResponse();
+        $vlv = $response->controls()->get(Control::OID_VLV_RESPONSE);
+
+        self::assertInstanceOf(
+            SearchResponse::class,
+            $window,
+        );
+        self::assertInstanceOf(
+            VlvResponseControl::class,
+            $vlv,
+        );
+        self::assertNotContains(
+            LdapAclCommand::HIDDEN_DN,
+            $visible,
+        );
+        self::assertSame(
+            [$visible, count($visible)],
+            [$this->dnsOf($window->getEntries()), $vlv->getCount()],
+        );
+    }
+
     public function testASortOnAWithheldAttributeDoesNotOrderTheResults(): void
     {
         $this->authenticateAdmin();
@@ -1774,6 +1822,17 @@ final class AclIntegrationTest extends ServerTestCase
         }
 
         return $uids;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function dnsOf(Entries $entries): array
+    {
+        return array_values(array_map(
+            static fn(Entry $entry): string => $entry->getDn()->toString(),
+            $entries->toArray(),
+        ));
     }
 
     /**

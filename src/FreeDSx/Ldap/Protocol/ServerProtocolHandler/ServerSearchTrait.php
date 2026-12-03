@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessage;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
@@ -95,6 +96,21 @@ trait ServerSearchTrait
             ),
             ...$controls,
         );
+    }
+
+    /**
+     * Keeps what a pre-collected response holds counted until the writer has taken its last message.
+     *
+     * @param Generator<LdapMessageResponse> $stream
+     * @return Generator<LdapMessageResponse>
+     */
+    private function heldUntilWritten(
+        Generator $stream,
+        ?HeldResponse $held,
+    ): Generator {
+        yield from $stream;
+
+        unset($held);
     }
 
     /**
@@ -369,9 +385,6 @@ trait ServerSearchTrait
         );
     }
 
-    /**
-     * The RFC 2891 sort response control, with the result code per §1.2 (first unsortable key wins).
-     */
     private function sortingResponseControl(
         ?SortingControl $sortControl,
         Schema $schema,
@@ -380,6 +393,19 @@ trait ServerSearchTrait
             return null;
         }
 
+        return $this->sortResultFor(
+            $sortControl,
+            $schema,
+        );
+    }
+
+    /**
+     * The RFC 2891 sort response control, with the result code per §1.2 (first unsortable key wins).
+     */
+    private function sortResultFor(
+        SortingControl $sortControl,
+        Schema $schema,
+    ): SortingResponseControl {
         $seen = [];
 
         foreach ($sortControl->getSortKeys() as $sortKey) {

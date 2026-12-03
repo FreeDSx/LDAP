@@ -51,6 +51,10 @@ readonly class ServerProtocolHandlerFactory implements HandlerRouteResolverInter
             $request instanceof ExtendedRequest && $request->getName() === ExtendedRequest::OID_START_TLS => HandlerId::StartTls,
             $request instanceof ExtendedRequest => HandlerId::UnsupportedExtended,
             $this->isSyncSearch($request, $controls) => HandlerId::Sync,
+            $this->isVlvSearch(
+                $request,
+                $controls,
+            ) => HandlerId::Vlv,
             $this->isPagingSearch($request, $controls) => HandlerId::Paging,
             $request instanceof SearchRequest => HandlerId::Search,
             $request instanceof UnbindRequest => HandlerId::Unbind,
@@ -78,6 +82,22 @@ readonly class ServerProtocolHandlerFactory implements HandlerRouteResolverInter
         };
     }
 
+    /**
+     * A non-critical VLV gives way to a critical paging control (RFC 4511 §4.1.11).
+     */
+    private function isVlvSearch(
+        RequestInterface $request,
+        ControlBag $controls,
+    ): bool {
+        $vlv = $controls->get(Control::OID_VLV);
+        if (!$request instanceof SearchRequest || $vlv === null) {
+            return false;
+        }
+
+        return $vlv->getCriticality()
+            || !$this->isCritical($controls->get(Control::OID_PAGING));
+    }
+
     private function isPagingSearch(
         RequestInterface $request,
         ControlBag $controls,
@@ -93,8 +113,35 @@ readonly class ServerProtocolHandlerFactory implements HandlerRouteResolverInter
         RequestInterface $request,
         ControlBag $controls,
     ): bool {
-        return $request instanceof SearchRequest
-            && $controls->has(Control::OID_SYNC_REQUEST)
-            && $this->options->getReplicationConfig()->isProvider();
+        $sync = $controls->get(Control::OID_SYNC_REQUEST);
+        if (!$request instanceof SearchRequest || $sync === null) {
+            return false;
+        }
+
+        return $this->options->getReplicationConfig()->isProvider()
+            && !$this->syncGivesWay(
+                $sync,
+                $controls,
+            );
+    }
+
+    /**
+     * A non-critical sync control gives way to a critical VLV or paging control (RFC 4511 §4.1.11).
+     */
+    private function syncGivesWay(
+        Control $sync,
+        ControlBag $controls,
+    ): bool {
+        if ($sync->getCriticality()) {
+            return false;
+        }
+
+        return $this->isCritical($controls->get(Control::OID_VLV))
+            || $this->isCritical($controls->get(Control::OID_PAGING));
+    }
+
+    private function isCritical(?Control $control): bool
+    {
+        return $control?->getCriticality() === true;
     }
 }

@@ -441,6 +441,9 @@ One identity may hold a quarter of it, but never less than what the largest requ
 The entries a page of a paged search collects before it is written count too. A page ends early with a cookie to
 continue from when there is no room for its next entry, and is answered with `BUSY` when there is no room for its first.
 
+A VLV window counts the same way. A window that could never fit is answered with `ADMIN_LIMIT_EXCEEDED`, and one that
+finds no room while other responses are held is answered with `BUSY`.
+
 ```php
 $options->getNetworkConfig()->setMaxHeldRequestSize(134_217_728);
 ```
@@ -934,7 +937,7 @@ Limits on the search request itself, such as how many items its filter may hold,
 #### setMaxSearchSize
 
 Maximum number of entries the server will return for any single search. When the cap is reached the server returns a
-`SIZE_LIMIT_EXCEEDED` result code and stops sending entries.
+`SIZE_LIMIT_EXCEEDED` result code and stops sending entries. For a VLV search it caps the window returned, not the list.
 
 **Default**: `1000`
 
@@ -966,6 +969,8 @@ scans many entries to return few. Raise it above the largest legitimate subtree 
 
 > Every entry the server examines counts, whether it was examined to evaluate the filter or to decide what the client is
 > allowed to see. Each page of a paged search is counted on its own (see `setMaxSearchPagedLookthrough`).
+>
+> A VLV search examines every candidate for its list to count it, however small the window it returns.
 
 ------------------
 #### setMaxSearchPagedLookthrough

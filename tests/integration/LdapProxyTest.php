@@ -134,6 +134,31 @@ final class LdapProxyTest extends ServerTestCase
         );
     }
 
+    public function testItForwardsAVlvSearch(): void
+    {
+        $this->authenticateUser();
+
+        $vlv = $this->ldapClient()->vlv(
+            Operations::search(Filters::equal(
+                'objectClass',
+                'inetOrgPerson',
+            ))->base('dc=foo,dc=bar'),
+            'cn',
+            2,
+        );
+        $entries = $vlv->startAt(3)->getEntries();
+
+        // Upstream seeds 12 generated entries plus cn=user and cn=admin.
+        self::assertSame(
+            [3, 3, 14],
+            [
+                count($entries),
+                $vlv->listOffset(),
+                $vlv->listSize(),
+            ],
+        );
+    }
+
     public function testItForwardsAResponseControlFromUpstream(): void
     {
         $this->authenticateAdmin();

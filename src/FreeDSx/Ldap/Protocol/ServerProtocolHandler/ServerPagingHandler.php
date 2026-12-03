@@ -20,8 +20,6 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Protocol\LdapMessageResponse;
-use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Schema\Schema;
@@ -34,7 +32,6 @@ use FreeDSx\Ldap\Server\Paging\PagingSession;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use Generator;
 
 /**
  * Handles paged searches, resuming each from the session it left unfinished on the connection.
@@ -174,21 +171,6 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
             ),
             $outcome,
         );
-    }
-
-    /**
-     * Keeps what the page holds counted until the writer has taken the page's last message.
-     *
-     * @param Generator<LdapMessageResponse> $stream
-     * @return Generator<LdapMessageResponse>
-     */
-    private function heldUntilWritten(
-        Generator $stream,
-        ?HeldResponse $held,
-    ): Generator {
-        yield from $stream;
-
-        unset($held);
     }
 
     /**

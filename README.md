@@ -8,7 +8,7 @@ various RFCs and drafts:
 |-----------------------|---------------------------------------------------------------------------------------------------------------|:--------:|:----------------------------:|
 | Paging                | [RFC 2696](https://datatracker.ietf.org/doc/rfc2696/)                                                         |    ✓     |              ✓               |
 | Server Side Sort      | [RFC 2891](https://datatracker.ietf.org/doc/rfc2891/)                                                         |    ✓     |              ✓               |
-| Virtual List View     | [draft-ietf-ldapext-ldapv3-vlv-09](https://www.ietf.org/archive/id/draft-ietf-ldapext-ldapv3-vlv-09.txt)      |    ✓     |                              |
+| Virtual List View     | [draft-ietf-ldapext-ldapv3-vlv-09](https://www.ietf.org/archive/id/draft-ietf-ldapext-ldapv3-vlv-09.txt)      |    ✓     |              ✓               |
 | Password Modify       | [RFC 3062](https://datatracker.ietf.org/doc/rfc3062/)                                                         |    ✓     |              ✓               |
 | Cancel                | [RFC 3909](https://datatracker.ietf.org/doc/rfc3909/)                                                         |    ✓     |              ✓               |
 | Who Am I?             | [RFC 4532](https://datatracker.ietf.org/doc/rfc4532/)                                                         |    ✓     |              ✓               |

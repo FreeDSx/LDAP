@@ -82,6 +82,10 @@ final class ResultCode
 
     public const LOOP_DETECT = 54;
 
+    public const SORT_CONTROL_MISSING = 60;
+
+    public const OFFSET_RANGE_ERROR = 61;
+
     public const NAMING_VIOLATION = 64;
 
     public const OBJECT_CLASS_VIOLATION = 65;
@@ -146,6 +150,8 @@ final class ResultCode
         self::UNAVAILABLE => 'unavailable',
         self::UNWILLING_TO_PERFORM => 'unwillingToPerform',
         self::LOOP_DETECT => 'loopDetect',
+        self::SORT_CONTROL_MISSING => 'sortControlMissing',
+        self::OFFSET_RANGE_ERROR => 'offsetRangeError',
         self::NAMING_VIOLATION => 'namingViolation',
         self::OBJECT_CLASS_VIOLATION => 'objectClassViolation',
         self::NOT_ALLOWED_ON_NON_LEAF => 'notAllowedOnNonLeaf',
@@ -193,6 +199,8 @@ final class ResultCode
         self::UNAVAILABLE => 'Indicates that the server is shutting down or a subsystem necessary to complete the operation is offline.',
         self::UNWILLING_TO_PERFORM => 'Indicates that the server is unwilling to perform the operation.',
         self::LOOP_DETECT => 'Indicates that the server has detected an internal loop (e.g., while dereferencing aliases or chaining an operation).',
+        self::SORT_CONTROL_MISSING => 'Indicates that a virtual list view request arrived without the sort control it requires.',
+        self::OFFSET_RANGE_ERROR => 'Indicates that a virtual list view request gave an offset or content count outside the permitted range.',
         self::NAMING_VIOLATION => 'Indicates that the entry\'s name violates naming restrictions.',
         self::OBJECT_CLASS_VIOLATION => ' Indicates that the entry violates object class restrictions.',
         self::NOT_ALLOWED_ON_NON_LEAF => 'Indicates that the operation is inappropriately acting upon a non-leaf entry.',

@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Factory;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
+use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
@@ -101,6 +102,123 @@ final class ServerProtocolHandlerFactoryTest extends TestCase
                 new PagingControl(10),
             ),
         ];
+        yield 'the sync control alongside VLV' => [
+            new ControlBag(
+                new SyncRequestControl(),
+                self::vlv(true),
+            ),
+        ];
+    }
+
+    #[DataProvider('nonCriticalSyncControlsProvider')]
+    public function test_a_non_critical_sync_control_gives_way_to_a_critical_vlv_or_paging_control(
+        ControlBag $controls,
+        HandlerId $expected,
+    ): void {
+        $factory = new ServerProtocolHandlerFactory(TestServerOptions::provider());
+
+        self::assertSame(
+            $expected,
+            $factory->routeIdFor(
+                Operations::list(
+                    new EqualityFilter(
+                        'foo',
+                        'bar',
+                    ),
+                    'cn=foo',
+                ),
+                $controls,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{ControlBag, HandlerId}>
+     */
+    public static function nonCriticalSyncControlsProvider(): iterable
+    {
+        $sync = (new SyncRequestControl())->setCriticality(false);
+
+        yield 'beside a critical VLV' => [
+            new ControlBag(
+                $sync,
+                self::vlv(true),
+            ),
+            HandlerId::Vlv,
+        ];
+        yield 'beside a critical paging control' => [
+            new ControlBag(
+                $sync,
+                self::paging(true),
+            ),
+            HandlerId::Paging,
+        ];
+        yield 'beside a non-critical VLV' => [
+            new ControlBag(
+                $sync,
+                self::vlv(false),
+            ),
+            HandlerId::Sync,
+        ];
+        yield 'beside a non-critical paging control' => [
+            new ControlBag(
+                $sync,
+                self::paging(false),
+            ),
+            HandlerId::Sync,
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{ControlBag, HandlerId}>
+     */
+    public static function vlvControlsProvider(): iterable
+    {
+        yield 'VLV alone' => [
+            new ControlBag(self::vlv(false)),
+            HandlerId::Vlv,
+        ];
+        yield 'VLV with paging when neither is critical' => [
+            new ControlBag(
+                self::vlv(false),
+                self::paging(false),
+            ),
+            HandlerId::Vlv,
+        ];
+        yield 'VLV with paging when both are critical' => [
+            new ControlBag(
+                self::vlv(true),
+                self::paging(true),
+            ),
+            HandlerId::Vlv,
+        ];
+        yield 'a non-critical VLV with a critical paging control' => [
+            new ControlBag(
+                self::vlv(false),
+                self::paging(true),
+            ),
+            HandlerId::Paging,
+        ];
+    }
+
+    #[DataProvider('vlvControlsProvider')]
+    public function test_a_vlv_search_routes_by_the_criticality_of_vlv_and_paging(
+        ControlBag $controls,
+        HandlerId $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            $this->subject->routeIdFor(
+                Operations::list(
+                    new EqualityFilter(
+                        'foo',
+                        'bar',
+                    ),
+                    'cn=foo',
+                ),
+                $controls,
+            ),
+        );
     }
 
     /**
@@ -219,5 +337,20 @@ final class ServerProtocolHandlerFactoryTest extends TestCase
             new ControlBag(),
             HandlerId::Dispatch,
         ];
+    }
+
+    private static function vlv(bool $isCritical): VlvControl
+    {
+        return (new VlvControl(
+            before: 0,
+            after: 10,
+            offset: 1,
+            count: 0,
+        ))->setCriticality($isCritical);
+    }
+
+    private static function paging(bool $isCritical): PagingControl
+    {
+        return (new PagingControl(10))->setCriticality($isCritical);
     }
 }
