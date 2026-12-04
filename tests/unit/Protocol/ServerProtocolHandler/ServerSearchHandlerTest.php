@@ -667,7 +667,7 @@ final class ServerSearchHandlerTest extends TestCase
             ->willReturn(true);
 
         $this->mockQueue
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn($abandonSignal);
 
         $this->drive($this->subject, $search);
@@ -701,7 +701,7 @@ final class ServerSearchHandlerTest extends TestCase
             ->willReturn(true);
 
         $this->mockQueue
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn(new LdapMessageRequest(3, new UnbindRequest()));
 
         $this->drive($this->subject, $search);
@@ -744,7 +744,7 @@ final class ServerSearchHandlerTest extends TestCase
 
         // A message whose envelope parsed and whose body did not, arriving while the stream is running.
         $this->mockQueue
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willThrowException(new MessageDecodeException(
                 messageId: 3,
                 protocolOpTag: 3,
@@ -792,7 +792,7 @@ final class ServerSearchHandlerTest extends TestCase
             ->willReturn(true);
 
         $this->mockQueue
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn($cancelSignal);
 
         $this->drive($this->subject, $search);

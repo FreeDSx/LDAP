@@ -27,7 +27,6 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Request\DeleteRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
@@ -80,11 +79,6 @@ use Throwable;
 final class ServerQueueTest extends TestCase
 {
     use ServerContainerTrait;
-
-    /**
-     * Comfortably past the buffer cap, so an uncapped peek would read on every attempt.
-     */
-    private const FLOOD_ATTEMPTS = 500;
 
     private ServerQueue $subject;
 
@@ -445,7 +439,7 @@ final class ServerQueueTest extends TestCase
             $timeouts,
         );
 
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
 
         self::assertGreaterThan(
             29.9,
@@ -620,7 +614,7 @@ final class ServerQueueTest extends TestCase
             ],
             heldSize: 100_000,
         );
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
         $otherConnections = $this->budget->reserveAnyway(
             100_000,
             $this->otherIdentity,
@@ -690,7 +684,7 @@ final class ServerQueueTest extends TestCase
      */
     public static function readAheadProvider(): iterable
     {
-        yield 'peek' => [static fn(ServerQueue $queue): mixed => $queue->peekForCancelSignal(2)];
+        yield 'read past the buffer' => [static fn(ServerQueue $queue): mixed => $queue->readWaitingRequest()];
         yield 'poll' => [static fn(ServerQueue $queue): mixed => $queue->pollMessage()];
     }
 
@@ -752,14 +746,10 @@ final class ServerQueueTest extends TestCase
         );
     }
 
-    public function test_peek_stops_reading_ahead_once_the_process_holds_all_it_may(): void
+    public function test_read_ahead_pauses_once_the_process_holds_all_it_may(): void
     {
-        $reads = 0;
-        $queue = $this->queueFor(
-            $this->socketRepeating(
-                self::encodedDelete(3),
-                $reads,
-            ),
+        $queue = $this->queueReading(
+            [self::encodedDelete(3)],
             heldSize: 100_000,
         );
         $otherConnections = $this->budget->reserveAnyway(
@@ -767,10 +757,7 @@ final class ServerQueueTest extends TestCase
             $this->otherIdentity,
         );
 
-        self::assertSame(
-            [null, 0],
-            [$queue->peekForCancelSignal(2), $reads],
-        );
+        self::assertTrue($queue->isReadAheadPaused());
     }
 
     /**
@@ -859,84 +846,9 @@ final class ServerQueueTest extends TestCase
         }
     }
 
-    public function test_peek_returns_null_when_no_socket_data(): void
+    public function test_reading_past_the_buffer_returns_null_when_no_request_has_arrived(): void
     {
-        self::assertNull($this->queueReading([])->peekForCancelSignal(2));
-    }
-
-    public function test_peek_signals_an_unbind_and_still_leaves_it_to_be_read(): void
-    {
-        $queue = $this->queueReading([self::encoded(new LdapMessageRequest(
-            3,
-            new UnbindRequest(),
-        ))]);
-
-        $signal = $queue->peekForCancelSignal(2);
-
-        self::assertInstanceOf(
-            UnbindRequest::class,
-            $signal?->getRequest(),
-        );
-        // The session still ends the way an unbind ends it, so the message must survive the peek.
-        self::assertInstanceOf(
-            UnbindRequest::class,
-            $queue->getMessage()->getRequest(),
-        );
-    }
-
-    /**
-     * @return iterable<string, array{RequestInterface}>
-     */
-    public static function signalForTheInFlightMessageProvider(): iterable
-    {
-        yield 'an abandon' => [new AbandonRequest(2)];
-        yield 'a cancel' => [new CancelRequest(2)];
-    }
-
-    #[DataProvider('signalForTheInFlightMessageProvider')]
-    public function test_peek_returns_a_signal_targeting_the_in_flight_message(RequestInterface $signal): void
-    {
-        $queue = $this->queueReading([self::encoded(new LdapMessageRequest(
-            3,
-            $signal,
-        ))]);
-
-        self::assertInstanceOf(
-            $signal::class,
-            $queue->peekForCancelSignal(2)?->getRequest(),
-        );
-    }
-
-    /**
-     * @return iterable<string, array{RequestInterface}>
-     */
-    public static function notASignalForTheInFlightMessageProvider(): iterable
-    {
-        yield 'an unrelated request' => [new DeleteRequest('dc=foo,dc=bar')];
-        yield 'an abandon of another message' => [new AbandonRequest(99)];
-    }
-
-    #[DataProvider('notASignalForTheInFlightMessageProvider')]
-    public function test_peek_buffers_a_message_that_is_not_a_signal_for_the_in_flight_message(
-        RequestInterface $request,
-    ): void {
-        $queue = $this->queueReading([self::encoded(new LdapMessageRequest(
-            5,
-            $request,
-        ))]);
-
-        self::assertNull($queue->peekForCancelSignal(2));
-
-        $buffered = $queue->getMessage();
-
-        self::assertSame(
-            5,
-            $buffered->getMessageId(),
-        );
-        self::assertInstanceOf(
-            $request::class,
-            $buffered->getRequest(),
-        );
+        self::assertNull($this->queueReading([])->readWaitingRequest());
     }
 
     /**
@@ -944,13 +856,13 @@ final class ServerQueueTest extends TestCase
      */
     public static function zeroMessageIdReadAheadProvider(): iterable
     {
-        yield 'a peeked cancel' => [
+        yield 'a cancel read past the buffer' => [
             new CancelRequest(2),
-            static fn(ServerQueue $queue): mixed => $queue->peekForCancelSignal(2),
+            static fn(ServerQueue $queue): mixed => $queue->readWaitingRequest(),
         ];
-        yield 'a peeked unrelated request' => [
+        yield 'an unrelated request read past the buffer' => [
             new DeleteRequest('dc=foo,dc=bar'),
-            static fn(ServerQueue $queue): mixed => $queue->peekForCancelSignal(2),
+            static fn(ServerQueue $queue): mixed => $queue->readWaitingRequest(),
         ];
         yield 'a polled request' => [
             new DeleteRequest('dc=foo,dc=bar'),
@@ -977,7 +889,7 @@ final class ServerQueueTest extends TestCase
         $readAhead($queue);
     }
 
-    public function test_peek_finds_a_cancel_queued_behind_an_unrelated_message(): void
+    public function test_reading_past_the_buffer_returns_the_request_behind_one_already_buffered(): void
     {
         $queue = $this->queueReading([self::encoded(
             new LdapMessageRequest(
@@ -990,13 +902,11 @@ final class ServerQueueTest extends TestCase
             ),
         )]);
 
-        $buffered = $queue->peekForCancelSignal(2);
-        $signal = $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
 
-        self::assertNull($buffered);
-        self::assertInstanceOf(
-            CancelRequest::class,
-            $signal?->getRequest(),
+        self::assertSame(
+            6,
+            $queue->readWaitingRequest()?->getMessageId(),
         );
     }
 
@@ -1017,7 +927,7 @@ final class ServerQueueTest extends TestCase
                 new DeleteRequest('dc=foo,dc=bar'),
             ),
         )]);
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
 
         $buffered = $queue->pollMessage();
         $read = $queue->pollMessage();
@@ -1071,7 +981,7 @@ final class ServerQueueTest extends TestCase
     public function test_encrypt_discards_requests_read_ahead_behind_the_upgrade(): void
     {
         $queue = $this->queueReading([self::encodedDelete(5)]);
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
 
         self::assertTrue($queue->hasBufferedInput());
 
@@ -1090,7 +1000,7 @@ final class ServerQueueTest extends TestCase
             [self::encodedDelete(5)],
             heldSize: 100_000,
         );
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
         $held = $this->budget->held();
 
         $queue->encrypt();
@@ -1139,59 +1049,23 @@ final class ServerQueueTest extends TestCase
         );
     }
 
-    public function test_peek_stops_reading_once_the_pending_buffer_is_full(): void
+    public function test_read_ahead_pauses_once_the_buffered_requests_reach_the_byte_limit(): void
     {
-        $reads = 0;
-        $queue = $this->queueFor($this->socketRepeating(
-            self::encodedDelete(5),
-            $reads,
-        ));
+        $queue = $this->queueReading([self::encodedRequestPastTheReadAheadBytes()]);
 
-        for ($attempt = 0; $attempt < self::FLOOD_ATTEMPTS; $attempt++) {
-            self::assertNull($queue->peekForCancelSignal(2));
-        }
+        $this->readAheadAndBuffer($queue);
 
-        self::assertLessThan(
-            self::FLOOD_ATTEMPTS,
-            $reads,
-        );
+        self::assertTrue($queue->isReadAheadPaused());
     }
 
-    public function test_peek_stops_reading_once_the_pending_requests_reach_the_byte_limit(): void
+    public function test_read_ahead_resumes_once_the_buffered_requests_are_taken(): void
     {
-        $reads = 0;
-        $queue = $this->queueFor($this->socketRepeating(
-            self::encodedRequestPastTheReadAheadBytes(),
-            $reads,
-        ));
+        $queue = $this->queueReading([self::encodedRequestPastTheReadAheadBytes()]);
 
-        for ($attempt = 0; $attempt < self::FLOOD_ATTEMPTS; $attempt++) {
-            self::assertNull($queue->peekForCancelSignal(2));
-        }
-
-        self::assertSame(
-            1,
-            $reads,
-        );
-    }
-
-    public function test_peek_reads_again_once_the_pending_requests_are_taken(): void
-    {
-        $reads = 0;
-        $queue = $this->queueFor($this->socketRepeating(
-            self::encodedRequestPastTheReadAheadBytes(),
-            $reads,
-        ));
-
-        $queue->peekForCancelSignal(2);
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
         $queue->getMessage();
-        $queue->peekForCancelSignal(2);
 
-        self::assertSame(
-            2,
-            $reads,
-        );
+        self::assertFalse($queue->isReadAheadPaused());
     }
 
     public function test_get_message_drains_pending_before_reading_socket(): void
@@ -1201,7 +1075,7 @@ final class ServerQueueTest extends TestCase
             [self::encodedDelete(5)],
             timeouts: $reads,
         );
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
 
         $result = $queue->getMessage();
 
@@ -1218,7 +1092,7 @@ final class ServerQueueTest extends TestCase
     public function test_a_requeued_message_is_read_before_anything_already_pending(): void
     {
         $queue = $this->queueReading([self::encodedDelete(5)]);
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
 
         $queue->requeue(new LdapMessageRequest(
             6,
@@ -1238,7 +1112,7 @@ final class ServerQueueTest extends TestCase
     public function test_a_buffered_message_is_read_after_those_already_pending(): void
     {
         $queue = $this->queueReading([self::encodedDelete(5)]);
-        $queue->peekForCancelSignal(2);
+        $this->readAheadAndBuffer($queue);
 
         $queue->buffer(new LdapMessageRequest(
             6,
@@ -1359,7 +1233,7 @@ final class ServerQueueTest extends TestCase
     public static function requestReadProvider(): iterable
     {
         yield 'a read' => [static fn(ServerQueue $queue): mixed => $queue->getMessage()];
-        yield 'a peek' => [static fn(ServerQueue $queue): mixed => $queue->peekForCancelSignal(2)];
+        yield 'a read past the buffer' => [static fn(ServerQueue $queue): mixed => $queue->readWaitingRequest()];
         yield 'a poll' => [static fn(ServerQueue $queue): mixed => $queue->pollMessage()];
     }
 
@@ -1623,6 +1497,18 @@ final class ServerQueueTest extends TestCase
     }
 
     /**
+     * Reads the next waiting request ahead of the dispatcher and buffers it, as a stream does.
+     */
+    private function readAheadAndBuffer(ServerQueue $queue): void
+    {
+        $message = $queue->readWaitingRequest();
+
+        if ($message !== null) {
+            $queue->bufferReadAhead($message);
+        }
+    }
+
+    /**
      * A queue over the socket with a real encoder, under the given limits or none.
      */
     private function queueFor(
@@ -1703,24 +1589,6 @@ final class ServerQueueTest extends TestCase
                 }
 
                 return $chunk;
-            });
-
-        return $socket;
-    }
-
-    /**
-     * A socket that hands back the same bytes on every read, counting the reads.
-     */
-    private function socketRepeating(
-        string $bytes,
-        int &$reads,
-    ): Socket&MockObject {
-        $socket = $this->createMock(Socket::class);
-        $socket->method('read')
-            ->willReturnCallback(function () use ($bytes, &$reads): string {
-                $reads++;
-
-                return $bytes;
             });
 
         return $socket;

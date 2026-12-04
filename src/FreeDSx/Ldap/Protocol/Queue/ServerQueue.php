@@ -22,10 +22,6 @@ use FreeDSx\Ldap\Exception\RequestRefusedException;
 use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
-use FreeDSx\Ldap\Operation\Request\AbandonRequest;
-use FreeDSx\Ldap\Operation\Request\CancelRequest;
-use FreeDSx\Ldap\Operation\Request\RequestInterface;
-use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Protocol\Decoder\DecodeContext;
 use FreeDSx\Ldap\Protocol\Decoder\RequestMessageDecoder;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
@@ -141,46 +137,40 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     }
 
     /**
-     * Checks whether an Abandon or Cancel targeting a message ID has arrived.
+     * Reads the next waiting request past any already buffered, or returns null when none has arrived or it has no room yet.
      *
-     * Other messages received while peeking are buffered.
-     *
-     * @throws RequestValidationException If a peeked message carries an unusable message ID.
-     * @throws MessageDecodeException If a peeked message has an envelope that parses and a body that does not.
+     * @throws RequestValidationException If the request carries an unusable message ID.
+     * @throws MessageDecodeException If the request has an envelope that parses and a body that does not.
+     * @throws ConnectionException If the connection ends before the request has arrived.
      */
-    public function peekForCancelSignal(int $inFlightMessageId): ?LdapMessageRequest
+    public function readWaitingRequest(): ?LdapMessageRequest
     {
-        // Nothing drains the buffer until the stream ends, so reading pauses here, and the socket holds the backlog.
-        if ($this->isReadAheadPaused()) {
-            return null;
-        }
-
+        // Reads past anything already buffered; draining that here would re-inspect the same message forever.
         if (!$this->hasPendingData()) {
             return null;
         }
 
-        // Reads past anything already buffered; draining that here would re-inspect the same message forever.
-        $message = $this->readAheadRequest();
-        if ($message === null) {
-            return null;
-        }
-        $request = $message->getRequest();
+        return $this->readAheadRequest();
+    }
 
-        if ($this->isAbandonOrCancelRequest($request, $inFlightMessageId)) {
-            return $message;
-        }
+    /**
+     * Buffers a request just read ahead for the dispatcher, counting the bytes it was read from.
+     */
+    public function bufferReadAhead(LdapMessageRequest $message): void
+    {
         $this->readAhead->append(
             $message,
             $this->lastMessageBytes,
         );
+    }
 
-        // Buffered as well as signalled.
-        // The session still has to end the way an unbind normally ends it.
-        if ($request instanceof UnbindRequest) {
-            return $message;
-        }
-
-        return null;
+    /**
+     * Read-ahead pauses once its buffer is full or the process holds all it may.
+     */
+    public function isReadAheadPaused(): bool
+    {
+        return $this->readAhead->isFull()
+            || !$this->arrival->hasRoomToReadAhead();
     }
 
     /**
@@ -192,16 +182,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
      */
     public function pollMessage(): ?LdapMessageRequest
     {
-        $pending = $this->readAhead->take();
-        if ($pending !== null) {
-            return $pending;
-        }
-
-        if (!$this->hasPendingData()) {
-            return null;
-        }
-
-        return $this->readAheadRequest();
+        return $this->readAhead->take() ?? $this->readWaitingRequest();
     }
 
     /**
@@ -497,15 +478,6 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     }
 
     /**
-     * Read-ahead pauses once its buffer is full or the process holds all it may.
-     */
-    private function isReadAheadPaused(): bool
-    {
-        return $this->readAhead->isFull()
-            || !$this->arrival->hasRoomToReadAhead();
-    }
-
-    /**
      * The bytes the partial request declared, known to the ASN.1 decoder once its length has arrived.
      */
     private function pduLengthOf(PartialMessageException $partial): ?int
@@ -559,19 +531,6 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         }
 
         return $message;
-    }
-
-    /**
-     * @param RequestInterface $request
-     * @param int $inFlightMessageId
-     * @return bool
-     */
-    private function isAbandonOrCancelRequest(
-        RequestInterface $request,
-        int $inFlightMessageId,
-    ): bool {
-        return ($request instanceof AbandonRequest || $request instanceof CancelRequest)
-            && $request->getMessageId() === $inFlightMessageId;
     }
 
     /**
