@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\Factory;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Operation;
 use FreeDSx\Ldap\Operation\Request;
 use FreeDSx\Ldap\Operation\Response;
@@ -33,6 +34,25 @@ use FreeDSx\Ldap\Protocol\RootDseLoader;
  */
 readonly class ClientProtocolHandlerFactory
 {
+    /**
+     * The responses each request type solicits (RFC 4511 4.2 to 4.12), with intermediate responses only on a search, the one request that processes them.
+     */
+    private const SOLICITED_RESPONSES = [
+        Request\BindRequest::class => [Response\BindResponse::class],
+        Request\SearchRequest::class => [
+            Response\SearchResultEntry::class,
+            Response\SearchResultReference::class,
+            Response\SearchResultDone::class,
+            Response\IntermediateResponse::class,
+        ],
+        Request\ModifyRequest::class => [Response\ModifyResponse::class],
+        Request\AddRequest::class => [Response\AddResponse::class],
+        Request\DeleteRequest::class => [Response\DeleteResponse::class],
+        Request\ModifyDnRequest::class => [Response\ModifyDnResponse::class],
+        Request\CompareRequest::class => [Response\CompareResponse::class],
+        Request\ExtendedRequest::class => [Response\ExtendedResponse::class],
+    ];
+
     public function __construct(
         private ClientOptions $clientOptions,
         private ClientQueueInstantiator $queueInstantiator,
@@ -66,10 +86,18 @@ readonly class ClientProtocolHandlerFactory
         }
     }
 
+    /**
+     * @throws ProtocolException when the response is not one the request solicits.
+     */
     public function forResponse(
         Request\RequestInterface $request,
         Response\ResponseInterface $response,
     ): ResponseHandlerInterface {
+        $this->assertSolicited(
+            $request,
+            $response,
+        );
+
         if ($this->isSearchMessage($request, $response)) {
             return $request instanceof Request\SyncRequest
                 ? new ClientProtocolHandler\ClientSyncHandler(
@@ -92,6 +120,38 @@ readonly class ClientProtocolHandlerFactory
         } else {
             return new ClientProtocolHandler\ClientBasicHandler($this->queue());
         }
+    }
+
+    /**
+     * Refuses a response that is not one the request solicits, leaving a request of a type it does not know unchecked.
+     *
+     * @throws ProtocolException
+     */
+    private function assertSolicited(
+        Request\RequestInterface $request,
+        Response\ResponseInterface $response,
+    ): void {
+        foreach (self::SOLICITED_RESPONSES as $requestType => $responseTypes) {
+            if ($request instanceof $requestType && !$this->isAnyOf($response, $responseTypes)) {
+                throw new ProtocolException('The server answered with a response that does not match the request.');
+            }
+        }
+    }
+
+    /**
+     * @param list<class-string<Response\ResponseInterface>> $types
+     */
+    private function isAnyOf(
+        Response\ResponseInterface $response,
+        array $types,
+    ): bool {
+        foreach ($types as $type) {
+            if ($response instanceof $type) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
