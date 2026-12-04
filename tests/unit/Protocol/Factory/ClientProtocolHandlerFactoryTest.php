@@ -16,17 +16,27 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Factory;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\ProtocolException;
+use FreeDSx\Ldap\LdapUrl;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
+use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\SyncRequest;
+use FreeDSx\Ldap\Operation\Response\AddResponse;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
+use FreeDSx\Ldap\Operation\Response\CompareResponse;
 use FreeDSx\Ldap\Operation\Response\DeleteResponse;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\IntermediateResponse;
+use FreeDSx\Ldap\Operation\Response\ModifyDnResponse;
+use FreeDSx\Ldap\Operation\Response\ModifyResponse;
+use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
+use FreeDSx\Ldap\Operation\Response\ResponseInterface;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
+use FreeDSx\Ldap\Operation\Response\SearchResultReference;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshDelete;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshPresent;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -45,6 +55,7 @@ use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueueInstantiator;
 use FreeDSx\Ldap\Protocol\RootDseLoader;
 use FreeDSx\Ldap\Search\Filters;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -243,17 +254,148 @@ final class ClientProtocolHandlerFactoryTest extends TestCase
         );
     }
 
-    public function test_an_extended_request_answered_with_an_intermediate_response_gets_no_search_handler(): void
-    {
+    #[DataProvider('solicitedResponses')]
+    public function test_a_response_the_request_solicits_gets_its_handler(
+        RequestInterface $request,
+        ResponseInterface $response,
+        string $handler,
+    ): void {
         self::assertSame(
-            ClientBasicHandler::class,
+            $handler,
             $this->subject->forResponse(
-                new ExtendedRequest('1.2.3.4'),
+                $request,
+                $response,
+            )::class,
+        );
+    }
+
+    /**
+     * @return array<string, array{RequestInterface, ResponseInterface, class-string}>
+     */
+    public static function solicitedResponses(): array
+    {
+        $search = Operations::search(Filters::present('objectClass'));
+
+        return [
+            'a bind' => [
+                Operations::bind(
+                    'cn=foo',
+                    'bar',
+                ),
+                new BindResponse(new LdapResult(ResultCode::SUCCESS)),
+                ClientBasicHandler::class,
+            ],
+            'an add' => [
+                Operations::add(new Entry('cn=foo')),
+                new AddResponse(ResultCode::SUCCESS),
+                ClientBasicHandler::class,
+            ],
+            'a modify' => [
+                Operations::modify('cn=foo'),
+                new ModifyResponse(ResultCode::SUCCESS),
+                ClientBasicHandler::class,
+            ],
+            'a delete answered with a referral' => [
+                Operations::delete('cn=foo'),
+                new DeleteResponse(ResultCode::REFERRAL),
+                ClientReferralHandler::class,
+            ],
+            'a move' => [
+                Operations::move(
+                    'cn=foo',
+                    'cn=bar',
+                ),
+                new ModifyDnResponse(ResultCode::SUCCESS),
+                ClientBasicHandler::class,
+            ],
+            'a compare' => [
+                Operations::compare(
+                    'cn=foo',
+                    'cn',
+                    'foo',
+                ),
+                new CompareResponse(ResultCode::COMPARE_TRUE),
+                ClientBasicHandler::class,
+            ],
+            'a search entry' => [
+                $search,
+                new SearchResultEntry(new Entry('cn=foo')),
+                ClientSearchHandler::class,
+            ],
+            'a search reference' => [
+                $search,
+                new SearchResultReference(new LdapUrl('foo')),
+                ClientSearchHandler::class,
+            ],
+            'a search result done' => [
+                $search,
+                new SearchResultDone(ResultCode::SUCCESS),
+                ClientSearchHandler::class,
+            ],
+            'a password modify' => [
+                new PasswordModifyRequest(),
+                new PasswordModifyResponse(new LdapResult(ResultCode::SUCCESS)),
+                ClientExtendedOperationHandler::class,
+            ],
+        ];
+    }
+
+    #[DataProvider('unsolicitedResponses')]
+    public function test_a_response_the_request_does_not_solicit_is_a_protocol_error(
+        RequestInterface $request,
+        ResponseInterface $response,
+    ): void {
+        $this->expectException(ProtocolException::class);
+        $this->expectExceptionMessage('The server answered with a response that does not match the request.');
+
+        $this->subject->forResponse(
+            $request,
+            $response,
+        );
+    }
+
+    /**
+     * @return array<string, array{RequestInterface, ResponseInterface}>
+     */
+    public static function unsolicitedResponses(): array
+    {
+        return [
+            'an extended request answered with a search result done' => [
+                Operations::whoami(),
+                new SearchResultDone(ResultCode::SUCCESS),
+            ],
+            'a bind answered with a search result done' => [
+                Operations::bind(
+                    'cn=foo',
+                    'bar',
+                ),
+                new SearchResultDone(ResultCode::SUCCESS),
+            ],
+            'a bind answered with an intermediate response' => [
+                Operations::bind(
+                    'cn=foo',
+                    'bar',
+                ),
                 new IntermediateResponse(
                     '1.2.3.4',
                     null,
                 ),
-            )::class,
-        );
+            ],
+            'a StartTLS answered with an intermediate response' => [
+                Operations::extended(ExtendedRequest::OID_START_TLS),
+                new IntermediateResponse(
+                    '1.2.3.4',
+                    null,
+                ),
+            ],
+            'a search answered with an extended response' => [
+                Operations::search(Filters::present('objectClass')),
+                new ExtendedResponse(new LdapResult(ResultCode::SUCCESS)),
+            ],
+            'a delete answered with a modify response' => [
+                Operations::delete('cn=foo'),
+                new ModifyResponse(ResultCode::SUCCESS),
+            ],
+        ];
     }
 }
