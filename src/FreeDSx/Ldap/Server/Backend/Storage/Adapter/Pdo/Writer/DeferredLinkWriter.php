@@ -66,9 +66,15 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
         private PdoConnection $connection,
         private LinkedAttributes $linked,
         private EntryLinkWriter $links,
+        private PendingLinkWriter $pending,
         private int $valuesPerBatch = self::VALUES_PER_BATCH,
         private int $ownersPerBatch = self::OWNERS_PER_BATCH,
     ) {}
+
+    public function holdParkedValues(): void
+    {
+        $this->pending->hold();
+    }
 
     public function deferLinks(
         string $uuid,
@@ -124,6 +130,11 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
         );
 
         return true;
+    }
+
+    public function releaseParkedValues(): void
+    {
+        $this->pending->release();
     }
 
     /**

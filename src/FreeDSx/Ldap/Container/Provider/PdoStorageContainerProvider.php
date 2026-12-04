@@ -310,6 +310,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(PdoConnection::class),
             $container->get(LinkedAttributes::class),
             $container->get(EntryLinkWriter::class),
+            $container->get(PendingLinkWriter::class),
         );
     }
 

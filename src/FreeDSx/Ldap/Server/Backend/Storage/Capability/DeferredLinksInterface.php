@@ -25,6 +25,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 interface DeferredLinksInterface
 {
     /**
+     * Keeps values parked for an entry not yet stored from linking until the hold is released.
+     */
+    public function holdParkedValues(): void;
+
+    /**
      * Writes the entry through the callback with its linked values held back and its current links left in place.
      *
      * @param Closure(Entry, LinkDelta): void $write
@@ -39,4 +44,9 @@ interface DeferredLinksInterface
      * Links the next batch of held back values to the entries they now name, returning false once none were left.
      */
     public function linkDeferred(): bool;
+
+    /**
+     * Ends the hold, linking each parked value whose entry is now stored.
+     */
+    public function releaseParkedValues(): void;
 }

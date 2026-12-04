@@ -81,6 +81,8 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
     {
         $this->announced = [];
         $this->leftOut = [];
+        // A refresh may carry a stale entry onto a DN a parked value names before reconciling removes it.
+        $this->links->holdParkedValues();
     }
 
     public function apply(
@@ -192,6 +194,11 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
         do {
             $more = $this->transaction->atomic(fn(): bool => $this->links->linkDeferred());
         } while ($more);
+
+        // Reconciling has removed the stale entries by now, leaving each parked DN to the entry the refresh placed.
+        $this->transaction->atomic(function (): void {
+            $this->links->releaseParkedValues();
+        });
     }
 
     /**

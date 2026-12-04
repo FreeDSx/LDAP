@@ -32,7 +32,7 @@ use function is_array;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class PendingLinkWriter implements ReferenceIntegrityInterface
+final class PendingLinkWriter implements ReferenceIntegrityInterface
 {
     use PdoColumnCastTrait;
 
@@ -41,10 +41,32 @@ final readonly class PendingLinkWriter implements ReferenceIntegrityInterface
      */
     private const VALUES_PER_STATEMENT = 199;
 
+    /**
+     * Whether parked values wait to be linked until released, whatever lands at the DNs they name meanwhile.
+     */
+    private bool $isHeld = false;
+
     public function __construct(
-        private PdoPendingLinkDialectInterface&PdoLinkWriteDialectInterface $dialect,
-        private PdoConnection $connection,
+        private readonly PdoPendingLinkDialectInterface&PdoLinkWriteDialectInterface $dialect,
+        private readonly PdoConnection $connection,
     ) {}
+
+    /**
+     * Keeps parked values parked until released, as an entry placed meanwhile may be one about to be removed.
+     */
+    public function hold(): void
+    {
+        $this->isHeld = true;
+    }
+
+    /**
+     * Ends a hold, linking whatever was parked for a DN that now exists.
+     */
+    public function release(): void
+    {
+        $this->isHeld = false;
+        $this->promote();
+    }
 
     /**
      * Discards what the owner had parked, since a write restates which of its values are unresolved.
@@ -106,10 +128,13 @@ final readonly class PendingLinkWriter implements ReferenceIntegrityInterface
     }
 
     /**
-     * Links whatever was parked for a DN that now exists, or for every DN when none is named.
+     * Links whatever was parked for a DN that now exists, or for every DN when none is named, unless held.
      */
     public function promote(?Dn $landed = null): void
     {
+        if ($this->isHeld) {
+            return;
+        }
         $byDn = $landed !== null;
         $params = $byDn
             ? [$landed->normalizedString()]
