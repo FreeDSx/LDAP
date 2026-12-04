@@ -29,6 +29,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -105,6 +107,30 @@ final class ServerRootDseHandlerTest extends TestCase
         );
     }
 
+    public function test_it_hides_a_server_internal_naming_context_from_clients(): void
+    {
+        $this->withStorageNamingContexts([
+            'dc=Foo,dc=Bar',
+            NamingContextRegistry::CONFIG_SUFFIX,
+        ]);
+
+        $stream = $this->subject->handleRequest(
+            $this->rootDseSearch('*', '+'),
+            $this->mockToken,
+        );
+        $messages = [...$stream->messages];
+
+        /** @var SearchResultEntry $result */
+        $result = $messages[0]->getResponse();
+
+        self::assertSame(
+            ['dc=Foo,dc=Bar'],
+            $result->getEntry()
+                ->get('namingContexts')
+                ?->getValues(),
+        );
+    }
+
     public function test_it_always_advertises_paging_and_password_modify(): void
     {
         $search = $this->rootDseSearch('*', '+');
@@ -144,8 +170,11 @@ final class ServerRootDseHandlerTest extends TestCase
     {
         $this->subject = new ServerRootDseHandler(
             $this->options,
-            $this->mockStorage,
             $this->responder(),
+            new NamingContextResolver(
+                $this->mockStorage,
+                NamingContextRegistry::forServerDefaults(),
+            ),
             true,
         );
 
@@ -362,7 +391,7 @@ final class ServerRootDseHandlerTest extends TestCase
     {
         $this->mockStorage = $this->createMock(ReadEntryInterface::class);
         $this->mockStorage
-            ->method('namingContexts')
+            ->method('rootDnList')
             ->willReturn(array_map(
                 fn(string $dn): Dn => new Dn($dn),
                 $dns,
@@ -370,8 +399,11 @@ final class ServerRootDseHandlerTest extends TestCase
 
         $this->subject = new ServerRootDseHandler(
             $this->options,
-            $this->mockStorage,
             $this->responder(),
+            new NamingContextResolver(
+                $this->mockStorage,
+                NamingContextRegistry::forServerDefaults(),
+            ),
         );
     }
 

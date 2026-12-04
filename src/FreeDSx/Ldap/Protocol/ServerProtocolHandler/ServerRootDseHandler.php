@@ -18,10 +18,10 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\GeneratedEntry;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -44,8 +44,8 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
 
     public function __construct(
         private readonly ServerOptions $options,
-        private readonly ReadEntryInterface $storage,
         private readonly GeneratedEntryResponder $responder,
+        private readonly NamingContextResolver $namingContexts,
         private readonly bool $supportsSync = false,
     ) {}
 
@@ -56,9 +56,10 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
         $entry = Entry::fromArray('', [
             // Clients discover the Root DSE with the "(objectClass=*)" filter of RFC 4512 section 5.1.
             'objectClass' => [ObjectClassOid::NAME_TOP],
+            // A context the server owns for its own state is not published as user data.
             'namingContexts' => array_map(
-                fn(Dn $dn): string => $dn->toString(),
-                $this->storage->namingContexts(),
+                static fn(Dn $dn): string => $dn->toString(),
+                $this->namingContexts->userContexts(),
             ),
             'subschemaSubentry' => [GeneratedEntry::Subschema->value],
             'supportedControl' => [

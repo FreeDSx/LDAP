@@ -15,9 +15,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
+use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
+use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -34,6 +36,8 @@ final class ServerInitializationTest extends TestCase
 
     private AdvisoryInterface&MockObject $advisory;
 
+    private DirectoryInitializerInterface&MockObject $initializer;
+
     private RecordingLogger $logger;
 
     private ServerInitialization $subject;
@@ -42,16 +46,40 @@ final class ServerInitializationTest extends TestCase
     {
         $this->requirement = $this->createMock(RequirementInterface::class);
         $this->advisory = $this->createMock(AdvisoryInterface::class);
+        $this->initializer = $this->createMock(DirectoryInitializerInterface::class);
         $this->logger = new RecordingLogger();
 
         $this->subject = new ServerInitialization(
             [$this->requirement],
             [$this->advisory],
+            [$this->initializer],
+            new BlockingStartupTaskRunner(),
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
             ),
         );
+    }
+
+    public function test_starting_runs_the_directory_initializers_once_the_requirements_are_met(): void
+    {
+        $this->requirement
+            ->expects(self::once())
+            ->method('assertMet');
+        $this->initializer
+            ->expects(self::once())
+            ->method('initialize');
+
+        $this->subject->start();
+    }
+
+    public function test_a_reload_does_not_run_the_directory_initializers(): void
+    {
+        $this->initializer
+            ->expects(self::never())
+            ->method('initialize');
+
+        $this->subject->reload();
     }
 
     public function test_starting_records_each_warning_once_the_requirements_are_met(): void

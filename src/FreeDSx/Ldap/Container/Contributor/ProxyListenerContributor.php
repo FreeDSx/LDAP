@@ -67,4 +67,9 @@ final readonly class ProxyListenerContributor implements ListenerContributorInte
     {
         return [];
     }
+
+    public function directoryInitializers(): array
+    {
+        return [];
+    }
 }

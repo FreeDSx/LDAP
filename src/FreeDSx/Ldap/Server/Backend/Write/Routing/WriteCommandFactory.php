@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use LogicException;
 
 /**
@@ -42,6 +43,9 @@ final readonly class WriteCommandFactory
 {
     public function __construct(
         private GeneratedEntryGuard $generatedEntries = new GeneratedEntryGuard(),
+        private ReservedContextWriteGuard $reservedContexts = new ReservedContextWriteGuard(
+            new NamingContextRegistry([]),
+        ),
     ) {}
 
     /**
@@ -57,6 +61,7 @@ final readonly class WriteCommandFactory
             $context,
         );
         $this->generatedEntries->assertWritable($request, $context);
+        $this->reservedContexts->assertWritable($request, $context);
 
         return match (true) {
             $request instanceof AddRequest => $this->addCommand($request),

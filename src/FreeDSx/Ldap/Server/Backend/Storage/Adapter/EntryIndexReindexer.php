@@ -83,9 +83,9 @@ final readonly class EntryIndexReindexer
     private function collectDns(): array
     {
         $dns = [];
-        foreach ($this->reader->namingContexts() as $namingContext) {
+        foreach ($this->reader->rootDnList() as $root) {
             $stream = $this->lister->list(StorageListOptions::matchAll(
-                $namingContext,
+                $root,
                 subtree: true,
                 projection: new EntryProjection([]),
             ));
