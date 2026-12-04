@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Integration\FreeDSx\Ldap;
+namespace Tests\Support\FreeDSx\Ldap\Protocol;
 
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
@@ -21,6 +21,9 @@ use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\ReferralChaserInterface;
 
+/**
+ * Follows every referral, binding to each server it is referred to as one identity.
+ */
 final readonly class TestReferralChaser implements ReferralChaserInterface
 {
     public function __construct(

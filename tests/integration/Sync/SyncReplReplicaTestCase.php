@@ -22,6 +22,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
+use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -356,6 +357,37 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         } finally {
             $client->unbind();
         }
+    }
+
+    public function test_a_client_following_the_referral_writes_to_the_provider(): void
+    {
+        self::assertNotNull($this->waitForReplica('cn=alice,ou=people,dc=foo,dc=bar'));
+
+        $client = $this->getClient(
+            (new ClientOptions())
+                ->setPort(TestWorker::port())
+                ->setServers(['127.0.0.1'])
+                ->setSslValidateCert(false)
+                ->setReferral(LdapClient::REFERRAL_FOLLOW)
+                ->setReferralChaser(new TestReferralChaser(
+                    'cn=admin,dc=foo,dc=bar',
+                    '12345',
+                )),
+        );
+        $client->bind(
+            'cn=admin,dc=foo,dc=bar',
+            '12345',
+        );
+        $client->create(Entry::fromArray(
+            'cn=followed,ou=people,dc=foo,dc=bar',
+            [
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'followed',
+                'sn' => 'Followed',
+            ],
+        ));
+
+        self::assertNotNull($this->waitForReplica('cn=followed,ou=people,dc=foo,dc=bar'));
     }
 
     public function test_a_password_modify_on_the_replica_is_referred_to_the_provider(): void

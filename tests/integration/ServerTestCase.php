@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap;
 
 use Exception;
+use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -301,7 +302,7 @@ class ServerTestCase extends LdapTestCase
         }
 
         return $this->getClient(
-            $this->makeOptions()
+            (new ClientOptions())
                 ->setPort(TestWorker::port())
                 ->setTransport($transport)
                 ->setServers((array) $servers)

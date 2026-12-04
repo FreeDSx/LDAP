@@ -1,5 +1,0 @@
-dn: olcOverlay=sssvlv,olcDatabase={1}mdb,cn=config
-objectClass: olcSssVlvConfig
-olcOverlay: sssvlv
-olcSssVlvMax: 50
-olcSssVlvMaxKeys: 50

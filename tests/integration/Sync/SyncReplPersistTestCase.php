@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use Closure;
+use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
@@ -604,7 +605,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
     private function listenClient(): LdapClient
     {
         return $this->getClient(
-            $this->makeOptions()
+            (new ClientOptions())
                 ->setPort(TestWorker::port())
                 ->setTransport('tcp')
                 ->setServers(['127.0.0.1'])

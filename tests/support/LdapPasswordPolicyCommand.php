@@ -35,9 +35,9 @@ final class LdapPasswordPolicyCommand extends Command
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
-    private const SSL_KEY = __DIR__ . '/../resources/cert/slapd.key';
+    private const SSL_KEY = __DIR__ . '/../resources/cert/test-cases/server.key';
 
-    private const SSL_CERT = __DIR__ . '/../resources/cert/slapd.crt';
+    private const SSL_CERT = __DIR__ . '/../resources/cert/test-cases/server.crt';
 
     private const POLICY_SEED_LDIF = __DIR__ . '/../resources/seed/password-policy-seed.ldif';
 
