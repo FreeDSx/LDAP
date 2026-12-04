@@ -24,6 +24,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
  */
 final readonly class NoDeferredLinks implements DeferredLinksInterface
 {
+    public function holdParkedValues(): void {}
+
     public function deferLinks(
         string $uuid,
         Entry $entry,
@@ -39,4 +41,6 @@ final readonly class NoDeferredLinks implements DeferredLinksInterface
     {
         return false;
     }
+
+    public function releaseParkedValues(): void {}
 }

@@ -1190,6 +1190,49 @@ trait VerbatimStorageApplierTests
         );
     }
 
+    public function test_a_value_parked_before_a_refresh_links_to_the_entry_it_places_not_a_stale_one_a_rename_carried_there(): void
+    {
+        $this->refresh(
+            $this->entry(
+                'ou=old,dc=example,dc=com',
+                self::UUID_D,
+            ),
+            $this->entry(
+                'cn=bob,ou=old,dc=example,dc=com',
+                self::UUID_A,
+            ),
+            $this->group(
+                'cn=team,dc=example,dc=com',
+                self::UUID_C,
+                'cn=bob,ou=new,dc=example,dc=com',
+            ),
+        );
+
+        $this->subject->beginRefresh();
+        $this->announcePresent(
+            'cn=team,dc=example,dc=com',
+            self::UUID_C,
+        );
+        $this->applyAll(
+            $this->refreshSession(),
+            $this->entry(
+                'ou=new,dc=example,dc=com',
+                self::UUID_D,
+            ),
+            $this->entry(
+                'cn=bob,ou=new,dc=example,dc=com',
+                self::UUID_B,
+            ),
+        );
+        $this->subject->reconcile();
+        $this->subject->completeRefresh();
+
+        self::assertSame(
+            ['cn=bob,ou=new,dc=example,dc=com'],
+            $this->members('cn=team,dc=example,dc=com'),
+        );
+    }
+
     public function test_a_full_refresh_drops_a_member_the_group_no_longer_lists(): void
     {
         $this->writer->store($this->entry('cn=alice,dc=example,dc=com', self::UUID_A));
