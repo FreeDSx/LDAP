@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Paging;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -34,10 +35,12 @@ use function random_bytes;
 readonly class PagingSessionTracker
 {
     /**
+     * @param HeldResponses $heldResponses What the sorted windows kept between pages are held against.
      * @param int $maxSessions the unfinished paged searches a connection may keep, or 0 for no limit.
      */
     public function __construct(
         private PagingSessions $sessions,
+        private HeldResponses $heldResponses,
         private int $maxSessions = 0,
         private ?EventLogger $eventLogger = null,
         private PagingRequestFingerprint $fingerprint = new PagingRequestFingerprint(),
@@ -98,17 +101,21 @@ readonly class PagingSessionTracker
         if ($session !== null) {
             $session->advance(
                 $cookie,
-                $cursor,
+                $this->heldCursor(
+                    $session,
+                    $cursor,
+                ),
             );
 
             return $cookie;
         }
 
         $this->evictOldestAtLimit();
+        // A search abandoned after its first page holds nothing, as a first page keeps no window.
         $this->sessions->add(new PagingSession(
             $this->fingerprint->of($pagingRequest),
             $cookie,
-            $cursor,
+            $cursor->withoutWindow(),
         ));
 
         return $cookie;
@@ -117,6 +124,38 @@ readonly class PagingSessionTracker
     public function end(PagingSession $session): void
     {
         $this->sessions->remove($session);
+    }
+
+    /**
+     * The cursor to keep, its window held against the budget or, once the budget has no room for one, dropped for good.
+     */
+    private function heldCursor(
+        PagingSession $session,
+        PageCursor $cursor,
+    ): PageCursor {
+        $window = $cursor->window;
+
+        if ($window !== null && $session->holds($window)) {
+            return $cursor;
+        }
+        $session->release();
+
+        if ($window === null) {
+            return $cursor;
+        }
+        $reservation = $this->heldResponses->reserveKept($window->bytes());
+
+        if ($reservation === null) {
+            $session->refuseWindows();
+
+            return $cursor->withoutWindow();
+        }
+        $session->hold(
+            $window,
+            $reservation,
+        );
+
+        return $cursor;
     }
 
     /**

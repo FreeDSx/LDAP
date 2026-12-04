@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
@@ -71,7 +72,6 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
-use FreeDSx\Ldap\Protocol\Session\NoSessionTeardown;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
@@ -791,11 +791,20 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_a_directory_session_holds_nothing_to_tear_down(): void
+    public function test_a_directory_session_tears_down_its_own_paged_searches(): void
     {
-        self::assertInstanceOf(
-            NoSessionTeardown::class,
-            $this->openConnectionScope($this->saslAndManagerContainer())->get(SessionTeardownInterface::class),
+        $scope = $this->openConnectionScope($this->saslAndManagerContainer());
+        $teardown = $scope->get(SessionTeardownInterface::class);
+
+        self::assertSame(
+            [
+                $teardown,
+                $teardown,
+            ],
+            [
+                $scope->get(PagingSessions::class),
+                $scope->get(HandlerContext::class)->pagingSessions,
+            ],
         );
     }
 

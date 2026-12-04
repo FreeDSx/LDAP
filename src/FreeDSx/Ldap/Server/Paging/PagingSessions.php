@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Paging;
 
 use FreeDSx\Ldap\Exception\ProtocolException;
+use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 
 /**
  * The paged searches a client has left unfinished, held in the order they started.
@@ -22,12 +23,20 @@ use FreeDSx\Ldap\Exception\ProtocolException;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class PagingSessions
+class PagingSessions implements SessionTeardownInterface
 {
     /**
      * @var PagingSession[]
      */
     private array $sessions = [];
+
+    /**
+     * Ends every unfinished search when the connection closes, releasing what each holds then.
+     */
+    public function tearDown(): void
+    {
+        $this->sessions = [];
+    }
 
     /**
      * @throws ProtocolException

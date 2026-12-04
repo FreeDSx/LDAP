@@ -91,6 +91,34 @@ final class FillingPageTest extends TestCase
         );
     }
 
+    public function test_a_read_keeps_a_window_only_while_filling_a_page_that_asks_for_one(): void
+    {
+        $keeping = new FillingPage(
+            pageLimit: 10,
+            sizeLimit: 0,
+            widestSlice: 1000,
+            keepsWindow: true,
+        );
+
+        self::assertSame(
+            [true, false, false],
+            [
+                $keeping->nextSlice(
+                    true,
+                    null,
+                )->keepsWindow,
+                $keeping->nextSlice(
+                    false,
+                    null,
+                )->keepsWindow,
+                $this->subject->nextSlice(
+                    true,
+                    null,
+                )->keepsWindow,
+            ],
+        );
+    }
+
     public function test_an_unbounded_page_reads_the_widest_slice(): void
     {
         $subject = new FillingPage(

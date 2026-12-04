@@ -49,4 +49,12 @@ final readonly class ReadBounds
     {
         return $this->slice?->after;
     }
+
+    /**
+     * Whether a sorted read sorts a window of keys for the caller to keep and resume within.
+     */
+    public function keepsWindow(): bool
+    {
+        return $this->slice->keepsWindow ?? false;
+    }
 }

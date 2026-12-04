@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 
+use ArrayObject;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\PagingControl;
@@ -60,6 +61,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingRequest;
 use FreeDSx\Ldap\Server\Paging\PagingRequestFingerprint;
@@ -1444,6 +1446,63 @@ class ServerPagingHandlerTest extends TestCase
         );
     }
 
+    public function test_pages_after_the_first_keep_a_sorted_window_the_next_page_resumes_within(): void
+    {
+        $entries = self::numberedEntries(6);
+        $window = SortedWindow::of(
+            0,
+            range(
+                1,
+                6,
+            ),
+            true,
+        );
+        /** @var ArrayObject<int, PageSlice> $slices */
+        $slices = new ArrayObject();
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(fn(mixed ...$args): EntryStream => EntryStream::positioned($this->windowedSliceOf(
+                $entries,
+                $window,
+                $this->recordedSlice(
+                    $args,
+                    $slices,
+                ),
+            )));
+        $subject = $this->makeHandler(heldResponses: $this->heldResponses(
+            100_000,
+            100_000,
+        ));
+        $cookie = '';
+
+        foreach ([1, 2, 3] as $page) {
+            $this->drive(
+                $subject,
+                $this->makeSearchMessage(
+                    size: 2,
+                    cookie: $cookie,
+                ),
+            );
+            $cookie = $this->donePagingControl()->getCookie();
+            $this->sentMessages = [];
+        }
+
+        self::assertSame(
+            [
+                [false, null],
+                [true, null],
+                [true, $window],
+            ],
+            array_map(
+                static fn(PageSlice $slice): array => [
+                    $slice->keepsWindow,
+                    $slice->after?->window,
+                ],
+                $slices->getArrayCopy(),
+            ),
+        );
+    }
+
     public function test_the_page_after_one_that_ended_early_resumes_from_its_last_entry(): void
     {
         $entries = self::numberedEntries(10);
@@ -1766,6 +1825,7 @@ class ServerPagingHandlerTest extends TestCase
             ),
             sessions: new PagingSessionTracker(
                 $this->pagingSessions,
+                $heldResponses,
                 $limits->maxPagingSessions() ?? 0,
             ),
             schema: $this->schema,
@@ -1872,6 +1932,77 @@ class ServerPagingHandlerTest extends TestCase
             $taken,
             $cursor,
             $hasMore,
+        );
+    }
+
+    /**
+     * The slice a search was asked for, recorded as it arrives.
+     *
+     * @param array<array-key, mixed> $args
+     * @param ArrayObject<int, PageSlice> $slices
+     */
+    private function recordedSlice(
+        array $args,
+        ArrayObject $slices,
+    ): PageSlice {
+        $slice = array_values(array_filter(
+            $args,
+            static fn(mixed $arg): bool => $arg instanceof PageSlice,
+        ))[0] ?? null;
+        self::assertInstanceOf(
+            PageSlice::class,
+            $slice,
+        );
+        $slices[] = $slice;
+
+        return $slice;
+    }
+
+    /**
+     * A sorted read that resumes by position, keeping the window in each cursor when the slice asks it to.
+     *
+     * @param list<Entry> $entries
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    private function windowedSliceOf(
+        array $entries,
+        SortedWindow $window,
+        PageSlice $slice,
+    ): Generator {
+        $from = $slice->after->position ?? 0;
+        $cursor = $slice->after;
+        $taken = 0;
+        $remaining = array_slice(
+            $entries,
+            $from,
+        );
+
+        foreach ($remaining as $entry) {
+            if ($taken >= $slice->limit) {
+                return new FetchedBatch(
+                    $taken,
+                    $cursor,
+                    true,
+                );
+            }
+            $taken++;
+            $cursor = PageCursor::afterSorted(
+                $from + $taken,
+                $slice->keepsWindow
+                    ? $window
+                    : null,
+                $from + $taken,
+            );
+
+            yield new FetchedEntry(
+                $entry,
+                $cursor,
+            );
+        }
+
+        return new FetchedBatch(
+            $taken,
+            $cursor,
         );
     }
 

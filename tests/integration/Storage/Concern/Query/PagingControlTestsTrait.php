@@ -210,6 +210,20 @@ trait PagingControlTestsTrait
             $dns,
             'A sorted walk must hand over every entry.',
         );
+        self::assertSame(
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->toString(),
+                iterator_to_array(
+                    $this->ldapClient()->search(
+                        $search,
+                        new SortingControl(SortKey::ascending('cn')),
+                    ),
+                    false,
+                ),
+            ),
+            $dns,
+            'A sorted walk must hand over the entries in the order the sort gives.',
+        );
     }
 
     /**

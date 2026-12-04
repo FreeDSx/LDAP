@@ -389,6 +389,43 @@ final class RequestBudgetTest extends TestCase
         );
     }
 
+    public function test_bytes_that_fit_as_things_stand_are_reserved_until_freed(): void
+    {
+        $reservation = $this->subject->reserveIfFits(
+            400,
+            1_000,
+            $this->share,
+        );
+        $heldWhileReserved = $this->subject->held();
+        unset($reservation);
+
+        self::assertSame(
+            [400, 0],
+            [
+                $heldWhileReserved,
+                $this->subject->held(),
+            ],
+        );
+    }
+
+    public function test_bytes_without_room_as_things_stand_are_refused_without_reclaiming_memory(): void
+    {
+        $this->resources
+            ->expects(self::never())
+            ->method('reclaimMemory');
+        $others = $this->subject->reserveAnyway(
+            800,
+            $this->otherShare,
+        );
+
+        self::assertNull($this->subject->reserveIfFits(
+            400,
+            1_000,
+            $this->share,
+        ));
+        unset($others);
+    }
+
     public function test_it_stops_waiting_for_room_once_the_deadline_passes(): void
     {
         $checks = 0;

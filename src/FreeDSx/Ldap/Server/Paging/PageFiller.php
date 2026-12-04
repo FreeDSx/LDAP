@@ -52,15 +52,21 @@ final readonly class PageFiller
     /**
      * Fills one page from $resumeFrom, reading bounded slices to their end so each says where it stopped.
      *
+     * @param bool $keepsWindow Whether a sorted read sorts a window of keys for the next page to resume within.
      * @throws OperationException
      */
     public function fill(
         PagingRequest $pagingRequest,
         TokenInterface $token,
         ?PageCursor $resumeFrom,
+        bool $keepsWindow = false,
     ): CollectedPage {
         $request = $pagingRequest->getSearchRequest();
-        $page = $this->startPage($pagingRequest, $resumeFrom);
+        $page = $this->startPage(
+            $pagingRequest,
+            $resumeFrom,
+            $keepsWindow,
+        );
         $held = $this->heldResponses->start();
         $budget = $this->budgetFor($request);
         $gate = $this->gateFactory->forRequest(
@@ -212,6 +218,7 @@ final readonly class PageFiller
     private function startPage(
         PagingRequest $pagingRequest,
         ?PageCursor $resumeFrom,
+        bool $keepsWindow,
     ): FillingPage {
         $sizeLimit = $this->effectiveLimit(
             $pagingRequest->getSearchRequest()->getSizeLimit(),
@@ -234,6 +241,7 @@ final readonly class PageFiller
             $sizeLimit,
             $this->limits->maxSearchPageSize(),
             $resumeFrom,
+            $keepsWindow,
         );
     }
 

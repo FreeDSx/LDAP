@@ -45,7 +45,6 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseInterceptor;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Protocol\Session\NoSessionTeardown;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -126,7 +125,10 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return [
             ServerQueue::class => $this->makeServerQueue(...),
-            SessionTeardownInterface::class => static fn(): NoSessionTeardown => new NoSessionTeardown(),
+            PagingSessions::class => static fn(): PagingSessions => new PagingSessions(),
+            SessionTeardownInterface::class => static fn(Container $container): PagingSessions => $container->get(
+                PagingSessions::class,
+            ),
             PasswordPolicyContext::class => static fn(): PasswordPolicyContext => new PasswordPolicyContext(),
             PasswordPolicyBindStrategyInterface::class => $this->makeBindStrategy(...),
             AccountChangeReporter::class => static fn(Container $container): AccountChangeReporter => new AccountChangeReporter(
@@ -463,7 +465,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         return new HandlerContext(
             connection: $container->get(ServerQueue::class),
             eventLogger: $container->get(EventLogger::class),
-            pagingSessions: new PagingSessions(),
+            pagingSessions: $container->get(PagingSessions::class),
             heldResponses: $container->get(HeldResponses::class),
             writeHandler: $container->get(PasswordPolicyWriteHandler::class),
             accountChanges: $container->get(AccountChangeReporter::class),

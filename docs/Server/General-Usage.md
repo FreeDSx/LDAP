@@ -349,8 +349,8 @@ All client LDAP operations (search, add, delete, modify, rename, compare) are ro
 Paging is handled automatically: the connection keeps where each unfinished paged search stopped and resumes it from
 there on the next page request.
 
-**Note**: Paging with the server side sort control resumes by position rather than by entry. Writes between pages can
-drop or repeat an entry. RFC 2696 §3 promises no snapshot. Unsorted paging is unaffected.
+**Note**: With the server side sort control, writes between pages can drop, repeat or misplace an entry. RFC 2696 §3
+promises no snapshot. Unsorted paging is unaffected.
 
 Authentication is a separate concern handled by `PasswordAuthenticatableInterface`. See [Authentication](#authentication).
 

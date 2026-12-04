@@ -448,6 +448,44 @@ final class ServerVlvHandlerTest extends TestCase
         ));
     }
 
+    public function testAWindowReadFromStorageKeepsNoSortedWindow(): void
+    {
+        $this->mockBackend
+            ->method('countMatches')
+            ->willReturn(count($this->entries));
+        /** @var ArrayObject<int, bool> $keepsWindow */
+        $keepsWindow = new ArrayObject();
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                ?SearchLimits $limits = null,
+                ?PageSlice $slice = null,
+            ) use ($keepsWindow): EntryStream {
+                $keepsWindow[] = $slice->keepsWindow ?? false;
+
+                return $this->streamOf(array_slice(
+                    $this->entries,
+                    $slice->after->position ?? 0,
+                    $slice?->limit,
+                ));
+            });
+
+        $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            offset: 4,
+            count: 0,
+        )));
+
+        self::assertSame(
+            [false],
+            $keepsWindow->getArrayCopy(),
+        );
+    }
+
     public function testOnlyTheWindowIsReadWhenStorageCountsAListTheIdentitySeesInFull(): void
     {
         $this->storing(

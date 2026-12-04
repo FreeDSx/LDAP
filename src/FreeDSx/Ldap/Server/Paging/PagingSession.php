@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Paging;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetReservation;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
 
 /**
  * An unfinished paged search, kept between pages as a fingerprint of its request and the place to resume from.
@@ -24,6 +26,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
  */
 class PagingSession
 {
+    private ?SortedWindow $heldWindow = null;
+
+    private ?BudgetReservation $windowReservation = null;
+
+    private bool $refusesWindows = false;
+
     public function __construct(
         private readonly string $fingerprint,
         private string $nextCookie,
@@ -60,5 +68,51 @@ class PagingSession
     ): void {
         $this->nextCookie = $nextCookie;
         $this->cursor = $cursor;
+    }
+
+    /**
+     * Whether its pages may keep sorted windows to resume within, until one reservation is refused.
+     */
+    public function keepsWindows(): bool
+    {
+        return !$this->refusesWindows;
+    }
+
+    /**
+     * Whether the window is the one this session already holds the memory of.
+     */
+    public function holds(SortedWindow $window): bool
+    {
+        return $this->windowReservation !== null
+            && $this->heldWindow === $window;
+    }
+
+    /**
+     * Holds the memory a window takes until the session lets it go.
+     */
+    public function hold(
+        SortedWindow $window,
+        BudgetReservation $reservation,
+    ): void {
+        $this->heldWindow = $window;
+        $this->windowReservation = $reservation;
+    }
+
+    /**
+     * Lets go of the window held, if any.
+     */
+    public function release(): void
+    {
+        $this->heldWindow = null;
+        $this->windowReservation = null;
+    }
+
+    /**
+     * Stops keeping windows, letting go of the one held.
+     */
+    public function refuseWindows(): void
+    {
+        $this->release();
+        $this->refusesWindows = true;
     }
 }
