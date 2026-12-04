@@ -66,6 +66,7 @@ use FreeDSx\Ldap\Protocol\Decoder\Request\ModifyRequestDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Request\PasswordModifyRequestDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Request\SearchRequestDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Request\UnbindRequestDecoder;
+use FreeDSx\Ldap\Protocol\Decoder\Request\ValuelessExtendedRequestDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\RequestMessageDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Response\BindResponseDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Response\ExtendedResponseDecoder;
@@ -212,6 +213,9 @@ final class DecoderContainerProvider implements ContainerProviderInterface
             ExtendedRequest::OID_PPOLICY_STATE_FORWARD => $container->get(
                 ForwardPasswordPolicyStateRequestDecoder::class,
             ),
+            // RFC 4511 4.14.1 and RFC 4532 2 define neither request with a value.
+            ExtendedRequest::OID_START_TLS => new ValuelessExtendedRequestDecoder(ExtendedRequest::OID_START_TLS),
+            ExtendedRequest::OID_WHOAMI => new ValuelessExtendedRequestDecoder(ExtendedRequest::OID_WHOAMI),
         ]);
     }
 
