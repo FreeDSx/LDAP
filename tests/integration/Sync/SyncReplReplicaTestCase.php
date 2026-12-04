@@ -39,6 +39,8 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 
     private const RECREATED_UNIQUE_MEMBER_CHANGES = __DIR__ . '/../../resources/changes/replica-recreated-unique-member.ldif';
 
+    private const REFRESH_MARKER_CHANGES = __DIR__ . '/../../resources/changes/replica-refresh-marker.ldif';
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-replica');
@@ -735,6 +737,44 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         self::assertSame(
             [$renamed],
             array_values($this->tryReadFromReplica($group, ['member'])?->get('member')?->getValues() ?? []),
+        );
+    }
+
+    public function test_a_parent_whose_last_child_is_deleted_after_a_full_refresh_has_no_subordinates_on_the_replica(): void
+    {
+        $this->writeToProvider(static function (LdapClient $provider): void {
+            $provider->create(Entry::fromArray(
+                'ou=solo,dc=foo,dc=bar',
+                [
+                    'objectClass' => 'organizationalUnit',
+                    'ou' => 'solo',
+                ],
+            ));
+            $provider->create(Entry::fromArray(
+                'cn=only,ou=solo,dc=foo,dc=bar',
+                [
+                    'objectClass' => 'inetOrgPerson',
+                    'cn' => 'only',
+                    'sn' => 'Only',
+                ],
+            ));
+        });
+        self::assertNotNull($this->waitForReplica('cn=only,ou=solo,dc=foo,dc=bar'));
+
+        $this->restartAfterProviderChanges(self::REFRESH_MARKER_CHANGES);
+        self::assertNotNull($this->waitForReplica('cn=refreshed,ou=people,dc=foo,dc=bar'));
+
+        $this->writeToProvider(static function (LdapClient $provider): void {
+            $provider->delete('cn=only,ou=solo,dc=foo,dc=bar');
+        });
+        self::assertNull($this->waitForReplicaGone('cn=only,ou=solo,dc=foo,dc=bar'));
+
+        self::assertSame(
+            'FALSE',
+            $this->tryReadFromReplica(
+                'ou=solo,dc=foo,dc=bar',
+                ['hasSubordinates'],
+            )?->get('hasSubordinates')?->firstValue(),
         );
     }
 

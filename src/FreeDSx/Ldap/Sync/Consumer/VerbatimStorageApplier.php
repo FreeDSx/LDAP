@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -41,6 +42,8 @@ use function uasort;
  */
 final class VerbatimStorageApplier implements ChangeApplierInterface
 {
+    use DerivedAttributeTrait;
+
     /**
      * Bounds the passes that move entries back, each of which reads every entry's UUID.
      */
@@ -90,8 +93,9 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
             return;
         }
 
+        // Values computed per read go stale once stored, and a provider may still send them.
         $entry = $this->linkedValues->storable($this->identified(
-            $result->getEntry(),
+            self::withoutDerivedAttributes($result->getEntry()),
             $uuid,
         ));
 

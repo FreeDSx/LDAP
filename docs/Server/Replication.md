@@ -115,6 +115,9 @@ A sync consumer receives full entries, including attributes that are hidden from
 so grant it only to identities you trust with the whole directory. Attribute read rules like the secure default's
 `userPassword` restriction still apply to normal searches by that identity; they do not trim what replication sends.
 
+The operational attributes computed on every read, `entryDN`, `hasSubordinates` and `subschemaSubentry`, are never sent
+(RFC 4533 §4.2). A replica computes its own and does not store them if a provider sends them.
+
 Entries the sync identity cannot search are not sent. An entry that becomes hidden from it, or leaves the synced
 content, is sent as a delete named by the last DN where the identity could see it, and not at all if it never could.
 This follows changes to the entry itself. Changing the access rules, or the groups they name, announces nothing. After

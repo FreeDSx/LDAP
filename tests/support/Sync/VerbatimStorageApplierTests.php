@@ -65,6 +65,58 @@ trait VerbatimStorageApplierTests
         self::assertTrue($this->exists('cn=alice,dc=example,dc=com'));
     }
 
+    public function test_an_add_is_stored_without_the_attributes_computed_per_read(): void
+    {
+        $entry = $this->entry('cn=alice,dc=example,dc=com');
+        $entry->set(
+            'entryDN',
+            'cn=alice,dc=example,dc=com',
+        );
+        $entry->set(
+            'hasSubordinates',
+            'TRUE',
+        );
+        $entry->set(
+            'subschemaSubentry',
+            'cn=Subschema',
+        );
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_ADD,
+                $entry,
+            ),
+            $this->refreshSession(),
+        );
+
+        self::assertSame(
+            [
+                'x',
+                null,
+                null,
+                null,
+            ],
+            [
+                $this->value(
+                    'cn=alice,dc=example,dc=com',
+                    'cn',
+                ),
+                $this->value(
+                    'cn=alice,dc=example,dc=com',
+                    'entryDN',
+                ),
+                $this->value(
+                    'cn=alice,dc=example,dc=com',
+                    'hasSubordinates',
+                ),
+                $this->value(
+                    'cn=alice,dc=example,dc=com',
+                    'subschemaSubentry',
+                ),
+            ],
+        );
+    }
+
     public function test_a_modify_replaces_the_stored_entry(): void
     {
         $session = $this->refreshSession();

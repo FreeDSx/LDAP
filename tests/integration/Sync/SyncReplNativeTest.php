@@ -860,6 +860,28 @@ final class SyncReplNativeTest extends ServerTestCase
         );
     }
 
+    public function testAPollLeavesOutTheAttributesComputedPerRead(): void
+    {
+        $this->authenticateUser();
+
+        $entries = $this->collectEntries($this->syncRepl());
+        $people = $entries['ou=people,dc=foo,dc=bar'] ?? null;
+
+        self::assertNotNull($people);
+        self::assertSame(
+            [
+                null,
+                null,
+                null,
+            ],
+            [
+                $people->get('entryDN'),
+                $people->get('hasSubordinates'),
+                $people->get('subschemaSubentry'),
+            ],
+        );
+    }
+
     public function testAnIncrementalPollReturnsTheBacklinksItSelectsOnAChangedEntry(): void
     {
         $member = $this->seedGroupMember('incr-selected');

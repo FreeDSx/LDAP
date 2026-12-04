@@ -286,6 +286,8 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 null,
             ),
             (new SearchLimits(maxLinkedValues: 0))->mergedOver($this->limits),
+            // RFC 4533 §4.2: the attributes computed per read are left out of every entry sent.
+            withDerived: false,
         );
 
         foreach ($result->entries() as $entry) {

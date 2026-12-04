@@ -162,6 +162,72 @@ final class SyncResultProjectorTest extends TestCase
         );
     }
 
+    public function test_a_searched_entry_is_sent_without_the_attributes_computed_per_read(): void
+    {
+        $result = $this->subject->projectSearched(
+            Entry::create(
+                'cn=a,dc=example,dc=com',
+                [
+                    'cn' => 'x',
+                    'entryUUID' => self::UUID,
+                    'entryDN' => 'cn=a,dc=example,dc=com',
+                    'hasSubordinates' => 'TRUE',
+                    'subschemaSubentry' => 'cn=Subschema',
+                ],
+            ),
+            $this->request(
+                '*',
+                '+',
+            ),
+            $this->token,
+        );
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [
+                'cn',
+                'entryUUID',
+            ],
+            array_map(
+                static fn(Attribute $attribute): string => $attribute->getDescription(),
+                $result->entry->getEntry()->getAttributes(),
+            ),
+        );
+    }
+
+    public function test_a_searched_entry_is_sent_without_the_attributes_computed_per_read_named_by_oid(): void
+    {
+        $result = $this->subject->projectSearched(
+            Entry::create(
+                'cn=a,dc=example,dc=com',
+                [
+                    'cn' => 'x',
+                    'entryUUID' => self::UUID,
+                    '1.3.6.1.1.20' => 'cn=a,dc=example,dc=com',
+                    '2.5.18.9' => 'TRUE',
+                    '2.5.18.10' => 'cn=Subschema',
+                ],
+            ),
+            $this->request(
+                '*',
+                '+',
+            ),
+            $this->token,
+        );
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [
+                'cn',
+                'entryUUID',
+            ],
+            array_map(
+                static fn(Attribute $attribute): string => $attribute->getDescription(),
+                $result->entry->getEntry()->getAttributes(),
+            ),
+        );
+    }
+
     public function test_a_searched_entry_hidden_by_acl_is_null(): void
     {
         $this->hidden = true;

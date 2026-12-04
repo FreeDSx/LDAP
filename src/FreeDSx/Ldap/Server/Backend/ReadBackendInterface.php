@@ -36,6 +36,7 @@ interface ReadBackendInterface
      * @param SubentryVisibility $subentries Which entry population is in scope; callers state it, as no default is safe for all.
      * @param ?SearchLimits $effectiveLimits Per-request effective limits (time/lookthrough); null uses backend defaults.
      * @param ?PageSlice $slice Read one bounded piece, so the stream reports where it stopped; null reads the result.
+     * @param bool $withDerived Whether entries carry the attributes computed per read that the request selects.
      */
     public function search(
         SearchRequest $request,
@@ -43,6 +44,7 @@ interface ReadBackendInterface
         ControlBag $controls = new ControlBag(),
         ?SearchLimits $effectiveLimits = null,
         ?PageSlice $slice = null,
+        bool $withDerived = true,
     ): EntryStream;
 
     /**

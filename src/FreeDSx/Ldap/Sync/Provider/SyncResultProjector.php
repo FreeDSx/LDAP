@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Search\Filter\FilterAttributes;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
@@ -48,12 +49,21 @@ use WeakMap;
  */
 final readonly class SyncResultProjector
 {
+    use DerivedAttributeTrait;
+
     /**
      * Memo of the selection per request, which stays fixed for the life of a sync session.
      *
      * @var WeakMap<object, AttributeProjection>
      */
     private WeakMap $projections;
+
+    /**
+     * Memo of whether the request selects any derived attribute.
+     *
+     * @var WeakMap<object, bool>
+     */
+    private WeakMap $derivedSelections;
 
     public function __construct(
         private AccessControlInterface $accessControl,
@@ -64,6 +74,7 @@ final readonly class SyncResultProjector
         private LinkedAttributes $linked = new LinkedAttributes(new Schema()),
     ) {
         $this->projections = new WeakMap();
+        $this->derivedSelections = new WeakMap();
     }
 
     /**
@@ -244,12 +255,37 @@ final readonly class SyncResultProjector
         }
 
         return new SyncResult(
-            new SearchResultEntry($this->projectionFor($request)->project($entry)),
+            new SearchResultEntry($this->content(
+                $entry,
+                $request,
+            )),
             new SyncStateControl(
                 $state,
                 $binaryUuid,
             ),
         );
+    }
+
+    /**
+     * The entry as sent, without the attributes computed per read (RFC 4533 §4.2).
+     */
+    private function content(
+        Entry $entry,
+        SearchRequest $request,
+    ): Entry {
+        $projected = $this->projectionFor($request)->project($entry);
+
+        if (!$this->selectsDerived($request)) {
+            return $projected;
+        }
+
+        // A replica serving as a provider may still hold values a provider sent before replicas dropped them.
+        return self::withoutDerivedAttributes($projected);
+    }
+
+    private function selectsDerived(SearchRequest $request): bool
+    {
+        return $this->derivedSelections[$request] ??= self::derivedTypesRequested($request->getAttributes()) !== [];
     }
 
     private function projectionFor(SearchRequest $request): AttributeProjection

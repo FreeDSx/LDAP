@@ -14,9 +14,13 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Derived;
 
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 
+use function array_filter;
+use function array_values;
+use function count;
 use function strcasecmp;
 
 /**
@@ -33,6 +37,18 @@ trait DerivedAttributeTrait
         AttributeTypeOid::NAME_ENTRY_DN => AttributeTypeOid::OID_ENTRY_DN,
         AttributeTypeOid::NAME_SUBSCHEMA_SUBENTRY => AttributeTypeOid::OID_SUBSCHEMA_SUBENTRY,
         AttributeTypeOid::NAME_HAS_SUBORDINATES => AttributeTypeOid::OID_HAS_SUBORDINATES,
+    ];
+
+    /**
+     * Each derived type's lower-cased name and OID, for a single lookup that answers for any spelling.
+     */
+    private const DERIVED_TYPE_KEYS = [
+        'entrydn' => true,
+        AttributeTypeOid::OID_ENTRY_DN => true,
+        'subschemasubentry' => true,
+        AttributeTypeOid::OID_SUBSCHEMA_SUBENTRY => true,
+        'hassubordinates' => true,
+        AttributeTypeOid::OID_HAS_SUBORDINATES => true,
     ];
 
     /**
@@ -67,7 +83,28 @@ trait DerivedAttributeTrait
      */
     private static function describesAnyDerivedAttribute(string $attributeDescription): bool
     {
-        return self::derivedTypeName($attributeDescription) !== null;
+        return isset(self::DERIVED_TYPE_KEYS[Attribute::normalizeName($attributeDescription)]);
+    }
+
+    /**
+     * The entry without its derived attributes, or the entry itself when it carries none.
+     */
+    private static function withoutDerivedAttributes(Entry $entry): Entry
+    {
+        $attributes = $entry->getAttributes();
+        $kept = array_values(array_filter(
+            $attributes,
+            static fn(Attribute $attribute): bool => !self::describesAnyDerivedAttribute($attribute->getDescription()),
+        ));
+
+        if (count($kept) === count($attributes)) {
+            return $entry;
+        }
+
+        return Entry::raw(
+            $entry->getDn(),
+            $kept,
+        );
     }
 
     /**
