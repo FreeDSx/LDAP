@@ -565,6 +565,50 @@ final class StorageReadBackendTest extends TestCase
         }
     }
 
+    public function test_a_search_without_derived_attributes_leaves_them_out_of_a_plus_selection(): void
+    {
+        $request = (new SearchRequest(new PresentFilter('objectClass')))
+            ->base('dc=example,dc=com')
+            ->useSubtreeScope()
+            ->select(
+                '*',
+                '+',
+            );
+
+        self::assertEquals(
+            [
+                'dc=example,dc=com' => [],
+                'cn=Alice,dc=example,dc=com' => [],
+                'cn=Bob,ou=People,dc=example,dc=com' => [],
+            ],
+            $this->derivedNamesByDn($this->subject->search(
+                $request,
+                SubentryVisibility::All,
+                withDerived: false,
+            )),
+        );
+    }
+
+    public function test_a_base_scope_search_without_derived_attributes_leaves_them_out_of_a_plus_selection(): void
+    {
+        $request = (new SearchRequest(new PresentFilter('objectClass')))
+            ->base('dc=example,dc=com')
+            ->useBaseScope()
+            ->select(
+                '*',
+                '+',
+            );
+
+        self::assertSame(
+            ['dc=example,dc=com' => []],
+            $this->derivedNamesByDn($this->subject->search(
+                $request,
+                SubentryVisibility::All,
+                withDerived: false,
+            )),
+        );
+    }
+
     public function test_the_absolute_false_counts_nothing(): void
     {
         $request = (new SearchRequest(new OrFilter()))
@@ -780,6 +824,29 @@ final class StorageReadBackendTest extends TestCase
     protected function makeServerOptions(): ServerOptions
     {
         return TestServerOptions::unvalidatedCore();
+    }
+
+    /**
+     * The attributes computed per read that each entry carries, keyed by its DN.
+     *
+     * @return array<string, list<string>>
+     */
+    private function derivedNamesByDn(EntryStream $stream): array
+    {
+        $names = [];
+
+        foreach ($stream->entries() as $entry) {
+            $names[$entry->getDn()->toString()] = array_values(array_filter(
+                [
+                    'entryDN',
+                    'hasSubordinates',
+                    'subschemaSubentry',
+                ],
+                static fn(string $name): bool => $entry->has($name),
+            ));
+        }
+
+        return $names;
     }
 
     /**

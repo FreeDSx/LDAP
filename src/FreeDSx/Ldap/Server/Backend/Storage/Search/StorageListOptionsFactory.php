@@ -61,6 +61,7 @@ final readonly class StorageListOptionsFactory
     /**
      * @param ?SearchLimits $effectiveLimits Per-request limits, or null for the ones this factory was configured with.
      * @param ?PageSlice $slice Reads one bounded piece of the result rather than the whole of it.
+     * @param bool $withDerived Whether entries carry the attributes computed per read that the request selects.
      */
     public function make(
         SearchRequest $request,
@@ -69,6 +70,7 @@ final readonly class StorageListOptionsFactory
         SubentryVisibility $subentries,
         ?SearchLimits $effectiveLimits = null,
         ?PageSlice $slice = null,
+        bool $withDerived = true,
     ): StorageListOptions {
         $limits = $effectiveLimits ?? $this->limits;
         $timeLimit = $this->effectiveTimeLimit(
@@ -87,6 +89,7 @@ final readonly class StorageListOptionsFactory
                 $request,
                 $limits,
                 $controls,
+                $withDerived,
             ),
             sortKeys: $this->sortKeysOf($controls),
             bounds: new ReadBounds(
@@ -103,11 +106,13 @@ final readonly class StorageListOptionsFactory
      * What each entry the request reads materializes, which a base object read needs without the rest of the options.
      *
      * @param ?SearchLimits $effectiveLimits Per-request limits, or null for the ones this factory was configured with.
+     * @param bool $withDerived Whether entries carry the attributes computed per read that the request selects.
      */
     public function projectionFor(
         SearchRequest $request,
         ?SearchLimits $effectiveLimits = null,
         ControlBag $controls = new ControlBag(),
+        bool $withDerived = true,
     ): EntryProjection {
         $typedownKeys = $this->typedownKeysOf($controls);
 
@@ -117,7 +122,7 @@ final readonly class StorageListOptionsFactory
                 $typedownKeys,
             ),
             linkCap: EntryProjection::linkCapFor(($effectiveLimits ?? $this->limits)->maxLinkedValues()),
-            withHasSubordinates: $this->wantsHasSubordinates($request),
+            withHasSubordinates: $withDerived && $this->wantsHasSubordinates($request),
             windows: $this->linkWindows($request),
             backlinks: $this->linked
                 ->backlinks()

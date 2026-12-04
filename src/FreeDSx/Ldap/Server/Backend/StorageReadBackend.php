@@ -98,6 +98,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         ControlBag $controls = new ControlBag(),
         ?SearchLimits $effectiveLimits = null,
         ?PageSlice $slice = null,
+        bool $withDerived = true,
     ): EntryStream {
         if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
             return $this->searchBaseObject(
@@ -105,6 +106,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
                 $subentries,
                 $controls,
                 $effectiveLimits,
+                $withDerived,
             );
         }
         $options = $this->listOptionsFor(
@@ -113,6 +115,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
             $controls,
             $effectiveLimits,
             $slice,
+            $withDerived,
         );
 
         if (Filters::isAbsoluteFalse($request->getFilter())) {
@@ -123,6 +126,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
             $this->lister->list($options),
             $request,
             $effectiveLimits,
+            $withDerived,
         );
     }
 
@@ -223,6 +227,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         SubentryVisibility $subentries,
         ControlBag $controls,
         ?SearchLimits $effectiveLimits,
+        bool $withDerived,
     ): EntryStream {
         $baseDn = $request->getBaseDn() ?? new Dn('');
         $normBase = $baseDn->normalize();
@@ -230,6 +235,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
             $request,
             $effectiveLimits,
             $controls,
+            $withDerived,
         );
         $entry = $this->reader->find(
             $normBase,
@@ -250,6 +256,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         return $this->searchStream->buildForBaseObject(
             $entry,
             $request,
+            $withDerived,
         );
     }
 
@@ -264,6 +271,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         ControlBag $controls,
         ?SearchLimits $effectiveLimits,
         ?PageSlice $slice = null,
+        bool $withDerived = true,
     ): StorageListOptions {
         $baseDn = $request->getBaseDn() ?? new Dn('');
         $normBase = $baseDn->normalize();
@@ -279,6 +287,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
             $subentries,
             $effectiveLimits,
             $slice,
+            $withDerived,
         );
     }
 

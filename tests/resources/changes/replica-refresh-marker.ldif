@@ -1,0 +1,8 @@
+version: 1
+
+# A full refresh sends this entry, added last, after every entry that existed before it.
+dn: cn=refreshed,ou=people,dc=foo,dc=bar
+changetype: add
+objectClass: inetOrgPerson
+cn: refreshed
+sn: Refreshed

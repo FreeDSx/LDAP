@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 
 use Closure;
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
@@ -52,9 +53,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
+use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
@@ -117,6 +121,8 @@ final class ServerSyncHandlerTest extends TestCase
 
     private bool $filterMatches = true;
 
+    private ?bool $searchedWithDerived = null;
+
     /**
      * @var array<string, Entry> live entries the change stream reads back by entryUUID, keyed by DN
      */
@@ -151,7 +157,18 @@ final class ServerSyncHandlerTest extends TestCase
             ->willReturnCallback(fn(): bool => $this->filterMatches);
         $this->backend
             ->method('search')
-            ->willReturnCallback(fn(): EntryStream => EntryStream::of($this->stream(...$this->searchEntries)));
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls = new ControlBag(),
+                ?SearchLimits $limits = null,
+                ?PageSlice $slice = null,
+                bool $withDerived = true,
+            ): EntryStream {
+                $this->searchedWithDerived = $withDerived;
+
+                return EntryStream::of($this->stream(...$this->searchEntries));
+            });
         $this->onFind = static function (): void {};
         $this->entries
             ->method('findByUuid')
@@ -228,6 +245,13 @@ final class ServerSyncHandlerTest extends TestCase
             1,
             $this->doneCookie()->seq,
         );
+    }
+
+    public function test_a_full_refresh_reads_its_entries_without_the_attributes_computed_per_read(): void
+    {
+        $this->handle(null);
+
+        self::assertFalse($this->searchedWithDerived);
     }
 
     public function test_the_done_cookie_carries_the_origin(): void

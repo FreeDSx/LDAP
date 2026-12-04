@@ -51,6 +51,7 @@ final readonly class SearchStreamBuilder
     public function buildForBaseObject(
         Entry $entry,
         SearchRequest $request,
+        bool $withDerived = true,
     ): EntryStream {
         // RFC 4511 §4.5.1 applies the filter at every scope, and derived attributes are injected after it
         return EntryStream::positioned(
@@ -59,6 +60,7 @@ final readonly class SearchStreamBuilder
                 $request,
                 $request->getFilter(),
                 0,
+                $withDerived,
             ),
             true,
         );
@@ -71,6 +73,7 @@ final readonly class SearchStreamBuilder
         EntryStream $stream,
         SearchRequest $request,
         ?SearchLimits $effectiveLimits = null,
+        bool $withDerived = true,
     ): EntryStream {
         // In-search alias dereferencing is not implemented, so an alias is returned as the ordinary entry it is
         // rather than failing the search. This is a deliberate RFC difference.
@@ -82,6 +85,7 @@ final readonly class SearchStreamBuilder
                     ? null
                     : $request->getFilter(),
                 ($effectiveLimits ?? $this->limits)->maxSearchLookthrough(),
+                $withDerived,
             ),
             true,
         );
@@ -93,6 +97,7 @@ final readonly class SearchStreamBuilder
      * @param Generator<int, FetchedEntry, mixed, ?FetchedBatch> $candidates
      * @param ?FilterInterface $filter Null when storage already applied it.
      * @param int $lookthrough The candidates that may be examined, or 0 for no limit.
+     * @param bool $withDerived Whether to inject the derived attributes the request selects.
      * @return Generator<int, FetchedEntry, mixed, ?FetchedBatch>
      * @throws OperationException
      */
@@ -101,8 +106,11 @@ final readonly class SearchStreamBuilder
         SearchRequest $request,
         ?FilterInterface $filter,
         int $lookthrough,
+        bool $withDerived,
     ): Generator {
-        $derived = $this->derivedResolver->requested($request->getAttributes());
+        $derived = $withDerived
+            ? $this->derivedResolver->requested($request->getAttributes())
+            : [];
         $examined = 0;
 
         try {
