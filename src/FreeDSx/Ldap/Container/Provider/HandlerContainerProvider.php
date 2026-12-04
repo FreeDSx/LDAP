@@ -339,6 +339,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             matchedDnFilter: $container->get(MatchedDnFilter::class),
             sessions: new PagingSessionTracker(
                 $context->pagingSessions,
+                $context->heldResponses,
                 $limits->maxPagingSessions() ?? 0,
                 $context->eventLogger,
             ),

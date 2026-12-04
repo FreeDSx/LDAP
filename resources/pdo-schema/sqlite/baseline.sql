@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS entries (
-    entry_id      INTEGER PRIMARY KEY,
+    entry_id      INTEGER PRIMARY KEY AUTOINCREMENT,
     entry_uuid    TEXT NOT NULL UNIQUE,
     lc_dn         TEXT NOT NULL UNIQUE,
     dn            TEXT NOT NULL,

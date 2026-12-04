@@ -225,6 +225,7 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
             $pagingRequest,
             $token,
             $session->cursor(),
+            $session->keepsWindows(),
         );
     }
 

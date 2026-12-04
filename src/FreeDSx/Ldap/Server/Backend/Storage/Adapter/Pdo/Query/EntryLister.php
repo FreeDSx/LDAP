@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -55,11 +56,6 @@ readonly class EntryLister implements ListEntryInterface
      * DNs per read, well inside the placeholder limits of every supported driver.
      */
     private const DN_BATCH_SIZE = 500;
-
-    /**
-     * Keys one sort reads, bounding what a walk holds since each further chunk sorts the list again.
-     */
-    private const SORTED_KEYS_PER_SORT = 10_000;
 
     public function __construct(
         private PdoConnection $connection,
@@ -257,7 +253,7 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     /**
-     * The sorted walk: the translated filter as far as SQL can take it, resuming by position in the sorted keys.
+     * The sorted walk: the translated filter as far as SQL can take it, resuming within a kept window or by position.
      */
     private function sortedStream(
         StorageListOptions $options,
@@ -468,7 +464,7 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     /**
-     * Each chunk sorts the list's keys alone, then reads its entries by key in that order.
+     * Sorts the list's keys a window at a time and reads its entries by key, resuming within a window the caller kept.
      *
      * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
      */
@@ -477,63 +473,125 @@ readonly class EntryLister implements ListEntryInterface
         StorageListOptions $options,
         ?int $maxRows,
     ): Generator {
-        $delivered = $options->bounds->resumeAfter()->position ?? 0;
+        $keepsWindow = $options->bounds->keepsWindow();
+        $cursor = $options->bounds->resumeAfter() ?? PageCursor::afterSorted(0);
+        $window = $keepsWindow
+            ? $cursor->window
+            : null;
+        $next = $cursor->next;
         $read = 0;
-        $previousKeys = [];
 
         while (true) {
-            $wanted = $this->sortedKeysWanted(
-                $maxRows,
-                $read,
-            );
-            $keys = $this->sortedReader->keysFrom(
-                $spec,
-                $delivered,
-                $wanted,
+            if ($window === null || $next >= $window->count()) {
+                $window = $this->nextWindow(
+                    $spec,
+                    $window,
+                    $cursor,
+                    $keepsWindow || $maxRows === null
+                        ? null
+                        : $maxRows - $read,
+                );
+                $next = 0;
+            }
+            if ($window === null) {
+                return new FetchedBatch(
+                    $read,
+                    $cursor,
+                );
+            }
+            // No more keys are taken than the slice can still use, as each is read as a whole entry.
+            $keys = $window->keysFrom(
+                $next,
+                $maxRows === null
+                    ? null
+                    : $maxRows - $read,
             );
             $batch = yield from $this->sortedChunk(
                 $spec,
                 $options,
                 $keys,
                 $read,
-                $delivered,
+                $keepsWindow
+                    ? SortedPositions::within(
+                        $window,
+                        $keys,
+                        $next,
+                        $cursor->position,
+                    )
+                    : SortedPositions::counting($cursor->position),
             );
             $read += $batch->rows;
-            // An entry that changed after its key was read has left the list and takes no position in it.
-            $delivered += $batch->rows;
 
-            // Only statements that disagree about an entry read the same keys again without handing any over.
-            $isStalled = $batch->rows === 0 && $keys === $previousKeys;
-            $previousKeys = $keys;
-            $ceilingIsReached = $maxRows !== null && $read >= $maxRows;
-
-            if ($batch->hasMore || count($keys) < $wanted || $ceilingIsReached || $isStalled) {
+            if ($batch->hasMore || ($maxRows !== null && $read >= $maxRows)) {
                 return new FetchedBatch(
                     $read,
-                    PageCursor::afterSorted($delivered),
+                    self::resumeAfterSlice(
+                        $batch,
+                        $cursor,
+                        $keepsWindow
+                            ? $window
+                            : null,
+                        $next,
+                    ),
                     $batch->hasMore,
                 );
             }
+            $cursor = $batch->cursor ?? $cursor;
+            $next += count($keys);
         }
     }
 
     /**
-     * Keys the next sort reads, no more than one sort takes nor than the read may still examine.
+     * Where the next slice resumes, inside the window this one reached even when it handed nothing over from it.
      */
-    private function sortedKeysWanted(
-        ?int $maxRows,
-        int $read,
-    ): int {
-        return $maxRows === null
-            ? self::SORTED_KEYS_PER_SORT
-            : min(
-                self::SORTED_KEYS_PER_SORT,
-                $maxRows - $read,
+    private static function resumeAfterSlice(
+        FetchedBatch $batch,
+        PageCursor $cursor,
+        ?SortedWindow $window,
+        int $next,
+    ): PageCursor {
+        if ($batch->cursor !== null) {
+            return $batch->cursor;
+        }
+
+        // A window sorted only to learn that the list goes on is kept, rather than sorted again by the next slice.
+        return $window === null
+            ? $cursor
+            : PageCursor::afterSorted(
+                $cursor->position,
+                $window,
+                $next,
             );
     }
 
     /**
-     * The entries of one chunk of sorted keys, handed over no further than what is left of the slice.
+     * The window sorted at the cursor once the one before it is read through, or null when the list has no more.
+     */
+    private function nextWindow(
+        ListQuerySpec $spec,
+        ?SortedWindow $finished,
+        PageCursor $cursor,
+        ?int $wanted,
+    ): ?SortedWindow {
+        if ($finished?->reachesEnd() === true) {
+            return null;
+        }
+        $window = $this->sortedReader->windowAt(
+            $spec,
+            $cursor->position,
+            $wanted,
+        );
+
+        // Only statements that disagree about an entry sort the keys just read through again, from the same position.
+        $isStalled = $finished !== null && $window->isSameAs($finished);
+
+        return $window->count() === 0 || $isStalled
+            ? null
+            : $window;
+    }
+
+    /**
+     * The entries of one run of sorted keys, handed over no further than what is left of the slice.
      *
      * @param list<int> $keys
      * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
@@ -543,7 +601,7 @@ readonly class EntryLister implements ListEntryInterface
         StorageListOptions $options,
         array $keys,
         int $read,
-        int $delivered,
+        SortedPositions $positions,
     ): Generator {
         $limit = $options->bounds->limit();
 
@@ -559,7 +617,7 @@ readonly class EntryLister implements ListEntryInterface
                     : $limit - $read,
             ),
             $options->projection,
-            $delivered,
+            $positions,
         );
     }
 
@@ -588,15 +646,15 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     /**
-     * The rows as entries, each positioned by its key or, in a sorted list, by how many were handed over before it.
+     * The rows as entries, each positioned by its key or, in a sorted list, by where the sort placed it.
      *
-     * @param ?int $deliveredBefore Rows of a sorted list handed over prior to these.
+     * @param ?SortedPositions $positions Where a sorted read's rows sit, or null to position each by its key.
      * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
      */
     private function decodedBatch(
         BatchedRows $rows,
         EntryProjection $projection,
-        ?int $deliveredBefore = null,
+        ?SortedPositions $positions = null,
     ): Generator {
         $allowed = $projection->allowed();
 
@@ -606,7 +664,12 @@ readonly class EntryLister implements ListEntryInterface
 
         foreach ($this->pairedWithLinks($rows, $projection) as [$row, $links]) {
             $delivered++;
-            $cursor = $this->cursorForRow($row) ?? $cursor;
+            $cursor = $positions === null
+                ? $this->cursorForRow($row) ?? $cursor
+                : $positions->after(
+                    $row,
+                    $delivered,
+                );
 
             if (!is_array($row)) {
                 continue;
@@ -618,9 +681,7 @@ readonly class EntryLister implements ListEntryInterface
                     $allowed,
                     $links,
                 ),
-                $deliveredBefore === null
-                    ? $cursor
-                    : PageCursor::afterSorted($deliveredBefore + $delivered),
+                $cursor,
             );
         }
 

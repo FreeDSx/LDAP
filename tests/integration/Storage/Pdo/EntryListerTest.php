@@ -21,13 +21,18 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
@@ -121,16 +126,8 @@ final class EntryListerTest extends TestCase
     {
         $this->pdo = new RecordingPdo('sqlite::memory:');
         (new PdoSchema(new SqliteDialect()))->apply($this->pdo);
-        $options = TestServerOptions::sqlite();
-        $options->getSchemaConfig()->setSources(
-            SchemaResource::Core,
-            SchemaResource::Nis,
-        );
 
-        $container = Container::forServer(
-            $options,
-            [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($this->pdo)],
-        );
+        $container = $this->container();
         $this->subject = $container->get(EntryLister::class);
         $this->storage = $container->get(EntryWriter::class);
         $this->comparator = $container->get(SortKeyComparator::class);
@@ -580,6 +577,189 @@ final class EntryListerTest extends TestCase
                 $dns[10_000],
                 count($this->pdo->runsMatching('LIMIT ? OFFSET ?')),
                 count($this->pdo->runsMatching('WHERE entry_id IN (')),
+            ],
+        );
+    }
+
+    public function test_a_sorted_paged_walk_sorts_once_for_each_window_it_reads_through(): void
+    {
+        $this->storeNumbered(10);
+
+        $pages = $this->sortedPages(
+            $this->listerSortingWindowsOf(4),
+            3,
+        );
+
+        self::assertSame(
+            array_chunk(
+                self::numberedRange(
+                    0,
+                    9,
+                ),
+                3,
+            ),
+            $pages,
+        );
+        self::assertCount(
+            3,
+            $this->pdo->runsMatching('LIMIT ? OFFSET ?'),
+        );
+    }
+
+    public function test_pages_resuming_deep_inside_one_window_hand_over_each_entry_once(): void
+    {
+        $this->storeNumbered(12);
+
+        $pages = $this->sortedPages(
+            $this->listerSortingWindowsOf(8),
+            2,
+        );
+
+        self::assertSame(
+            array_chunk(
+                self::numberedRange(
+                    0,
+                    11,
+                ),
+                2,
+            ),
+            $pages,
+        );
+        self::assertCount(
+            3,
+            $this->pdo->runsMatching('LIMIT ? OFFSET ?'),
+        );
+    }
+
+    public function test_pages_ending_on_a_window_edge_sort_each_window_once(): void
+    {
+        $this->storeNumbered(12);
+
+        $pages = $this->sortedPages(
+            $this->listerSortingWindowsOf(4),
+            2,
+        );
+
+        self::assertSame(
+            array_chunk(
+                self::numberedRange(
+                    0,
+                    11,
+                ),
+                2,
+            ),
+            $pages,
+        );
+        self::assertCount(
+            4,
+            $this->pdo->runsMatching('LIMIT ? OFFSET ?'),
+        );
+    }
+
+    public function test_a_page_resumed_within_a_window_reads_no_more_entries_than_it_can_hand_over(): void
+    {
+        $this->storeNumbered(30);
+        $lister = $this->listerSortingWindowsOf(20);
+        [, $afterFirst] = $this->sortedPage(
+            $lister,
+            2,
+            null,
+        );
+        [, $afterSecond] = $this->sortedPage(
+            $lister,
+            2,
+            $afterFirst,
+        );
+        $readsBefore = count($this->pdo->runsMatching('WHERE entry_id IN ('));
+
+        $this->sortedPage(
+            $lister,
+            2,
+            $afterSecond,
+        );
+
+        self::assertSame(
+            [8],
+            array_map(
+                self::keysRead(...),
+                array_slice(
+                    $this->pdo->runsMatching('WHERE entry_id IN ('),
+                    $readsBefore,
+                ),
+            ),
+        );
+    }
+
+    public function test_an_entry_deleted_after_it_was_handed_over_shifts_no_later_page(): void
+    {
+        $this->storeNumbered(10);
+        $lister = $this->listerSortingWindowsOf(10);
+        [, $afterFirst] = $this->sortedPage(
+            $lister,
+            3,
+            null,
+        );
+        [, $afterSecond] = $this->sortedPage(
+            $lister,
+            3,
+            $afterFirst,
+        );
+        $this->storage->remove(new Dn(self::numbered(4)));
+
+        [$third] = $this->sortedPage(
+            $lister,
+            3,
+            $afterSecond,
+        );
+
+        self::assertSame(
+            self::numberedRange(
+                6,
+                8,
+            ),
+            $third,
+        );
+    }
+
+    public function test_a_run_of_entries_deleted_between_pages_does_not_end_the_walk(): void
+    {
+        $this->storeNumbered(12);
+        $lister = $this->listerSortingWindowsOf(4);
+        [, $afterFirst] = $this->sortedPage(
+            $lister,
+            2,
+            null,
+        );
+        [, $afterSecond] = $this->sortedPage(
+            $lister,
+            2,
+            $afterFirst,
+        );
+        $deleted = self::numberedRange(
+            4,
+            9,
+        );
+        foreach ($deleted as $dn) {
+            $this->storage->remove(new Dn($dn));
+        }
+
+        [$third, , $hasMore] = $this->sortedPage(
+            $lister,
+            2,
+            $afterSecond,
+        );
+
+        self::assertSame(
+            [
+                self::numberedRange(
+                    10,
+                    11,
+                ),
+                false,
+            ],
+            [
+                $third,
+                $hasMore,
             ],
         );
     }
@@ -1185,6 +1365,134 @@ final class EntryListerTest extends TestCase
                 'x',
             ),
             sortKeys: [new SortKey('cn')],
+        );
+    }
+
+    /**
+     * @param array<class-string, object> $instances
+     */
+    private function container(array $instances = []): Container
+    {
+        $options = TestServerOptions::sqlite();
+        $options->getSchemaConfig()->setSources(
+            SchemaResource::Core,
+            SchemaResource::Nis,
+        );
+
+        return Container::forServer(
+            $options,
+            [
+                PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($this->pdo),
+                ...$instances,
+            ],
+        );
+    }
+
+    private function listerSortingWindowsOf(int $keys): EntryLister
+    {
+        $container = $this->container();
+
+        return $this->container([SortedListReader::class => new SortedListReader(
+            $container->get(PdoConnection::class),
+            $container->get(PdoListQueryBuilder::class),
+            $keys,
+        )])->get(EntryLister::class);
+    }
+
+    /**
+     * One page of the sorted list, resumed as paging resumes it: keeping a window on every page after the first.
+     *
+     * @return array{list<string>, ?PageCursor, bool}
+     */
+    private function sortedPage(
+        EntryLister $lister,
+        int $size,
+        ?PageCursor $after,
+    ): array {
+        $options = $this->sortedByCn();
+        $fetched = $lister->list(new StorageListOptions(
+            scope: $options->scope,
+            filter: $options->filter,
+            sortKeys: $options->sortKeys,
+            bounds: new ReadBounds(slice: new PageSlice(
+                $size,
+                $after,
+                null,
+                $after !== null,
+            )),
+        ))->fetched();
+        $dns = [];
+
+        foreach ($fetched as $entry) {
+            $dns[] = $entry->entry->getDn()->toString();
+        }
+        $batch = $fetched->getReturn();
+
+        return [
+            $dns,
+            $batch?->cursor,
+            $batch->hasMore ?? false,
+        ];
+    }
+
+    /**
+     * Every page of the sorted list, cut off well past what the fixtures need rather than hanging.
+     *
+     * @return list<list<string>>
+     */
+    private function sortedPages(
+        EntryLister $lister,
+        int $size,
+    ): array {
+        $pages = [];
+        $after = null;
+
+        for ($i = 0; $i < 20; $i++) {
+            [$dns, $after, $hasMore] = $this->sortedPage(
+                $lister,
+                $size,
+                $after,
+            );
+            $pages[] = $dns;
+
+            if (!$hasMore) {
+                break;
+            }
+        }
+
+        return $pages;
+    }
+
+    /**
+     * The keys a read by key asks for, counting the padding it repeats them up to.
+     */
+    private static function keysRead(string $sql): int
+    {
+        preg_match(
+            '/WHERE entry_id IN \(([?, ]+)\)/',
+            $sql,
+            $markers,
+        );
+
+        return substr_count(
+            $markers[1] ?? '',
+            '?',
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function numberedRange(
+        int $from,
+        int $to,
+    ): array {
+        return array_map(
+            self::numbered(...),
+            range(
+                $from,
+                $to,
+            ),
         );
     }
 

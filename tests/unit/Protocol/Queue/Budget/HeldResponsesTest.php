@@ -30,6 +30,8 @@ final class HeldResponsesTest extends TestCase
 {
     private const LIMIT = 100_000;
 
+    private const SHARE = 25_000;
+
     private RequestBudget $budget;
 
     private ServerAuthorization $authorization;
@@ -48,7 +50,7 @@ final class HeldResponsesTest extends TestCase
             self::LIMIT,
             new IdentityShare(
                 $this->authorization,
-                self::LIMIT,
+                self::SHARE,
             ),
         );
     }
@@ -65,8 +67,41 @@ final class HeldResponsesTest extends TestCase
             HeldResponse::estimate($entry),
             $this->budget->heldBy(new BudgetShare(
                 'dn:cn=user,dc=foo,dc=bar',
-                self::LIMIT,
+                self::SHARE,
             )),
         );
+    }
+
+    public function test_bytes_kept_between_requests_are_reserved_within_half_the_identitys_share(): void
+    {
+        self::assertNotNull($this->subject->reserveKept(intdiv(
+            self::SHARE,
+            2,
+        )));
+    }
+
+    public function test_bytes_kept_between_requests_are_refused_past_half_the_identitys_share(): void
+    {
+        self::assertNull($this->subject->reserveKept(intdiv(
+            self::SHARE,
+            2,
+        ) + 1));
+    }
+
+    public function test_bytes_kept_between_requests_are_refused_once_others_hold_half_the_limit(): void
+    {
+        $others = $this->budget->reserveAnyway(
+            intdiv(
+                self::LIMIT,
+                2,
+            ),
+            new BudgetShare(
+                'other',
+                self::LIMIT,
+            ),
+        );
+
+        self::assertNull($this->subject->reserveKept(1));
+        unset($others);
     }
 }

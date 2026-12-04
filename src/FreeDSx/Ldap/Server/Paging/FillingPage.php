@@ -46,12 +46,14 @@ final class FillingPage
     /**
      * @param ?int $pageLimit Entries the page may hold, or null when nothing bounds it.
      * @param int $widestSlice The most candidates one read may examine.
+     * @param bool $keepsWindow Whether a sorted read sorts a window of keys for the next page to resume within.
      */
     public function __construct(
         private readonly ?int $pageLimit,
         private readonly int $sizeLimit,
         private readonly int $widestSlice,
         private ?PageCursor $cursor = null,
+        private readonly bool $keepsWindow = false,
     ) {}
 
     public function hasCapacity(): bool
@@ -85,10 +87,12 @@ final class FillingPage
     ): PageSlice {
         $this->slices++;
 
+        // A probe for a further match ends the search, leaving nothing to resume within.
         return new PageSlice(
             $this->sliceSize($isFilling),
             $this->cursor,
             $deadline,
+            $isFilling && $this->keepsWindow,
         );
     }
 

@@ -19,8 +19,14 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
+use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -32,14 +38,19 @@ use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class PagingSessionTrackerTest extends TestCase
 {
     private const MAX_SESSIONS = 2;
 
+    private const BUDGET = 400_000;
+
     private PagingSessions $sessions;
 
     private RecordingLogger $logger;
+
+    private RequestBudget $budget;
 
     private PagingSessionTracker $subject;
 
@@ -47,8 +58,17 @@ final class PagingSessionTrackerTest extends TestCase
     {
         $this->sessions = new PagingSessions();
         $this->logger = new RecordingLogger();
+        $this->budget = new RequestBudget();
         $this->subject = new PagingSessionTracker(
             $this->sessions,
+            new HeldResponses(
+                $this->budget,
+                self::BUDGET,
+                new IdentityShare(
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                    self::BUDGET,
+                ),
+            ),
             self::MAX_SESSIONS,
             new EventLogger(
                 $this->logger,
@@ -207,6 +227,282 @@ final class PagingSessionTrackerTest extends TestCase
         $this->subject->end($session);
 
         self::assertFalse($this->sessions->has('cookie'));
+    }
+
+    public function test_a_first_page_keeps_no_window(): void
+    {
+        $cookie = $this->subject->keep(
+            self::pagingRequest(),
+            null,
+            PageCursor::afterSorted(
+                3,
+                self::window(),
+                3,
+            ),
+        );
+
+        self::assertSame(
+            [null, 0],
+            [
+                $this->sessions->findByNextCookie($cookie)->cursor()->window,
+                $this->budget->held(),
+            ],
+        );
+    }
+
+    public function test_a_later_page_holds_its_window_against_the_budget(): void
+    {
+        $session = $this->startedSession();
+        $window = self::window();
+
+        $this->subject->keep(
+            self::pagingRequest(),
+            $session,
+            PageCursor::afterSorted(
+                3,
+                $window,
+                3,
+            ),
+        );
+
+        self::assertSame(
+            [$window, $window->bytes()],
+            [
+                $session->cursor()->window,
+                $this->budget->held(),
+            ],
+        );
+    }
+
+    public function test_pages_resuming_within_one_window_hold_it_once(): void
+    {
+        $session = $this->startedSession();
+        $window = self::window();
+
+        foreach ([1, 2] as $next) {
+            $this->subject->keep(
+                self::pagingRequest(),
+                $session,
+                PageCursor::afterSorted(
+                    $next,
+                    $window,
+                    $next,
+                ),
+            );
+        }
+
+        self::assertSame(
+            $window->bytes(),
+            $this->budget->held(),
+        );
+    }
+
+    public function test_a_window_already_held_stays_kept_once_the_budget_fills(): void
+    {
+        $session = $this->startedSession();
+        $window = self::window();
+        $this->subject->keep(
+            self::pagingRequest(),
+            $session,
+            PageCursor::afterSorted(
+                1,
+                $window,
+                1,
+            ),
+        );
+        $others = $this->budget->reserveAnyway(
+            intdiv(
+                self::BUDGET,
+                2,
+            ),
+            new BudgetShare(
+                'other',
+                self::BUDGET,
+            ),
+        );
+
+        $this->subject->keep(
+            self::pagingRequest(),
+            $session,
+            PageCursor::afterSorted(
+                2,
+                $window,
+                2,
+            ),
+        );
+
+        self::assertSame(
+            [$window, true],
+            [
+                $session->cursor()->window,
+                $session->keepsWindows(),
+            ],
+        );
+        unset($others);
+    }
+
+    public function test_an_evicted_session_lets_go_of_its_window(): void
+    {
+        $session = $this->startedSession();
+        $this->subject->keep(
+            self::pagingRequest(),
+            $session,
+            PageCursor::afterSorted(
+                3,
+                self::window(),
+                3,
+            ),
+        );
+        $this->sessions->add(self::sessionFor(
+            self::pagingRequest(),
+            'newer',
+        ));
+        unset($session);
+
+        $this->subject->keep(
+            self::pagingRequest(),
+            null,
+            PageCursor::afterEntry(10),
+        );
+
+        self::assertSame(
+            [self::MAX_SESSIONS, 0],
+            [
+                $this->sessions->count(),
+                $this->budget->held(),
+            ],
+        );
+    }
+
+    public function test_a_new_window_lets_go_of_the_last(): void
+    {
+        $session = $this->startedSession();
+        $last = self::window(10);
+        $new = self::window(2);
+
+        foreach ([$last, $new] as $window) {
+            $this->subject->keep(
+                self::pagingRequest(),
+                $session,
+                PageCursor::afterSorted(
+                    1,
+                    $window,
+                    1,
+                ),
+            );
+        }
+
+        self::assertSame(
+            $new->bytes(),
+            $this->budget->held(),
+        );
+    }
+
+    public function test_a_window_without_room_is_dropped_and_its_session_keeps_no_more(): void
+    {
+        $session = $this->startedSession();
+        $half = intdiv(
+            self::BUDGET,
+            2,
+        );
+        $others = $this->budget->reserveAnyway(
+            $half,
+            new BudgetShare(
+                'other',
+                self::BUDGET,
+            ),
+        );
+
+        $this->subject->keep(
+            self::pagingRequest(),
+            $session,
+            PageCursor::afterSorted(
+                3,
+                self::window(),
+                3,
+            ),
+        );
+
+        self::assertSame(
+            [null, 3, false, $half],
+            [
+                $session->cursor()->window,
+                $session->cursor()->position,
+                $session->keepsWindows(),
+                $this->budget->held(),
+            ],
+        );
+        unset($others);
+    }
+
+    public function test_an_ended_session_lets_go_of_its_window(): void
+    {
+        $session = $this->startedSession();
+        $this->subject->keep(
+            self::pagingRequest(),
+            $session,
+            PageCursor::afterSorted(
+                3,
+                self::window(),
+                3,
+            ),
+        );
+
+        $this->subject->end($session);
+        unset($session);
+
+        self::assertSame(
+            0,
+            $this->budget->held(),
+        );
+    }
+
+    public function test_closing_the_connection_lets_go_of_every_window(): void
+    {
+        $session = $this->startedSession();
+        $this->subject->keep(
+            self::pagingRequest(),
+            $session,
+            PageCursor::afterSorted(
+                3,
+                self::window(),
+                3,
+            ),
+        );
+        unset($session);
+
+        $this->sessions->tearDown();
+
+        self::assertSame(
+            [0, 0],
+            [
+                $this->sessions->count(),
+                $this->budget->held(),
+            ],
+        );
+    }
+
+    private function startedSession(): PagingSession
+    {
+        $session = self::sessionFor(
+            self::pagingRequest(),
+            'cookie',
+        );
+        $this->sessions->add($session);
+
+        return $session;
+    }
+
+    private static function window(int $keys = 5): SortedWindow
+    {
+        return SortedWindow::of(
+            0,
+            range(
+                1,
+                $keys,
+            ),
+            false,
+        );
     }
 
     private static function pagingRequest(

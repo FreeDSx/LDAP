@@ -89,6 +89,25 @@ class RequestBudget
     }
 
     /**
+     * Counts the bytes when they fit within the limit in bytes and the share as they stand, reclaiming nothing first.
+     */
+    public function reserveIfFits(
+        int $bytes,
+        int $limit,
+        BudgetShare $share,
+    ): ?BudgetReservation {
+        if (!$this->takeIfFits($bytes, $limit, $share)) {
+            return null;
+        }
+
+        return new BudgetReservation(
+            $this,
+            $bytes,
+            $share->key,
+        );
+    }
+
+    /**
      * Counts the bytes under the share when they fit within the limit and the share, reclaiming memory once first.
      */
     public function take(

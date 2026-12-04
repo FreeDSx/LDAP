@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Queue\Budget;
 
+use function intdiv;
+
 /**
  * Starts what each response one connection collects before writing it holds, under the identity it is bound as.
  *
@@ -40,6 +42,29 @@ readonly class HeldResponses
             $this->budget,
             $this->limit,
             $this->share->current(),
+        );
+    }
+
+    /**
+     * Reserves bytes kept between requests only while half the limit and the identity's share stay free.
+     */
+    public function reserveKept(int $bytes): ?BudgetReservation
+    {
+        $share = $this->share->current();
+
+        return $this->budget->reserveIfFits(
+            $bytes,
+            intdiv(
+                $this->limit,
+                2,
+            ),
+            new BudgetShare(
+                $share->key,
+                intdiv(
+                    $share->limit,
+                    2,
+                ),
+            ),
         );
     }
 }
