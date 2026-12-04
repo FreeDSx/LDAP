@@ -228,6 +228,47 @@ final class EntryListerTest extends TestCase
         );
     }
 
+    public function test_a_composed_filter_search_from_the_root_skips_an_excluded_reserved_context(): void
+    {
+        $this->store(
+            'cn=config',
+            new Attribute('cn', 'config'),
+            new Attribute('objectClass', 'top'),
+        );
+        $this->store(
+            'cn=server,cn=config',
+            new Attribute('cn', 'server'),
+            new Attribute('objectClass', 'top'),
+        );
+        $this->store(
+            'cn=server,dc=example,dc=com',
+            new Attribute('cn', 'server'),
+            new Attribute('objectClass', 'top'),
+        );
+
+        // Two equalities drive the composed-streaming path, which must still honor the reserved-context exclusion.
+        $dns = $this->dns(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(''),
+                subtree: true,
+                excludedSuffixes: [new Dn('cn=config')],
+            ),
+            filter: Filters::and(
+                Filters::equal('objectClass', 'top'),
+                Filters::equal('cn', 'server'),
+            ),
+        ));
+
+        self::assertContains(
+            'cn=server,dc=example,dc=com',
+            $dns,
+        );
+        self::assertNotContains(
+            'cn=server,cn=config',
+            $dns,
+        );
+    }
+
     public function test_listing_from_the_root_returns_every_entry(): void
     {
         $this->store('cn=Alice,dc=example,dc=com');
