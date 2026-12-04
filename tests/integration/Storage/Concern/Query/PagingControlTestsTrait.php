@@ -193,7 +193,8 @@ trait PagingControlTestsTrait
 
         $dns = [];
 
-        while ($paging->hasEntries()) {
+        // Cut off well past the three pages the walk needs, rather than hanging when it never ends.
+        for ($page = 0; $page < 10 && $paging->hasEntries(); $page++) {
             foreach ($paging->getEntries() as $entry) {
                 $dns[] = $entry->getDn()->toString();
             }

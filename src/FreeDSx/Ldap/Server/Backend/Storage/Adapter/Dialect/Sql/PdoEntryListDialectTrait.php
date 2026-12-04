@@ -15,11 +15,14 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql;
 
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortedQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
+use function array_map;
+use function implode;
 use function strtolower;
 
 /**
@@ -29,22 +32,28 @@ use function strtolower;
  */
 trait PdoEntryListDialectTrait
 {
-    public function queryFetchAll(bool $withChildFlag = false): string
+    public function queryFetchAll(ListColumns $columns): string
     {
-        $columns = $this->listColumns() . $this->childFlagColumn($withChildFlag, 'entries');
+        $selected = $this->columnsOf(
+            $columns,
+            'entries',
+        );
 
         return <<<SQL
-            SELECT {$columns}
+            SELECT {$selected}
             FROM entries
         SQL;
     }
 
-    public function queryFetchChildren(bool $withChildFlag = false): string
+    public function queryFetchChildren(ListColumns $columns): string
     {
-        $columns = $this->listColumns() . $this->childFlagColumn($withChildFlag, 'entries');
+        $selected = $this->columnsOf(
+            $columns,
+            'entries',
+        );
 
         return <<<SQL
-            SELECT {$columns}
+            SELECT {$selected}
             FROM entries
             WHERE lc_parent_dn = ?
         SQL;
@@ -72,21 +81,39 @@ trait PdoEntryListDialectTrait
         SQL;
     }
 
-    public function querySubtree(bool $withChildFlag = false): string
+    public function querySubtree(ListColumns $columns): string
     {
-        $columns = $this->listColumns() . $this->childFlagColumn($withChildFlag, 'subtree');
+        // The walk carries the DN it recurses on, and the stored entry only when the query returns one.
+        $carried = $columns === ListColumns::Keys
+            ? ['entry_id', 'lc_dn']
+            : ['entry_id', 'lc_dn', 'dn', 'attributes'];
+        $anchor = implode(
+            ', ',
+            $carried,
+        );
+        $step = implode(
+            ', ',
+            array_map(
+                static fn(string $column): string => "e.{$column}",
+                $carried,
+            ),
+        );
+        $selected = $this->columnsOf(
+            $columns,
+            'subtree',
+        );
 
         return <<<SQL
             WITH RECURSIVE subtree AS (
-                SELECT entry_id, lc_dn, dn, attributes
+                SELECT {$anchor}
                 FROM entries
                 WHERE lc_dn = ?
                 UNION ALL
-                SELECT e.entry_id, e.lc_dn, e.dn, e.attributes
+                SELECT {$step}
                 FROM entries e
                 INNER JOIN subtree s ON e.lc_parent_dn = s.lc_dn
             )
-            SELECT {$columns} FROM subtree
+            SELECT {$selected} FROM subtree
         SQL;
     }
 
@@ -110,7 +137,7 @@ trait PdoEntryListDialectTrait
         SQL;
     }
 
-    public function sortedQuery(
+    public function sortedKeysQuery(
         string $baseSql,
         array $baseParams,
         array $sortKeys,
@@ -137,8 +164,8 @@ trait PdoEntryListDialectTrait
         $projection = implode(",\n", $projections);
         $order = implode(', ', $orderTerms);
         $sql = <<<SQL
-            SELECT entry_id, dn, attributes FROM (
-                SELECT __base.entry_id, __base.dn, __base.attributes,
+            SELECT entry_id FROM (
+                SELECT __base.entry_id,
                 {$projection}
                 FROM ({$baseSql}) __base
             ) __keyed
@@ -182,26 +209,7 @@ trait PdoEntryListDialectTrait
     }
 
     /**
-     * Correlated against the row being returned.
-     */
-    protected function childFlagColumn(
-        bool $withChildFlag,
-        string $outerTable,
-    ): string {
-        if (!$withChildFlag) {
-            return '';
-        }
-
-        return <<<SQL
-            , EXISTS (
-                SELECT 1
-                FROM entries child
-                WHERE child.lc_parent_dn = {$outerTable}.lc_dn) AS has_children
-            SQL;
-    }
-
-    /**
-     * Columns every list query selects; the portable sort projects entry_id so it can correlate on the entry key.
+     * The columns of a stored entry a list query returns.
      */
     protected function listColumns(): string
     {
@@ -220,6 +228,25 @@ trait PdoEntryListDialectTrait
      * An expression cast to an integer in the dialect's own spelling.
      */
     abstract protected function castToInteger(string $expression): string;
+
+    /**
+     * The selected columns, with any child flag correlated against the row being returned.
+     */
+    private function columnsOf(
+        ListColumns $columns,
+        string $outerTable,
+    ): string {
+        return match ($columns) {
+            ListColumns::Keys => 'entry_id',
+            ListColumns::Entries => $this->listColumns(),
+            ListColumns::EntriesWithChildFlag => $this->listColumns() . <<<SQL
+                , EXISTS (
+                    SELECT 1
+                    FROM entries child
+                    WHERE child.lc_parent_dn = {$outerTable}.lc_dn) AS has_children
+                SQL,
+        };
+    }
 
     /**
      * The least of the values a sort key orders an entry by (RFC 2891 §2), correlated on the entry's key.

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortedQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 
@@ -24,19 +25,19 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 interface PdoEntryListDialectInterface
 {
     /**
-     * Every entry, optionally flagging which have children. No parameters.
+     * Every entry. No parameters.
      */
-    public function queryFetchAll(bool $withChildFlag = false): string;
+    public function queryFetchAll(ListColumns $columns): string;
 
     /**
-     * The entries directly below a parent, optionally flagging which have children. Parameters: [lc_parent_dn]
+     * The entries directly below a parent. Parameters: [lc_parent_dn]
      */
-    public function queryFetchChildren(bool $withChildFlag = false): string;
+    public function queryFetchChildren(ListColumns $columns): string;
 
     /**
-     * The base entry and its descendants, optionally flagging which have children. Parameters: [lc_dn]
+     * The base entry and its descendants. Parameters: [lc_dn]
      */
-    public function querySubtree(bool $withChildFlag = false): string;
+    public function querySubtree(ListColumns $columns): string;
 
     /**
      * The lc_dn of every entry directly below any of $count parents.
@@ -61,12 +62,12 @@ interface PdoEntryListDialectInterface
     ): string;
 
     /**
-     * The base query ordered by the sort keys, with missing values ordered per RFC 2891 §2.2.
+     * The keys of a base query selecting keys alone, ordered by the sort keys with missing values per RFC 2891 §2.2.
      *
      * @param list<string|int> $baseParams
      * @param list<SortKeySpec> $sortKeys
      */
-    public function sortedQuery(
+    public function sortedKeysQuery(
         string $baseSql,
         array $baseParams,
         array $sortKeys,

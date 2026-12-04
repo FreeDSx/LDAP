@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
@@ -64,6 +65,14 @@ final readonly class ListQuerySpec
     public function base(): string
     {
         return $this->scope->baseDn->normalizedString();
+    }
+
+    /**
+     * What a query returning the listed entries selects.
+     */
+    public function entryColumns(): ListColumns
+    {
+        return ListColumns::forEntries($this->withChildFlag);
     }
 
     /**

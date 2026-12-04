@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Pdo;
 
+use ArrayObject;
 use PDO;
 use PDOStatement;
 
@@ -32,6 +33,49 @@ final class RecordingPdo extends PDO
     public array $executed = [];
 
     /**
+     * @var ArrayObject<int, string>
+     */
+    private readonly ArrayObject $runs;
+
+    /**
+     * @param array<int|string, mixed>|null $options
+     */
+    public function __construct(
+        string $dsn,
+        ?string $username = null,
+        ?string $password = null,
+        ?array $options = null,
+    ) {
+        parent::__construct(
+            $dsn,
+            $username,
+            $password,
+            $options,
+        );
+        $this->runs = new ArrayObject();
+        $this->setAttribute(
+            PDO::ATTR_STATEMENT_CLASS,
+            [RecordingPdoStatement::class],
+        );
+    }
+
+    /**
+     * The prepared statements run whose query holds the needle, once for each time it ran.
+     *
+     * @return list<string>
+     */
+    public function runsMatching(string $needle): array
+    {
+        return array_values(array_filter(
+            $this->runs->getArrayCopy(),
+            static fn(string $query): bool => str_contains(
+                $query,
+                $needle,
+            ),
+        ));
+    }
+
+    /**
      * @param array<int|string, mixed> $options
      */
     public function prepare(
@@ -39,8 +83,15 @@ final class RecordingPdo extends PDO
         array $options = [],
     ): PDOStatement|false {
         $this->prepared[] = $query;
+        $statement = parent::prepare(
+            $query,
+            $options,
+        );
+        if ($statement instanceof RecordingPdoStatement) {
+            $statement->recordInto($this->runs);
+        }
 
-        return parent::prepare($query, $options);
+        return $statement;
     }
 
     public function exec(string $statement): int|false

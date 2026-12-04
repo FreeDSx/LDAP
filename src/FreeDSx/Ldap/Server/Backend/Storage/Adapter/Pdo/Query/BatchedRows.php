@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
 use Generator;
 use IteratorAggregate;
@@ -21,7 +20,7 @@ use IteratorAggregate;
 use function microtime;
 
 /**
- * One statement's rows, bounded by the deadline and the cap, counting what it read as it goes.
+ * One batch of rows, bounded by the deadline and the cap, counting what it read as it goes.
  *
  * @implements IteratorAggregate<int, mixed>
  *
@@ -34,10 +33,11 @@ final class BatchedRows implements IteratorAggregate
     private bool $hasMore = false;
 
     /**
+     * @param iterable<int, mixed> $rows
      * @param ?int $cap Rows to hand over before stopping, leaving the rest to prove the result continues.
      */
     public function __construct(
-        private readonly PooledStatement $statement,
+        private readonly iterable $rows,
         private readonly ?float $deadline = null,
         private readonly ?int $cap = null,
     ) {}
@@ -48,7 +48,7 @@ final class BatchedRows implements IteratorAggregate
      */
     public function getIterator(): Generator
     {
-        while (($row = $this->statement->fetch()) !== false) {
+        foreach ($this->rows as $row) {
             if ($this->deadline !== null && microtime(true) >= $this->deadline) {
                 throw new TimeLimitExceededException();
             }

@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo;
 
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
@@ -24,13 +25,19 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortBoundary;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class PdoListQueryBuilderTest extends TestCase
 {
+    private const OFFSET = 20;
+
+    private const COUNT = 10;
+
     public function test_no_sort_keys_orders_by_the_entry_key(): void
     {
         [$sql, $params] = $this->rootQuery(
@@ -156,9 +163,9 @@ final class PdoListQueryBuilderTest extends TestCase
         ];
     }
 
-    public function test_sqlite_ascending_orders_nulls_last_with_one_param(): void
+    public function test_sqlite_ascending_orders_nulls_last_with_one_sort_param(): void
     {
-        [$sql, $params] = $this->rootQuery(
+        [$sql, $params] = $this->sortedKeysQuery(
             new PdoListQueryBuilder(new SqliteDialect()),
             null,
             SortKey::ascending('CN'),
@@ -166,14 +173,21 @@ final class PdoListQueryBuilderTest extends TestCase
 
         self::assertStringContainsString('ORDER BY', $sql);
         self::assertStringContainsString('ASC NULLS LAST', $sql);
-        self::assertSame(['cn'], $params);
+        self::assertSame(
+            ['cn', self::COUNT, self::OFFSET],
+            $params,
+        );
     }
 
     public function test_sqlite_orders_a_numeric_key_as_a_number(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            sortKeys: [self::spec(SortKey::ascending('uidNumber'), numeric: true)],
-        ));
+        $query = self::sortedKeys(
+            new PdoListQueryBuilder(new SqliteDialect()),
+            self::querySpec(sortKeys: [self::spec(
+                SortKey::ascending('uidNumber'),
+                numeric: true,
+            )]),
+        );
 
         self::assertStringContainsString(
             'MIN(CAST(eav.value_lower AS INTEGER))',
@@ -183,9 +197,13 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_mysql_orders_a_numeric_key_as_a_number(): void
     {
-        $query = (new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
-            sortKeys: [self::spec(SortKey::ascending('uidNumber'), numeric: true)],
-        ));
+        $query = self::sortedKeys(
+            new PdoListQueryBuilder(new MysqlDialect()),
+            self::querySpec(sortKeys: [self::spec(
+                SortKey::ascending('uidNumber'),
+                numeric: true,
+            )]),
+        );
 
         self::assertStringContainsString(
             'MIN(CAST(eav.value_lower AS DECIMAL(65,0)))',
@@ -196,13 +214,14 @@ final class PdoListQueryBuilderTest extends TestCase
     #[DataProvider('dialectProvider')]
     public function test_a_linked_key_orders_by_the_least_dn_its_links_name(PdoEntryListDialectInterface $dialect): void
     {
-        $query = (new PdoListQueryBuilder($dialect))->build(self::querySpec(
-            sortKeys: [new SortKeySpec(
+        $query = self::sortedKeys(
+            new PdoListQueryBuilder($dialect),
+            self::querySpec(sortKeys: [new SortKeySpec(
                 'member',
                 'ASC',
                 source: SortKeySource::Links,
-            )],
-        ));
+            )]),
+        );
 
         self::assertStringContainsString(
             'MIN((SELECT t.lc_dn FROM entries t WHERE t.entry_id = l.target_entry_id))',
@@ -213,7 +232,7 @@ final class PdoListQueryBuilderTest extends TestCase
             $query->sql,
         );
         self::assertSame(
-            ['member'],
+            ['member', self::COUNT, self::OFFSET],
             $query->params,
         );
     }
@@ -222,13 +241,14 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_a_backlink_key_orders_by_the_least_dn_of_the_entries_naming_it(
         PdoEntryListDialectInterface $dialect,
     ): void {
-        $query = (new PdoListQueryBuilder($dialect))->build(self::querySpec(
-            sortKeys: [new SortKeySpec(
+        $query = self::sortedKeys(
+            new PdoListQueryBuilder($dialect),
+            self::querySpec(sortKeys: [new SortKeySpec(
                 'member',
                 'DESC',
                 source: SortKeySource::Backlinks,
-            )],
-        ));
+            )]),
+        );
 
         self::assertStringContainsString(
             'MIN((SELECT o.lc_dn FROM entries o WHERE o.entry_id = l.owner_entry_id))',
@@ -239,7 +259,7 @@ final class PdoListQueryBuilderTest extends TestCase
             $query->sql,
         );
         self::assertSame(
-            ['member'],
+            ['member', self::COUNT, self::OFFSET],
             $query->params,
         );
     }
@@ -249,13 +269,14 @@ final class PdoListQueryBuilderTest extends TestCase
         PdoEntryListDialectInterface $dialect,
         string $key,
     ): void {
-        $query = (new PdoListQueryBuilder($dialect))->build(self::querySpec(
-            sortKeys: [new SortKeySpec(
+        $query = self::sortedKeys(
+            new PdoListQueryBuilder($dialect),
+            self::querySpec(sortKeys: [new SortKeySpec(
                 'uidlink',
                 'ASC',
                 source: SortKeySource::LinksWithUid,
-            )],
-        ));
+            )]),
+        );
 
         self::assertStringContainsString(
             "MIN($key)",
@@ -283,14 +304,14 @@ final class PdoListQueryBuilderTest extends TestCase
     #[DataProvider('dialectProvider')]
     public function test_a_sort_breaks_ties_by_the_entry_key(PdoEntryListDialectInterface $dialect): void
     {
-        [$sql] = $this->rootQuery(
+        [$sql] = $this->sortedKeysQuery(
             new PdoListQueryBuilder($dialect),
             null,
             SortKey::descending('cn'),
         );
 
         self::assertStringEndsWith(
-            ', entry_id',
+            ', entry_id LIMIT ? OFFSET ?',
             $sql,
         );
     }
@@ -304,21 +325,24 @@ final class PdoListQueryBuilderTest extends TestCase
         yield 'mysql' => [new MysqlDialect()];
     }
 
-    public function test_sqlite_descending_orders_nulls_first_with_one_param(): void
+    public function test_sqlite_descending_orders_nulls_first_with_one_sort_param(): void
     {
-        [$sql, $params] = $this->rootQuery(
+        [$sql, $params] = $this->sortedKeysQuery(
             new PdoListQueryBuilder(new SqliteDialect()),
             null,
             SortKey::descending('cn'),
         );
 
         self::assertStringContainsString('DESC NULLS FIRST', $sql);
-        self::assertSame(['cn'], $params);
+        self::assertSame(
+            ['cn', self::COUNT, self::OFFSET],
+            $params,
+        );
     }
 
     public function test_mysql_ascending_projects_the_key_once_and_orders_nulls_last(): void
     {
-        [$sql, $params] = $this->rootQuery(
+        [$sql, $params] = $this->sortedKeysQuery(
             new PdoListQueryBuilder(new MysqlDialect()),
             null,
             SortKey::ascending('cn'),
@@ -326,24 +350,30 @@ final class PdoListQueryBuilderTest extends TestCase
 
         self::assertStringContainsString('AS __sk0', $sql);
         self::assertStringContainsString('ORDER BY __sk0 IS NULL ASC, __sk0 ASC', $sql);
-        self::assertSame(['cn'], $params);
+        self::assertSame(
+            ['cn', self::COUNT, self::OFFSET],
+            $params,
+        );
     }
 
     public function test_mysql_descending_projects_the_key_once_and_orders_nulls_first(): void
     {
-        [$sql, $params] = $this->rootQuery(
+        [$sql, $params] = $this->sortedKeysQuery(
             new PdoListQueryBuilder(new MysqlDialect()),
             null,
             SortKey::descending('cn'),
         );
 
         self::assertStringContainsString('ORDER BY __sk0 IS NULL DESC, __sk0 DESC', $sql);
-        self::assertSame(['cn'], $params);
+        self::assertSame(
+            ['cn', self::COUNT, self::OFFSET],
+            $params,
+        );
     }
 
     public function test_mysql_multi_key_projects_each_key_and_orders_in_sequence(): void
     {
-        [$sql, $params] = $this->rootQuery(
+        [$sql, $params] = $this->sortedKeysQuery(
             new PdoListQueryBuilder(new MysqlDialect()),
             null,
             SortKey::ascending('sn'),
@@ -355,14 +385,14 @@ final class PdoListQueryBuilderTest extends TestCase
             $sql,
         );
         self::assertSame(
-            ['sn', 'cn'],
+            ['sn', 'cn', self::COUNT, self::OFFSET],
             $params,
         );
     }
 
     public function test_mysql_sort_params_bind_before_the_base_query_params(): void
     {
-        [$sql, $params] = $this->rootQuery(
+        [$sql, $params] = $this->sortedKeysQuery(
             new PdoListQueryBuilder(new MysqlDialect()),
             new SqlFilterResult('eav.value_lower = ?', ['smith']),
             SortKey::ascending('sn'),
@@ -371,22 +401,318 @@ final class PdoListQueryBuilderTest extends TestCase
         // The projected sort key precedes the nested base query, so its param binds first.
         self::assertStringContainsString('FROM (', $sql);
         self::assertSame(
-            ['sn', 'smith'],
+            ['sn', 'smith', self::COUNT, self::OFFSET],
             $params,
         );
     }
 
     public function test_filter_params_precede_sort_params(): void
     {
-        [, $params] = $this->rootQuery(
+        [, $params] = $this->sortedKeysQuery(
             new PdoListQueryBuilder(new SqliteDialect()),
             new SqlFilterResult('eav.value_lower = ?', ['smith']),
             SortKey::ascending('sn'),
         );
 
         self::assertSame(
-            ['smith', 'sn'],
+            ['smith', 'sn', self::COUNT, self::OFFSET],
             $params,
+        );
+    }
+
+    #[DataProvider('listsSortedByKey')]
+    public function test_sorted_keys_carry_no_stored_attributes_or_child_flag(
+        PdoEntryListDialectInterface $dialect,
+        ListQuerySpec $spec,
+    ): void {
+        $sql = self::sortedKeys(
+            new PdoListQueryBuilder($dialect),
+            $spec,
+        )->sql;
+
+        self::assertStringNotContainsString(
+            'attributes',
+            $sql,
+        );
+        self::assertStringNotContainsString(
+            'has_children',
+            $sql,
+        );
+        self::assertDoesNotMatchRegularExpression(
+            '/\bdn\b/',
+            $sql,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{PdoEntryListDialectInterface, ListQuerySpec}>
+     */
+    public static function listsSortedByKey(): iterable
+    {
+        $sortKeys = [self::spec(SortKey::ascending('cn'))];
+        $dialects = [
+            'sqlite' => new SqliteDialect(),
+            'mysql' => new MysqlDialect(),
+        ];
+
+        foreach ($dialects as $name => $dialect) {
+            yield "$name: a subtree walked by its parent links" => [
+                $dialect,
+                self::querySpec(
+                    base: 'ou=people,dc=foo,dc=bar',
+                    sortKeys: $sortKeys,
+                    withChildFlag: true,
+                ),
+            ];
+            yield "$name: a filtered subtree" => [
+                $dialect,
+                self::querySpec(
+                    base: 'ou=people,dc=foo,dc=bar',
+                    filter: new SqlFilterResult(
+                        'entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s WHERE s.value_lower = ?)',
+                        ['smith'],
+                    ),
+                    sortKeys: $sortKeys,
+                    withChildFlag: true,
+                ),
+            ];
+            yield "$name: one level" => [
+                $dialect,
+                self::querySpec(
+                    base: 'ou=people,dc=foo,dc=bar',
+                    subtree: false,
+                    sortKeys: $sortKeys,
+                    withChildFlag: true,
+                ),
+            ];
+        }
+    }
+
+    public function test_a_sorted_list_is_not_built_as_an_unsorted_walk(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            sortKeys: [self::spec(SortKey::ascending('cn'))],
+        ));
+    }
+
+    /**
+     * @param list<string|int> $expectedParams
+     */
+    #[DataProvider('scopesReadByKey')]
+    public function test_entries_read_by_key_are_scoped_again_on_each_row(
+        ListQuerySpec $spec,
+        string $expectedScope,
+        array $expectedParams,
+    ): void {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
+            $spec,
+            [7],
+        );
+
+        self::assertStringContainsString(
+            $expectedScope,
+            $query->sql,
+        );
+        self::assertStringNotContainsString(
+            'WITH RECURSIVE',
+            $query->sql,
+        );
+        self::assertSame(
+            $expectedParams,
+            $query->params,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{ListQuerySpec, string, list<string|int>}>
+     */
+    public static function scopesReadByKey(): iterable
+    {
+        $keys = array_fill(
+            0,
+            8,
+            7,
+        );
+
+        yield 'a subtree' => [
+            self::querySpec(base: 'ou=people,dc=foo,dc=bar'),
+            "AND (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')",
+            [
+                ...$keys,
+                'ou=people,dc=foo,dc=bar',
+                '%,ou=people,dc=foo,dc=bar',
+            ],
+        ];
+        yield 'one level' => [
+            self::querySpec(
+                base: 'ou=people,dc=foo,dc=bar',
+                subtree: false,
+            ),
+            'AND lc_parent_dn = ?',
+            [
+                ...$keys,
+                'ou=people,dc=foo,dc=bar',
+            ],
+        ];
+        yield 'the whole tree' => [
+            self::querySpec(),
+            'WHERE entry_id IN (?, ?, ?, ?, ?, ?, ?, ?)',
+            $keys,
+        ];
+    }
+
+    public function test_entries_read_by_key_are_filtered_again_by_an_exact_filters_correlated_form(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
+            self::querySpec(filter: $this->sidecarLeaf()),
+            [7],
+        );
+
+        self::assertStringEndsWith(
+            'AND (EXISTS ( SELECT 1 FROM entry_attribute_values s WHERE s.owner_entry_id = entry_id'
+                . " AND s.attr_name_lower = 'cn' AND s.value_lower = ?))",
+            self::flat($query->sql),
+        );
+        self::assertSame(
+            'smith',
+            $query->params[8],
+        );
+    }
+
+    public function test_entries_read_by_key_leave_a_filter_that_is_not_exact_to_each_entry_read(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
+            self::querySpec(filter: new SqlFilterResult(
+                'entry_id IN (SELECT f.rowid FROM entry_attribute_fts f WHERE f.value MATCH ?)',
+                ['smith'],
+                isExact: false,
+            )),
+            [7],
+        );
+
+        self::assertSame(
+            [
+                'SELECT entry_id, lc_dn, dn, attributes FROM entries WHERE entry_id IN (?, ?, ?, ?, ?, ?, ?, ?)',
+                8,
+            ],
+            [
+                self::flat($query->sql),
+                count($query->params),
+            ],
+        );
+    }
+
+    /**
+     * @param non-empty-string $expectedCondition
+     */
+    #[DataProvider('subentryVisibilitiesReadByKey')]
+    public function test_entries_read_by_key_check_subentry_visibility_again(
+        SubentryVisibility $subentries,
+        string $expectedCondition,
+    ): void {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
+            self::querySpec(subentries: $subentries),
+            [7],
+        );
+
+        self::assertStringEndsWith(
+            $expectedCondition,
+            self::flat($query->sql),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{SubentryVisibility, non-empty-string}>
+     */
+    public static function subentryVisibilitiesReadByKey(): iterable
+    {
+        $subentries = '( SELECT sub.owner_entry_id FROM entry_attribute_values sub'
+            . " WHERE sub.attr_name_lower = 'objectclass' AND sub.value_lower = 'subentry' )";
+
+        yield 'subentries hidden' => [
+            SubentryVisibility::Hide,
+            'AND entry_id NOT IN ' . $subentries,
+        ];
+        yield 'subentries only' => [
+            SubentryVisibility::Only,
+            'AND entry_id IN ' . $subentries,
+        ];
+        yield 'every entry' => [
+            SubentryVisibility::All,
+            'WHERE entry_id IN (?, ?, ?, ?, ?, ?, ?, ?)',
+        ];
+    }
+
+    #[DataProvider('dialectProvider')]
+    public function test_entries_read_by_key_carry_the_child_flag_when_asked(
+        PdoEntryListDialectInterface $dialect,
+    ): void {
+        $query = (new PdoListQueryBuilder($dialect))->buildEntriesByKey(
+            self::querySpec(withChildFlag: true),
+            [7],
+        );
+
+        self::assertStringStartsWith(
+            'SELECT entry_id, lc_dn, dn, attributes, EXISTS ( SELECT 1 FROM entries child'
+                . ' WHERE child.lc_parent_dn = entries.lc_dn) AS has_children FROM entries WHERE entry_id IN (',
+            self::flat($query->sql),
+        );
+    }
+
+    #[DataProvider('keyReadSizes')]
+    public function test_entries_read_by_key_pad_the_keys_to_a_few_read_sizes(
+        int $keys,
+        int $expectedMarkers,
+    ): void {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
+            self::querySpec(),
+            range(
+                1,
+                $keys,
+            ),
+        );
+
+        self::assertCount(
+            $expectedMarkers,
+            $query->params,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function keyReadSizes(): iterable
+    {
+        yield 'one key' => [
+            1,
+            8,
+        ];
+        yield 'a full smallest read' => [
+            8,
+            8,
+        ];
+        yield 'one past the smallest read' => [
+            9,
+            64,
+        ];
+        yield 'a full largest read' => [
+            PdoListQueryBuilder::KEYS_PER_READ,
+            PdoListQueryBuilder::KEYS_PER_READ,
+        ];
+    }
+
+    public function test_entries_read_by_key_refuse_more_keys_than_one_read_takes(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
+            self::querySpec(),
+            range(
+                1,
+                PdoListQueryBuilder::KEYS_PER_READ + 1,
+            ),
         );
     }
 
@@ -460,25 +786,6 @@ final class PdoListQueryBuilderTest extends TestCase
         );
         self::assertStringContainsString(
             'IN (SELECT t.d FROM (',
-            $query->sql,
-        );
-    }
-
-    public function test_sort_keys_disable_the_streaming_fast_path(): void
-    {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
-            filter: $this->sidecarLeaf(),
-            limit: 500,
-            sortKeys: [self::spec(SortKey::ascending('cn'))],
-        ));
-
-        self::assertStringNotContainsString(
-            'SELECT t.d FROM (',
-            $query->sql,
-        );
-        self::assertStringContainsString(
-            'ORDER BY',
             $query->sql,
         );
     }
@@ -636,17 +943,52 @@ final class PdoListQueryBuilderTest extends TestCase
     private function rootQuery(
         PdoListQueryBuilder $builder,
         ?SqlFilterResult $filter,
-        SortKey ...$sortKeys,
     ): array {
-        $query = $builder->build(self::querySpec(
-            filter: $filter,
-            sortKeys: array_values(array_map(
-                self::spec(...),
-                $sortKeys,
-            )),
-        ));
+        $query = $builder->build(self::querySpec(filter: $filter));
 
         return [$query->sql, $query->params];
+    }
+
+    /**
+     * @return array{0: string, 1: list<string|int>}
+     */
+    private function sortedKeysQuery(
+        PdoListQueryBuilder $builder,
+        ?SqlFilterResult $filter,
+        SortKey ...$sortKeys,
+    ): array {
+        $query = self::sortedKeys(
+            $builder,
+            self::querySpec(
+                filter: $filter,
+                sortKeys: array_values(array_map(
+                    self::spec(...),
+                    $sortKeys,
+                )),
+            ),
+        );
+
+        return [$query->sql, $query->params];
+    }
+
+    private static function sortedKeys(
+        PdoListQueryBuilder $builder,
+        ListQuerySpec $spec,
+    ): SqlQuery {
+        return $builder->buildSortedKeys(
+            $spec,
+            self::OFFSET,
+            self::COUNT,
+        );
+    }
+
+    private static function flat(string $sql): string
+    {
+        return trim(preg_replace(
+            '/\s+/',
+            ' ',
+            $sql,
+        ) ?? '');
     }
 
     /**
@@ -658,15 +1000,19 @@ final class PdoListQueryBuilderTest extends TestCase
         ?SqlFilterResult $filter = null,
         ?int $limit = null,
         array $sortKeys = [],
+        bool $withChildFlag = false,
+        SubentryVisibility $subentries = SubentryVisibility::All,
     ): ListQuerySpec {
         return new ListQuerySpec(
             scope: new ListScope(
                 baseDn: new Dn($base),
                 subtree: $subtree,
+                subentries: $subentries,
             ),
             filter: $filter,
             limit: $limit,
             sortKeys: $sortKeys,
+            withChildFlag: $withChildFlag,
         );
     }
 
