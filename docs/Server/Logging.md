@@ -62,7 +62,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `ldap.schema.violation`               | on      | notice  | Add/Modify violates the schema (rejected, or allowed under Lenient mode / the Relax control) |
 | `ldap.session.disconnect_notice`      | on      | notice  | Server sends an unsolicited Notice of Disconnect          |
 | `ldap.paging.session_evicted`         | on      | notice  | A connection hit `setMaxPagingSessions`, so its least recently started paged search was discarded |
-| `ldap.sync.entry_skipped`             | on      | warning | An entry with an unusable entryUUID was left out of a content synchronization |
+| `ldap.sync.entry_skipped`             | on      | warning | An entry was left out of a content synchronization: by a provider for an unusable entryUUID, or by a replica for a DN not encoded as UTF-8 |
 | `ldap.subtree.deleted`                | on      | info    | A subtree delete removed entries, carrying how many and whether it completed |
 | `ldap.password_policy.bind_refused`   | on      | notice  | A bind was refused by its account's state, whatever its password, with that state in `reason` |
 | `ldap.password_policy.account_locked` | on      | warning | Failed binds, on this server or forwarded by a replica, locked an account out, once the lockout was stored, with the cause in `reason` |

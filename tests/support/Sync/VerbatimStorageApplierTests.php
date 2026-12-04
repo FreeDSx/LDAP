@@ -25,11 +25,16 @@ use FreeDSx\Ldap\Search\Result\EntryResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
 /**
  * Shared behaviour of the verbatim applier, held to the same results on every storage it runs on.
@@ -51,6 +56,8 @@ trait VerbatimStorageApplierTests
     private WriteEntryInterface $writer;
 
     private ChangeApplierInterface $subject;
+
+    private RecordingLogger $logger;
 
     public function test_an_add_stores_the_entry(): void
     {
@@ -115,6 +122,141 @@ trait VerbatimStorageApplierTests
                 ),
             ],
         );
+    }
+
+    public function test_an_entry_whose_dn_is_not_utf8_is_skipped_and_recorded_while_the_refresh_goes_on(): void
+    {
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_ADD,
+                $this->entry(
+                    'userPassword=\FF,dc=example,dc=com',
+                    self::UUID_B,
+                ),
+            ),
+            $this->refreshSession(),
+        );
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_ADD,
+                $this->entry('cn=alice,dc=example,dc=com'),
+            ),
+            $this->refreshSession(),
+        );
+
+        self::assertSame(
+            [
+                false,
+                true,
+                ['DN not encoded as UTF-8'],
+            ],
+            [
+                $this->exists('userPassword=\FF,dc=example,dc=com'),
+                $this->exists('cn=alice,dc=example,dc=com'),
+                $this->logger->valuesOf(
+                    ServerEvent::SyncEntrySkipped,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
+    public function test_an_entry_moved_onto_a_dn_that_is_not_utf8_is_removed_with_its_descendants(): void
+    {
+        $this->writer->store($this->entry(
+            'ou=staff,dc=example,dc=com',
+            self::UUID_A,
+        ));
+        $this->writer->store($this->entry(
+            'cn=grace,ou=staff,dc=example,dc=com',
+            self::UUID_B,
+        ));
+        $this->writer->store($this->entry(
+            'cn=alice,dc=example,dc=com',
+            self::UUID_C,
+        ));
+
+        $this->applyMove(
+            'ou=\FF,dc=example,dc=com',
+            self::UUID_A,
+        );
+
+        self::assertSame(
+            [
+                false,
+                false,
+                true,
+                ['DN not encoded as UTF-8'],
+            ],
+            [
+                $this->exists('ou=staff,dc=example,dc=com'),
+                $this->exists('cn=grace,ou=staff,dc=example,dc=com'),
+                $this->exists('cn=alice,dc=example,dc=com'),
+                $this->logger->valuesOf(
+                    ServerEvent::SyncEntrySkipped,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_branch_moved_out_of_an_entry_a_refresh_left_out_keeps_its_descendants(): void
+    {
+        $this->writer->store($this->entry(
+            'ou=staff,dc=example,dc=com',
+            self::UUID_A,
+        ));
+        $this->writer->store($this->entry(
+            'ou=team,ou=staff,dc=example,dc=com',
+            self::UUID_C,
+        ));
+        $this->writer->store($this->entry(
+            'cn=grace,ou=team,ou=staff,dc=example,dc=com',
+            self::UUID_B,
+        ));
+
+        $this->subject->beginRefresh();
+        $this->applyDuringRefresh(
+            'ou=\FF,dc=example,dc=com',
+            self::UUID_A,
+        );
+        $this->applyDuringRefresh(
+            'ou=team,dc=example,dc=com',
+            self::UUID_C,
+        );
+        $this->subject->completeRefresh();
+
+        self::assertSame(
+            [
+                false,
+                true,
+            ],
+            [
+                $this->exists('ou=staff,dc=example,dc=com'),
+                $this->exists('cn=grace,ou=team,dc=example,dc=com'),
+            ],
+        );
+    }
+
+    public function test_an_entry_a_refresh_left_out_and_then_placed_again_is_kept(): void
+    {
+        $this->writer->store($this->entry(
+            'ou=staff,dc=example,dc=com',
+            self::UUID_A,
+        ));
+
+        $this->subject->beginRefresh();
+        $this->applyDuringRefresh(
+            'ou=\FF,dc=example,dc=com',
+            self::UUID_A,
+        );
+        $this->applyDuringRefresh(
+            'ou=crew,dc=example,dc=com',
+            self::UUID_A,
+        );
+        $this->subject->completeRefresh();
+
+        self::assertTrue($this->exists('ou=crew,dc=example,dc=com'));
     }
 
     public function test_a_modify_replaces_the_stored_entry(): void
@@ -1372,6 +1514,22 @@ trait VerbatimStorageApplierTests
         );
     }
 
+    private function applyDuringRefresh(
+        string $dn,
+        string $uuid,
+    ): void {
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_MODIFY,
+                $this->entry(
+                    $dn,
+                    $uuid,
+                ),
+            ),
+            $this->refreshSession(),
+        );
+    }
+
     private function announcePresent(
         string $dn,
         string $uuid,
@@ -1496,6 +1654,19 @@ trait VerbatimStorageApplierTests
         self::assertNotNull($entry);
 
         return array_values($entry->get($attribute)?->getValues() ?? []);
+    }
+
+    /**
+     * The applier's event logger, recording every event for the tests to read.
+     */
+    private function recordingEventLogger(): EventLogger
+    {
+        $this->logger = new RecordingLogger();
+
+        return new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        );
     }
 
     /**

@@ -66,6 +66,7 @@ final class VerbatimStorageApplierMysqlTest extends TestCase
             ),
             $this->fromContainer(DeferredLinksInterface::class),
             new LinkedValueFilter($this->fromContainer(LinkedAttributes::class)),
+            $this->recordingEventLogger(),
         );
     }
 
