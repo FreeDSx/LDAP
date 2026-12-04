@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -35,12 +36,18 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
 
@@ -56,6 +63,8 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
 
     private OperationAuthorizationMiddleware $subject;
 
+    private RecordingLogger $logger;
+
     private RecordingMiddlewareHandler $next;
 
     /**
@@ -68,9 +77,16 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         $this->resolver = $this->createMock(HandlerRouteResolverInterface::class);
         $this->accessControl = $this->createMock(AccessControlInterface::class);
         $this->token = $this->createMock(TokenInterface::class);
+        $this->logger = new RecordingLogger();
         $this->subject = new OperationAuthorizationMiddleware(
             $this->resolver,
             $this->accessControl,
+            new CriticalControlValidator(),
+            new EventLogger(
+                $this->logger,
+                EventLogPolicy::all(),
+            ),
+            true,
         );
         $this->next = new RecordingMiddlewareHandler(new CallLog());
     }
@@ -576,10 +592,6 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
 
     public function test_sync_route_authorizes_the_sync_control_against_the_base_dn(): void
     {
-        $subject = new OperationAuthorizationMiddleware(
-            $this->resolver,
-            $this->accessControl,
-        );
         $this->routeResolvesTo(HandlerId::Sync);
         $this->accessControl
             ->expects(self::once())
@@ -596,7 +608,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
             new Control(Control::OID_SYNC_REQUEST, criticality: true),
         );
 
-        $subject->process(
+        $this->subject->process(
             new ServerRequestContext($message, $this->token),
             $this->next,
         );
@@ -604,34 +616,137 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         self::assertNotNull($this->next->received);
     }
 
-    public function test_a_sync_control_a_search_route_ignores_needs_no_grant(): void
+    public function test_a_non_critical_control_the_identity_may_not_use_reaches_the_handler_without_it(): void
     {
-        $this->routeResolvesTo(HandlerId::Search);
+        $this->routeResolvesTo(HandlerId::Dispatch);
         $this->accessControl
-            ->expects(self::never())
-            ->method('authorizeControl');
+            ->method('authorizeControl')
+            ->willThrowException($this->denied());
 
         $this->subject->process(
-            new ServerRequestContext(
-                new LdapMessageRequest(
-                    1,
-                    (new SearchRequest(Filters::present('objectClass')))->base('dc=foo,dc=bar'),
-                    new Control(Control::OID_SYNC_REQUEST),
-                ),
-                $this->token,
+            $this->contextFor(
+                new DeleteRequest('cn=foo,dc=bar'),
+                Controls::relaxRules(false),
             ),
             $this->next,
         );
 
-        self::assertNotNull($this->next->received);
+        self::assertFalse($this->next->received?->message->controls()->has(Control::OID_RELAX_RULES));
+    }
+
+    public function test_a_non_critical_control_the_identity_may_not_use_is_logged_as_ignored_on_its_target(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException($this->denied());
+
+        $this->subject->process(
+            $this->contextFor(
+                new DeleteRequest('cn=foo,dc=bar'),
+                Controls::relaxRules(false),
+            ),
+            $this->next,
+        );
+
+        self::assertSame(
+            [
+                [[Control::OID_RELAX_RULES]],
+                [[EventContext::DN => 'cn=foo,dc=bar']],
+                ['ignored'],
+            ],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::ControlAuthorizationDenied,
+                    EventContext::CONTROL_OIDS,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::ControlAuthorizationDenied,
+                    EventContext::TARGET,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::ControlAuthorizationDenied,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_search_left_without_a_sync_control_it_may_not_use_still_passes_the_search_gate(): void
+    {
+        $this->routeFollowsTheSyncControl(HandlerId::Search);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException($this->denied());
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeOperation')
+            ->with(
+                OperationType::Search,
+                $this->token,
+                self::isInstanceOf(Dn::class),
+            );
+
+        $this->subject->process(
+            $this->contextFor(
+                (new SearchRequest(Filters::present('cn')))->base('dc=foo,dc=bar'),
+                Controls::syncRequest()->setCriticality(false),
+            ),
+            $this->next,
+        );
+    }
+
+    public function test_the_controls_left_after_one_is_dropped_are_checked_for_the_route_the_request_now_takes(): void
+    {
+        $this->routeFollowsTheSyncControl(HandlerId::Paging);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException($this->denied());
+
+        try {
+            $this->subject->process(
+                $this->contextFor(
+                    (new SearchRequest(Filters::present('cn')))->base('dc=foo,dc=bar'),
+                    new Control(Control::OID_SYNC_REQUEST),
+                    Controls::paging(10),
+                    Controls::paging(10),
+                ),
+                $this->next,
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::PROTOCOL_ERROR,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNull($this->next->received);
+    }
+
+    public function test_a_control_check_failing_for_another_reason_is_not_taken_as_a_denial(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException(new OperationException(
+                'The rules could not be read.',
+                ResultCode::OPERATIONS_ERROR,
+            ));
+
+        $this->expectExceptionCode(ResultCode::OPERATIONS_ERROR);
+
+        $this->subject->process(
+            $this->contextFor(
+                new DeleteRequest('cn=foo,dc=bar'),
+                Controls::relaxRules(false),
+            ),
+            $this->next,
+        );
     }
 
     public function test_sync_route_control_denial_blocks_dispatch(): void
     {
-        $subject = new OperationAuthorizationMiddleware(
-            $this->resolver,
-            $this->accessControl,
-        );
         $this->routeResolvesTo(HandlerId::Sync);
         $this->accessControl
             ->method('authorizeControl')
@@ -644,7 +759,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         );
 
         try {
-            $subject->process(
+            $this->subject->process(
                 new ServerRequestContext($message, $this->token),
                 $this->next,
             );
@@ -961,10 +1076,6 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
 
     public function test_the_sync_control_is_gated_against_the_search_base(): void
     {
-        $subject = new OperationAuthorizationMiddleware(
-            $this->resolver,
-            $this->accessControl,
-        );
         $this->routeResolvesTo(HandlerId::Sync);
         $this->accessControl
             ->expects(self::once())
@@ -975,7 +1086,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
                 Control::OID_SYNC_REQUEST,
             );
 
-        $subject->process(
+        $this->subject->process(
             $this->contextFor(
                 (new SearchRequest(Filters::present('cn')))->base('dc=foo,dc=bar'),
                 new Control(Control::OID_SYNC_REQUEST),
@@ -1129,6 +1240,18 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         $this->resolver
             ->method('routeIdFor')
             ->willReturn($id);
+    }
+
+    private function routeFollowsTheSyncControl(HandlerId $withoutIt): void
+    {
+        $this->resolver
+            ->method('routeIdFor')
+            ->willReturnCallback(static fn(
+                RequestInterface $request,
+                ControlBag $controls,
+            ): HandlerId => $controls->has(Control::OID_SYNC_REQUEST)
+                ? HandlerId::Sync
+                : $withoutIt);
     }
 
     private function recordAuthorizedOperations(): void

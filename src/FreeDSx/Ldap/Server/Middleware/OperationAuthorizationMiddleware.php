@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Factory\HandlerId;
 use FreeDSx\Ldap\Protocol\Factory\HandlerRouteResolverInterface;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
@@ -37,6 +38,9 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -69,6 +73,9 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
     public function __construct(
         private HandlerRouteResolverInterface $routeResolver,
         private AccessControlInterface $accessControl,
+        private CriticalControlValidator $criticalControls,
+        private EventLogger $eventLogger,
+        private bool $isSyncProvider,
     ) {}
 
     /**
@@ -78,16 +85,22 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         ServerRequestContext $context,
         MiddlewareHandlerInterface $next,
     ): ResponseStream {
+        $this->authorizePrivilegedExtendedOperation($context);
+        $isTrimmed = $this->authorizePrivilegedControls($context);
+
+        // Chosen once the controls are settled, as a dropped control can change the route and the gate it takes.
         $routeId = $this->routeResolver->routeIdFor(
             $context->message->getRequest(),
             $context->message->controls(),
         );
 
-        $this->authorizePrivilegedExtendedOperation($context);
-        $this->authorizePrivilegedControls(
-            $context,
-            $routeId,
-        );
+        if ($isTrimmed) {
+            $this->criticalControls->assertSupportedForRequest(
+                $context->message->getRequest(),
+                $routeId,
+                $context->message->controls(),
+            );
+        }
         $this->authorizeControlledReads($context);
 
         if ($routeId->authorizesSearchBase()) {
@@ -151,39 +164,112 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
     }
 
     /**
-     * Authorize every privileged control on the request before any handler runs so that no route can omit the gate.
+     * Authorize every privileged control on the request before any handler runs, returning whether any was dropped.
      *
      * @throws OperationException
      */
-    private function authorizePrivilegedControls(
-        ServerRequestContext $context,
-        HandlerId $routeId,
-    ): void {
+    private function authorizePrivilegedControls(ServerRequestContext $context): bool
+    {
         $request = $context->message->getRequest();
 
         // Neither carries a response, so a denial here could only be delivered as an unsolicited notification.
         if ($request instanceof AbandonRequest || $request instanceof UnbindRequest) {
-            return;
+            return false;
         }
 
         $controls = $context->message->controls();
-        $dn = $this->targetDnFor($context->message->getRequest()) ?? new Dn('');
+        $dn = $this->targetDnFor($request) ?? new Dn('');
+        $isTrimmed = false;
 
         foreach (self::PRIVILEGED_CONTROLS as $oid) {
-            if (!$controls->has($oid)) {
-                continue;
-            }
-            // RFC 4511 section 4.1.11 has a server ignore a non-critical control it does not serve.
-            if ($oid === Control::OID_SYNC_REQUEST && $routeId !== HandlerId::Sync) {
+            if (!$controls->has($oid) || !$this->isServed($oid)) {
                 continue;
             }
 
-            $this->accessControl->authorizeControl(
-                $context->tokenOrFail(),
+            try {
+                $this->accessControl->authorizeControl(
+                    $context->tokenOrFail(),
+                    $dn,
+                    $oid,
+                );
+            } catch (OperationException $e) {
+                if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS || $this->isCritical($controls, $oid)) {
+                    throw $e;
+                }
+                // RFC 4511 section 4.1.11 has a server ignore a non-critical control it is unwilling to apply.
+                $this->ignoreControl(
+                    $context,
+                    $dn,
+                    $oid,
+                );
+                $isTrimmed = true;
+            }
+        }
+
+        return $isTrimmed;
+    }
+
+    /**
+     * Only a sync provider serves the sync control, leaving it elsewhere to the critical-control check.
+     */
+    private function isServed(string $oid): bool
+    {
+        return $oid !== Control::OID_SYNC_REQUEST
+            || $this->isSyncProvider;
+    }
+
+    /**
+     * Whether any copy of the control on the request is marked critical.
+     */
+    private function isCritical(
+        ControlBag $controls,
+        string $oid,
+    ): bool {
+        foreach ($controls as $control) {
+            if ($control->getTypeOid() === $oid && $control->getCriticality()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Drop every copy of a control the identity may not use and record that the request goes ahead without it.
+     */
+    private function ignoreControl(
+        ServerRequestContext $context,
+        Dn $dn,
+        string $oid,
+    ): void {
+        $context->message->controls()->remove($oid);
+        $this->eventLogger->record(
+            ServerEvent::ControlAuthorizationDenied,
+            $this->controlDenialContext(
                 $dn,
                 $oid,
-            );
-        }
+                'ignored',
+            ),
+            subject: $context->tokenOrFail(),
+            message: $context->message,
+        );
+    }
+
+    /**
+     * The control denied and the entry it was checked against, overriding the request's control list.
+     *
+     * @return array<string, mixed>
+     */
+    private function controlDenialContext(
+        Dn $dn,
+        string $oid,
+        string $reason,
+    ): array {
+        return [
+            EventContext::TARGET => [EventContext::DN => $dn->toString()],
+            EventContext::CONTROL_OIDS => [$oid],
+            EventContext::REASON => $reason,
+        ];
     }
 
     /**

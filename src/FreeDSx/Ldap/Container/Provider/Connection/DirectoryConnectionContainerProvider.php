@@ -156,6 +156,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $container->get(PasswordPolicyContext::class),
             ),
             AuthorizationResolutionMiddleware::class => $this->makeAuthorizationResolutionMiddleware(...),
+            OperationAuthorizationMiddleware::class => $this->makeOperationAuthorizationMiddleware(...),
             OperationAuditMiddleware::class => static fn(Container $container): OperationAuditMiddleware => new OperationAuditMiddleware(
                 new OperationAuditor($container->get(EventLogger::class)),
             ),
@@ -485,6 +486,17 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         return new AuthorizationResolutionMiddleware(
             $container->get(DispatchAuthorizer::class),
             $container->get(PasswordPolicyContext::class),
+        );
+    }
+
+    private function makeOperationAuthorizationMiddleware(Container $container): OperationAuthorizationMiddleware
+    {
+        return new OperationAuthorizationMiddleware(
+            $container->get(ServerProtocolHandlerFactory::class),
+            $container->get(AccessControlInterface::class),
+            $container->get(CriticalControlValidator::class),
+            $container->get(EventLogger::class),
+            $container->get(ServerOptions::class)->getReplicationConfig()->isProvider(),
         );
     }
 

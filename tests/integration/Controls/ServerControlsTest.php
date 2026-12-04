@@ -337,46 +337,21 @@ final class ServerControlsTest extends ServerTestCase
         }
     }
 
-    public function test_a_privileged_control_on_an_extended_operation_is_denied_to_a_non_administrator(): void
+    public function test_a_non_critical_privileged_control_a_non_administrator_sends_is_ignored_by_a_search(): void
     {
         $this->authenticateUser();
 
-        try {
-            $this->ldapClient()->send(
-                Operations::passwordModify(
-                    'cn=user,dc=foo,dc=bar',
-                    '12345',
-                    'newpass123',
-                ),
-                $this->nonCritical(Controls::relaxRules()),
-            );
-            self::fail('Expected an OperationException was not thrown.');
-        } catch (OperationException $e) {
-            self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-                $e->getCode(),
-            );
-        }
-    }
+        $entries = $this->ldapClient()->search(
+            Operations::search(Filters::present('objectClass'))
+                ->base('dc=foo,dc=bar')
+                ->useBaseScope(),
+            $this->nonCritical(Controls::relaxRules()),
+        );
 
-    public function test_a_privileged_control_on_a_search_is_denied_to_a_non_administrator(): void
-    {
-        $this->authenticateUser();
-
-        try {
-            $this->ldapClient()->search(
-                Operations::search(Filters::present('objectClass'))
-                    ->base('dc=foo,dc=bar')
-                    ->useSubtreeScope(),
-                $this->nonCritical(Controls::relaxRules()),
-            );
-            self::fail('Expected an OperationException was not thrown.');
-        } catch (OperationException $e) {
-            self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-                $e->getCode(),
-            );
-        }
+        self::assertSame(
+            'dc=foo,dc=bar',
+            $entries->first()?->getDn()->toString(),
+        );
     }
 
     public function test_an_administrator_may_use_a_privileged_control_on_a_modify(): void

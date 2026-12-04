@@ -46,6 +46,7 @@ enum ServerEvent: string
     case AuthorizationDeniedWrite       = 'ldap.authz.denied.write';
     case AuthorizationDeniedRead        = 'ldap.authz.denied.read';
     case ProxyAuthorizationDenied       = 'ldap.authz.denied.proxy';
+    case ControlAuthorizationDenied     = 'ldap.authz.denied.control';
     case CriticalControlRejected        = 'ldap.control.critical.rejected';
     case OperationRefused               = 'ldap.operation.refused';
     case SchemaViolation                = 'ldap.schema.violation';
@@ -130,6 +131,7 @@ enum ServerEvent: string
             self::AuthorizationDeniedWrite,
             self::AuthorizationDeniedRead,
             self::ProxyAuthorizationDenied,
+            self::ControlAuthorizationDenied,
             self::CriticalControlRejected,
             self::OperationRefused,
             self::SchemaViolation,
@@ -174,6 +176,7 @@ enum ServerEvent: string
             self::AuthorizationDeniedWrite => 'Access control denied a write.',
             self::AuthorizationDeniedRead => 'Access control denied a read.',
             self::ProxyAuthorizationDenied => 'Proxied authorization was denied.',
+            self::ControlAuthorizationDenied => 'Access control denied a control.',
             self::CriticalControlRejected => 'A critical control the server does not support was rejected.',
             self::OperationRefused => 'An operation was refused before it was processed.',
             self::SchemaViolation => 'An add or modify violated the schema.',
