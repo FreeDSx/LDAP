@@ -17,17 +17,14 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
-use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\PdoListFixtureTrait;
+use Tests\Support\FreeDSx\Ldap\Pdo\UnsortedReadContractTests;
 
 final class UnsortedReadsTest extends TestCase
 {
-    use PdoListFixtureTrait;
-
-    private UnsortedReads $subject;
+    use UnsortedReadContractTests;
 
     protected function setUp(): void
     {
@@ -44,6 +41,57 @@ final class UnsortedReadsTest extends TestCase
         self::assertSame(
             ['cn=Alice,dc=example,dc=com'],
             $this->dns(StorageListOptions::firstChild(new Dn(self::BASE))),
+        );
+    }
+
+    public function test_a_long_walk_hands_over_past_a_sparse_stretch_and_walks_again_after_a_full_read(): void
+    {
+        $numbers = range(
+            0,
+            4499,
+        );
+        foreach ($numbers as $i) {
+            $attributes = [new Attribute(
+                'cn',
+                'x',
+            )];
+            if ($i < 1200 || $i >= 3200) {
+                $attributes[] = new Attribute(
+                    'description',
+                    'x',
+                );
+            }
+            $this->storeUnsorted(
+                $i,
+                ...$attributes,
+            );
+        }
+
+        $dns = $this->dns(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::present('description'),
+        ));
+
+        self::assertSame(
+            [
+                [
+                    ...self::unsortedRange(
+                        0,
+                        1199,
+                    ),
+                    ...self::unsortedRange(
+                        3200,
+                        4499,
+                    ),
+                ],
+                3,
+                1,
+            ],
+            [
+                $dns,
+                count($this->pdo->runsMatching('LIMIT 1 OFFSET ?')),
+                count($this->pdo->runsMatching('SELECT t.d FROM (')),
+            ],
         );
     }
 
@@ -79,49 +127,6 @@ final class UnsortedReadsTest extends TestCase
                     'entry_attribute_links',
                 ),
             ),
-        );
-    }
-
-    public function test_a_composed_filter_search_from_the_root_skips_an_excluded_reserved_context(): void
-    {
-        $this->storeTop(
-            'cn=config',
-            'config',
-        );
-        $this->storeTop(
-            'cn=server,cn=config',
-            'server',
-        );
-        $this->storeTop(
-            'cn=server,dc=example,dc=com',
-            'server',
-        );
-
-        $dns = $this->dns(new StorageListOptions(
-            scope: new ListScope(
-                baseDn: new Dn(''),
-                subtree: true,
-                excludedSuffixes: [new Dn('cn=config')],
-            ),
-            filter: Filters::and(
-                Filters::equal(
-                    'objectClass',
-                    'top',
-                ),
-                Filters::equal(
-                    'cn',
-                    'server',
-                ),
-            ),
-        ));
-
-        self::assertContains(
-            'cn=server,dc=example,dc=com',
-            $dns,
-        );
-        self::assertNotContains(
-            'cn=server,cn=config',
-            $dns,
         );
     }
 
@@ -176,22 +181,5 @@ final class UnsortedReadsTest extends TestCase
     private function dns(StorageListOptions $options): array
     {
         return self::dnsOf($this->subject->stream($options));
-    }
-
-    private function storeTop(
-        string $dn,
-        string $cn,
-    ): void {
-        $this->store(
-            $dn,
-            new Attribute(
-                'cn',
-                $cn,
-            ),
-            new Attribute(
-                'objectClass',
-                'top',
-            ),
-        );
     }
 }

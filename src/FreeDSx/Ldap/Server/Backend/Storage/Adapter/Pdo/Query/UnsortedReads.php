@@ -13,18 +13,16 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use Generator;
 
-use function is_array;
-use function is_numeric;
 use function min;
 
 /**
@@ -47,10 +45,10 @@ readonly class UnsortedReads
     private const FETCH_BATCH_SIZE = 1000;
 
     public function __construct(
-        private PdoConnection $connection,
         private PdoListQueryBuilder $queryBuilder,
         private FilterTranslatorInterface $translator,
         private EntryRows $rows,
+        private LeafSelectivity $selectivity,
     ) {}
 
     /**
@@ -101,15 +99,29 @@ readonly class UnsortedReads
             $batchSize,
             [],
         );
+        $walk = $filterResult !== null && $spec->scope->subtree
+            ? $this->selectivity->walkOf(
+                $filterResult,
+                $batchSize,
+            )
+            : null;
 
         return EntryStream::positioned(
-            $this->generateBatches(
-                $this->queryBuilder->build($spec),
-                $options,
-                $batchSize,
-                $spec,
-                $maxRows,
-            ),
+            $walk === null
+                ? $this->generateBatches(
+                    $this->queryBuilder->build($spec),
+                    $options,
+                    $batchSize,
+                    $spec,
+                    $maxRows,
+                )
+                : $this->generateWalkedBatches(
+                    $spec,
+                    $options,
+                    $batchSize,
+                    $maxRows,
+                    $walk,
+                ),
             $filterResult !== null && $filterResult->isExact,
         );
     }
@@ -129,11 +141,6 @@ readonly class UnsortedReads
             return null;
         }
 
-        // A reserved context to skip only arises at the root; fall back so the exclusion lands in a scope branch.
-        if ($options->scope->excludedSuffixes !== []) {
-            return null;
-        }
-
         $driver = $this->selectDriverLeaf($filterResult->drivableLeaves);
 
         if ($driver === null) {
@@ -142,8 +149,7 @@ readonly class UnsortedReads
 
         // This bound cannot truncate the leaf, as it was chosen for matching fewer rows than the probe cap.
         return $this->queryBuilder->buildStreamingQuery(
-            $driver->condition,
-            $driver->params,
+            [$driver],
             ListQuerySpec::fromOptions(
                 $options,
                 $filterResult,
@@ -164,7 +170,10 @@ readonly class UnsortedReads
         $bestCount = self::COMPOSED_DRIVER_PROBE_LIMIT;
 
         foreach ($leaves as $leaf) {
-            $count = $this->probeLeafSelectivity($leaf);
+            $count = $this->selectivity->count(
+                $leaf,
+                self::COMPOSED_DRIVER_PROBE_LIMIT,
+            );
 
             if ($count < $bestCount) {
                 $best = $leaf;
@@ -177,33 +186,6 @@ readonly class UnsortedReads
         }
 
         return $best;
-    }
-
-    /**
-     * Counts a leaf's matches up to the probe cap via a near-free bounded index scan.
-     */
-    private function probeLeafSelectivity(SidecarLeaf $leaf): int
-    {
-        $limit = self::COMPOSED_DRIVER_PROBE_LIMIT;
-        $sql = <<<SQL
-            SELECT COUNT(*) AS c FROM (
-                SELECT 1 FROM entry_attribute_values s WHERE {$leaf->condition} LIMIT {$limit}
-            ) probe
-            SQL;
-
-        $row = $this->connection
-            ->execute(
-                $sql,
-                $leaf->params,
-            )
-            ->fetch();
-        $count = is_array($row)
-            ? ($row['c'] ?? 0)
-            : 0;
-
-        return is_numeric($count)
-            ? (int) $count
-            : 0;
     }
 
     /**
@@ -272,6 +254,73 @@ readonly class UnsortedReads
             }
 
             $query = $this->queryBuilder->build($spec->resumingAfter($cursor));
+        }
+    }
+
+    /**
+     * Walks the entries in key order a budget at a time, reading the matches past a stretch too sparse for a batch.
+     *
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    private function generateWalkedBatches(
+        ListQuerySpec $spec,
+        StorageListOptions $options,
+        int $batchSize,
+        ?int $maxRows,
+        EntryWalk $walk,
+    ): Generator {
+        $bounds = $options->bounds;
+        $cursor = $spec->after;
+        $read = 0;
+        $walking = true;
+
+        while (true) {
+            $resumed = $cursor === null
+                ? $spec
+                : $spec->resumingAfter($cursor);
+            $boundary = $walking
+                ? $this->selectivity->walkBoundary(
+                    $walk,
+                    $cursor,
+                )
+                : null;
+            $limit = $bounds->limit();
+            $remaining = $limit === null
+                ? null
+                : $limit - $read;
+            $batch = yield from $this->rows->read(
+                $walking
+                    ? $this->queryBuilder->buildEntryWalk(
+                        $walk->leaf,
+                        $resumed,
+                        $boundary,
+                    )
+                    : $this->queryBuilder->build($resumed),
+                $bounds->deadline,
+                $options->projection,
+                $remaining,
+            );
+            $read += $batch->rows;
+            $cursor = $batch->cursor ?? $cursor;
+            $isFull = $batch->rows >= $batchSize;
+
+            $pageIsFull = $batch->hasMore;
+            $ceilingIsReached = $maxRows !== null && $read >= $maxRows;
+            $resultIsExhausted = !$isFull && $boundary === null;
+
+            if ($pageIsFull || $ceilingIsReached || $resultIsExhausted) {
+                return new FetchedBatch(
+                    $read,
+                    $cursor,
+                    $batch->hasMore,
+                );
+            }
+            $walking = $isFull;
+
+            // A stretch too sparse to fill the batch holds no further match, and the matches past it are read instead.
+            if (!$isFull && $boundary !== null) {
+                $cursor = PageCursor::afterEntry($boundary);
+            }
         }
     }
 }

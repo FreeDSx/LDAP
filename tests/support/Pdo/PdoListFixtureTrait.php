@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
@@ -27,11 +26,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 /**
- * A SQLite store with its base entry to list from, recording the statements run against it.
+ * A store with its base entry to list from, recording the statements run against it.
  */
 trait PdoListFixtureTrait
 {
@@ -98,18 +98,40 @@ trait PdoListFixtureTrait
 
     private RecordingPdo $pdo;
 
+    private PdoConfig $listStorage;
+
     private Container $container;
 
     private EntryWriter $storage;
 
     /**
-     * Opens the store with its base entry, leaving the container the subject is resolved from.
+     * Opens a SQLite store with its base entry, leaving the container the subject is resolved from.
      */
     private function openListStore(): void
     {
-        $this->pdo = new RecordingPdo('sqlite::memory:');
-        (new PdoSchema(new SqliteDialect()))->apply($this->pdo);
+        $storage = PdoConfig::forSqlite(':memory:');
+        $pdo = new RecordingPdo('sqlite::memory:');
+
+        foreach ($storage->getSessionStatements() as $statement) {
+            $pdo->exec($statement);
+        }
+        $this->openListStoreOn(
+            $pdo,
+            $storage,
+        );
+    }
+
+    /**
+     * Opens the store over the given connection with its base entry.
+     */
+    private function openListStoreOn(
+        RecordingPdo $pdo,
+        PdoConfig $storage,
+    ): void {
+        $this->pdo = $pdo;
+        $this->listStorage = $storage;
         $this->container = $this->listContainer();
+        $this->container->get(PdoSchema::class)->apply($this->pdo);
         $this->storage = $this->container->get(EntryWriter::class);
 
         $this->store(
@@ -126,7 +148,7 @@ trait PdoListFixtureTrait
      */
     private function listContainer(array $instances = []): Container
     {
-        $options = TestServerOptions::sqlite();
+        $options = TestServerOptions::forStorage($this->listStorage);
         $options->getSchemaConfig()->setSources(
             SchemaResource::Core,
             SchemaResource::Nis,

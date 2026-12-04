@@ -19,12 +19,15 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDia
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 
 use function array_merge;
 use function array_pad;
+use function array_push;
 use function count;
 use function implode;
 use function sprintf;
@@ -40,6 +43,11 @@ final readonly class PdoListQueryBuilder
      * Keys one read by key takes, well inside the placeholder limits of every supported driver.
      */
     public const KEYS_PER_READ = 512;
+
+    /**
+     * The most values a leaf may hold and still read each on its own.
+     */
+    public const MAX_SEEKS = 8;
 
     /**
      * Key counts a read by key is padded to, keeping every read to a few prepared statements.
@@ -225,25 +233,184 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
-     * Bounds work to the spec's limit by pushing DISTINCT + subtree scope + LIMIT into the sidecar sub-select, wrapped
-     * in a derived table (portable: MySQL/MariaDB reject LIMIT directly inside IN, and it still streams on SQLite).
+     * Bounds work to the spec's limit by reading each seek's candidates in key order up to it, wrapped in a derived
+     * table (portable: MySQL/MariaDB reject LIMIT directly inside IN, and it still streams on SQLite).
      *
-     * @param list<string> $filterParams
+     * @param non-empty-list<SidecarLeaf> $seeks
      */
     public function buildStreamingQuery(
-        string $sidecarCondition,
-        array $filterParams,
+        array $seeks,
         ListQuerySpec $spec,
     ): SqlQuery {
-        $fetchAll = $this->dialect->queryFetchAll($spec->entryColumns());
-        $params = $filterParams;
-        $base = $spec->base();
-        $after = $spec->after;
-
         // This shape exists to bound the candidate scan, so it is only ever built with a bound to spend.
         $limit = $spec->limit ?? throw new RuntimeException(
             'A streaming list query requires a row bound.',
         );
+        $candidates = count($seeks) === 1
+            ? $this->candidatesOf(
+                $seeks[0],
+                $spec,
+                $limit,
+            )
+            : $this->mergedCandidates(
+                $seeks,
+                $spec,
+                $limit,
+            );
+        $fetchAll = $this->dialect->queryFetchAll($spec->entryColumns());
+
+        return new SqlQuery(
+            "$fetchAll WHERE entry_id IN (SELECT t.d FROM ($candidates->sql) t) ORDER BY entry_id",
+            $candidates->params,
+        );
+    }
+
+    /**
+     * Whether the leaf's values are few enough for each to be read in key order on its own.
+     */
+    public function seeksEach(SqlFilterResult $filter): bool
+    {
+        return $filter->sidecarSeeks !== []
+            && count($filter->sidecarSeeks) <= self::MAX_SEEKS;
+    }
+
+    /**
+     * The listed entries in key order, each checked against a sidecar leaf, up to a boundary key when given.
+     */
+    public function buildEntryWalk(
+        SidecarLeaf $leaf,
+        ListQuerySpec $spec,
+        ?int $boundary,
+    ): SqlQuery {
+        $limit = $spec->limit ?? throw new RuntimeException(
+            'A walk over the entries requires a row bound.',
+        );
+        $conditions = ['(' . SqlFilterResult::correlatedLeaf(
+            $leaf->condition,
+            $this->dialect->perRowSubqueryHint(),
+        ) . ')'];
+        $params = $leaf->params;
+        $scope = $this->scopeCondition($spec);
+
+        if ($scope !== null) {
+            $conditions[] = $scope->sql;
+            array_push(
+                $params,
+                ...$scope->params,
+            );
+        }
+        $excluded = $this->excludedSuffixClause(
+            $spec->scope->excludedSuffixes,
+            'lc_dn',
+        );
+
+        if ($excluded->sql !== '') {
+            $conditions[] = $excluded->sql;
+            array_push(
+                $params,
+                ...$excluded->params,
+            );
+        }
+        $subentryCondition = $this->subentryCondition(
+            $spec->scope->subentries,
+            'entry_id',
+        );
+
+        if ($subentryCondition !== null) {
+            $conditions[] = $subentryCondition;
+        }
+        $query = new SqlQuery(
+            $this->dialect->queryFetchAll($spec->entryColumns()) . ' WHERE ' . implode(
+                ' AND ',
+                $conditions,
+            ),
+            $params,
+        );
+
+        if ($spec->after !== null) {
+            $query = $query->appending(
+                ' AND entry_id > ?',
+                [$spec->after->position],
+            );
+        }
+
+        if ($boundary !== null) {
+            $query = $query->appending(
+                ' AND entry_id <= ?',
+                [$boundary],
+            );
+        }
+
+        return $query->appending(
+            ' ORDER BY entry_id LIMIT ?',
+            [$limit],
+        );
+    }
+
+    /**
+     * The key the given number of entries past a cursor, or none when fewer entries follow it.
+     */
+    public function buildWalkBoundary(
+        ?PageCursor $after,
+        int $steps,
+    ): SqlQuery {
+        $query = new SqlQuery('SELECT entry_id FROM entries');
+
+        if ($after !== null) {
+            $query = $query->appending(
+                ' WHERE entry_id > ?',
+                [$after->position],
+            );
+        }
+
+        return $query->appending(
+            ' ORDER BY entry_id LIMIT 1 OFFSET ?',
+            [$steps - 1],
+        );
+    }
+
+    /**
+     * The highest key held, the most entries a walk could pass over.
+     */
+    public function buildLastKey(): SqlQuery
+    {
+        return new SqlQuery('SELECT MAX(entry_id) FROM entries');
+    }
+
+    /**
+     * The rows a sidecar condition matches, counted no further than the cap.
+     */
+    public function buildLeafCount(
+        SidecarLeaf $leaf,
+        int $cap,
+    ): SqlQuery {
+        return new SqlQuery(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM entry_attribute_values s WHERE $leaf->condition LIMIT ?) probe",
+            [
+                ...$leaf->params,
+                $cap,
+            ],
+        );
+    }
+
+    /**
+     * One seek's candidates in key order, as many as the limit, scoped and with subentries left out as asked.
+     */
+    private function candidatesOf(
+        SidecarLeaf $seek,
+        ListQuerySpec $spec,
+        int $limit,
+    ): SqlQuery {
+        $source = $this->dialect->sidecarByValue();
+        $scope = $this->candidateScope($spec);
+
+        // The scope is checked through each candidate's entry, as the sidecar holds no DN.
+        $scopeJoin = $scope->sql === ''
+            ? ''
+            : $this->dialect->joinInOrder() . ' entries scope ON scope.entry_id = s.owner_entry_id';
+        $scopeClause = $scope->sql === ''
+            ? ''
+            : "AND $scope->sql";
 
         // Applied inside the candidate select, since the limit below it would otherwise be spent on excluded rows.
         $subentryCondition = $this->subentryCondition(
@@ -255,44 +422,90 @@ final readonly class PdoListQueryBuilder
             : '';
 
         // Seeks and orders inside the candidate select as well, so the limit is spent on rows the caller has not seen.
-        $seekClause = $after !== null
+        $seekClause = $spec->after !== null
             ? 'AND s.owner_entry_id > ?'
             : '';
+        $params = [
+            ...$seek->params,
+            ...$scope->params,
+        ];
 
-        if ($base === '') {
-            $inner = <<<SQL
-                SELECT DISTINCT s.owner_entry_id AS d FROM entry_attribute_values s
-                    WHERE $sidecarCondition
-                    $subentryClause
-                    $seekClause
-                    ORDER BY s.owner_entry_id
-                    LIMIT ?
-                SQL;
-        } else {
-            // Scope reads off entries, since the sidecar holds the key rather than the DN. The join is on the
-            // entry key, so the limit still bounds the candidate scan.
-            $inner = <<<SQL
-                SELECT DISTINCT s.owner_entry_id AS d FROM entry_attribute_values s
-                    INNER JOIN entries scope ON scope.entry_id = s.owner_entry_id
-                    WHERE $sidecarCondition
-                      AND (scope.lc_dn = ? OR scope.lc_dn LIKE ? ESCAPE '!')
-                    $subentryClause
-                    $seekClause
-                    ORDER BY s.owner_entry_id
-                    LIMIT ?
-                SQL;
-            $params[] = $base;
-            $params[] = DescendantScope::DnSuffix->bindingFor($base);
+        if ($spec->after !== null) {
+            $params[] = $spec->after->position;
         }
-
-        if ($after !== null) {
-            $params[] = $after->position;
-        }
-
         $params[] = $limit;
 
         return new SqlQuery(
-            "$fetchAll WHERE entry_id IN (SELECT t.d FROM ($inner) t) ORDER BY entry_id",
+            <<<SQL
+                SELECT DISTINCT s.owner_entry_id AS d FROM $source
+                    $scopeJoin
+                    WHERE $seek->condition
+                    $scopeClause
+                    $subentryClause
+                    $seekClause
+                    ORDER BY s.owner_entry_id
+                    LIMIT ?
+                SQL,
+            $params,
+        );
+    }
+
+    /**
+     * The DN scope a candidate is checked against through its entry, or an empty query when every entry is in scope.
+     */
+    private function candidateScope(ListQuerySpec $spec): SqlQuery
+    {
+        $base = $spec->base();
+
+        // Only a root-spanning list carries reserved contexts to skip.
+        if ($base === '') {
+            return $this->excludedSuffixClause(
+                $spec->scope->excludedSuffixes,
+                'scope.lc_dn',
+            );
+        }
+
+        return new SqlQuery(
+            "(scope.lc_dn = ? OR scope.lc_dn LIKE ? ESCAPE '!')",
+            [
+                $base,
+                DescendantScope::DnSuffix->bindingFor($base),
+            ],
+        );
+    }
+
+    /**
+     * Each seek's candidates merged back into key order and cut to the limit again.
+     *
+     * @param list<SidecarLeaf> $seeks
+     */
+    private function mergedCandidates(
+        array $seeks,
+        ListQuerySpec $spec,
+        int $limit,
+    ): SqlQuery {
+        $arms = [];
+        $params = [];
+
+        foreach ($seeks as $index => $seek) {
+            $arm = $this->candidatesOf(
+                $seek,
+                $spec,
+                $limit,
+            );
+            $arms[] = "SELECT a$index.d FROM ($arm->sql) a$index";
+            array_push(
+                $params,
+                ...$arm->params,
+            );
+        }
+        $params[] = $limit;
+
+        return new SqlQuery(
+            'SELECT u.d FROM (' . implode(
+                ' UNION ',
+                $arms,
+            ) . ') u ORDER BY u.d LIMIT ?',
             $params,
         );
     }
@@ -310,7 +523,10 @@ final readonly class PdoListQueryBuilder
             'entry_id',
         );
         // Only a root-spanning list carries reserved contexts to skip; other scopes get an empty, no-op clause.
-        $excluded = $this->excludedSuffixClause($spec->scope->excludedSuffixes);
+        $excluded = $this->excludedSuffixClause(
+            $spec->scope->excludedSuffixes,
+            'lc_dn',
+        );
         // An unsorted list resumes past the last key read, while a sorted one resumes by its position in the sort.
         $seek = $spec->after !== null && $spec->sortKeys === []
             ? new SqlQuery(
@@ -357,18 +573,20 @@ final readonly class PdoListQueryBuilder
             return null;
         }
 
-        // A reserved context to skip only arises at the root; fall back so the exclusion lands in one scope branch.
-        if ($spec->scope->excludedSuffixes !== []) {
-            return null;
-        }
+        $filter = $spec->filter;
 
-        if ($spec->filter === null || $spec->filter->sidecarCondition === null) {
+        if ($filter === null || $filter->sidecarCondition === null) {
             return null;
         }
+        $seeks = $filter->sidecarSeeks;
 
         return $this->buildStreamingQuery(
-            $spec->filter->sidecarCondition,
-            $spec->filter->params,
+            $seeks !== [] && $this->seeksEach($filter)
+                ? $seeks
+                : [new SidecarLeaf(
+                    $filter->sidecarCondition,
+                    $filter->params,
+                )],
             $spec,
         );
     }
@@ -569,13 +787,15 @@ final readonly class PdoListQueryBuilder
      *
      * @param list<Dn> $excludedSuffixes
      */
-    private function excludedSuffixClause(array $excludedSuffixes): SqlQuery
-    {
+    private function excludedSuffixClause(
+        array $excludedSuffixes,
+        string $dnColumn,
+    ): SqlQuery {
         $conditions = [];
         $params = [];
         foreach ($excludedSuffixes as $suffix) {
             $normalized = $suffix->normalizedString();
-            $conditions[] = "lc_dn <> ? AND lc_dn NOT LIKE ? ESCAPE '!'";
+            $conditions[] = "$dnColumn <> ? AND $dnColumn NOT LIKE ? ESCAPE '!'";
             $params[] = $normalized;
             $params[] = DescendantScope::DnSuffix->bindingFor($normalized);
         }

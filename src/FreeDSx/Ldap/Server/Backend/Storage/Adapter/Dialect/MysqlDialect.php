@@ -143,6 +143,27 @@ final class MysqlDialect implements PdoDialectInterface
         return 3072;
     }
 
+    /**
+     * For small limits MySQL's statistics otherwise favour another index read in key order, far past the matches.
+     */
+    public function sidecarByValue(): string
+    {
+        return 'entry_attribute_values s FORCE INDEX (idx_eav_attr_value)';
+    }
+
+    public function joinInOrder(): string
+    {
+        return 'STRAIGHT_JOIN';
+    }
+
+    /**
+     * Turned into a semijoin, a broad subquery is read whole and sorted rather than checked per row in key order.
+     */
+    public function perRowSubqueryHint(): string
+    {
+        return '/*+ NO_SEMIJOIN() */ ';
+    }
+
     protected function charLength(string $column): string
     {
         return "CHAR_LENGTH($column)";

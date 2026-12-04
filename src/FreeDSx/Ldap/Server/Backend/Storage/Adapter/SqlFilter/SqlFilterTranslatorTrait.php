@@ -477,6 +477,10 @@ trait SqlFilterTranslatorTrait
         array $values,
         bool $isExact,
     ): SqlFilterResult {
+        $seekCondition = $this->sidecarCondition(
+            $attribute,
+            $this->valueAlias() . ' = ?',
+        );
         $condition = count($values) === 1
             ? $this->valueAlias() . ' = ?'
             : sprintf(
@@ -497,6 +501,13 @@ trait SqlFilterTranslatorTrait
                 $condition,
             ),
             valuesOf: $attribute,
+            sidecarSeeks: array_map(
+                static fn(string $value): SidecarLeaf => new SidecarLeaf(
+                    $seekCondition,
+                    [$value],
+                ),
+                $values,
+            ),
         );
     }
 

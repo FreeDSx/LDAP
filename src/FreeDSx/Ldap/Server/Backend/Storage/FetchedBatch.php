@@ -24,7 +24,7 @@ final readonly class FetchedBatch
 {
     /**
      * @param int $rows Candidates read, which tells a caller whether its bound was reached.
-     * @param ?PageCursor $cursor The last one read, or null when there were none.
+     * @param ?PageCursor $cursor The last one read or a later key with no match before it, or null when none.
      * @param bool $hasMore Whether a further candidate was seen beyond the bound, so a caller need not read to find out.
      */
     public function __construct(
