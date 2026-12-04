@@ -56,7 +56,6 @@ readonly class VlvWindowReader
                 $request->getTimeLimit(),
                 $this->limits->maxSearchTimeLimit(),
             ),
-            $this->limits,
             $this->clock,
         );
         $gate = $this->gateFactory->forRequest(

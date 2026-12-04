@@ -607,19 +607,12 @@ trait VlvControlTestsTrait
         }
     }
 
-    public function testAVlvLookthroughLimitReplacesTheRegularOneForVlvSearchesOnly(): void
+    public function testAVlvLookthroughLimitReplacesTheRegularOneForAListStorageCounts(): void
     {
-        $this->stopServer();
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...static::storageExtraArgs(),
-                '--seed-entries=10',
-                '--max-search-lookthrough=3',
-                '--max-search-vlv-lookthrough=100',
-            ],
-        );
-        $this->authenticateUser();
+        if (!static::countsVlvLists()) {
+            self::markTestSkipped('This backend walks every VLV list.');
+        }
+        $this->serveUnderSeparateLookthroughs();
 
         $response = $this->ldapClient()->sendAndReceive(
             self::vlvSearch(),
@@ -648,6 +641,47 @@ trait VlvControlTestsTrait
         $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
 
         $this->sortedDns();
+    }
+
+    public function testAVlvSearchTheServerWalksStaysUnderTheRegularLookthrough(): void
+    {
+        $this->serveUnderSeparateLookthroughs();
+
+        try {
+            $this->ldapClient()->sendAndReceive(
+                self::vlvSearch(),
+                new VlvControl(
+                    before: 0,
+                    after: 0,
+                    assertion: '1',
+                ),
+                self::sortByCn(),
+            );
+            self::fail('The walked VLV search should have exceeded the regular lookthrough limit.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::ADMIN_LIMIT_EXCEEDED, null],
+                [
+                    $e->getCode(),
+                    $this->vlvResponseOf($e->controls()),
+                ],
+            );
+        }
+    }
+
+    private function serveUnderSeparateLookthroughs(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--seed-entries=10',
+                '--max-search-lookthrough=3',
+                '--max-search-vlv-lookthrough=100',
+            ],
+        );
+        $this->authenticateUser();
     }
 
     private static function vlvSearch(): SearchRequest

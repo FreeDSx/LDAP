@@ -28,6 +28,9 @@ use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Factory\HandlerContext;
+use FreeDSx\Ldap\Protocol\Factory\HandlerId;
+use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerFactoryMap;
 use FreeDSx\Ldap\Protocol\LdapMessage;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
@@ -35,6 +38,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerVlvHandler;
@@ -51,8 +55,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
+use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Paging\PagingSessions;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -889,6 +897,7 @@ final class ServerVlvHandlerTest extends TestCase
             ->willReturnCallback(fn(): EntryStream => $this->streamOf([]));
         $this->subject = $this->makeHandler(clock: new SequenceClock(
             '2026-01-01 00:00:00',
+            '2026-01-01 00:00:01',
             '2026-01-01 00:00:06',
         ));
 
@@ -964,6 +973,7 @@ final class ServerVlvHandlerTest extends TestCase
         $this->listing($this->entries);
         $this->subject = $this->makeHandler(clock: new SequenceClock(
             '2026-01-01 00:00:00',
+            '2026-01-01 00:00:01',
             '2026-01-01 00:00:06',
         ));
 
@@ -1007,7 +1017,77 @@ final class ServerVlvHandlerTest extends TestCase
         ));
     }
 
-    public function testItGivesTheSecondReadOnlyTheTimeLeft(): void
+    public function testTheStorageCountGetsTheVlvLookthroughAndEachReadOfAWalkTheRegularOne(): void
+    {
+        /** @var ArrayObject<int, string> $lookthroughs */
+        $lookthroughs = new ArrayObject();
+        $this->mockBackend
+            ->method('countMatches')
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                ?SearchLimits $limits = null,
+            ) use ($lookthroughs): int {
+                $lookthroughs[] = 'count ' . $limits?->maxSearchLookthrough();
+
+                return count($this->entries);
+            });
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                ?SearchLimits $limits = null,
+            ) use ($lookthroughs): EntryStream {
+                $lookthroughs[] = 'walk ' . $limits?->maxSearchLookthrough();
+
+                return $this->streamOf($this->entries);
+            });
+        $accessControl = $this->createMock(AccessControlInterface::class);
+        $accessControl
+            ->method('readScope')
+            ->willReturn(new UnrestrictedReadScope());
+        $accessControl
+            ->method('mayFilterOnAttribute')
+            ->willReturn(true);
+        $handler = $this->fromContainer(
+            ProtocolHandlerFactoryMap::class,
+            [
+                ReadBackendInterface::class => $this->mockBackend,
+                AccessControlInterface::class => $accessControl,
+            ],
+            TestServerOptions::defaults()
+                ->setMaxSearchLookthrough(5000)
+                ->setMaxSearchVlvLookthrough(100000),
+        )->make(
+            HandlerId::Vlv,
+            $this->handlerContext(),
+        );
+        self::assertInstanceOf(
+            ServerVlvHandler::class,
+            $handler,
+        );
+        $this->subject = $handler;
+
+        $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            assertion: 'c',
+        )));
+
+        self::assertSame(
+            [
+                'count 100000',
+                'walk 5000',
+                'walk 5000',
+            ],
+            $lookthroughs->getArrayCopy(),
+        );
+    }
+
+    public function testEachReadOfAWalkGetsOnlyTheTimeLeft(): void
     {
         /** @var ArrayObject<int, ?int> $timeLimits */
         $timeLimits = new ArrayObject();
@@ -1025,6 +1105,7 @@ final class ServerVlvHandlerTest extends TestCase
             });
         $this->subject = $this->makeHandler(clock: new SequenceClock(
             '2026-01-01 00:00:00',
+            '2026-01-01 00:00:01',
             '2026-01-01 00:00:02.5',
         ));
 
@@ -1039,7 +1120,7 @@ final class ServerVlvHandlerTest extends TestCase
         ));
 
         self::assertSame(
-            [0, 3],
+            [4, 3],
             $timeLimits->getArrayCopy(),
         );
     }
@@ -1288,6 +1369,25 @@ final class ServerVlvHandlerTest extends TestCase
                 [AccessControlInterface::class => $accessControl],
             ),
             valueTargets: $this->fromContainer(ValueTargetValidator::class),
+        );
+    }
+
+    private function handlerContext(): HandlerContext
+    {
+        return new HandlerContext(
+            connection: $this->createMock(ConnectionControl::class),
+            eventLogger: new EventLogger(null),
+            pagingSessions: new PagingSessions(),
+            heldResponses: new HeldResponses(
+                $this->budget,
+                0,
+                new IdentityShare(
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                    0,
+                ),
+            ),
+            writeHandler: $this->createMock(WriteHandlerInterface::class),
+            accountChanges: new AccountChangeReporter(new EventLogger(null)),
         );
     }
 

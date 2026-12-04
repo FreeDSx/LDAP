@@ -65,4 +65,9 @@ final class LdapBackendStorageSwooleTest extends LdapBackendStorageTestCase
     {
         return [...parent::storageExtraArgs(), '--storage=memory', '--runner=swoole'];
     }
+
+    protected static function countsVlvLists(): bool
+    {
+        return false;
+    }
 }

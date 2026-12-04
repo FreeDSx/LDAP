@@ -266,7 +266,7 @@ readonly class VlvStorageReader
             $request,
             $subentries,
             $controls,
-            $deadline->limitsLeft(),
+            $deadline->limitsLeft($this->limits),
             new PageSlice(
                 $span->length(),
                 PageCursor::afterSorted($span->first - 1),

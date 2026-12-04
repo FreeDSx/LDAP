@@ -63,7 +63,7 @@ readonly class VlvListWalker
                 $request,
                 $controls,
                 $gate,
-                null,
+                $deadline,
             ),
             $vlv->target,
             $gate,
@@ -229,7 +229,7 @@ readonly class VlvListWalker
         SearchRequest $request,
         ControlBag $controls,
         SearchResultGate $gate,
-        ?ReadDeadline $deadline,
+        ReadDeadline $deadline,
     ): Generator {
         $stream = $this->backend->search(
             $request,
@@ -238,7 +238,7 @@ readonly class VlvListWalker
                 $request,
             ),
             $controls,
-            $deadline?->limitsLeft() ?? $this->limits,
+            $deadline->limitsLeft($this->limits),
         );
 
         foreach ($stream->entries() as $entry) {

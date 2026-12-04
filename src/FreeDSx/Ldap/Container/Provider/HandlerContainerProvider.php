@@ -359,7 +359,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerVlvHandler {
         $options = $container->get(ServerOptions::class);
-        $limits = ($searchLimits ?? $options->makeSearchLimits())->forVlvSearch();
+        $limits = $searchLimits ?? $options->makeSearchLimits();
         $backend = $container->get(ReadBackendInterface::class);
 
         return new ServerVlvHandler(
@@ -368,13 +368,13 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 new VlvStorageReader(
                     $backend,
                     $context->heldResponses,
-                    $limits,
+                    $limits->forVlvStorage(),
                 ),
                 new VlvListWalker(
                     $backend,
                     $context->heldResponses,
                     $container->get(SortKeyComparator::class),
-                    $limits,
+                    $limits->forVlvWalk(),
                 ),
                 $container->get(ClockInterface::class),
                 $limits,

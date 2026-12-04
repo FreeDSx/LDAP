@@ -47,22 +47,33 @@ final readonly class SearchLimits
     }
 
     /**
-     * These limits for a VLV search, whose own lookthrough replaces the regular one when set.
+     * These limits for reading a VLV list in storage, whose own lookthrough replaces the regular one when set.
      */
-    public function forVlvSearch(): self
+    public function forVlvStorage(): self
     {
-        return new self(
-            maxSearchSize: $this->maxSearchSize,
-            maxSearchTimeLimit: $this->maxSearchTimeLimit,
-            maxSearchPageSize: $this->maxSearchPageSize,
-            maxSearchLookthrough: ($this->maxSearchVlvLookthrough ?? 0) > 0
+        return $this->withLookthrough(
+            ($this->maxSearchVlvLookthrough ?? 0) > 0
                 ? $this->maxSearchVlvLookthrough
                 : $this->maxSearchLookthrough,
-            maxSearchPagedLookthrough: $this->maxSearchPagedLookthrough,
-            maxPagingSessions: $this->maxPagingSessions,
-            maxLinkedValues: $this->maxLinkedValues,
-            maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough,
         );
+    }
+
+    /**
+     * These limits for walking a VLV list, held to the stricter of its own and the regular lookthrough.
+     */
+    public function forVlvWalk(): self
+    {
+        $regular = $this->maxSearchLookthrough();
+        $vlv = $this->maxSearchVlvLookthrough ?? 0;
+
+        return $this->withLookthrough(match (true) {
+            $vlv <= 0 => $regular,
+            $regular <= 0 => $vlv,
+            default => min(
+                $regular,
+                $vlv,
+            ),
+        });
     }
 
     public function maxSearchSize(): int
@@ -106,5 +117,19 @@ final readonly class SearchLimits
         return ($this->maxSearchPagedLookthrough ?? 0) > 0
             ? $this->maxSearchPagedLookthrough ?? 0
             : $this->maxSearchLookthrough();
+    }
+
+    private function withLookthrough(?int $maxSearchLookthrough): self
+    {
+        return new self(
+            maxSearchSize: $this->maxSearchSize,
+            maxSearchTimeLimit: $this->maxSearchTimeLimit,
+            maxSearchPageSize: $this->maxSearchPageSize,
+            maxSearchLookthrough: $maxSearchLookthrough,
+            maxSearchPagedLookthrough: $this->maxSearchPagedLookthrough,
+            maxPagingSessions: $this->maxPagingSessions,
+            maxLinkedValues: $this->maxLinkedValues,
+            maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough,
+        );
     }
 }
