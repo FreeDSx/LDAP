@@ -235,6 +235,15 @@ class HeldRequests
     }
 
     /**
+     * Whether the decoded request is counted, as every request is when there is no limit.
+     */
+    public function isHeld(LdapMessageRequest $request): bool
+    {
+        return $this->limit === 0
+            || isset($this->decoded[$request]);
+    }
+
+    /**
      * Refuses a request there was no room to hold, as one that could never fit when it is larger than the share.
      *
      * @throws RequestRefusedException

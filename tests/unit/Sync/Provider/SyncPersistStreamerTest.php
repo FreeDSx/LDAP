@@ -1214,7 +1214,10 @@ final class SyncPersistStreamerTest extends TestCase
                 $this->queue,
                 $this->fromConnectionScope(ServerAuthorization::class),
             ),
-            new OutOfSequenceResponder($this->queue),
+            new OutOfSequenceResponder(
+                $this->queue,
+                $this->fromConnectionScope(ServerAuthorization::class),
+            ),
         ))->write(
             $stream,
             5,

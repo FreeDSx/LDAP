@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResponse;
@@ -25,6 +27,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Search\Result\EntryResult;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\FreeDSx\Ldap\Protocol\MalformedBindRequest;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 final class LdapCancelServerTest extends ServerTestCase
@@ -292,6 +295,237 @@ final class LdapCancelServerTest extends ServerTestCase
         } finally {
             $queue->close();
         }
+    }
+
+    public function testACancelSentBeforeTheSearchItNamesBeganStopsItOnceItStarts(): void
+    {
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(
+                $this->searchOfEveryEntry(2),
+                $this->searchOfEveryEntry(3),
+                new LdapMessageRequest(
+                    4,
+                    Operations::cancel(3),
+                ),
+            );
+
+            self::assertSame(
+                [
+                    3 => ResultCode::CANCELED,
+                    4 => ResultCode::SUCCESS,
+                ],
+                $this->resultCodesFor(
+                    $queue,
+                    3,
+                    4,
+                ),
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
+    #[DataProvider('reusingCancelProvider')]
+    public function testACancelReusingTheMessageIdOfTheSearchItNamesEndsTheSession(int $canceled): void
+    {
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(...[
+                ...array_map(
+                    $this->searchOfEveryEntry(...),
+                    range(
+                        2,
+                        $canceled,
+                    ),
+                ),
+                new LdapMessageRequest(
+                    $canceled,
+                    Operations::cancel($canceled),
+                ),
+            ]);
+            $this->resultCodesFor(
+                $queue,
+                $canceled,
+            );
+            self::fail('The session continued after the message ID was reused.');
+        } catch (UnsolicitedNotificationException $e) {
+            self::assertTrue($e->isNoticeOfDisconnection());
+        } finally {
+            $queue->close();
+        }
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function reusingCancelProvider(): iterable
+    {
+        yield 'sent during the search' => [2];
+        yield 'read ahead before the search began, behind another' => [3];
+    }
+
+    public function testABindRefusedForRoomDuringASearchLeavesTheRequestsAheadOfItUnderTheBoundIdentity(): void
+    {
+        $this->createServerHoldingLittle();
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(...[
+                $this->searchOfEveryEntry(2),
+                ...$this->comparesFillingTheIdentityShare(),
+                new LdapMessageRequest(
+                    90,
+                    Operations::bind(
+                        'cn=user,dc=foo,dc=bar',
+                        str_repeat(
+                            'p',
+                            3_000,
+                        ),
+                    ),
+                ),
+            ]);
+
+            self::assertSame(
+                [
+                    10 => ResultCode::COMPARE_FALSE,
+                    90 => ResultCode::BUSY,
+                ],
+                $this->resultCodesFor(
+                    $queue,
+                    10,
+                    90,
+                ),
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
+    public function testAMalformedBindPastWhatTheServerReadsAheadLeavesTheRequestsAheadOfItUnderTheBoundIdentity(): void
+    {
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(...[
+                $this->searchOfEveryEntry(2),
+                ...array_map(
+                    static fn(int $messageId): LdapMessageRequest => new LdapMessageRequest(
+                        $messageId,
+                        Operations::compare(
+                            'cn=user,dc=foo,dc=bar',
+                            'cn',
+                            'nomatch',
+                        ),
+                    ),
+                    range(
+                        3,
+                        132,
+                    ),
+                ),
+                new LdapMessageRequest(
+                    133,
+                    new MalformedBindRequest(),
+                ),
+            ]);
+
+            self::assertSame(
+                [
+                    3 => ResultCode::COMPARE_FALSE,
+                    133 => ResultCode::BUSY,
+                ],
+                $this->resultCodesFor(
+                    $queue,
+                    3,
+                    133,
+                ),
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
+    public function testACancelTooLargeForTheRoomLeftStillStopsTheSearch(): void
+    {
+        $this->createServerHoldingLittle();
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(...[
+                $this->searchOfEveryEntry(2),
+                ...$this->comparesFillingTheIdentityShare(),
+                new LdapMessageRequest(
+                    90,
+                    Operations::cancel(2),
+                    ...array_map(
+                        static fn(int $arc): Control => new Control(
+                            '1.3.6.1.4.1.99999.' . $arc,
+                            false,
+                            'v',
+                        ),
+                        range(
+                            1,
+                            30,
+                        ),
+                    ),
+                ),
+            ]);
+
+            self::assertSame(
+                [
+                    2 => ResultCode::CANCELED,
+                    90 => ResultCode::SUCCESS,
+                ],
+                $this->resultCodesFor(
+                    $queue,
+                    2,
+                    90,
+                ),
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
+    private function createServerHoldingLittle(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--entries=5000',
+                '--max-held-request-size=120000',
+                '--max-request-size=16384',
+                '--max-request-elements=200',
+            ],
+        );
+    }
+
+    /**
+     * Compares that leave one identity too little room for a large request, without filling its share.
+     *
+     * @return list<LdapMessageRequest>
+     */
+    private function comparesFillingTheIdentityShare(): array
+    {
+        return array_map(
+            static fn(int $messageId): LdapMessageRequest => new LdapMessageRequest(
+                $messageId,
+                Operations::compare(
+                    'cn=user,dc=foo,dc=bar',
+                    'description',
+                    str_repeat(
+                        'b',
+                        5_000,
+                    ),
+                ),
+            ),
+            range(
+                10,
+                16,
+            ),
+        );
     }
 
     private function searchOfEveryEntry(int $messageId): LdapMessageRequest

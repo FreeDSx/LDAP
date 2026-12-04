@@ -58,7 +58,10 @@ final class ResponseWriterTest extends TestCase
                 $this->queue,
                 new ServerAuthorization(TestServerOptions::defaults()),
             ),
-            new OutOfSequenceResponder($this->queue),
+            new OutOfSequenceResponder(
+                $this->queue,
+                new ServerAuthorization(TestServerOptions::defaults()),
+            ),
         );
     }
 

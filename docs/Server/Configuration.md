@@ -436,7 +436,7 @@ One identity may hold a quarter of it, but never less than what the largest requ
 * Every connection that has not bound, bound anonymously or failed its last bind counts as one identity. Anonymous
   clients can make each other wait.
 * With no request size limit, one identity may hold all of it.
-* While an identity holds all it may, requests sent during one of its searches are refused with `BUSY` (except
+* While an identity or the process holds all it may, requests sent during a search are refused with `BUSY` (except
   Abandon, Cancel or Unbind).
 
 The entries a page of a paged search collects before it is written count too. A page ends early with a cookie to

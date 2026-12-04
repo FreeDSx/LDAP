@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
@@ -187,7 +188,9 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             $container->get(DecodeFailureResponder::class),
             new OutOfSequenceResponder(
                 $queue,
+                $container->get(ServerAuthorization::class),
                 $container->get(EventLogger::class),
+                new OperationAuditor($container->get(EventLogger::class)),
                 criticalControls: $container->get(CriticalControlValidator::class),
             ),
         );

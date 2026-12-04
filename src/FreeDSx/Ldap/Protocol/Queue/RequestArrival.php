@@ -174,6 +174,14 @@ class RequestArrival
     }
 
     /**
+     * Whether the process holds the decoded request.
+     */
+    public function isHeld(LdapMessageRequest $request): bool
+    {
+        return $this->held->isHeld($request);
+    }
+
+    /**
      * Refuses a request there was no room to hold.
      *
      * @throws RequestRefusedException

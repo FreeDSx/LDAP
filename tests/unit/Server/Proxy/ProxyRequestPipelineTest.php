@@ -45,7 +45,10 @@ final class ProxyRequestPipelineTest extends TestCase
                     $queue,
                     new ServerAuthorization(TestServerOptions::defaults()),
                 ),
-                new OutOfSequenceResponder($queue),
+                new OutOfSequenceResponder(
+                    $queue,
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                ),
             ),
         );
     }

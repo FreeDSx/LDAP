@@ -137,7 +137,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     }
 
     /**
-     * Reads the next waiting request past any already buffered, or returns null when none has arrived or it has no room yet.
+     * Reads the next request past those buffered, unheld without room to hold it, or null when none can be read yet.
      *
      * @throws RequestValidationException If the request carries an unusable message ID.
      * @throws MessageDecodeException If the request has an envelope that parses and a body that does not.
@@ -171,6 +171,32 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     {
         return $this->readAhead->isFull()
             || !$this->arrival->hasRoomToReadAhead();
+    }
+
+    /**
+     * Whether the process holds the request, as one read ahead is not when there was no room for it.
+     */
+    public function isHeld(LdapMessageRequest $message): bool
+    {
+        return $this->arrival->isHeld($message);
+    }
+
+    /**
+     * The requests read ahead for the dispatcher, oldest first.
+     *
+     * @return list<LdapMessageRequest>
+     */
+    public function bufferedRequests(): array
+    {
+        return $this->readAhead->messages();
+    }
+
+    /**
+     * Drops a request read ahead before the dispatcher reads it.
+     */
+    public function removeBuffered(LdapMessageRequest $message): void
+    {
+        $this->readAhead->remove($message);
     }
 
     /**
@@ -504,7 +530,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
      * @throws ProtocolException
      * @throws UnsolicitedNotificationException
      * @throws ConnectionException
-     * @throws RequestRefusedException when the process has no room to hold the request.
+     * @throws RequestRefusedException when the process has no room to hold a request the dispatcher reads.
      * @throws PartialMessageException when a request read ahead has no room yet to arrive.
      */
     private function readRequest(?int $id): LdapMessageRequest
@@ -521,7 +547,8 @@ class ServerQueue extends LdapQueue implements ConnectionControl
             $this->lastMessageBytes,
             $this->lastMessageElements,
         );
-        if (!$isHeld) {
+        // A request read ahead is left to the operation in progress to act on or refuse in turn.
+        if (!$isHeld && !$this->isReadingAhead) {
             $this->arrival->refuse(
                 $message->getMessageId(),
                 $this->lastOperationTag,
@@ -534,7 +561,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     }
 
     /**
-     * Reads a request ahead of the dispatcher, or returns null when there is no room for it yet.
+     * Reads a request ahead of the dispatcher, unheld without room to hold it, or null with no room yet to arrive.
      *
      * @throws RequestValidationException when the request uses the message ID the validation middleware would refuse.
      * @throws ProtocolException

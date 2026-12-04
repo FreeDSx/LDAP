@@ -15,7 +15,9 @@ namespace FreeDSx\Ldap\Protocol\Queue;
 
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 
+use function array_column;
 use function array_shift;
+use function array_splice;
 use function array_unshift;
 use function count;
 
@@ -39,12 +41,12 @@ class ReadAheadBuffer
     private const MAX_BYTES = 65_536;
 
     /**
-     * @var LdapMessageRequest[]
+     * @var list<array{message: LdapMessageRequest, bytes: int}>
      */
-    private array $messages = [];
+    private array $held = [];
 
     /**
-     * The bytes of the messages read ahead, counted until the buffer next empties.
+     * The bytes of the messages held.
      */
     private int $bytes = 0;
 
@@ -54,8 +56,8 @@ class ReadAheadBuffer
     public function prepend(LdapMessageRequest $message): void
     {
         array_unshift(
-            $this->messages,
-            $message,
+            $this->held,
+            ['message' => $message, 'bytes' => 0],
         );
     }
 
@@ -66,7 +68,7 @@ class ReadAheadBuffer
         LdapMessageRequest $message,
         int $bytes = 0,
     ): void {
-        $this->messages[] = $message;
+        $this->held[] = ['message' => $message, 'bytes' => $bytes];
         $this->bytes += $bytes;
     }
 
@@ -75,13 +77,46 @@ class ReadAheadBuffer
      */
     public function take(): ?LdapMessageRequest
     {
-        $message = array_shift($this->messages);
-        // The bytes are counted for the buffer as a whole, so they are only forgotten once it empties.
-        if ($this->messages === []) {
-            $this->bytes = 0;
+        $held = array_shift($this->held);
+        if ($held === null) {
+            return null;
         }
+        $this->bytes -= $held['bytes'];
 
-        return $message;
+        return $held['message'];
+    }
+
+    /**
+     * The messages held, oldest first.
+     *
+     * @return list<LdapMessageRequest>
+     */
+    public function messages(): array
+    {
+        return array_column(
+            $this->held,
+            'message',
+        );
+    }
+
+    /**
+     * Drops the message wherever it is held, along with the bytes counted for it.
+     */
+    public function remove(LdapMessageRequest $message): void
+    {
+        foreach ($this->held as $index => $held) {
+            if ($held['message'] !== $message) {
+                continue;
+            }
+            $this->bytes -= $held['bytes'];
+            array_splice(
+                $this->held,
+                $index,
+                1,
+            );
+
+            return;
+        }
     }
 
     /**
@@ -89,13 +124,13 @@ class ReadAheadBuffer
      */
     public function clear(): void
     {
-        $this->messages = [];
+        $this->held = [];
         $this->bytes = 0;
     }
 
     public function isEmpty(): bool
     {
-        return $this->messages === [];
+        return $this->held === [];
     }
 
     /**
@@ -103,7 +138,7 @@ class ReadAheadBuffer
      */
     public function isFull(): bool
     {
-        return count($this->messages) >= self::MAX_MESSAGES
+        return count($this->held) >= self::MAX_MESSAGES
             || $this->bytes >= self::MAX_BYTES;
     }
 }
