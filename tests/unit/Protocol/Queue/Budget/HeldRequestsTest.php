@@ -358,6 +358,42 @@ final class HeldRequestsTest extends TestCase
         );
     }
 
+    public function test_only_a_request_it_held_is_known_as_held(): void
+    {
+        $held = self::request(7);
+        $this->subject->hold(
+            $held,
+            10_000,
+            0,
+        );
+        $otherConnections = $this->fillTheBudget(95_000);
+        $refused = self::request(8);
+        $this->subject->hold(
+            $refused,
+            10_000,
+            0,
+        );
+
+        self::assertSame(
+            [true, false],
+            [
+                $this->subject->isHeld($held),
+                $this->subject->isHeld($refused),
+            ],
+        );
+    }
+
+    public function test_every_request_is_known_as_held_without_a_limit(): void
+    {
+        $subject = new HeldRequests(
+            $this->budget,
+            0,
+            $this->share,
+        );
+
+        self::assertTrue($subject->isHeld(self::request(7)));
+    }
+
     public function test_a_request_there_was_no_room_for_is_refused_as_busy_on_its_message_id(): void
     {
         try {

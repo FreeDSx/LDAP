@@ -734,7 +734,10 @@ final class ServerSyncHandlerTest extends TestCase
                 $this->queue,
                 $this->fromConnectionScope(ServerAuthorization::class),
             ),
-            new OutOfSequenceResponder($this->queue),
+            new OutOfSequenceResponder(
+                $this->queue,
+                $this->fromConnectionScope(ServerAuthorization::class),
+            ),
         ))->write(
             $handler->handleRequest(
                 $message,

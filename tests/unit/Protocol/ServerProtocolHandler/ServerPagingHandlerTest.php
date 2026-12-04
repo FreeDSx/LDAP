@@ -1761,7 +1761,10 @@ class ServerPagingHandlerTest extends TestCase
                 $this->mockQueue,
                 new ServerAuthorization(TestServerOptions::defaults()),
             ),
-            new OutOfSequenceResponder($this->mockQueue),
+            new OutOfSequenceResponder(
+                $this->mockQueue,
+                new ServerAuthorization(TestServerOptions::defaults()),
+            ),
         ))->write(
             $stream,
             $message->getMessageId(),

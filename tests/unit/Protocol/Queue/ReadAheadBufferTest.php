@@ -82,22 +82,72 @@ final class ReadAheadBufferTest extends TestCase
         self::assertTrue($this->subject->isFull());
     }
 
-    public function test_its_bytes_are_forgotten_only_once_it_empties(): void
+    public function test_only_the_bytes_of_a_message_taken_are_forgotten(): void
     {
-        $this->subject->append(
-            self::message(1),
+        $this->appendMessagesOf(
             40_000,
-        );
-        $this->subject->append(
-            self::message(2),
             40_000,
+            30_000,
         );
 
         $this->subject->take();
-        self::assertTrue($this->subject->isFull());
-
+        $isFullAfterOne = $this->subject->isFull();
         $this->subject->take();
-        self::assertFalse($this->subject->isFull());
+
+        self::assertSame(
+            [true, false],
+            [$isFullAfterOne, $this->subject->isFull()],
+        );
+    }
+
+    public function test_a_removed_message_is_no_longer_held_and_only_its_bytes_are_forgotten(): void
+    {
+        $this->appendMessagesOf(
+            40_000,
+            40_000,
+            30_000,
+        );
+        [$first, $second, $third] = $this->subject->messages();
+
+        $this->subject->remove($second);
+        $isFullAfterOne = $this->subject->isFull();
+        $this->subject->remove($third);
+
+        self::assertSame(
+            [
+                true,
+                false,
+                [$first],
+            ],
+            [
+                $isFullAfterOne,
+                $this->subject->isFull(),
+                $this->subject->messages(),
+            ],
+        );
+    }
+
+    public function test_its_messages_are_listed_oldest_first(): void
+    {
+        $this->appendMessagesOf(
+            1,
+            1,
+            1,
+        );
+        $this->subject->prepend(self::message(4));
+
+        self::assertSame(
+            [
+                4,
+                1,
+                2,
+                3,
+            ],
+            array_map(
+                static fn(LdapMessageRequest $message): int => $message->getMessageId(),
+                $this->subject->messages(),
+            ),
+        );
     }
 
     public function test_it_is_empty_until_a_message_is_held(): void
@@ -123,6 +173,19 @@ final class ReadAheadBufferTest extends TestCase
             [true, false, null],
             [$this->subject->isEmpty(), $this->subject->isFull(), $this->subject->take()],
         );
+    }
+
+    /**
+     * Appends one message for each byte count, numbered from 1.
+     */
+    private function appendMessagesOf(int ...$bytes): void
+    {
+        foreach (array_values($bytes) as $index => $messageBytes) {
+            $this->subject->append(
+                self::message($index + 1),
+                $messageBytes,
+            );
+        }
     }
 
     private static function message(int $messageId): LdapMessageRequest

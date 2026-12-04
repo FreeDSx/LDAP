@@ -689,7 +689,7 @@ final class ServerQueueTest extends TestCase
     }
 
     #[DataProvider('readAheadProvider')]
-    public function test_a_request_read_ahead_that_the_process_has_no_room_to_hold_is_refused_on_its_message_id(
+    public function test_a_request_read_ahead_that_the_process_has_no_room_to_hold_is_returned_unheld(
         Closure $readAhead,
     ): void {
         $otherConnections = $this->budget->reserveAnyway(
@@ -701,15 +701,32 @@ final class ServerQueueTest extends TestCase
             heldSize: 1_000_000,
         );
 
-        try {
-            $readAhead($queue);
-            self::fail('The request should have been refused.');
-        } catch (RequestRefusedException $e) {
-            self::assertSame(
-                [5, ResultCode::BUSY],
-                [$e->getMessageId(), $e->getResultCode()],
-            );
-        }
+        $message = $readAhead($queue);
+
+        self::assertInstanceOf(
+            LdapMessageRequest::class,
+            $message,
+        );
+        self::assertSame(
+            [5, false],
+            [$message->getMessageId(), $queue->isHeld($message)],
+        );
+    }
+
+    public function test_a_request_read_ahead_with_room_to_hold_it_is_held(): void
+    {
+        $queue = $this->queueReading(
+            [self::encodedDelete(3)],
+            heldSize: 1_000_000,
+        );
+
+        $message = $queue->readWaitingRequest();
+
+        self::assertInstanceOf(
+            LdapMessageRequest::class,
+            $message,
+        );
+        self::assertTrue($queue->isHeld($message));
     }
 
     /**
