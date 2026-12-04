@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
@@ -510,6 +511,63 @@ final class LdapServerTest extends ServerTestCase
         $this->assertSame(
             '',
             $output,
+        );
+    }
+
+    public function testAWhoAmIRequestCarryingAValueIsAnsweredWithoutEndingTheSession(): void
+    {
+        try {
+            $this->ldapClient()->sendAndReceive(new ExtendedRequest(
+                ExtendedRequest::OID_WHOAMI,
+                'foo',
+            ));
+            $this->fail('A WhoAmI request carrying a value should have been refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::PROTOCOL_ERROR,
+                $e->getCode(),
+            );
+        }
+
+        $this->assertSame(
+            '',
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function testAStartTlsRequestCarryingAValueIsRefusedAndTheSessionStaysInTheClear(): void
+    {
+        $queue = $this->rawQueue();
+        $queue->sendMessage(new LdapMessageRequest(
+            1,
+            new ExtendedRequest(
+                ExtendedRequest::OID_START_TLS,
+                'foo',
+            ),
+        ));
+        $refused = $this->resultCodesFor(
+            $queue,
+            1,
+        );
+        $queue->sendMessage(new LdapMessageRequest(
+            2,
+            Operations::whoami(),
+        ));
+        $answered = $this->resultCodesFor(
+            $queue,
+            2,
+        );
+        $queue->close();
+
+        $this->assertSame(
+            [
+                [1 => ResultCode::PROTOCOL_ERROR],
+                [2 => ResultCode::SUCCESS],
+            ],
+            [
+                $refused,
+                $answered,
+            ],
         );
     }
 
