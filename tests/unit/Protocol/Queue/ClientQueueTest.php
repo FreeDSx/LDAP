@@ -158,6 +158,23 @@ final class ClientQueueTest extends TestCase
         $this->subject->getMessage(2);
     }
 
+    public function test_a_lost_connection_that_was_never_upgraded_is_reopened_on_the_next_request(): void
+    {
+        $connects = 0;
+        $queue = $this->queueCountingConnects($connects);
+
+        $queue->closeAfterFailure();
+        $queue->sendMessage(new LdapMessageRequest(
+            1,
+            Operations::whoami(),
+        ));
+
+        self::assertSame(
+            2,
+            $connects,
+        );
+    }
+
     public function test_it_should_decode_a_search_result_entry_identically_to_the_type_graph(): void
     {
         $bytes = $this->encodeSearchResultEntry(7);
@@ -298,6 +315,27 @@ final class ClientQueueTest extends TestCase
             new SearchResultEntry($entry),
             ...$controls,
         ))->toAsn1());
+    }
+
+    private function queueCountingConnects(int &$connects): ClientQueue
+    {
+        $pool = $this->createMock(SocketPool::class);
+        $pool
+            ->method('connect')
+            ->willReturnCallback(function () use (&$connects): Socket {
+                $connects++;
+
+                return $this->createMock(Socket::class);
+            });
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturn('foo');
+
+        return new ClientQueue(
+            $pool,
+            $this->messageDecoder,
+            $this->mockEncoder,
+        );
     }
 
     private function queueReceiving(string ...$reads): ClientQueue

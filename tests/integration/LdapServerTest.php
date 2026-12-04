@@ -20,7 +20,9 @@ use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Entry\Rdn;
+use Closure;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\LdapClient;
@@ -513,6 +515,47 @@ final class LdapServerTest extends ServerTestCase
         $this->assertSame(
             '',
             $output,
+        );
+    }
+
+    public function testALostConnectionSecuredWithStartTlsIsNotReopenedInTheClear(): void
+    {
+        $client = $this->buildClient('tcp');
+        $client->startTls();
+        $client->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+        $this->createServerProcess('tcp');
+
+        $failures = [
+            $this->connectionFails(static fn(): mixed => $client->whoami()),
+            $this->connectionFails(static fn(): mixed => $client->bind(
+                'cn=user,dc=foo,dc=bar',
+                '12345',
+            )),
+        ];
+        $client->disconnect();
+        $client->startTls();
+        $client->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+
+        self::assertSame(
+            [
+                [
+                    true,
+                    true,
+                ],
+                true,
+                'dn:cn=user,dc=foo,dc=bar',
+            ],
+            [
+                $failures,
+                $client->isEncrypted(),
+                $client->whoami(),
+            ],
         );
     }
 
@@ -1675,6 +1718,20 @@ final class LdapServerTest extends ServerTestCase
                 // Connection may already be closed; ignore unbind failures.
             }
         }
+    }
+
+    /**
+     * @param Closure(): mixed $operation
+     */
+    private function connectionFails(Closure $operation): bool
+    {
+        try {
+            $operation();
+        } catch (ConnectionException) {
+            return true;
+        }
+
+        return false;
     }
 
     /**

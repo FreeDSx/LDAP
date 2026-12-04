@@ -43,6 +43,16 @@ class ClientQueue extends LdapQueue
     private bool $shouldReconnect = false;
 
     /**
+     * Whether the connection was upgraded with StartTLS.
+     */
+    private bool $isUpgraded = false;
+
+    /**
+     * Whether a connection upgraded with StartTLS failed and is kept closed until the caller closes it too.
+     */
+    private bool $isUpgradedConnectionLost = false;
+
+    /**
      * @throws ConnectionException
      */
     public function __construct(
@@ -89,13 +99,33 @@ class ClientQueue extends LdapQueue
         return $this;
     }
 
+    public function encrypt(): static
+    {
+        parent::encrypt();
+        $this->isUpgraded = true;
+
+        return $this;
+    }
+
     /**
-     * {@inheritDoc}
+     * Closes the connection as the caller asked, so the next request opens a new one in the clear.
      */
     public function close(): void
     {
         parent::close();
         $this->shouldReconnect = true;
+        $this->isUpgraded = false;
+        $this->isUpgradedConnectionLost = false;
+    }
+
+    /**
+     * Closes a connection that failed, keeping one upgraded with StartTLS closed so it is never reopened in the clear.
+     */
+    public function closeAfterFailure(): void
+    {
+        $isUpgradedConnectionLost = $this->isUpgraded || $this->isUpgradedConnectionLost;
+        $this->close();
+        $this->isUpgradedConnectionLost = $isUpgradedConnectionLost;
     }
 
     /**
@@ -160,10 +190,13 @@ class ClientQueue extends LdapQueue
     }
 
     /**
-     * @throws ConnectionException
+     * @throws ConnectionException when a connection upgraded with StartTLS was lost and the caller has not closed it.
      */
     private function initSocket(): void
     {
+        if ($this->isUpgradedConnectionLost) {
+            throw new ConnectionException('The connection secured with StartTLS was lost. Disconnect before connecting again.');
+        }
         if ($this->shouldReconnect) {
             $this->socket = $this->socketPool->connect();
             $this->shouldReconnect = false;
