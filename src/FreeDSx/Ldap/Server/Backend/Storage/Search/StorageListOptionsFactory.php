@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 
@@ -56,6 +57,7 @@ final readonly class StorageListOptionsFactory
         private Schema $schema,
         private SearchLimits $limits = new SearchLimits(),
         private LinkedAttributes $linked = new LinkedAttributes(new Schema()),
+        private NamingContextRegistry $reservedContexts = new NamingContextRegistry([]),
     ) {}
 
     /**
@@ -81,6 +83,7 @@ final readonly class StorageListOptionsFactory
                 baseDn: $baseDn,
                 subtree: $request->getScope() === SearchRequest::SCOPE_WHOLE_SUBTREE,
                 subentries: $subentries,
+                excludedSuffixes: $this->reservedContextsBelow($baseDn),
             ),
             filter: $request->getFilter(),
             projection: $this->projectionFor(
@@ -123,6 +126,23 @@ final readonly class StorageListOptionsFactory
                 ->backlinks()
                 ->selectedBy([...$request->getAttributes(), ...$typedownKeys]),
         );
+    }
+
+    /**
+     * Reserved contexts that sit strictly below the base, so a list spanning them (e.g. from the root) skips them.
+     *
+     * @return list<Dn>
+     */
+    private function reservedContextsBelow(Dn $baseDn): array
+    {
+        $excluded = [];
+        foreach ($this->reservedContexts->serverInternalSuffixes() as $suffix) {
+            if ($suffix->isDescendantOf($baseDn) && !$suffix->equals($baseDn)) {
+                $excluded[] = $suffix;
+            }
+        }
+
+        return $excluded;
     }
 
     /**

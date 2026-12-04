@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
@@ -308,6 +309,8 @@ final readonly class PdoListQueryBuilder
             $spec->scope->subentries,
             'entry_id',
         );
+        // Only a root-spanning list carries reserved contexts to skip; other scopes get an empty, no-op clause.
+        $excluded = $this->excludedSuffixClause($spec->scope->excludedSuffixes);
         // An unsorted list resumes past the last key read, while a sorted one resumes by its position in the sort.
         $seek = $spec->after !== null && $spec->sortKeys === []
             ? new SqlQuery(
@@ -321,12 +324,14 @@ final readonly class PdoListQueryBuilder
                 $base,
                 $spec->filter,
                 $subentryCondition,
+                $excluded,
                 $seek,
                 $columns,
             ),
             $base === '' => $this->buildRootQuery(
                 $spec->filter,
                 $subentryCondition,
+                $excluded,
                 $seek,
                 $columns,
             ),
@@ -352,6 +357,11 @@ final readonly class PdoListQueryBuilder
             return null;
         }
 
+        // A reserved context to skip only arises at the root; fall back so the exclusion lands in one scope branch.
+        if ($spec->scope->excludedSuffixes !== []) {
+            return null;
+        }
+
         if ($spec->filter === null || $spec->filter->sidecarCondition === null) {
             return null;
         }
@@ -367,6 +377,7 @@ final readonly class PdoListQueryBuilder
         string $base,
         ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
+        SqlQuery $excluded,
         ?SqlQuery $seek,
         ListColumns $columns,
     ): SqlQuery {
@@ -388,6 +399,13 @@ final readonly class PdoListQueryBuilder
             $query = $query->appending(' AND ' . $subentryCondition);
         }
 
+        if ($excluded->sql !== '') {
+            $query = $query->appending(
+                ' AND ' . $excluded->sql,
+                $excluded->params,
+            );
+        }
+
         return $this->appendSeek(
             $query,
             $seek,
@@ -398,6 +416,7 @@ final readonly class PdoListQueryBuilder
     private function buildRootQuery(
         ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
+        SqlQuery $excluded,
         ?SqlQuery $seek,
         ListColumns $columns,
     ): SqlQuery {
@@ -411,6 +430,14 @@ final readonly class PdoListQueryBuilder
 
         if ($subentryCondition !== null) {
             $conditions[] = $subentryCondition;
+        }
+
+        if ($excluded->sql !== '') {
+            $conditions[] = $excluded->sql;
+            $params = array_merge(
+                $params,
+                $excluded->params,
+            );
         }
 
         if ($seek !== null) {
@@ -535,6 +562,28 @@ final readonly class PdoListQueryBuilder
             SubentryVisibility::Hide => $this->dialect->querySubentryCondition($dnColumn, true),
             SubentryVisibility::Only => $this->dialect->querySubentryCondition($dnColumn, false),
         };
+    }
+
+    /**
+     * A conjunction keeping each reserved context's subtree out of the list, or an empty query when none apply.
+     *
+     * @param list<Dn> $excludedSuffixes
+     */
+    private function excludedSuffixClause(array $excludedSuffixes): SqlQuery
+    {
+        $conditions = [];
+        $params = [];
+        foreach ($excludedSuffixes as $suffix) {
+            $normalized = $suffix->normalizedString();
+            $conditions[] = "lc_dn <> ? AND lc_dn NOT LIKE ? ESCAPE '!'";
+            $params[] = $normalized;
+            $params[] = DescendantScope::DnSuffix->bindingFor($normalized);
+        }
+
+        return new SqlQuery(
+            implode(' AND ', $conditions),
+            $params,
+        );
     }
 
     /**

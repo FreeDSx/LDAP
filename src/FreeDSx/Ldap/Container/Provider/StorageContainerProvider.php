@@ -55,6 +55,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -255,6 +256,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             $options->getSchema(),
             $options->makeSearchLimits(),
             $container->get(LinkedAttributes::class),
+            $container->get(NamingContextRegistry::class),
         );
     }
 

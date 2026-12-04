@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\ConfidentialAttributeAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\PrivilegedBypassAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\ReservedContextAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
@@ -210,9 +211,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             ReloadableAccessControl::class => static fn(Container $c): ReloadableAccessControl => new ReloadableAccessControl(
                 new RuleBasedAccessControl($c->get(AclRuleNames::class)->canonicalize(
-                    $c->get(ServerOptions::class)->getAclRules()->withServerContextProtection(
-                        ...$c->get(NamingContextRegistry::class)->serverInternalSuffixes(),
-                    ),
+                    $c->get(ServerOptions::class)->getAclRules(),
                 )),
             ),
             AccessControlInterface::class => $this->makeAccessControl(...),
@@ -323,12 +322,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         $configured = $container->get(ReloadableAccessControl::class);
 
-        $acl = new PrivilegedBypassAccessControl(new ConfidentialAttributeAccessControl(
-            $configured,
-            new WithheldAttributePolicy(
+        $acl = new PrivilegedBypassAccessControl(new ReservedContextAccessControl(
+            new ConfidentialAttributeAccessControl(
                 $configured,
-                $container->get(ServerOptions::class)->getSchema(),
+                new WithheldAttributePolicy(
+                    $configured,
+                    $container->get(ServerOptions::class)->getSchema(),
+                ),
             ),
+            $container->get(NamingContextRegistry::class),
         ));
 
         // Both wrappers pass this inward, so the configured policy is the one that actually receives it.
@@ -859,7 +861,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             [
                 $container->get(ConfigContextInitializer::class),
             ],
-            $container->get(NamingContextRegistry::class)->serverInternalSuffixes(),
         );
     }
 

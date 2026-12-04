@@ -43,6 +43,40 @@ final class StorageListOptionsFactoryTest extends TestCase
         $this->request = new SearchRequest(Filters::present('objectClass'));
     }
 
+    public function test_a_root_scoped_list_excludes_the_reserved_configuration_context(): void
+    {
+        $options = $this->subject->make(
+            $this->request,
+            new Dn(''),
+            new ControlBag(),
+            SubentryVisibility::All,
+        );
+
+        self::assertCount(
+            1,
+            $options->scope->excludedSuffixes,
+        );
+        self::assertSame(
+            'cn=config',
+            $options->scope->excludedSuffixes[0]->toString(),
+        );
+    }
+
+    public function test_a_list_within_a_user_context_excludes_nothing(): void
+    {
+        $options = $this->subject->make(
+            $this->request,
+            new Dn('dc=foo,dc=bar'),
+            new ControlBag(),
+            SubentryVisibility::All,
+        );
+
+        self::assertSame(
+            [],
+            $options->scope->excludedSuffixes,
+        );
+    }
+
     public function test_limits_naming_no_linked_value_cap_read_to_the_default_one(): void
     {
         self::assertSame(
