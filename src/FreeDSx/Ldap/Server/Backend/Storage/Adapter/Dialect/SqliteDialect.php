@@ -73,6 +73,24 @@ final class SqliteDialect implements PdoDialectInterface
         return null;
     }
 
+    public function sidecarByValue(): string
+    {
+        return 'entry_attribute_values s';
+    }
+
+    /**
+     * SQLite documents CROSS JOIN as the way to keep its left table the outer loop.
+     */
+    public function joinInOrder(): string
+    {
+        return 'CROSS JOIN';
+    }
+
+    public function perRowSubqueryHint(): string
+    {
+        return '';
+    }
+
     public function sortedKeysQuery(
         string $baseSql,
         array $baseParams,

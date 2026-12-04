@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS entry_attribute_values (
     attr_name_lower  VARCHAR(512) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     value_lower      VARCHAR(255) NOT NULL,
     value_original   TEXT NOT NULL,
-    INDEX idx_eav_attr_value (attr_name_lower, value_lower),
+    -- The owner last keeps the entries holding one value in key order, for a read to resume past one of them.
+    INDEX idx_eav_attr_value (attr_name_lower, value_lower, owner_entry_id),
     -- Covering: an integer key leaves room under the 3072 byte limit a DN key does not.
     INDEX idx_eav_entry (owner_entry_id, attr_name_lower, value_lower),
     CONSTRAINT fk_eav_entry FOREIGN KEY (owner_entry_id)

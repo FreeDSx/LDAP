@@ -33,6 +33,7 @@ final class SqlFilterResult
      * @param list<SidecarLeaf> $drivableLeaves A composed filter's drivable child leaves, for composed-filter streaming.
      * @param ?string $correlatedSql Explicit correlated form for composites; leaves derive it from $sidecarCondition.
      * @param ?string $valuesOf The attribute of a leaf matching on its params alone, which an OR merges by attribute.
+     * @param list<SidecarLeaf> $sidecarSeeks One condition per value of a leaf matching any of them, each read alone.
      */
     public function __construct(
         public readonly string $sql,
@@ -42,6 +43,7 @@ final class SqlFilterResult
         public readonly array $drivableLeaves = [],
         ?string $correlatedSql = null,
         public readonly ?string $valuesOf = null,
+        public readonly array $sidecarSeeks = [],
     ) {
         $this->correlatedSql = $correlatedSql
             ?? ($sidecarCondition !== null ? self::correlatedLeaf($sidecarCondition) : null);
@@ -50,11 +52,13 @@ final class SqlFilterResult
     /**
      * Wraps a sidecar WHERE body as an `EXISTS` correlated to the outer entries row via the unqualified `entry_id`.
      */
-    public static function correlatedLeaf(string $sidecarCondition): string
-    {
+    public static function correlatedLeaf(
+        string $sidecarCondition,
+        string $hint = '',
+    ): string {
         return <<<SQL
             EXISTS (
-                SELECT 1
+                SELECT {$hint}1
                 FROM entry_attribute_values s
                 WHERE s.owner_entry_id = entry_id
                   AND $sidecarCondition)

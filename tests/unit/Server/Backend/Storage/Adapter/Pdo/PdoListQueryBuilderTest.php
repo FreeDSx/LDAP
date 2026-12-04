@@ -26,7 +26,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortBoundary;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlQuery;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -790,6 +792,226 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
+    public function test_a_single_seek_reads_the_value_index_ahead_of_the_scope(): void
+    {
+        $sql = self::flat((new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'ou=people,dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 500,
+        ))->sql);
+
+        self::assertSame(
+            [true, false],
+            [
+                str_contains(
+                    $sql,
+                    'FROM entry_attribute_values s CROSS JOIN entries scope ON scope.entry_id = s.owner_entry_id',
+                ),
+                str_contains(
+                    $sql,
+                    ' UNION ',
+                ),
+            ],
+        );
+    }
+
+    public function test_mysql_pins_the_value_index_ahead_of_the_scope(): void
+    {
+        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
+            base: 'ou=people,dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 500,
+        ))->sql);
+
+        self::assertStringContainsString(
+            'FROM entry_attribute_values s FORCE INDEX (idx_eav_attr_value) STRAIGHT_JOIN entries scope',
+            $sql,
+        );
+    }
+
+    public function test_mysql_pins_the_value_index_with_no_scope_to_join(): void
+    {
+        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
+            filter: $this->sidecarLeaf(),
+            limit: 500,
+        ))->sql);
+
+        self::assertSame(
+            [true, false],
+            [
+                str_contains(
+                    $sql,
+                    'FROM entry_attribute_values s FORCE INDEX (idx_eav_attr_value) WHERE',
+                ),
+                str_contains(
+                    $sql,
+                    'STRAIGHT_JOIN',
+                ),
+            ],
+        );
+    }
+
+    public function test_several_seeks_read_each_value_in_key_order_and_merge_them(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'ou=people,dc=foo,dc=bar',
+            filter: $this->seekLeaf(
+                'a',
+                'b',
+            ),
+            limit: 500,
+        )->resumingAfter(PageCursor::afterEntry(7)));
+        $sql = self::flat($query->sql);
+
+        self::assertSame(
+            [
+                2,
+                true,
+                [
+                    'a',
+                    'ou=people,dc=foo,dc=bar',
+                    '%,ou=people,dc=foo,dc=bar',
+                    7,
+                    500,
+                    'b',
+                    'ou=people,dc=foo,dc=bar',
+                    '%,ou=people,dc=foo,dc=bar',
+                    7,
+                    500,
+                    500,
+                ],
+            ],
+            [
+                substr_count(
+                    $sql,
+                    'SELECT DISTINCT s.owner_entry_id AS d',
+                ),
+                str_contains(
+                    $sql,
+                    ') a0 UNION SELECT a1.d FROM (',
+                ),
+                $query->params,
+            ],
+        );
+    }
+
+    public function test_a_leaf_with_as_many_values_as_seeks_reads_each_on_its_own(): void
+    {
+        self::assertSame(
+            PdoListQueryBuilder::MAX_SEEKS,
+            $this->candidateSelectsFor(PdoListQueryBuilder::MAX_SEEKS),
+        );
+    }
+
+    public function test_a_leaf_with_more_values_than_seeks_reads_them_in_one_select(): void
+    {
+        self::assertSame(
+            1,
+            $this->candidateSelectsFor(PdoListQueryBuilder::MAX_SEEKS + 1),
+        );
+    }
+
+    public function test_an_entry_walk_checks_each_entry_in_key_order_up_to_its_boundary(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntryWalk(
+            new SidecarLeaf(
+                "s.attr_name_lower = 'cn'",
+                ['smith'],
+            ),
+            self::querySpec(
+                base: 'ou=people,dc=foo,dc=bar',
+                limit: 500,
+            )->resumingAfter(PageCursor::afterEntry(7)),
+            20,
+        );
+
+        self::assertSame(
+            [
+                'SELECT entry_id, lc_dn, dn, attributes FROM entries '
+                    . 'WHERE (EXISTS ( SELECT 1 FROM entry_attribute_values s '
+                    . "WHERE s.owner_entry_id = entry_id AND s.attr_name_lower = 'cn')) "
+                    . "AND (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!') AND entry_id > ? AND entry_id <= ? "
+                    . 'ORDER BY entry_id LIMIT ?',
+                [
+                    'smith',
+                    'ou=people,dc=foo,dc=bar',
+                    '%,ou=people,dc=foo,dc=bar',
+                    7,
+                    20,
+                    500,
+                ],
+            ],
+            [
+                self::flat($query->sql),
+                $query->params,
+            ],
+        );
+    }
+
+    public function test_mysql_keeps_a_walk_checking_each_entry_in_turn(): void
+    {
+        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildEntryWalk(
+            new SidecarLeaf(
+                "s.attr_name_lower = 'cn'",
+                [],
+            ),
+            self::querySpec(limit: 500),
+            null,
+        );
+
+        self::assertStringContainsString(
+            'SELECT /*+ NO_SEMIJOIN() */ 1',
+            self::flat($query->sql),
+        );
+    }
+
+    public function test_a_walk_boundary_lies_its_budget_past_the_cursor(): void
+    {
+        $builder = new PdoListQueryBuilder(new SqliteDialect());
+        $resumed = $builder->buildWalkBoundary(
+            PageCursor::afterEntry(7),
+            15,
+        );
+        $first = $builder->buildWalkBoundary(
+            null,
+            15,
+        );
+
+        self::assertSame(
+            [
+                ['SELECT entry_id FROM entries WHERE entry_id > ? ORDER BY entry_id LIMIT 1 OFFSET ?', [7, 14]],
+                ['SELECT entry_id FROM entries ORDER BY entry_id LIMIT 1 OFFSET ?', [14]],
+            ],
+            [
+                [$resumed->sql, $resumed->params],
+                [$first->sql, $first->params],
+            ],
+        );
+    }
+
+    public function test_a_leaf_count_binds_its_cap(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildLeafCount(
+            new SidecarLeaf(
+                "s.attr_name_lower = 'cn' AND s.value_lower = ?",
+                ['smith'],
+            ),
+            128,
+        );
+
+        self::assertSame(
+            [
+                "SELECT COUNT(*) FROM (SELECT 1 FROM entry_attribute_values s WHERE s.attr_name_lower = 'cn' "
+                    . 'AND s.value_lower = ? LIMIT ?) probe',
+                ['smith', 128],
+            ],
+            [
+                $query->sql,
+                $query->params,
+            ],
+        );
+    }
+
     public function test_null_limit_disables_the_streaming_fast_path(): void
     {
         $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
@@ -925,6 +1147,54 @@ final class PdoListQueryBuilderTest extends TestCase
                 '%,ou=people!_a,dc=foo,dc=bar',
             ],
             $query->params,
+        );
+    }
+
+    /**
+     * The candidate selects a list over a leaf holding the given number of values is read with.
+     */
+    private function candidateSelectsFor(int $values): int
+    {
+        $leaf = $this->seekLeaf(...array_map(
+            static fn(int $i): string => 'v' . $i,
+            range(
+                1,
+                $values,
+            ),
+        ));
+
+        return substr_count(
+            self::flat((new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+                filter: $leaf,
+                limit: 500,
+            ))->sql),
+            'SELECT DISTINCT s.owner_entry_id AS d',
+        );
+    }
+
+    private function seekLeaf(string ...$values): SqlFilterResult
+    {
+        $condition = "s.attr_name_lower = 'cn' AND s.value_lower = ?";
+        $markers = implode(
+            ', ',
+            array_fill(
+                0,
+                count($values),
+                '?',
+            ),
+        );
+
+        return new SqlFilterResult(
+            'unused',
+            array_values($values),
+            sidecarCondition: "s.attr_name_lower = 'cn' AND s.value_lower IN ($markers)",
+            sidecarSeeks: array_values(array_map(
+                static fn(string $value): SidecarLeaf => new SidecarLeaf(
+                    $condition,
+                    [$value],
+                ),
+                $values,
+            )),
         );
     }
 

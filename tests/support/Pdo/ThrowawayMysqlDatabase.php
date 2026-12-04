@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
 use PDOException;
 
+use function array_replace;
 use function bin2hex;
 use function extension_loaded;
 use function getenv;
@@ -83,6 +84,32 @@ final class ThrowawayMysqlDatabase
             $this->user,
             $this->password,
         );
+    }
+
+    /**
+     * A connection to the database that records each statement it runs.
+     */
+    public function recordingConnection(): RecordingPdo
+    {
+        $config = $this->config();
+        $pdo = new RecordingPdo(
+            $this->dsn,
+            $this->user,
+            $this->password,
+            array_replace(
+                $config->getPdoOptions(),
+                [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                ],
+            ),
+        );
+
+        foreach ($config->getSessionStatements() as $statement) {
+            $pdo->exec($statement);
+        }
+
+        return $pdo;
     }
 
     public function drop(): void

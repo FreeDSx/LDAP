@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Search\Filter\NotFilter;
 use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqliteFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
@@ -1505,6 +1506,74 @@ final class SqliteFilterTranslatorTest extends TestCase
         );
     }
 
+    public function test_an_equality_on_one_value_exposes_one_seek(): void
+    {
+        $result = $this->subject->translate(new EqualityFilter(
+            'cn',
+            'alice',
+        ));
+
+        self::assertSame(
+            [["s.attr_name_lower = 'cn' AND s.value_lower = ?", ['alice']]],
+            self::seeksOf($result),
+        );
+    }
+
+    public function test_an_object_class_equality_exposes_one_seek_per_spelling(): void
+    {
+        $result = $this->subject->translate(new EqualityFilter(
+            'objectClass',
+            'person',
+        ));
+
+        self::assertSame(
+            [
+                ["s.attr_name_lower = 'objectclass' AND s.value_lower = ?", ['2.5.6.6']],
+                ["s.attr_name_lower = 'objectclass' AND s.value_lower = ?", ['person']],
+            ],
+            self::seeksOf($result),
+        );
+    }
+
+    public function test_an_or_of_equalities_on_one_attribute_exposes_one_seek_per_value(): void
+    {
+        $result = $this->subject->translate(new OrFilter(
+            new EqualityFilter(
+                'cn',
+                'alice',
+            ),
+            new EqualityFilter(
+                'cn',
+                'bob',
+            ),
+        ));
+
+        self::assertSame(
+            [
+                ["s.attr_name_lower = 'cn' AND s.value_lower = ?", ['alice']],
+                ["s.attr_name_lower = 'cn' AND s.value_lower = ?", ['bob']],
+            ],
+            self::seeksOf($result),
+        );
+    }
+
+    public function test_presence_and_ranges_expose_no_seek(): void
+    {
+        $present = $this->subject->translate(new PresentFilter('cn'));
+        $range = $this->subject->translate(new GreaterThanOrEqualFilter(
+            'cn',
+            'a',
+        ));
+
+        self::assertSame(
+            [[], []],
+            [
+                self::seeksOf($present),
+                self::seeksOf($range),
+            ],
+        );
+    }
+
     public function test_present_exposes_a_value_less_sidecar_condition(): void
     {
         $result = $this->subject->translate(new PresentFilter('cn'));
@@ -1834,6 +1903,20 @@ final class SqliteFilterTranslatorTest extends TestCase
         $context->method('oidSpellings')->willReturnCallback($this->schemaContext->oidSpellings(...));
 
         return $context;
+    }
+
+    /**
+     * @return list<array{string, list<string>}>
+     */
+    private static function seeksOf(?SqlFilterResult $result): array
+    {
+        return array_map(
+            static fn(SidecarLeaf $seek): array => [
+                $seek->condition,
+                $seek->params,
+            ],
+            $result->sidecarSeeks ?? [],
+        );
     }
 
     /**

@@ -54,6 +54,21 @@ interface PdoEntryListDialectInterface
     public function queryEntriesAt(int $count): string;
 
     /**
+     * The sidecar under the alias `s`, held to its attribute and value index where the planner would stray from it.
+     */
+    public function sidecarByValue(): string;
+
+    /**
+     * A join keyword that keeps the table before it as the outer loop.
+     */
+    public function joinInOrder(): string;
+
+    /**
+     * A hint, ending in a space, that keeps a correlated subquery checked per outer row, or an empty string.
+     */
+    public function perRowSubqueryHint(): string;
+
+    /**
      * A parameterless condition restricting $dnColumn to entries that lack, or carry, the subentry object class.
      */
     public function querySubentryCondition(
