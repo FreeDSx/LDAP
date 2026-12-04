@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap;
 
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
@@ -250,6 +251,42 @@ final class LdapCancelServerTest extends ServerTestCase
                     131,
                     132,
                     133,
+                ),
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
+    public function testACancelSentDuringASearchWithACriticalControlItCannotTakeIsUnavailableAndLeavesTheSearchRunning(): void
+    {
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(
+                $this->searchOfEveryEntry(2),
+                new LdapMessageRequest(
+                    3,
+                    Operations::cancel(2),
+                    Controls::subtreeDelete(),
+                ),
+                new LdapMessageRequest(
+                    4,
+                    Operations::cancel(2),
+                ),
+            );
+
+            self::assertSame(
+                [
+                    2 => ResultCode::CANCELED,
+                    3 => ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
+                    4 => ResultCode::SUCCESS,
+                ],
+                $this->resultCodesFor(
+                    $queue,
+                    2,
+                    3,
+                    4,
                 ),
             );
         } finally {

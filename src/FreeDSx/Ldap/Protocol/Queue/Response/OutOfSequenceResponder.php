@@ -15,17 +15,20 @@ namespace FreeDSx\Ldap\Protocol\Queue\Response;
 
 use FreeDSx\Asn1\Exception\EncoderException;
 use FreeDSx\Ldap\Exception\MessageDecodeException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Factory\HandlerId;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 
 /**
  * Reads the requests sent behind a stream, buffering them for the dispatcher and refusing those it cannot buffer.
@@ -48,6 +51,7 @@ final readonly class OutOfSequenceResponder
         private ServerQueue $queue,
         private EventLogger $eventLogger = new EventLogger(null),
         private ResponseFactory $responseFactory = new ResponseFactory(),
+        private CriticalControlValidator $criticalControls = new CriticalControlValidator(),
     ) {}
 
     /**
@@ -84,8 +88,11 @@ final readonly class OutOfSequenceResponder
             $isReadAheadFull = $this->queue->isReadAheadPaused();
             $message = $this->queue->readWaitingRequest();
 
-            if ($message === null || $this->isSignalFor($message, $inFlightMessageId)) {
-                return $message;
+            if ($message === null) {
+                return null;
+            }
+            if ($this->isSignalFor($message, $inFlightMessageId)) {
+                return $this->acceptedSignal($message);
             }
             if ($this->bufferOrRefuse($message, $inFlightMessageId, $isReadAheadFull)) {
                 return $message;
@@ -150,7 +157,7 @@ final readonly class OutOfSequenceResponder
         );
 
         if ($this->isSignalFor($message, $inFlightMessageId)) {
-            return true;
+            return $this->acceptedSignal($message) !== null;
         }
 
         // The dispatcher still ends the session the way an unbind normally does.
@@ -190,6 +197,62 @@ final readonly class OutOfSequenceResponder
                 $inFlightMessageId,
             ));
         }
+    }
+
+    /**
+     * The signal, or null once a Cancel whose controls its operation would refuse has been answered with that refusal.
+     *
+     * @throws EncoderException
+     */
+    private function acceptedSignal(LdapMessageRequest $signal): ?LdapMessageRequest
+    {
+        $request = $signal->getRequest();
+
+        // Read here instead of dispatched, so it faces the critical-control check its operation would.
+        try {
+            $this->criticalControls->assertSupportedForRequest(
+                $request,
+                $request instanceof CancelRequest ? HandlerId::Cancel : HandlerId::Abandon,
+                $signal->controls(),
+            );
+        } catch (OperationException $e) {
+            $this->refuseSignal(
+                $signal,
+                $e,
+            );
+
+            return null;
+        }
+
+        return $signal;
+    }
+
+    /**
+     * Records and answers a signal its operation refuses, as the dispatcher would.
+     *
+     * @throws EncoderException
+     */
+    private function refuseSignal(
+        LdapMessageRequest $signal,
+        OperationException $refusal,
+    ): void {
+        $event = ServerEvent::fromOperationException(
+            $refusal,
+            ServerEvent::AuthorizationDeniedWrite,
+        );
+
+        if ($event !== null) {
+            $this->eventLogger->recordFailure(
+                $event,
+                $refusal,
+                message: $signal,
+            );
+        }
+        $this->queue->sendMessage($this->responseFactory->getStandardResponse(
+            $signal,
+            $refusal->getCode(),
+            $refusal->getMessage(),
+        ));
     }
 
     /**

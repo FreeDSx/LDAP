@@ -188,6 +188,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             new OutOfSequenceResponder(
                 $queue,
                 $container->get(EventLogger::class),
+                criticalControls: $container->get(CriticalControlValidator::class),
             ),
         );
     }
