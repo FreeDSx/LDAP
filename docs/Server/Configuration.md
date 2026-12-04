@@ -951,6 +951,8 @@ code.
 
 **Default**: `120`
 
+> A content synchronization's full refresh is not held to it (see [Replication](Replication.md#access-control)).
+
 ------------------
 #### setMaxSearchPageSize
 
@@ -974,6 +976,8 @@ scans many entries to return few. Raise it above the largest legitimate subtree 
 >
 > A VLV search examines every candidate for its list, however small the window it returns. Storage counts some lists
 > itself under `setMaxSearchVlvLookthrough`, and the server walks the rest under the stricter of the two.
+>
+> A content synchronization's full refresh is not counted (see [Replication](Replication.md#access-control)).
 
 ------------------
 #### setMaxSearchPagedLookthrough
@@ -1017,6 +1021,9 @@ VLV lookthroughs are the exception, where `0` means the regular lookthrough appl
 A rule's `maxSearchLookthrough` does not cap paged searches, or the VLV lists storage counts, when a global paged or VLV
 lookthrough is set. Name `maxSearchPagedLookthrough` and `maxSearchVlvLookthrough` in the rule to cap those too. A VLV
 list the server walks stays under the stricter of the two.
+
+A content synchronization's full refresh ignores a rule's lookthrough and time limits, as it does the global ones (see
+[Replication](Replication.md#access-control)).
 
 ```php
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;

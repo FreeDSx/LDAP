@@ -285,7 +285,12 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 $message,
                 null,
             ),
-            (new SearchLimits(maxLinkedValues: 0))->mergedOver($this->limits),
+            // The privileged control lets a replica read its whole scope past the server's lookthrough and time limits.
+            (new SearchLimits(
+                maxSearchTimeLimit: 0,
+                maxSearchLookthrough: 0,
+                maxLinkedValues: 0,
+            ))->mergedOver($this->limits),
             // RFC 4533 §4.2: the attributes computed per read are left out of every entry sent.
             withDerived: false,
         );

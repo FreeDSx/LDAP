@@ -123,6 +123,8 @@ final class ServerSyncHandlerTest extends TestCase
 
     private ?bool $searchedWithDerived = null;
 
+    private ?SearchLimits $searchedWithin = null;
+
     /**
      * @var array<string, Entry> live entries the change stream reads back by entryUUID, keyed by DN
      */
@@ -166,6 +168,7 @@ final class ServerSyncHandlerTest extends TestCase
                 bool $withDerived = true,
             ): EntryStream {
                 $this->searchedWithDerived = $withDerived;
+                $this->searchedWithin = $limits;
 
                 return EntryStream::of($this->stream(...$this->searchEntries));
             });
@@ -252,6 +255,36 @@ final class ServerSyncHandlerTest extends TestCase
         $this->handle(null);
 
         self::assertFalse($this->searchedWithDerived);
+    }
+
+    public function test_a_full_refresh_is_read_past_the_servers_lookthrough_and_time_limits(): void
+    {
+        $handler = new ServerSyncHandler(
+            backend: $this->backend,
+            projector: $this->syncProjector,
+            limits: new SearchLimits(
+                maxSearchTimeLimit: 120,
+                maxSearchLookthrough: 5000,
+            ),
+            changeStream: $this->changeStream,
+            persistStreamer: $this->persistStreamer,
+        );
+
+        $this->drive(
+            $handler,
+            $this->syncMessage(null),
+        );
+
+        self::assertSame(
+            [
+                0,
+                0,
+            ],
+            [
+                $this->searchedWithin?->maxSearchLookthrough(),
+                $this->searchedWithin?->maxSearchTimeLimit(),
+            ],
+        );
     }
 
     public function test_the_done_cookie_carries_the_origin(): void

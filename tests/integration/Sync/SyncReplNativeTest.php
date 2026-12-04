@@ -53,6 +53,11 @@ final class SyncReplNativeTest extends ServerTestCase
 
     private const HIDDEN = 'ou=hidden,' . self::AREA;
 
+    /**
+     * The server's lookthrough limit, below the number of entries a full refresh of the seed sends.
+     */
+    private const LOOKTHROUGH = 3;
+
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
@@ -68,6 +73,7 @@ final class SyncReplNativeTest extends ServerTestCase
                 '--seed=' . self::SEED_LDIF,
                 '--allow-sync',
                 '--hide-from-sync=' . self::HIDDEN,
+                '--max-search-lookthrough=' . self::LOOKTHROUGH,
             ],
         );
     }
@@ -109,6 +115,16 @@ final class SyncReplNativeTest extends ServerTestCase
                 'ou=people,dc=foo,dc=bar',
             ],
             $dns,
+        );
+    }
+
+    public function testAFullRefreshSendsMoreEntriesThanTheLookthroughLimitLetsASearchExamine(): void
+    {
+        $this->authenticateUser();
+
+        self::assertGreaterThan(
+            self::LOOKTHROUGH,
+            count($this->collectPoll($this->syncRepl())),
         );
     }
 
