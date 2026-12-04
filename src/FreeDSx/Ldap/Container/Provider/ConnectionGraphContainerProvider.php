@@ -39,7 +39,6 @@ use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
-use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
@@ -67,7 +66,6 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
             MetricsMiddleware::class => $this->makeMetricsMiddleware(...),
             CriticalControlValidator::class => $this->makeCriticalControlValidator(...),
             CriticalControlMiddleware::class => $this->makeCriticalControlMiddleware(...),
-            OperationAuthorizationMiddleware::class => $this->makeOperationAuthorizationMiddleware(...),
             AttributeTypeCanonicalizationMiddleware::class => static fn(Container $container): AttributeTypeCanonicalizationMiddleware => new AttributeTypeCanonicalizationMiddleware(
                 $container->get(AttributeTypeSpelling::class),
             ),
@@ -141,14 +139,6 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
     private function makeCriticalControlValidator(Container $container): CriticalControlValidator
     {
         return new CriticalControlValidator();
-    }
-
-    private function makeOperationAuthorizationMiddleware(Container $container): OperationAuthorizationMiddleware
-    {
-        return new OperationAuthorizationMiddleware(
-            $container->get(ServerProtocolHandlerFactory::class),
-            $container->get(AccessControlInterface::class),
-        );
     }
 
     private function makeAliasDereferenceMiddleware(Container $container): AliasDereferenceMiddleware

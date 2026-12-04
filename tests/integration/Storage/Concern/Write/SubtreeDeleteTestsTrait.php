@@ -101,6 +101,37 @@ trait SubtreeDeleteTestsTrait
         $this->authenticateUser();
         self::assertNotNull($this->ldapClient()->read('cn=deep,ou=team,ou=unprunable,dc=foo,dc=bar'));
 
+        $this->removeUnprunableTreeAndPruner();
+    }
+
+    public function testANonCriticalSubtreeDeleteControlThatIsNotGrantedLeavesAPlainDelete(): void
+    {
+        $this->seedPruner();
+        $this->seedTreeToPrune('unprunable');
+
+        $this->authenticatePruner();
+
+        try {
+            $this->ldapClient()->send(
+                Operations::delete('ou=unprunable,dc=foo,dc=bar'),
+                Controls::subtreeDelete(false),
+            );
+            self::fail('A plain delete of an entry with children should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::NOT_ALLOWED_ON_NON_LEAF,
+                $e->getCode(),
+            );
+        }
+
+        $this->authenticateUser();
+        self::assertNotNull($this->ldapClient()->read('cn=deep,ou=team,ou=unprunable,dc=foo,dc=bar'));
+
+        $this->removeUnprunableTreeAndPruner();
+    }
+
+    private function removeUnprunableTreeAndPruner(): void
+    {
         $this->asAdmin(function (LdapClient $admin): void {
             $admin->send(
                 Operations::delete('ou=unprunable,dc=foo,dc=bar'),

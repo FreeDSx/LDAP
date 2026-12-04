@@ -60,6 +60,7 @@ final readonly class EventLogPolicy
             ServerEvent::AuthorizationDeniedWrite,
             ServerEvent::AuthorizationDeniedRead,
             ServerEvent::ProxyAuthorizationDenied,
+            ServerEvent::ControlAuthorizationDenied,
             ServerEvent::CriticalControlRejected,
             ServerEvent::SchemaViolation,
             ServerEvent::SyncEntrySkipped,
