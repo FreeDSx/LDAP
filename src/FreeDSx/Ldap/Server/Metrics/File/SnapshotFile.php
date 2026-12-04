@@ -15,12 +15,15 @@ namespace FreeDSx\Ldap\Server\Metrics\File;
 
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 
+use function clearstatcache;
+use function file_exists;
 use function lstat;
 use function posix_geteuid;
 use function sprintf;
 use function sys_get_temp_dir;
 use function tempnam;
 use function unlink;
+use function usleep;
 
 /**
  * Where a metrics snapshot is published: a file created for this run in the temp directory, or a configured path.
@@ -30,6 +33,16 @@ use function unlink;
 final class SnapshotFile
 {
     private const PREFIX = 'freedsx-ldap-monitor-';
+
+    /**
+     * Attempts at removing the file, as Windows refuses to delete one another process briefly holds open.
+     */
+    private const REMOVE_ATTEMPTS = 5;
+
+    /**
+     * The pause between removal attempts, in microseconds.
+     */
+    private const REMOVE_RETRY_MICROSECONDS = 20_000;
 
     private function __construct(
         private ?string $path,
@@ -83,11 +96,33 @@ final class SnapshotFile
 
     public function remove(): void
     {
-        if ($this->path === null) {
+        $path = $this->path;
+        if ($path === null) {
             return;
         }
 
-        @unlink($this->path);
+        for ($attempt = 1; $attempt <= self::REMOVE_ATTEMPTS; $attempt++) {
+            if (self::isRemoved($path)) {
+                return;
+            }
+            usleep(self::REMOVE_RETRY_MICROSECONDS);
+        }
+    }
+
+    /**
+     * Whether the file is gone, deleting it first if it is still there.
+     */
+    private static function isRemoved(string $path): bool
+    {
+        if (@unlink($path)) {
+            return true;
+        }
+        clearstatcache(
+            true,
+            $path,
+        );
+
+        return !file_exists($path);
     }
 
     /**
