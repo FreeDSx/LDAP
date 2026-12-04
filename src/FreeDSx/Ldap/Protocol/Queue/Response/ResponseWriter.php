@@ -139,7 +139,7 @@ final readonly class ResponseWriter
     }
 
     /**
-     * A request behind a persistent stream is refused at once, and one behind any other stream waits for it to end.
+     * A request behind a persistent stream is refused at once, and one behind any other waits for it to end unless read-ahead is full.
      *
      * @throws MessageDecodeException When the message cannot be answered at all.
      */

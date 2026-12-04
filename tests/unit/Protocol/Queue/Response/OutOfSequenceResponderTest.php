@@ -408,23 +408,98 @@ final class OutOfSequenceResponderTest extends TestCase
         );
     }
 
-    public function test_nothing_is_read_behind_a_stream_that_ends_on_its_own_while_read_ahead_is_paused(): void
+    public function test_a_request_past_what_read_ahead_holds_is_refused_as_busy_and_a_cancel_behind_it_still_signals(): void
     {
         $this->isReadAheadPaused = true;
-        $this->waiting = [$this->delete(5)];
+        $this->waiting = [
+            $this->delete(5),
+            new LdapMessageRequest(
+                6,
+                new CancelRequest(2),
+            ),
+        ];
+
+        $signal = $this->subject->signalOrBuffer(2);
+
+        self::assertSame(
+            [
+                6,
+                [5 => ResultCode::BUSY],
+                [ResultCode::BUSY],
+                [],
+            ],
+            [
+                $signal?->getMessageId(),
+                $this->sentResultCodes(),
+                $this->logger->valuesOf(
+                    ServerEvent::OperationRefused,
+                    EventContext::RESULT_CODE,
+                ),
+                $this->bufferedMessageIds(),
+            ],
+        );
+    }
+
+    public function test_an_unbind_past_what_read_ahead_holds_is_buffered_and_signals_the_stream(): void
+    {
+        $this->isReadAheadPaused = true;
+        $this->waiting = [
+            new LdapMessageRequest(
+                3,
+                new UnbindRequest(),
+            ),
+        ];
+
+        $signal = $this->subject->signalOrBuffer(2);
+
+        self::assertSame(
+            [
+                3,
+                [3],
+                [],
+            ],
+            [
+                $signal?->getMessageId(),
+                $this->bufferedMessageIds(),
+                $this->sentResultCodes(),
+            ],
+        );
+    }
+
+    public function test_an_abandon_of_another_operation_past_what_read_ahead_holds_is_dropped_without_a_response(): void
+    {
+        $this->isReadAheadPaused = true;
+        $this->waiting = [
+            new LdapMessageRequest(
+                5,
+                new AbandonRequest(99),
+            ),
+        ];
 
         $signal = $this->subject->signalOrBuffer(2);
 
         self::assertSame(
             [
                 null,
-                1,
+                [],
+                [],
             ],
             [
                 $signal,
-                count($this->waiting),
+                $this->bufferedMessageIds(),
+                $this->sentResultCodes(),
             ],
         );
+    }
+
+    public function test_a_request_past_what_read_ahead_holds_reusing_the_message_id_of_the_stream_ends_the_session(): void
+    {
+        $this->isReadAheadPaused = true;
+        $this->waiting = [$this->delete(2)];
+
+        $this->expectException(RequestValidationException::class);
+
+        $this->subject->signalOrBuffer(2);
     }
 
     public function test_one_poll_behind_a_stream_that_ends_on_its_own_reads_at_most_128_requests(): void
@@ -451,6 +526,24 @@ final class OutOfSequenceResponderTest extends TestCase
             $messageId,
             Operations::delete('cn=foo,dc=bar'),
         );
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function sentResultCodes(): array
+    {
+        $resultCodes = [];
+
+        foreach ($this->sent as $response) {
+            $result = $response->getResponse();
+
+            if ($result instanceof LdapResult) {
+                $resultCodes[$response->getMessageId()] = $result->getResultCode();
+            }
+        }
+
+        return $resultCodes;
     }
 
     /**
