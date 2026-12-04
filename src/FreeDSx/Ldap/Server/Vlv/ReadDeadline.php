@@ -30,7 +30,6 @@ readonly class ReadDeadline
 {
     public function __construct(
         public ?float $at,
-        private SearchLimits $limits,
         private ClockInterface $clock,
     ) {}
 
@@ -39,27 +38,25 @@ readonly class ReadDeadline
      */
     public static function after(
         int $timeLimit,
-        SearchLimits $limits,
         ClockInterface $clock,
     ): self {
         return new self(
             $timeLimit > 0
                 ? self::now($clock) + $timeLimit
                 : null,
-            $limits,
             $clock,
         );
     }
 
     /**
-     * The limits for a read, given only the time left before the deadline.
+     * The reader's own limits for a read, given only the time left before the deadline.
      *
      * @throws OperationException
      */
-    public function limitsLeft(): SearchLimits
+    public function limitsLeft(SearchLimits $within): SearchLimits
     {
         if ($this->at === null) {
-            return $this->limits;
+            return $within;
         }
         $remaining = $this->at - self::now($this->clock);
         if ($remaining <= 0) {
@@ -71,8 +68,8 @@ readonly class ReadDeadline
 
         return new SearchLimits(
             maxSearchTimeLimit: (int) ceil($remaining),
-            maxSearchLookthrough: $this->limits->maxSearchLookthrough(),
-            maxLinkedValues: $this->limits->maxLinkedValues(),
+            maxSearchLookthrough: $within->maxSearchLookthrough(),
+            maxLinkedValues: $within->maxLinkedValues(),
         );
     }
 

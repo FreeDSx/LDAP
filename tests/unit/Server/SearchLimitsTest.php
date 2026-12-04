@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server;
 
 use FreeDSx\Ldap\Server\SearchLimits;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class SearchLimitsTest extends TestCase
@@ -64,7 +65,7 @@ final class SearchLimitsTest extends TestCase
         );
     }
 
-    public function test_a_vlv_search_looks_through_as_far_as_the_vlv_limit_when_set(): void
+    public function test_a_vlv_storage_read_looks_through_as_far_as_the_vlv_limit_when_set(): void
     {
         $limits = new SearchLimits(
             maxSearchLookthrough: 5000,
@@ -73,11 +74,11 @@ final class SearchLimitsTest extends TestCase
 
         self::assertSame(
             100000,
-            $limits->forVlvSearch()->maxSearchLookthrough(),
+            $limits->forVlvStorage()->maxSearchLookthrough(),
         );
     }
 
-    public function test_a_vlv_search_looks_through_as_far_as_the_regular_limit_without_a_vlv_one(): void
+    public function test_a_vlv_storage_read_looks_through_as_far_as_the_regular_limit_without_a_vlv_one(): void
     {
         $limits = new SearchLimits(
             maxSearchLookthrough: 5000,
@@ -86,7 +87,7 @@ final class SearchLimitsTest extends TestCase
 
         self::assertSame(
             5000,
-            $limits->forVlvSearch()->maxSearchLookthrough(),
+            $limits->forVlvStorage()->maxSearchLookthrough(),
         );
     }
 
@@ -99,7 +100,7 @@ final class SearchLimitsTest extends TestCase
 
         self::assertSame(
             100000,
-            $merged->forVlvSearch()->maxSearchLookthrough(),
+            $merged->forVlvStorage()->maxSearchLookthrough(),
         );
     }
 
@@ -112,7 +113,61 @@ final class SearchLimitsTest extends TestCase
 
         self::assertSame(
             50000,
-            $merged->forVlvSearch()->maxSearchLookthrough(),
+            $merged->forVlvStorage()->maxSearchLookthrough(),
         );
+    }
+
+    #[DataProvider('walkLookthroughs')]
+    public function test_a_vlv_walk_looks_through_no_further_than_the_stricter_lookthrough(
+        int $regular,
+        ?int $vlv,
+        int $expected,
+    ): void {
+        $limits = new SearchLimits(
+            maxSearchLookthrough: $regular,
+            maxSearchVlvLookthrough: $vlv,
+        );
+
+        self::assertSame(
+            $expected,
+            $limits->forVlvWalk()->maxSearchLookthrough(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, ?int, int}>
+     */
+    public static function walkLookthroughs(): iterable
+    {
+        yield 'a vlv lookthrough above the regular one' => [
+            5000,
+            100000,
+            5000,
+        ];
+        yield 'a vlv lookthrough below the regular one' => [
+            5000,
+            1000,
+            1000,
+        ];
+        yield 'no regular lookthrough' => [
+            0,
+            20000,
+            20000,
+        ];
+        yield 'no vlv lookthrough' => [
+            5000,
+            0,
+            5000,
+        ];
+        yield 'an unset vlv lookthrough' => [
+            5000,
+            null,
+            5000,
+        ];
+        yield 'no lookthrough at all' => [
+            0,
+            0,
+            0,
+        ];
     }
 }

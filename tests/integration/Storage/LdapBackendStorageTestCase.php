@@ -129,4 +129,12 @@ abstract class LdapBackendStorageTestCase extends ServerTestCase
     {
         return true;
     }
+
+    /**
+     * Whether the backend counts a VLV list itself rather than the server walking it.
+     */
+    protected static function countsVlvLists(): bool
+    {
+        return true;
+    }
 }

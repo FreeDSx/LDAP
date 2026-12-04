@@ -971,8 +971,8 @@ scans many entries to return few. Raise it above the largest legitimate subtree 
 > Every entry the server examines counts, whether it was examined to evaluate the filter or to decide what the client is
 > allowed to see. Each page of a paged search is counted on its own (see `setMaxSearchPagedLookthrough`).
 >
-> A VLV search examines every candidate for its list to count it, however small the window it returns (see
-> `setMaxSearchVlvLookthrough`).
+> A VLV search examines every candidate for its list, however small the window it returns. Storage counts some lists
+> itself under `setMaxSearchVlvLookthrough`, and the server walks the rest under the stricter of the two.
 
 ------------------
 #### setMaxSearchPagedLookthrough
@@ -985,8 +985,11 @@ search, so this raises the cap for paging without loosening `setMaxSearchLookthr
 ------------------
 #### setMaxSearchVlvLookthrough
 
-A separate lookthrough cap for VLV searches, counted over the whole list. A VLV search counts its entire list to place
-any window, and this raises the cap for VLV without loosening `setMaxSearchLookthrough`.
+A separate lookthrough cap for the VLV lists storage counts itself, counted over the whole list. It raises the cap for
+those lists without loosening `setMaxSearchLookthrough`.
+
+> The server walks any list SQL cannot fully decide, and every list on in-memory storage, under the stricter of this
+> and the regular lookthrough.
 
 **Default**: `0` (use the regular lookthrough limit)
 
@@ -1007,10 +1010,12 @@ Per-identity search limits: an ordered list of `(subject, limits)` rules, evalua
 subject matches the bound identity supplies that request's limits; identities matching no rule get the global limits above.
 
 A rule overrides only the limits it names. Anything it leaves unset keeps the global value. Naming a limit as `0` is an
-explicit "no limit" for that identity, which is how a rule lifts a global cap rather than inheriting it.
+explicit "no limit" for that identity, which is how a rule lifts a global cap rather than inheriting it. The paged and
+VLV lookthroughs are the exception, where `0` means the regular lookthrough applies.
 
-A rule's `maxSearchLookthrough` does not cap paged or VLV searches when a global paged or VLV lookthrough is set. Name
-`maxSearchPagedLookthrough` and `maxSearchVlvLookthrough` in the rule to cap those too.
+A rule's `maxSearchLookthrough` does not cap paged searches, or the VLV lists storage counts, when a global paged or VLV
+lookthrough is set. Name `maxSearchPagedLookthrough` and `maxSearchVlvLookthrough` in the rule to cap those too. A VLV
+list the server walks stays under the stricter of the two.
 
 ```php
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
