@@ -311,6 +311,11 @@ readonly class EntryLister implements ListEntryInterface
             return null;
         }
 
+        // A reserved context to skip only arises at the root; fall back so the exclusion lands in a scope branch.
+        if ($options->scope->excludedSuffixes !== []) {
+            return null;
+        }
+
         $driver = $this->selectDriverLeaf($filterResult->drivableLeaves);
 
         if ($driver === null) {
