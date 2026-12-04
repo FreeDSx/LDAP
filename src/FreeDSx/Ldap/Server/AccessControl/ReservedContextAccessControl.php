@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Server\AccessControl;
+
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
+use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
+
+/**
+ * Keeps an identity that does not bypass the rules out of a naming context the server owns for its own state.
+ *
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+final readonly class ReservedContextAccessControl implements AccessControlInterface, BackendAwareInterface
+{
+    public function __construct(
+        private AccessControlInterface $inner,
+        private NamingContextRegistry $registry,
+    ) {}
+
+    public function setBackend(ReadBackendInterface $backend): void
+    {
+        if ($this->inner instanceof BackendAwareInterface) {
+            $this->inner->setBackend($backend);
+        }
+    }
+
+    /**
+     * @throws OperationException
+     */
+    public function authorizeOperation(
+        OperationType $operation,
+        TokenInterface $token,
+        Dn $dn,
+    ): void {
+        // The manager bypasses this wrapper above it, so only an identity bound by the rules reaches here.
+        if ($this->registry->isWithinServerInternal($dn)) {
+            throw new OperationException(
+                'Access to a server-owned naming context is not permitted.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            );
+        }
+
+        $this->inner->authorizeOperation(
+            $operation,
+            $token,
+            $dn,
+        );
+    }
+
+    public function authorizeRelocation(
+        TokenInterface $token,
+        Dn $container,
+        RelocationAccess $direction,
+    ): void {
+        $this->inner->authorizeRelocation(
+            $token,
+            $container,
+            $direction,
+        );
+    }
+
+    public function authorizeAttribute(
+        TokenInterface $token,
+        Dn $dn,
+        string $attribute,
+        AttributeAccess $access,
+    ): void {
+        $this->inner->authorizeAttribute(
+            $token,
+            $dn,
+            $attribute,
+            $access,
+        );
+    }
+
+    public function authorizeControl(
+        TokenInterface $token,
+        Dn $dn,
+        string $oid,
+    ): void {
+        $this->inner->authorizeControl(
+            $token,
+            $dn,
+            $oid,
+        );
+    }
+
+    public function authorizeExtendedOperation(
+        TokenInterface $token,
+        string $oid,
+    ): void {
+        $this->inner->authorizeExtendedOperation(
+            $token,
+            $oid,
+        );
+    }
+
+    public function mayUseControl(
+        TokenInterface $token,
+        string $controlOid,
+    ): bool {
+        return $this->inner->mayUseControl(
+            $token,
+            $controlOid,
+        );
+    }
+
+    public function hasConfidentialAccess(
+        TokenInterface $token,
+        string $attribute,
+    ): bool {
+        return $this->inner->hasConfidentialAccess(
+            $token,
+            $attribute,
+        );
+    }
+
+    public function mayFilterOnAttribute(
+        TokenInterface $token,
+        string $attribute,
+    ): bool {
+        return $this->inner->mayFilterOnAttribute(
+            $token,
+            $attribute,
+        );
+    }
+
+    public function readScope(TokenInterface $token): ReadScopeInterface
+    {
+        return $this->inner->readScope($token);
+    }
+
+    public function isEntryVisible(
+        TokenInterface $token,
+        Entry $entry,
+    ): bool {
+        return $this->inner->isEntryVisible($token, $entry);
+    }
+}

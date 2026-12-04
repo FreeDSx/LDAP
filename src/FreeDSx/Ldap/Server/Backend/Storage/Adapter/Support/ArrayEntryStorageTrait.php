@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\Backlinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Subentry\SubentryDetector;
 use Generator;
@@ -504,13 +505,44 @@ trait ArrayEntryStorageTrait
 
             $entryDn = Dn::fromCanonical((string) $normDn);
 
-            $inScope = $scope->subtree
-                ? $entryDn->isDescendantOf($scope->baseDn)
-                : $entryDn->isChildOf($scope->baseDn);
-
-            if ($inScope && SubentryDetector::isVisibleUnder($entry, $scope->subentries)) {
+            if ($this->isVisibleInScope($entry, $entryDn, $scope)) {
                 yield $entry;
             }
         }
+    }
+
+    /**
+     * Whether the entry is within the scope, outside any reserved context, and of the selected subentry population.
+     */
+    private function isVisibleInScope(
+        Entry $entry,
+        Dn $entryDn,
+        ListScope $scope,
+    ): bool {
+        $inScope = $scope->subtree
+            ? $entryDn->isDescendantOf($scope->baseDn)
+            : $entryDn->isChildOf($scope->baseDn);
+
+        return $inScope
+            && !$this->isWithinExcludedSuffix($entryDn, $scope->excludedSuffixes)
+            && SubentryDetector::isVisibleUnder($entry, $scope->subentries);
+    }
+
+    /**
+     * Whether the DN falls in a reserved context the list must not cross into.
+     *
+     * @param list<Dn> $excludedSuffixes
+     */
+    private function isWithinExcludedSuffix(
+        Dn $dn,
+        array $excludedSuffixes,
+    ): bool {
+        foreach ($excludedSuffixes as $suffix) {
+            if ($dn->equals($suffix) || $dn->isDescendantOf($suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

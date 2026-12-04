@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Container\Contributor;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
@@ -38,7 +37,6 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
      * @param list<RequirementInterface> $requirements
      * @param list<AdvisoryInterface> $advisories
      * @param list<DirectoryInitializerInterface> $directoryInitializers
-     * @param list<Dn> $serverContextSuffixes Suffixes kept readable only to the privileged identity, on reload too.
      */
     public function __construct(
         private ResettableInterface $resettable,
@@ -49,7 +47,6 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         private array $requirements,
         private array $advisories,
         private array $directoryInitializers,
-        private array $serverContextSuffixes,
     ) {}
 
     public function forkResettable(): ResettableInterface
@@ -79,9 +76,7 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         }
 
         $this->accessControl->replace(new RuleBasedAccessControl(
-            $this->aclRuleNames->canonicalize(
-                $reloaded->getAclRules()->withServerContextProtection(...$this->serverContextSuffixes),
-            ),
+            $this->aclRuleNames->canonicalize($reloaded->getAclRules()),
         ));
     }
 

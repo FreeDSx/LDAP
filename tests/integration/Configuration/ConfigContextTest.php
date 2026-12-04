@@ -18,13 +18,18 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -116,6 +121,38 @@ final class ConfigContextTest extends TestCase
         );
     }
 
+    public function test_a_root_scoped_search_does_not_cross_into_the_configuration_tree(): void
+    {
+        $subtree = $this->dnsFromRootSearch(
+            Operations::search(Filters::present('objectClass'))
+                ->base('')
+                ->useSubtreeScope(),
+        );
+        self::assertContains(
+            'dc=foo,dc=bar',
+            $subtree,
+        );
+        self::assertNotContains(
+            self::CONFIG_DN,
+            $subtree,
+        );
+        self::assertNotContains(
+            self::SERVER_DN,
+            $subtree,
+        );
+
+        // A one-level search at the root lists the naming-context roots, of which cn=config is the only one here.
+        $oneLevel = $this->dnsFromRootSearch(
+            Operations::search(Filters::present('objectClass'))
+                ->base('')
+                ->useSingleLevelScope(),
+        );
+        self::assertNotContains(
+            self::CONFIG_DN,
+            $oneLevel,
+        );
+    }
+
     public function test_the_manager_may_read_the_configuration_tree(): void
     {
         $this->expectNotToPerformAssertions();
@@ -136,6 +173,22 @@ final class ConfigContextTest extends TestCase
             $this->bind(self::USER_DN),
             new Dn(self::CONFIG_DN),
         );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function dnsFromRootSearch(SearchRequest $search): array
+    {
+        $dns = [];
+        foreach ($this->graph->get(ReadBackendInterface::class)->search(
+            $search,
+            SubentryVisibility::All,
+        )->entries() as $entry) {
+            $dns[] = $entry->getDn()->toString();
+        }
+
+        return $dns;
     }
 
     private function bind(string $dn): TokenInterface

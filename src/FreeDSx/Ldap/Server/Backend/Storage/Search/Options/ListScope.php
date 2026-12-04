@@ -23,9 +23,13 @@ use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
  */
 final readonly class ListScope
 {
+    /**
+     * @param list<Dn> $excludedSuffixes Reserved contexts the list must not cross into, each a subtree to skip.
+     */
     public function __construct(
         public Dn $baseDn,
         public bool $subtree,
         public SubentryVisibility $subentries = SubentryVisibility::All,
+        public array $excludedSuffixes = [],
     ) {}
 }
