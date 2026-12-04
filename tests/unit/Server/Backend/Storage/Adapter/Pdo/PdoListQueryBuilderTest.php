@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortBoundary;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -71,6 +72,88 @@ final class PdoListQueryBuilderTest extends TestCase
             ],
             $query->params,
         );
+    }
+
+    public function test_an_ahead_count_binds_the_key_then_the_list_then_the_boundary_and_orders_nothing(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildAheadCount(
+            self::querySpec(
+                base: 'dc=foo,dc=bar',
+                filter: $this->sidecarLeaf(),
+            ),
+            new SortBoundary(
+                self::spec(SortKey::ascending('sn')),
+                'smith',
+            ),
+        );
+
+        self::assertStringNotContainsString(
+            'ORDER BY',
+            $query->sql,
+        );
+        self::assertSame(
+            [
+                'sn',
+                'smith',
+                'dc=foo,dc=bar',
+                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
+                'smith',
+            ],
+            $query->params,
+        );
+    }
+
+    #[DataProvider('aheadConditions')]
+    public function test_an_ahead_count_compares_the_key_as_the_sort_orders_it(
+        PdoEntryListDialectInterface $dialect,
+        SortKeySpec $primary,
+        string $condition,
+    ): void {
+        $query = (new PdoListQueryBuilder($dialect))->buildAheadCount(
+            self::querySpec(),
+            new SortBoundary(
+                $primary,
+                '7',
+            ),
+        );
+
+        self::assertStringContainsString(
+            $condition,
+            $query->sql,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{PdoEntryListDialectInterface, SortKeySpec, string}>
+     */
+    public static function aheadConditions(): iterable
+    {
+        yield 'ascending values' => [
+            new SqliteDialect(),
+            self::spec(SortKey::ascending('sn')),
+            'WHERE __k < ?',
+        ];
+        yield 'descending values, missing ones first' => [
+            new MysqlDialect(),
+            self::spec(SortKey::descending('sn')),
+            'WHERE COALESCE(__k > ?, 1)',
+        ];
+        yield 'sqlite integers' => [
+            new SqliteDialect(),
+            self::spec(
+                SortKey::ascending('uidNumber'),
+                numeric: true,
+            ),
+            'WHERE __k < CAST(? AS INTEGER)',
+        ];
+        yield 'mysql integers' => [
+            new MysqlDialect(),
+            self::spec(
+                SortKey::descending('uidNumber'),
+                numeric: true,
+            ),
+            'WHERE COALESCE(__k > CAST(? AS DECIMAL(65,0)), 1)',
+        ];
     }
 
     public function test_sqlite_ascending_orders_nulls_last_with_one_param(): void

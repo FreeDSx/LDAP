@@ -117,6 +117,28 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
+     * The rows the list query yields ahead of a boundary on its primary sort key, keyed as the sort keys them.
+     */
+    public function buildAheadCount(
+        ListQuerySpec $spec,
+        SortBoundary $boundary,
+    ): SqlQuery {
+        $base = $this->baseQuery($spec);
+
+        return new SqlQuery(
+            $this->dialect->queryAheadCount(
+                $base->sql,
+                $boundary->key,
+            ),
+            [
+                $boundary->key->attributeLower,
+                ...$base->params,
+                $boundary->value,
+            ],
+        );
+    }
+
+    /**
      * Bounds work to the spec's limit by pushing DISTINCT + subtree scope + LIMIT into the sidecar sub-select, wrapped
      * in a derived table (portable: MySQL/MariaDB reject LIMIT directly inside IN, and it still streams on SQLite).
      *

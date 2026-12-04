@@ -656,12 +656,37 @@ final class ServerVlvHandlerTest extends TestCase
         );
     }
 
-    public function testATypedownOnAReadableKeyWalksTheListWithoutCountingIt(): void
+    public function testATypedownOnAReadableKeyIsPlacedAfterTheEntriesStorageCountsAheadOfIt(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::once(),
+            self::once(),
+            ['c' => 2],
+        );
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 1,
+            assertion: 'c',
+        )));
+
+        self::assertSame(
+            [['b', 'c', 'd'], 3, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testTheListIsWalkedWhenStorageCannotCountAheadOfATypedown(): void
     {
         $this->storing(
             $this->entries,
             self::exactly(2),
-            self::never(),
+            aheadCounts: self::once(),
         );
 
         $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
@@ -675,6 +700,91 @@ final class ServerVlvHandlerTest extends TestCase
             [
                 $this->entryNames($responses),
                 $this->vlvResponse($responses)->getOffset(),
+            ],
+        );
+    }
+
+    public function testATypedownIsWalkedWhenAReloadWhileReadingStopsTheIdentityReadingItsKey(): void
+    {
+        /** @var ArrayObject<string, int> $reads */
+        $reads = new ArrayObject([
+            'sn' => 0,
+            'pendingReloads' => 0,
+        ]);
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope
+            ->method('isCurrent')
+            ->willReturnCallback(static function () use ($reads): bool {
+                if ($reads['pendingReloads'] === 0) {
+                    return true;
+                }
+                $reads['pendingReloads']--;
+
+                return false;
+            });
+        $scope->method('isEveryEntryVisible')->willReturn(true);
+        $scope->method('isEntryVisible')->willReturn(true);
+        $scope
+            ->method('verdict')
+            ->willReturnCallback(static function (string $name) use ($reads): ReadVerdict {
+                if ($name !== 'sn') {
+                    return ReadVerdict::Allow;
+                }
+                if (++$reads['sn'] > 1) {
+                    return ReadVerdict::Deny;
+                }
+                $reads['pendingReloads'] = 1;
+
+                return ReadVerdict::Allow;
+            });
+        $this->storing(
+            $this->entries,
+            self::exactly(3),
+            self::once(),
+            ['c' => 2],
+        );
+        $this->subject = $this->makeHandler(scope: $scope);
+
+        $responses = $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 0,
+                after: 1,
+                assertion: 'c',
+            ),
+            sort: new SortingControl(SortKey::ascending('sn')),
+        ));
+
+        self::assertSame(
+            [['a', 'b'], 1, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
+            ],
+        );
+    }
+
+    public function testATypedownCountedAheadOfMoreThanTheListHoldsTargetsPastItsEnd(): void
+    {
+        $this->storing(
+            $this->entries,
+            self::once(),
+            self::once(),
+            ['z' => 12],
+        );
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 1,
+            after: 0,
+            assertion: 'z',
+        )));
+
+        self::assertSame(
+            [['h'], 9, 8],
+            [
+                $this->entryNames($responses),
+                $this->vlvResponse($responses)->getOffset(),
+                $this->vlvResponse($responses)->getCount(),
             ],
         );
     }
@@ -1199,19 +1309,31 @@ final class ServerVlvHandlerTest extends TestCase
     }
 
     /**
-     * A backend that counts the entries and reads a slice of them by its sorted offset.
+     * A backend that counts the entries, and those ahead of the typedowns it knows, and reads a slice by sorted offset.
      *
      * @param list<Entry> $entries
+     * @param array<string, int> $aheadOf
      */
     private function storing(
         array $entries,
         InvocationOrder $searches,
         ?InvocationOrder $counts = null,
+        array $aheadOf = [],
+        ?InvocationOrder $aheadCounts = null,
     ): void {
         $this->mockBackend
             ->expects($counts ?? self::any())
             ->method('countMatches')
             ->willReturn(count($entries));
+        $this->mockBackend
+            ->expects($aheadCounts ?? self::any())
+            ->method('countAhead')
+            ->willReturnCallback(static fn(
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                string $assertion,
+            ): ?int => $aheadOf[$assertion] ?? null);
         $this->mockBackend
             ->expects($searches)
             ->method('search')

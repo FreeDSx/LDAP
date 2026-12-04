@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlSortKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\PdoReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
@@ -108,6 +109,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(PdoDialectInterface::class),
                 $this->subtreeScope($container),
             ),
+            SqlSortKeys::class => $this->makeSqlSortKeys(...),
             EntryLister::class => $this->makeLister(...),
             EntryWriter::class => $this->makeWriter(...),
             PdoChangeJournal::class => $this->makeChangeJournal(...),
@@ -373,9 +375,17 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(PdoConnection::class),
             $container->get(PdoListQueryBuilder::class),
             $container->get(FilterTranslatorInterface::class),
-            $container->get(AttributeContextInterface::class),
+            $container->get(SqlSortKeys::class),
             $container->get(EntryRowCodec::class),
             $container->get(EntryLinks::class),
+        );
+    }
+
+    private function makeSqlSortKeys(Container $container): SqlSortKeys
+    {
+        return new SqlSortKeys(
+            $container->get(AttributeContextInterface::class),
+            $container->get(AttributeIndexForms::class),
             $container->get(LinkedAttributes::class),
         );
     }

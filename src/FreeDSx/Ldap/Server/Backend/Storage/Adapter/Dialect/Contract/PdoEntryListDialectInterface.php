@@ -71,4 +71,14 @@ interface PdoEntryListDialectInterface
         array $baseParams,
         array $sortKeys,
     ): SortedQuery;
+
+    /**
+     * The count of base rows whose primary sort key orders ahead of a boundary, read through the sort's own key.
+     *
+     * Parameters: the key's attribute, then the base query's, then the boundary
+     */
+    public function queryAheadCount(
+        string $baseSql,
+        SortKeySpec $primary,
+    ): string;
 }

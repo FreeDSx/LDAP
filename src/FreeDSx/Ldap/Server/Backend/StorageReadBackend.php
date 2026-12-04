@@ -135,16 +135,15 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         ControlBag $controls = new ControlBag(),
         ?SearchLimits $effectiveLimits = null,
     ): ?int {
-        if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
-            return null;
-        }
-        $options = $this->listOptionsFor(
+        $options = $this->countedListOptions(
             $request,
             $subentries,
             $controls,
             $effectiveLimits,
         );
-
+        if ($options === null) {
+            return null;
+        }
         if (Filters::isAbsoluteFalse($request->getFilter())) {
             return 0;
         }
@@ -160,6 +159,58 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         }
 
         return $count;
+    }
+
+    /**
+     * @throws OperationException
+     */
+    public function countAhead(
+        SearchRequest $request,
+        SubentryVisibility $subentries,
+        ControlBag $controls,
+        string $assertion,
+        ?SearchLimits $effectiveLimits = null,
+    ): ?int {
+        $options = $this->countedListOptions(
+            $request,
+            $subentries,
+            $controls,
+            $effectiveLimits,
+        );
+        if ($options === null) {
+            return null;
+        }
+        if (Filters::isAbsoluteFalse($request->getFilter())) {
+            return 0;
+        }
+
+        return $this->lister->countAhead(
+            $options,
+            $assertion,
+        );
+    }
+
+    /**
+     * The options for the list a count reads, or null for a base search naming one entry rather than a list.
+     *
+     * @throws OperationException
+     */
+    private function countedListOptions(
+        SearchRequest $request,
+        SubentryVisibility $subentries,
+        ControlBag $controls,
+        ?SearchLimits $effectiveLimits,
+    ): ?StorageListOptions {
+        if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
+            return null;
+        }
+
+        return $this->listOptionsFor(
+            $request,
+            $subentries,
+            $controls,
+            $effectiveLimits,
+        );
     }
 
     /**

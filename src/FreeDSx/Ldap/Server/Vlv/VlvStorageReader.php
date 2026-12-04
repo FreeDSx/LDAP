@@ -29,8 +29,10 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 
 use function count;
+use function min;
 
 /**
  * Reads a VLV window straight from storage when nothing the identity may not see could change the list.
@@ -60,22 +62,70 @@ readonly class VlvStorageReader
         SearchResultGate $gate,
         ReadDeadline $deadline,
     ): ?VlvWindow {
-        $listSize = $this->placeableListSize(
-            $request,
+        $placement = $this->placementOf(
             $controls,
             $vlv->target,
             $gate,
+        );
+        if ($placement === TargetPlacement::ByWalking) {
+            return null;
+        }
+        $subentries = $this->subentryVisibility(
+            $controls,
+            $request,
+        );
+        $listSize = $this->backend->countMatches(
+            $request,
+            $subentries,
+            $controls,
+            $this->limits,
         );
         if ($listSize === null) {
             return null;
         }
         $target = $this->targetIn(
+            $request,
+            $controls,
+            $subentries,
             $vlv->target,
+            $placement,
             $listSize,
         );
+        if ($target === null) {
+            return null;
+        }
+
+        return $this->windowAt(
+            new PlacedTarget(
+                $target,
+                $listSize,
+                $placement,
+                $subentries,
+            ),
+            $request,
+            $controls,
+            $vlv,
+            $gate,
+            $deadline,
+        );
+    }
+
+    /**
+     * The window read around a placed target, provided the placement still holds once it is read.
+     *
+     * @throws OperationException
+     */
+    private function windowAt(
+        PlacedTarget $placed,
+        SearchRequest $request,
+        ControlBag $controls,
+        VlvRequest $vlv,
+        SearchResultGate $gate,
+        ReadDeadline $deadline,
+    ): ?VlvWindow {
         $span = $vlv->spanAround(
-            $target,
-            $listSize,
+            $placed->position,
+            $placed->listSize,
             $this->effectiveLimit(
                 $request->getSizeLimit(),
                 $this->limits->maxSearchSize(),
@@ -85,83 +135,113 @@ readonly class VlvStorageReader
         $entries = $this->entriesIn(
             $request,
             $controls,
+            $placed->subentries,
             $span,
             $gate,
             $held,
             $deadline,
         );
 
-        // Only the walk accounts for a reload that changed what the identity sees while reading.
-        return $entries !== null && $gate->admitsEveryMatch()
-            ? new VlvWindow(
-                new Entries(...$entries),
-                $target,
-                $listSize,
-                $span->isSizeLimited,
-                $held,
-            )
-            : null;
-    }
-
-    /**
-     * The list's size, counted only once the target is known to be placeable without reading the list.
-     *
-     * @throws OperationException
-     */
-    private function placeableListSize(
-        SearchRequest $request,
-        ControlBag $controls,
-        OffsetTarget|ValueTarget $target,
-        SearchResultGate $gate,
-    ): ?int {
-        if (!$this->isPlaceable($controls, $target, $gate)) {
+        // Only the walk accounts for a reload that changed what the identity sees, or may read of the key, meanwhile.
+        if ($entries === null || $this->placementOf($controls, $vlv->target, $gate) !== $placed->placement) {
             return null;
         }
 
-        return $this->backend->countMatches(
-            $request,
-            $this->subentryVisibility(
-                $controls,
-                $request,
-            ),
-            $controls,
-            $this->limits,
+        return new VlvWindow(
+            new Entries(...$entries),
+            $placed->position,
+            $placed->listSize,
+            $span->isSizeLimited,
+            $held,
         );
     }
 
     /**
-     * Only a sorted list resumes by offset, and only a typedown key absent everywhere is placed without reading.
+     * Only a sorted list the identity sees in full is placed without walking, nor a key read differently by entry.
      */
-    private function isPlaceable(
+    private function placementOf(
         ControlBag $controls,
         OffsetTarget|ValueTarget $target,
         SearchResultGate $gate,
-    ): bool {
+    ): TargetPlacement {
         $sort = $controls->get(Control::OID_SORTING);
         $isSorted = $sort instanceof SortingControl && $sort->getSortKeys() !== [];
         if (!$isSorted || !$gate->admitsEveryMatch()) {
-            return false;
+            return TargetPlacement::ByWalking;
+        }
+        if ($target instanceof OffsetTarget) {
+            return TargetPlacement::ByOffset;
+        }
+        if ($target->isConcealed) {
+            return TargetPlacement::AtEdge;
         }
 
-        return $target instanceof OffsetTarget
-            || $target->isConcealed
-            || $gate->readVerdict($target->primaryKey->getAttribute()) === ReadVerdict::Deny;
+        // The key's verdict is current only because the check above has just followed any reload.
+        return match ($gate->readVerdict($target->primaryKey->getAttribute())) {
+            ReadVerdict::Deny => TargetPlacement::AtEdge,
+            ReadVerdict::Allow => TargetPlacement::AfterAhead,
+            ReadVerdict::PerEntry => TargetPlacement::ByWalking,
+        };
     }
 
     /**
-     * A typedown key absent on every entry is reached by the first entry, or past the end in reverse order.
+     * A key absent everywhere is reached first, or past the end in reverse order; a readable one is counted up to.
+     *
+     * @throws OperationException
      */
     private function targetIn(
+        SearchRequest $request,
+        ControlBag $controls,
+        SubentryVisibility $subentries,
         OffsetTarget|ValueTarget $target,
+        TargetPlacement $placement,
         int $listSize,
-    ): int {
+    ): ?int {
         if ($target instanceof OffsetTarget) {
             return $target->positionIn($listSize);
         }
+        if ($placement === TargetPlacement::AtEdge) {
+            return $target->primaryKey->getUseReverseOrder()
+                ? $listSize + 1
+                : 1;
+        }
 
-        return $target->primaryKey->getUseReverseOrder()
-            ? $listSize + 1
-            : 1;
+        return $this->positionAfterAhead(
+            $request,
+            $controls,
+            $subentries,
+            $target,
+            $listSize,
+        );
+    }
+
+    /**
+     * The typedown target follows the entries storage orders ahead of its assertion.
+     *
+     * @throws OperationException
+     */
+    private function positionAfterAhead(
+        SearchRequest $request,
+        ControlBag $controls,
+        SubentryVisibility $subentries,
+        ValueTarget $target,
+        int $listSize,
+    ): ?int {
+        $ahead = $this->backend->countAhead(
+            $request,
+            $subentries,
+            $controls,
+            $target->assertion,
+            $this->limits,
+        );
+
+        // The two counts share no snapshot, and a write between them could count more ahead than the list holds.
+        return $ahead === null
+            ? null
+            : min(
+                $ahead + 1,
+                $listSize + 1,
+            );
     }
 
     /**
@@ -173,6 +253,7 @@ readonly class VlvStorageReader
     private function entriesIn(
         SearchRequest $request,
         ControlBag $controls,
+        SubentryVisibility $subentries,
         WindowSpan $span,
         SearchResultGate $gate,
         HeldResponse $held,
@@ -183,10 +264,7 @@ readonly class VlvStorageReader
         }
         $stream = $this->backend->search(
             $request,
-            $this->subentryVisibility(
-                $controls,
-                $request,
-            ),
+            $subentries,
             $controls,
             $deadline->limitsLeft(),
             new PageSlice(

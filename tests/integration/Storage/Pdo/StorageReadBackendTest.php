@@ -14,6 +14,9 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Control\Sorting\SortingControl;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -292,6 +295,67 @@ final class StorageReadBackendTest extends TestCase
                 ->useBaseScope(),
             SubentryVisibility::All,
         ));
+    }
+
+    public function test_a_base_object_search_is_not_counted_ahead(): void
+    {
+        self::assertNull($this->subject->countAhead(
+            (new SearchRequest(Filters::present('cn')))
+                ->base('cn=Alice,dc=example,dc=com')
+                ->useBaseScope(),
+            SubentryVisibility::All,
+            new ControlBag(new SortingControl(SortKey::ascending('cn'))),
+            'alice',
+        ));
+    }
+
+    public function test_a_typedown_counts_ahead_only_the_subentries_its_search_holds(): void
+    {
+        $this->seed(
+            new Entry(
+                new Dn('cn=Ann,dc=example,dc=com'),
+                new Attribute(
+                    'cn',
+                    'Ann',
+                ),
+                new Attribute(
+                    'sn',
+                    'b',
+                ),
+            ),
+            new Entry(
+                new Dn('cn=policy,dc=example,dc=com'),
+                new Attribute(
+                    'objectClass',
+                    'top',
+                    'subentry',
+                ),
+                new Attribute(
+                    'cn',
+                    'policy',
+                ),
+                new Attribute(
+                    'sn',
+                    'a',
+                ),
+            ),
+        );
+        $countAhead = fn(SubentryVisibility $subentries): ?int => $this->subject->countAhead(
+            (new SearchRequest(Filters::present('cn')))
+                ->base(self::BASE)
+                ->useSubtreeScope(),
+            $subentries,
+            new ControlBag(new SortingControl(SortKey::ascending('sn'))),
+            'c',
+        );
+
+        self::assertSame(
+            [1, 2],
+            [
+                $countAhead(SubentryVisibility::Hide),
+                $countAhead(SubentryVisibility::All),
+            ],
+        );
     }
 
     public function test_a_subtree_base_does_not_match_a_suffix_collision_through_an_escaped_comma(): void
