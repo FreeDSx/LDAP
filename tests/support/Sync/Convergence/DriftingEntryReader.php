@@ -81,9 +81,9 @@ final class DriftingEntryReader implements ReadEntryInterface
         return $this->reader->hasChildren($dn);
     }
 
-    public function namingContexts(): array
+    public function rootDnList(): array
     {
-        return $this->reader->namingContexts();
+        return $this->reader->rootDnList();
     }
 
     private function drift(): void

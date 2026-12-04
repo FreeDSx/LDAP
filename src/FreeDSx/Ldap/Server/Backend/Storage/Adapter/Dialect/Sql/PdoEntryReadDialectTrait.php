@@ -58,7 +58,7 @@ trait PdoEntryReadDialectTrait
         SQL;
     }
 
-    public function queryNamingContexts(): string
+    public function queryRootDnList(): string
     {
         return <<<SQL
             SELECT dn

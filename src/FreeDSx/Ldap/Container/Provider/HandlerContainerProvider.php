@@ -58,10 +58,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
@@ -227,8 +231,8 @@ final class HandlerContainerProvider implements ContainerProviderInterface
     {
         return new ServerRootDseHandler(
             options: $container->get(ServerOptions::class),
-            storage: $container->get(ReadEntryInterface::class),
             responder: $this->makeGeneratedEntryResponder($container),
+            namingContexts: $container->get(NamingContextResolver::class),
             supportsSync: $this->syncJournalFor($container) !== null,
         );
     }
@@ -291,7 +295,14 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         HandlerContext $context,
     ): ServerDispatchHandler {
         return new ServerDispatchHandler(
-            router: new WriteRequestRouter($context->writeHandler),
+            router: new WriteRequestRouter(
+                $context->writeHandler,
+                new WriteCommandFactory(
+                    reservedContexts: new ReservedContextWriteGuard(
+                        $container->get(NamingContextRegistry::class),
+                    ),
+                ),
+            ),
             assertions: $container->get(AssertionEvaluator::class),
             derived: $container->get(DerivedResolver::class),
             backlinks: $container->get(BacklinkReader::class),

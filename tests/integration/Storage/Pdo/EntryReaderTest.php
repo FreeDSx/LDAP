@@ -163,7 +163,7 @@ final class EntryReaderTest extends TestCase
 
         $contexts = array_map(
             static fn(Dn $dn): string => $dn->toString(),
-            $this->subject->namingContexts(),
+            $this->subject->rootDnList(),
         );
         sort($contexts);
 
@@ -177,7 +177,7 @@ final class EntryReaderTest extends TestCase
     {
         self::assertSame(
             [],
-            $this->subject->namingContexts(),
+            $this->subject->rootDnList(),
         );
     }
 

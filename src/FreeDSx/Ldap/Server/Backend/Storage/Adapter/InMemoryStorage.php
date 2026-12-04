@@ -362,9 +362,9 @@ final class InMemoryStorage implements
         }
     }
 
-    public function namingContexts(): array
+    public function rootDnList(): array
     {
-        return $this->namingContextsFromArray($this->entries);
+        return $this->rootDnListFromArray($this->entries);
     }
 
     /**

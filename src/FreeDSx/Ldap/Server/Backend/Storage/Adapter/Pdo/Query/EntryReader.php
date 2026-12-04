@@ -94,19 +94,19 @@ readonly class EntryReader implements ReadEntryInterface
      *
      * @return list<Dn>
      */
-    public function namingContexts(): array
+    public function rootDnList(): array
     {
-        $stmt = $this->connection->execute($this->dialect->queryNamingContexts());
-        $contexts = [];
+        $stmt = $this->connection->execute($this->dialect->queryRootDnList());
+        $roots = [];
 
         while (($row = $stmt->fetch()) !== false) {
             if (!is_array($row) || !isset($row['dn']) || !is_string($row['dn'])) {
                 continue;
             }
-            $contexts[] = (new Dn($row['dn']))->normalize();
+            $roots[] = (new Dn($row['dn']))->normalize();
         }
 
-        return $contexts;
+        return $roots;
     }
 
     /**

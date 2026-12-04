@@ -45,6 +45,7 @@ final class SchemaConfig
         SchemaResource::Core,
         SchemaResource::Nis,
         SchemaResource::PasswordPolicy,
+        SchemaResource::Config,
     ];
 
     private SchemaValidationMode $validationMode = SchemaValidationMode::Strict;

@@ -45,5 +45,5 @@ interface PdoEntryReadDialectInterface
     /**
      * The DN of every entry whose parent is not stored. No parameters.
      */
-    public function queryNamingContexts(): string;
+    public function queryRootDnList(): string;
 }

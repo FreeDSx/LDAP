@@ -30,6 +30,8 @@ enum SchemaResource: string implements SchemaSourceInterface
 
     case PasswordPolicy = 'ppolicy.ldif';
 
+    case Config = 'config.ldif';
+
     private const DIRECTORY = 'ldap-schema/';
 
     /**

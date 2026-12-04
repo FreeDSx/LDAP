@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 
 /**
@@ -28,21 +29,25 @@ readonly class ServerInitialization
     /**
      * @param list<RequirementInterface> $requirements
      * @param list<AdvisoryInterface> $advisories
+     * @param list<DirectoryInitializerInterface> $directoryInitializers
      */
     public function __construct(
         private array $requirements,
         private array $advisories,
+        private array $directoryInitializers,
+        private StartupTaskRunnerInterface $startupTasks,
         private EventLogger $events,
     ) {}
 
     /**
-     * Refuses a configuration the server cannot run with, then records what it should warn about, before it starts.
+     * Refuses a configuration the server cannot run with, prepares the directory, then records what it should warn about.
      *
      * @throws RuntimeException
      */
     public function start(): void
     {
         $this->assertRequirementsMet();
+        $this->initializeDirectory();
 
         foreach ($this->advisories as $advisory) {
             foreach ($advisory->warnings() as $warning) {
@@ -62,6 +67,20 @@ readonly class ServerInitialization
     public function reload(): void
     {
         $this->assertRequirementsMet();
+    }
+
+    private function initializeDirectory(): void
+    {
+        if ($this->directoryInitializers === []) {
+            return;
+        }
+
+        // The runner provides the runtime context the storage writes need, such as a coroutine under Swoole.
+        $this->startupTasks->run(function (): void {
+            foreach ($this->directoryInitializers as $initializer) {
+                $initializer->initialize();
+            }
+        });
     }
 
     /**

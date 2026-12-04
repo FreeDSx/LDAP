@@ -1,0 +1,148 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Integration\FreeDSx\Ldap\Configuration;
+
+use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+
+/**
+ * Builds the cn=config tree through the real container, then checks who may reach it.
+ */
+final class ConfigContextTest extends TestCase
+{
+    use ServerContainerTrait;
+
+    private const MANAGER_DN = 'cn=manager';
+
+    private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const PASSWORD = '12345';
+
+    private const HASH = '{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ=';
+
+    private const CONFIG_DN = 'cn=config';
+
+    private const SERVER_DN = 'cn=server,cn=config';
+
+    private Container $graph;
+
+    private ManagerAwareAuthenticator $authenticator;
+
+    protected function setUp(): void
+    {
+        $this->graph = $this->containerFor(
+            EntryFixture::inMemoryStorage(
+                Entry::fromArray(
+                    'dc=foo,dc=bar',
+                    [
+                        'objectClass' => ['domain'],
+                        'dc' => ['foo'],
+                    ],
+                ),
+                Entry::fromArray(
+                    self::USER_DN,
+                    [
+                        'objectClass' => ['inetOrgPerson'],
+                        'cn' => ['user'],
+                        'sn' => ['User'],
+                        'userPassword' => [self::HASH],
+                    ],
+                ),
+            ),
+            TestServerOptions::defaults()->setDseVendorName('Acme'),
+        );
+
+        $this->authenticator = new ManagerAwareAuthenticator(
+            $this->graph->get(PasswordAuthenticatableInterface::class),
+            new ManagerIdentity(
+                new Dn(self::MANAGER_DN),
+                self::HASH,
+            ),
+            $this->graph->get(PasswordStorageService::class),
+        );
+
+        $this->graph->get(ConfigContextInitializer::class)->initialize();
+    }
+
+    public function test_the_configuration_tree_is_built_in_storage_from_the_configuration(): void
+    {
+        $storage = $this->graph->get(ReadEntryInterface::class);
+
+        self::assertTrue($storage->exists(new Dn(self::CONFIG_DN)));
+        self::assertSame(
+            'Acme',
+            $storage->find(new Dn(self::SERVER_DN))?->get('freeDSxVendorName')?->firstValue(),
+        );
+    }
+
+    public function test_rebuilding_the_tree_keeps_each_entry_identity(): void
+    {
+        $storage = $this->graph->get(ReadEntryInterface::class);
+        $before = $storage->find(new Dn(self::SERVER_DN))?->getUuid();
+
+        // A second start reconciles the tree in place rather than replacing it.
+        $this->graph->get(ConfigContextInitializer::class)->initialize();
+
+        self::assertNotNull($before);
+        self::assertSame(
+            $before,
+            $storage->find(new Dn(self::SERVER_DN))?->getUuid(),
+        );
+    }
+
+    public function test_the_manager_may_read_the_configuration_tree(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->graph->get(AccessControlInterface::class)->authorizeOperation(
+            OperationType::Search,
+            $this->bind(self::MANAGER_DN),
+            new Dn(self::CONFIG_DN),
+        );
+    }
+
+    public function test_an_ordinary_identity_is_denied_the_configuration_tree(): void
+    {
+        $this->expectException(OperationException::class);
+
+        $this->graph->get(AccessControlInterface::class)->authorizeOperation(
+            OperationType::Search,
+            $this->bind(self::USER_DN),
+            new Dn(self::CONFIG_DN),
+        );
+    }
+
+    private function bind(string $dn): TokenInterface
+    {
+        return $this->authenticator->authenticate(
+            $dn,
+            self::PASSWORD,
+        );
+    }
+}

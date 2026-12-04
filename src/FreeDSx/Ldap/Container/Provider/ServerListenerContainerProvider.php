@@ -30,6 +30,9 @@ use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SwooleClientCertificatesRequirement;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
+use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
+use FreeDSx\Ldap\Server\Initialization\TaskRunner\CoroutineStartupTaskRunner;
+use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotWriter;
@@ -72,6 +75,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ChildForker::class => static fn(): ChildForker => new ChildForker(),
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
             SleeperInterface::class => $this->makeSleeper(...),
+            StartupTaskRunnerInterface::class => $this->makeStartupTaskRunner(...),
             RequestBudget::class => static fn(Container $c): RequestBudget => new RequestBudget(
                 $c->get(SleeperInterface::class),
                 $c->get(SystemResources::class),
@@ -113,6 +117,16 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
             ? new CoroutineSleeper()
             : new BlockingSleeper();
+    }
+
+    /**
+     * A Swoole runner reaches storage only from a coroutine, so its startup tasks run inside one.
+     */
+    private function makeStartupTaskRunner(Container $container): StartupTaskRunnerInterface
+    {
+        return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
+            ? new CoroutineStartupTaskRunner()
+            : new BlockingStartupTaskRunner();
     }
 
     private function makeServerRunner(Container $container): ServerRunnerInterface
@@ -184,6 +198,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ...$this->makeListenerAdvisories($container),
                 ...$contributor->advisories(),
             ],
+            $contributor->directoryInitializers(),
+            $container->get(StartupTaskRunnerInterface::class),
             $this->makeEventLogger($options),
         );
     }

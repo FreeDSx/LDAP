@@ -54,9 +54,9 @@ interface ReadEntryInterface
     public function hasChildren(Dn $dn): bool;
 
     /**
-     * Normalised DNs of entries whose parent is not in storage. Advertised by the server as RootDSE namingContexts.
+     * Normalised DNs of entries whose parent is not in storage, each the root of a stored subtree.
      *
      * @return list<Dn>
      */
-    public function namingContexts(): array;
+    public function rootDnList(): array;
 }

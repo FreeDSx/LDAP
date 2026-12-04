@@ -678,7 +678,7 @@ final class InMemoryStorageTest extends TestCase
     {
         self::assertSame(
             [],
-            (new InMemoryStorage())->namingContexts(),
+            (new InMemoryStorage())->rootDnList(),
         );
     }
 
@@ -692,7 +692,7 @@ final class InMemoryStorageTest extends TestCase
 
         $contexts = array_map(
             fn(Dn $dn): string => $dn->toString(),
-            $storage->namingContexts(),
+            $storage->rootDnList(),
         );
 
         sort($contexts);
@@ -710,7 +710,7 @@ final class InMemoryStorageTest extends TestCase
 
         $contexts = array_map(
             fn(Dn $dn): string => $dn->toString(),
-            $storage->namingContexts(),
+            $storage->rootDnList(),
         );
 
         self::assertSame(

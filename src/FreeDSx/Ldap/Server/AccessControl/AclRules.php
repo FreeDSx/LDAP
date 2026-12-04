@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\DnTargetMatcher;
+use FreeDSx\Ldap\Server\AccessControl\Target\SubtreeTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 
 /**
@@ -464,6 +465,22 @@ final readonly class AclRules
         return $rules
             ->withMonitorAccess($administrators)
             ->withCredentialProtection($administrators);
+    }
+
+    /**
+     * Keep the given server-owned suffixes reachable only by the privileged identity that bypasses these rules.
+     */
+    public function withServerContextProtection(Dn ...$suffixes): self
+    {
+        $rules = $this;
+        foreach ($suffixes as $suffix) {
+            $rules = $rules->prependOperationRules(OperationRule::deny(
+                Subject::anyone(),
+                new SubtreeTargetMatcher($suffix->toString()),
+            ));
+        }
+
+        return $rules;
     }
 
     /**

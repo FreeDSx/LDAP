@@ -469,7 +469,7 @@ trait ArrayEntryStorageTrait
      * @param array<string, Entry> $entries Entries keyed by normalised DN string
      * @return list<Dn>
      */
-    private function namingContextsFromArray(array $entries): array
+    private function rootDnListFromArray(array $entries): array
     {
         $roots = [];
         foreach (array_keys($entries) as $normDn) {
