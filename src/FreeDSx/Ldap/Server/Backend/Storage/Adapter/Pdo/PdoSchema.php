@@ -16,7 +16,9 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use PDO;
+use PDOException;
 
 /**
  * The PDO storage schema for one dialect and substring index, to apply to a database or export as SQL.
@@ -47,6 +49,24 @@ readonly class PdoSchema
         }
 
         $this->stampVersion($pdo);
+    }
+
+    /**
+     * Refuses a database stamped with a newer schema than this build understands, so an older server never writes to it.
+     */
+    public function assertCompatible(PDO $pdo): void
+    {
+        $stored = $this->storedVersion($pdo);
+
+        if ($stored === null || $stored <= self::VERSION) {
+            return;
+        }
+
+        throw new UnsupportedSchemaVersionException(sprintf(
+            'The database schema is version %d, newer than this server supports (version %d).',
+            $stored,
+            self::VERSION,
+        ));
     }
 
     /**
@@ -89,5 +109,25 @@ readonly class PdoSchema
             WHERE NOT EXISTS (SELECT 1 FROM ldap_schema_version WHERE id = 1)
             SQL);
         $statement->execute([self::VERSION]);
+    }
+
+    /**
+     * The schema revision stamped in the database, or null when it is absent or predates versioning.
+     */
+    private function storedVersion(PDO $pdo): ?int
+    {
+        try {
+            $statement = $pdo->query('SELECT version FROM ldap_schema_version WHERE id = 1');
+        } catch (PDOException) {
+            return null;
+        }
+
+        if ($statement === false) {
+            return null;
+        }
+
+        $version = $statement->fetchColumn();
+
+        return $version === false ? null : (int) $version;
     }
 }

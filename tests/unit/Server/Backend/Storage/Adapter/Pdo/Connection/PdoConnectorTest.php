@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
 use PDOException;
@@ -27,9 +28,19 @@ final class PdoConnectorTest extends TestCase
 {
     private PdoSchema $schema;
 
+    private string $databasePath;
+
     protected function setUp(): void
     {
         $this->schema = new PdoSchema(new SqliteDialect());
+        $this->databasePath = sys_get_temp_dir() . '/freedsx-schema-' . uniqid() . '.sqlite';
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_file($this->databasePath)) {
+            unlink($this->databasePath);
+        }
     }
 
     public function test_it_opens_a_connection_that_throws_and_fetches_associative_rows(): void
@@ -47,6 +58,24 @@ final class PdoConnectorTest extends TestCase
             PDO::FETCH_ASSOC,
             $pdo->getAttribute(PDO::ATTR_DEFAULT_FETCH_MODE),
         );
+    }
+
+    public function test_bootstrap_refuses_a_database_newer_than_this_build(): void
+    {
+        $config = PdoConfig::forSqlite($this->databasePath);
+        $subject = new PdoConnector(
+            $config,
+            $this->schema,
+        );
+        $subject->bootstrap();
+        (new PDO('sqlite:' . $this->databasePath))->exec(sprintf(
+            'UPDATE ldap_schema_version SET version = %d WHERE id = 1',
+            PdoSchema::VERSION + 1,
+        ));
+
+        $this->expectException(UnsupportedSchemaVersionException::class);
+
+        $subject->bootstrap();
     }
 
     public function test_a_database_that_cannot_be_opened_is_answered_as_unavailable(): void

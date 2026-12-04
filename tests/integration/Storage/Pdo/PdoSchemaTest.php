@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteTableNamesTrait;
@@ -79,6 +80,44 @@ final class PdoSchemaTest extends TestCase
         self::assertSame(
             PdoSchema::VERSION,
             $this->intQuery('SELECT version FROM ldap_schema_version WHERE id = 1'),
+        );
+    }
+
+    public function test_a_database_newer_than_this_build_is_refused(): void
+    {
+        $this->subject->apply($this->pdo);
+        $this->pdo->exec(sprintf(
+            'UPDATE ldap_schema_version SET version = %d WHERE id = 1',
+            PdoSchema::VERSION + 1,
+        ));
+
+        $this->expectException(UnsupportedSchemaVersionException::class);
+
+        $this->subject->assertCompatible($this->pdo);
+    }
+
+    public function test_a_database_at_the_current_version_is_accepted(): void
+    {
+        $this->subject->apply($this->pdo);
+
+        $this->subject->assertCompatible($this->pdo);
+
+        self::assertSame(
+            PdoSchema::VERSION,
+            $this->intQuery('SELECT version FROM ldap_schema_version WHERE id = 1'),
+        );
+    }
+
+    public function test_a_database_without_a_stamped_version_is_accepted(): void
+    {
+        $this->subject->apply($this->pdo);
+        $this->pdo->exec('DELETE FROM ldap_schema_version');
+
+        $this->subject->assertCompatible($this->pdo);
+
+        self::assertSame(
+            0,
+            $this->intQuery('SELECT COUNT(*) FROM ldap_schema_version'),
         );
     }
 

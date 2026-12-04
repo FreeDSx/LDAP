@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
 use PDOException;
@@ -38,6 +39,7 @@ readonly class PdoConnector
      * The first connection, with the schema applied when the configuration asks for it; call once, at startup.
      *
      * @throws RuntimeException when the driver's extension is not loaded
+     * @throws UnsupportedSchemaVersionException when the database was written by a newer schema than this build
      */
     public function bootstrap(): PDO
     {
@@ -46,6 +48,8 @@ readonly class PdoConnector
         if ($this->config->getInitializeSchema()) {
             $this->schema->apply($pdo);
         }
+
+        $this->schema->assertCompatible($pdo);
 
         return $pdo;
     }
