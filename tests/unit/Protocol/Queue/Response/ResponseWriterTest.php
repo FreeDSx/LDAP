@@ -62,11 +62,11 @@ final class ResponseWriterTest extends TestCase
         );
     }
 
-    public function test_a_persistent_stream_polls_for_waiting_requests_rather_than_peeking(): void
+    public function test_a_persistent_stream_polls_for_waiting_requests_rather_than_reading_past_the_buffer(): void
     {
         $this->queue
             ->expects(self::never())
-            ->method('peekForCancelSignal');
+            ->method('readWaitingRequest');
         $this->queue
             ->expects(self::atLeastOnce())
             ->method('pollMessage')
@@ -82,14 +82,14 @@ final class ResponseWriterTest extends TestCase
         );
     }
 
-    public function test_a_finite_stream_peeks_rather_than_polling_for_waiting_requests(): void
+    public function test_a_finite_stream_reads_past_the_buffer_rather_than_polling_for_waiting_requests(): void
     {
         $this->queue
             ->expects(self::never())
             ->method('pollMessage');
         $this->queue
             ->expects(self::atLeastOnce())
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn(null);
 
         $this->subject->write(
@@ -122,7 +122,7 @@ final class ResponseWriterTest extends TestCase
     {
         $this->queue
             ->expects(self::once())
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn($this->cancel);
 
         $this->subject->write(
@@ -137,7 +137,7 @@ final class ResponseWriterTest extends TestCase
     public function test_a_cancel_the_stream_ended_without_looking_at_is_left_for_the_dispatcher(): void
     {
         $this->queue
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn($this->cancel);
         $this->queue
             ->expects(self::once())
@@ -156,7 +156,7 @@ final class ResponseWriterTest extends TestCase
     public function test_a_cancel_the_producer_looked_at_is_not_left_for_the_dispatcher(): void
     {
         $this->queue
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn($this->cancel);
         $this->queue
             ->expects(self::never())
@@ -174,7 +174,7 @@ final class ResponseWriterTest extends TestCase
     public function test_a_cancel_is_left_for_the_dispatcher_when_the_stream_fails_before_looking_at_it(): void
     {
         $this->queue
-            ->method('peekForCancelSignal')
+            ->method('readWaitingRequest')
             ->willReturn($this->cancel);
         $this->queue
             ->expects(self::once())

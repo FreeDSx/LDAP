@@ -59,12 +59,30 @@ final class OutOfSequenceResponderTest extends TestCase
      */
     private array $sent = [];
 
+    /**
+     * @var list<LdapMessageRequest>
+     */
+    private array $buffered = [];
+
+    private bool $isReadAheadPaused = false;
+
     protected function setUp(): void
     {
         $this->queue = $this->createMock(ServerQueue::class);
         $this->queue
             ->method('pollMessage')
             ->willReturnCallback(fn(): ?LdapMessageRequest => array_shift($this->waiting));
+        $this->queue
+            ->method('readWaitingRequest')
+            ->willReturnCallback(fn(): ?LdapMessageRequest => array_shift($this->waiting));
+        $this->queue
+            ->method('bufferReadAhead')
+            ->willReturnCallback(function (LdapMessageRequest $message): void {
+                $this->buffered[] = $message;
+            });
+        $this->queue
+            ->method('isReadAheadPaused')
+            ->willReturnCallback(fn(): bool => $this->isReadAheadPaused);
         $this->queue
             ->method('sendMessage')
             ->willReturnCallback(function (LdapMessageResponse ...$responses): ServerQueue {
@@ -333,6 +351,116 @@ final class OutOfSequenceResponderTest extends TestCase
         self::assertSame(
             ResultCode::OPERATIONS_ERROR,
             $this->logger->records[0]['context'][EventContext::RESULT_CODE] ?? null,
+        );
+    }
+
+    public function test_a_cancel_behind_waiting_requests_is_found_in_one_poll_with_those_requests_buffered_in_order(): void
+    {
+        $this->waiting = [
+            $this->delete(5),
+            $this->delete(6),
+            new LdapMessageRequest(
+                7,
+                new CancelRequest(2),
+            ),
+        ];
+
+        $signal = $this->subject->signalOrBuffer(2);
+
+        self::assertSame(
+            [
+                7,
+                [
+                    5,
+                    6,
+                ],
+            ],
+            [
+                $signal?->getMessageId(),
+                $this->bufferedMessageIds(),
+            ],
+        );
+    }
+
+    public function test_an_unbind_behind_a_stream_that_ends_on_its_own_is_buffered_and_signals_it(): void
+    {
+        $this->waiting = [
+            new LdapMessageRequest(
+                3,
+                new UnbindRequest(),
+            ),
+            $this->delete(4),
+        ];
+
+        $signal = $this->subject->signalOrBuffer(2);
+
+        self::assertSame(
+            [
+                3,
+                [3],
+                1,
+            ],
+            [
+                $signal?->getMessageId(),
+                $this->bufferedMessageIds(),
+                count($this->waiting),
+            ],
+        );
+    }
+
+    public function test_nothing_is_read_behind_a_stream_that_ends_on_its_own_while_read_ahead_is_paused(): void
+    {
+        $this->isReadAheadPaused = true;
+        $this->waiting = [$this->delete(5)];
+
+        $signal = $this->subject->signalOrBuffer(2);
+
+        self::assertSame(
+            [
+                null,
+                1,
+            ],
+            [
+                $signal,
+                count($this->waiting),
+            ],
+        );
+    }
+
+    public function test_one_poll_behind_a_stream_that_ends_on_its_own_reads_at_most_128_requests(): void
+    {
+        $this->waiting = array_map(
+            $this->delete(...),
+            range(
+                3,
+                202,
+            ),
+        );
+
+        $this->subject->signalOrBuffer(2);
+
+        self::assertCount(
+            128,
+            $this->buffered,
+        );
+    }
+
+    private function delete(int $messageId): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            $messageId,
+            Operations::delete('cn=foo,dc=bar'),
+        );
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function bufferedMessageIds(): array
+    {
+        return array_map(
+            static fn(LdapMessageRequest $message): int => $message->getMessageId(),
+            $this->buffered,
         );
     }
 }

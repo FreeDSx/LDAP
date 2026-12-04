@@ -150,7 +150,7 @@ final readonly class ResponseWriter
         try {
             return $config->persistent
                 ? $this->outOfSequence->signalOrRefuse($messageId)
-                : $this->queue->peekForCancelSignal($messageId);
+                : $this->outOfSequence->signalOrBuffer($messageId);
         } catch (MessageDecodeException $e) {
             if ($this->decodeFailures->answer($e) !== DecodeFailureOutcome::Unanswerable) {
                 return null;

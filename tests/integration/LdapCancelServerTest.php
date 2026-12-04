@@ -180,4 +180,70 @@ final class LdapCancelServerTest extends ServerTestCase
             $response->getResultCode(),
         );
     }
+
+    public function testACancelBehindPipelinedRequestsStopsTheSearch(): void
+    {
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(...[
+                $this->searchOfEveryEntry(2),
+                ...$this->whoAmIs(
+                    3,
+                    122,
+                ),
+                new LdapMessageRequest(
+                    123,
+                    Operations::cancel(2),
+                ),
+            ]);
+
+            self::assertSame(
+                [
+                    2 => ResultCode::CANCELED,
+                    3 => ResultCode::SUCCESS,
+                    122 => ResultCode::SUCCESS,
+                    123 => ResultCode::SUCCESS,
+                ],
+                $this->resultCodesFor(
+                    $queue,
+                    2,
+                    3,
+                    122,
+                    123,
+                ),
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
+    private function searchOfEveryEntry(int $messageId): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            $messageId,
+            Operations::search(Filters::present('objectClass'))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+        );
+    }
+
+    /**
+     * @return list<LdapMessageRequest>
+     */
+    private function whoAmIs(
+        int $firstMessageId,
+        int $lastMessageId,
+    ): array {
+        return array_map(
+            static fn(int $messageId): LdapMessageRequest => new LdapMessageRequest(
+                $messageId,
+                Operations::whoami(),
+            ),
+            range(
+                $firstMessageId,
+                $lastMessageId,
+            ),
+        );
+    }
 }
