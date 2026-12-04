@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Response;
 
+use Closure;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\RequestValidationException;
 use FreeDSx\Ldap\Operation\LdapResult;
@@ -517,6 +519,67 @@ final class OutOfSequenceResponderTest extends TestCase
         self::assertCount(
             128,
             $this->buffered,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Closure(OutOfSequenceResponder): ?LdapMessageRequest}>
+     */
+    public static function streamProvider(): iterable
+    {
+        yield 'a persistent stream' => [static fn(OutOfSequenceResponder $responder): ?LdapMessageRequest => $responder->signalOrRefuse(2)];
+        yield 'a stream that ends on its own' => [static fn(OutOfSequenceResponder $responder): ?LdapMessageRequest => $responder->signalOrBuffer(2)];
+    }
+
+    /**
+     * @param Closure(OutOfSequenceResponder): ?LdapMessageRequest $poll
+     */
+    #[DataProvider('streamProvider')]
+    public function test_a_cancel_naming_the_stream_with_a_critical_control_it_cannot_take_is_answered_as_unavailable_instead(Closure $poll): void
+    {
+        $this->waiting = [
+            new LdapMessageRequest(
+                3,
+                new CancelRequest(2),
+                Controls::subtreeDelete(),
+            ),
+        ];
+
+        $signal = $poll($this->subject);
+
+        self::assertSame(
+            [
+                null,
+                [3 => ResultCode::UNAVAILABLE_CRITICAL_EXTENSION],
+                [ResultCode::UNAVAILABLE_CRITICAL_EXTENSION],
+            ],
+            [
+                $signal,
+                $this->sentResultCodes(),
+                $this->logger->valuesOf(
+                    ServerEvent::CriticalControlRejected,
+                    EventContext::RESULT_CODE,
+                ),
+            ],
+        );
+    }
+
+    /**
+     * @param Closure(OutOfSequenceResponder): ?LdapMessageRequest $poll
+     */
+    #[DataProvider('streamProvider')]
+    public function test_an_abandon_naming_the_stream_with_a_critical_control_still_signals_it(Closure $poll): void
+    {
+        $abandon = new LdapMessageRequest(
+            3,
+            new AbandonRequest(2),
+            Controls::subtreeDelete(),
+        );
+        $this->waiting = [$abandon];
+
+        self::assertSame(
+            $abandon,
+            $poll($this->subject),
         );
     }
 
