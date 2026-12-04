@@ -122,6 +122,8 @@ final class LdapReplicaCommand extends Command
             '12345',
         ));
         $consumerConfig->setForwardInterval(self::FORWARD_INTERVAL);
+        // The test primary is plaintext loopback, so the secure-by-default upstream requirement is relaxed here.
+        $consumerConfig->setRequireUpstreamConfidentiality(false);
 
         $network = (new NetworkConfig())
             ->setPort($port)

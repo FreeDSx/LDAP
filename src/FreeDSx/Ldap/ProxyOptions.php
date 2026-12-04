@@ -26,7 +26,7 @@ final class ProxyOptions
         private ProxyServerOptions $serverOptions,
         private ClientOptions $clientOptions = new ClientOptions(),
         private bool $useStartTls = false,
-        private bool $requireUpstreamConfidentiality = false,
+        private bool $requireUpstreamConfidentiality = true,
     ) {}
 
     /**

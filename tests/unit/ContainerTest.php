@@ -1739,7 +1739,10 @@ class ContainerTest extends TestCase
     private function proxyContainerFor(ProxyServerOptions $options): Container
     {
         return Container::forProxy(
-            new ProxyOptions($options),
+            new ProxyOptions(
+                serverOptions: $options,
+                requireUpstreamConfidentiality: false,
+            ),
             [
                 SystemResources::class => new SystemResources(
                     openFileLimit: new OpenFileLimit(null),

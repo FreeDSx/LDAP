@@ -49,6 +49,7 @@ final class ConsumerConfig
         private bool $referWrites = true,
         private ?BindRequest $bind = null,
         private bool $useStartTls = false,
+        private bool $requireUpstreamConfidentiality = true,
     ) {}
 
     /**
@@ -85,6 +86,21 @@ final class ConsumerConfig
     public function setUseStartTls(bool $useStartTls): self
     {
         $this->useStartTls = $useStartTls;
+
+        return $this;
+    }
+
+    /**
+     * Whether the consumer refuses to start unless the primary connection is encrypted.
+     */
+    public function getRequireUpstreamConfidentiality(): bool
+    {
+        return $this->requireUpstreamConfidentiality;
+    }
+
+    public function setRequireUpstreamConfidentiality(bool $requireUpstreamConfidentiality): self
+    {
+        $this->requireUpstreamConfidentiality = $requireUpstreamConfidentiality;
 
         return $this;
     }
