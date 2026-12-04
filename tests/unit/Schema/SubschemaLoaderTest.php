@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class SubschemaLoaderTest extends TestCase
 {
     /**
-     * A subschema captured from the OpenLDAP container in tests/resources/openldap.
+     * A subschema captured from an OpenLDAP server.
      */
     private const OPENLDAP_FIXTURE = __DIR__ . '/../../resources/schema/openldap-subschema.ldif';
 

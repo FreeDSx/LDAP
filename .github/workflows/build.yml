@@ -48,23 +48,6 @@ jobs:
           coverage: none
           tools: composer:2.9
 
-      # Linux: OpenLDAP via Docker
-      - name: Create slapd socket directory
-        if: runner.os == 'Linux'
-        run: sudo mkdir -p /var/run/slapd && sudo chmod 777 /var/run/slapd
-
-      - name: Start OpenLDAP
-        if: runner.os == 'Linux'
-        run: docker compose -f tests/resources/openldap/docker-compose.yml up -d --build --wait
-
-      - name: Show OpenLDAP logs on failure
-        if: failure() && runner.os == 'Linux'
-        run: docker compose -f tests/resources/openldap/docker-compose.yml logs --tail=100
-
-      - name: Add foo.com hosts entry
-        if: runner.os == 'Linux'
-        run: echo "127.0.0.1 foo.com" | sudo tee -a /etc/hosts
-
       # Linux: MySQL 8.0 for MysqlLdapBackendStorageTest. Test self-skips on other platforms.
       # Durability is traded for speed (memory-backed datadir, no binlog, no flush per commit) since the data is throwaway.
       - name: Start MySQL
@@ -82,33 +65,6 @@ jobs:
           until docker exec freedsx-mysql mysqladmin ping -h 127.0.0.1 -proot --silent >/dev/null 2>&1; do
             sleep 2
           done
-
-      # Windows: OpenLDAP natively in WSL1 (WSL2 is unavailable on GitHub-hosted runners —
-      # they are VMs and do not support the nested Hyper-V that WSL2 requires).
-      # WSL1 shares the Windows network stack, so ports bound inside WSL1 are reachable
-      # from Windows as localhost.
-      - name: Setup WSL Ubuntu
-        if: runner.os == 'Windows'
-        uses: Vampire/setup-wsl@v3
-        with:
-          distribution: Ubuntu-22.04
-
-      - name: Install OpenLDAP in WSL
-        if: runner.os == 'Windows'
-        shell: wsl-bash {0}
-        run: |
-          cd "$(wslpath "$GITHUB_WORKSPACE")"
-          sudo bash tests/resources/openldap/setup.sh
-
-      - name: Show slapd logs on failure (Windows)
-        if: failure() && runner.os == 'Windows'
-        shell: wsl-bash {0}
-        run: sudo cat /var/log/syslog | grep slapd || true
-
-      - name: Add foo.com hosts entry (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Add-Content -Path "C:\Windows\System32\drivers\etc\hosts" -Value "127.0.0.1 foo.com"
 
       - name: Get Composer Cache Directory
         id: composer-cache
@@ -130,7 +86,6 @@ jobs:
 
       - name: Run Integration Tests
         env:
-          LDAP_TESTS_ENABLED: '1'
           MYSQL_DSN: ${{ runner.os == 'Linux' && 'mysql:host=127.0.0.1;port=3306;dbname=freedsx' || '' }}
           MYSQL_USER: root
           MYSQL_PASSWORD: root

@@ -33,12 +33,5 @@
   </testsuites>
   <php>
     <env name="XDEBUG_MODE" value="off"/>
-    <env name="LDAP_TESTS_ENABLED" value="0"/>
-    <env name="LDAP_SERVER" value="localhost"/>
-    <env name="LDAP_USERNAME" value="cn=admin,dc=example,dc=com"/>
-    <env name="LDAP_PASSWORD" value="P@ssword12345"/>
-    <env name="LDAP_BASE_DN" value="ou=FreeDSx-Test,dc=example,dc=com"/>
-    <env name="LDAP_PORT" value="389"/>
-    <env name="LDAP_CA_CERT" value=""/>
   </php>
 </phpunit>

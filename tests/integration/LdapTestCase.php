@@ -23,8 +23,6 @@ class LdapTestCase extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    protected static ?bool $isActiveDirectory = null;
-
     /**
      * @var LdapClient[]
      */
@@ -48,50 +46,11 @@ class LdapTestCase extends TestCase
         parent::tearDown();
     }
 
-    protected function makeOptions(): ClientOptions
+    protected function getClient(ClientOptions $options): LdapClient
     {
-        return (new ClientOptions())
-            ->setBaseDn((string) getenv('LDAP_BASE_DN'))
-            ->setServers([(string) getenv('LDAP_SERVER')])
-            ->setSslCaCert(
-                $_ENV['LDAP_CA_CERT'] === ''
-                    ? __DIR__ . '/../resources/cert/ca.crt'
-                    : (string) getenv('LDAP_CA_CERT'),
-            )
-            ->setBaseDn((string) getenv('LDAP_BASE_DN'));
-    }
-
-    protected function getClient(?ClientOptions $options = null): LdapClient
-    {
-        $client = new LdapClient($options ?? $this->makeOptions());
+        $client = new LdapClient($options);
         $this->issuedClients[] = $client;
 
         return $client;
-    }
-
-    protected function bindClient(LdapClient $client): void
-    {
-        $client->bind(
-            (string) getenv('LDAP_USERNAME'),
-            (string) getenv('LDAP_PASSWORD'),
-        );
-    }
-
-    protected function isActiveDirectory(): bool
-    {
-        if (self::$isActiveDirectory === null) {
-            $client = $this->getClient();
-
-            try {
-                self::$isActiveDirectory = $client->readOrFail('')
-                    ->has('forestFunctionality');
-            } catch (Throwable) {
-                self::$isActiveDirectory = false;
-            } finally {
-                $client->unbind();
-            }
-        }
-
-        return self::$isActiveDirectory;
     }
 }

@@ -75,9 +75,9 @@ final class LdapServerCommand extends Command
 
     private const SASL_SEED_LDIF = __DIR__ . '/../resources/seed/server-sasl-seed.ldif';
 
-    private const SSL_KEY = __DIR__ . '/../resources/cert/slapd.key';
+    private const SSL_KEY = __DIR__ . '/../resources/cert/test-cases/server.key';
 
-    private const SSL_CERT = __DIR__ . '/../resources/cert/slapd.crt';
+    private const SSL_CERT = __DIR__ . '/../resources/cert/test-cases/server.crt';
 
     private const EXTERNAL_CA_CERT = __DIR__ . '/../resources/cert/test-cases/ext-ca.crt';
 

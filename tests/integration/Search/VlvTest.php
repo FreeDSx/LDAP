@@ -13,217 +13,180 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Search;
 
-use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Search\Vlv;
-use Tests\Integration\FreeDSx\Ldap\ExternalLdapTestCase;
-use Throwable;
+use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
-class VlvTest extends ExternalLdapTestCase
+/**
+ * The client's VLV helper browsing a list the server serves (draft-ietf-ldapext-ldapv3-vlv-09).
+ */
+final class VlvTest extends ServerTestCase
 {
-    private Vlv $vlv;
+    private const PEOPLE = 500;
 
     private SearchRequest $search;
 
-    private LdapClient $client;
-
-    protected function setUp(): void
+    public static function setUpBeforeClass(): void
     {
-        $this->client = $this->getClient();
-        $this->bindClient($this->client);
+        parent::setUpBeforeClass();
 
-        $this->search = Operations::search(Filters::and(
-            Filters::equal('objectClass', 'inetOrgPerson'),
-            Filters::startsWith('cn', 'B'),
-        ), 'sn', 'givenName');
-
-        $this->vlv = new Vlv(
-            $this->client,
-            $this->search,
-            'sn',
-        );
-    }
-
-    protected function tearDown(): void
-    {
-        try {
-            $this->client->unbind();
-        } catch (Throwable) {
+        if (!extension_loaded('pcntl')) {
+            return;
         }
 
-        parent::tearDown();
+        static::initSharedServer(
+            'ldap-backend-storage',
+            'tcp',
+            [
+                '--seed-profile=person',
+                '--seed-entries=' . self::PEOPLE,
+            ],
+        );
     }
 
-    public function testVlv(): void
+    public static function tearDownAfterClass(): void
     {
-        $this->assertCount(
-            101,
-            $this->vlv->getEntries(),
-        );
-        $this->assertSame(
-            453,
-            $this->vlv->listSize(),
-        );
-        $this->assertSame(
-            1,
-            $this->vlv->listOffset(),
-        );
-        $this->assertTrue($this->vlv->isAtStartOfList());
-
-        $this->vlv->moveForward(100);
-
-        $this->assertCount(
-            101,
-            $this->vlv->getEntries(),
-        );
-        $this->assertSame(
-            101,
-            $this->vlv->listOffset(),
-        );
-
-        $this->vlv->moveTo(300);
-
-        $this->assertCount(
-            101,
-            $this->vlv->getEntries(),
-        );
-        $this->assertSame(
-            300,
-            $this->vlv->listOffset(),
-        );
-
-        $this->vlv->moveBackward(100);
-
-        $this->assertCount(
-            101,
-            $this->vlv->getEntries(),
-        );
-        $this->assertSame(
-            200,
-            $this->vlv->listOffset(),
-        );
-
-        $this->vlv->moveTo((int) $this->vlv->listSize());
-
-        $this->assertCount(
-            1,
-            $this->vlv->getEntries(),
-        );
-        $this->assertTrue($this->vlv->isAtEndOfList());
+        parent::tearDownAfterClass();
+        static::tearDownSharedServer();
     }
 
-    public function testVlvAsPercentage(): void
+    public function setUp(): void
     {
-        $this->search = Operations::search(Filters::and(
-            Filters::equal('objectClass', 'inetOrgPerson'),
-            Filters::startsWith('cn', 'E'),
-        ), 'sn', 'givenName');
-        $this->vlv = new Vlv(
-            $this->client,
+        $this->setServerMode('ldap-backend-storage');
+
+        parent::setUp();
+
+        $this->authenticateUser();
+        $this->search = Operations::search(
+            Filters::and(
+                Filters::equal(
+                    'objectClass',
+                    'inetOrgPerson',
+                ),
+                Filters::startsWith(
+                    'cn',
+                    'seed-',
+                ),
+            ),
+            'sn',
+            'givenName',
+        )
+            ->base('ou=people,dc=foo,dc=bar')
+            ->useSubtreeScope();
+    }
+
+    public function test_the_helper_moves_through_the_list_by_position(): void
+    {
+        $vlv = new Vlv(
+            $this->ldapClient(),
             $this->search,
             'sn',
         );
+        $windows = [];
 
-        $this->vlv->asPercentage();
-        $this->vlv->beforePosition(100);
-        $this->vlv->moveTo(50);
+        $windows[] = $this->windowOf($vlv);
+        $windows[] = $this->windowOf($vlv->moveForward(100));
+        $windows[] = $this->windowOf($vlv->moveTo(300));
+        $windows[] = $this->windowOf($vlv->moveBackward(100));
+        $windows[] = $this->windowOf($vlv->moveTo(self::PEOPLE));
 
-        $this->assertCount(
-            201,
-            $this->vlv->getEntries(),
+        self::assertSame(
+            [
+                [101, 1, self::PEOPLE, true, false],
+                [101, 101, self::PEOPLE, false, false],
+                [101, 300, self::PEOPLE, false, false],
+                [101, 200, self::PEOPLE, false, false],
+                [1, self::PEOPLE, self::PEOPLE, false, true],
+            ],
+            $windows,
         );
-        $this->assertGreaterThan(
-            215,
-            $this->vlv->listOffset(),
-        );
-        $this->assertLessThan(
-            225,
-            $this->vlv->listOffset(),
-        );
-
-        $this->vlv->moveForward(25);
-
-        $this->assertCount(
-            201,
-            $this->vlv->getEntries(),
-        );
-        $this->assertGreaterThan(
-            325,
-            $this->vlv->listOffset(),
-        );
-        $this->assertLessThan(
-            335,
-            $this->vlv->listOffset(),
-        );
-
-        $this->vlv->moveBackward(50);
-
-        $this->assertCount(
-            201,
-            $this->vlv->getEntries(),
-        );
-        $this->assertGreaterThan(
-            105,
-            $this->vlv->listOffset(),
-        );
-        $this->assertLessThan(
-            115,
-            $this->vlv->listOffset(),
-        );
-
-        $this->assertSame(
-            25,
-            $this->vlv->position(),
-        );
-        $this->assertSame(
-            440,
-            $this->vlv->listSize(),
-        );
-
-        $this->vlv->moveTo(100);
-        $this->vlv->getEntries()->count();
-
-        $this->assertTrue($this->vlv->isAtEndOfList());
-
-        $this->vlv->moveTo(1);
-        $this->vlv->getEntries();
-
-        $this->assertTrue($this->vlv->isAtStartOfList());
     }
 
-    public function testVlvTypedownTargetsTheFirstEntryAtOrPastTheValue(): void
+    public function test_the_helper_moves_through_the_list_by_percentage(): void
     {
-        $this->vlv->afterPosition(4);
-        $this->vlv->startAtValue('M');
+        $vlv = (new Vlv(
+            $this->ldapClient(),
+            $this->search,
+            'sn',
+        ))
+            ->asPercentage()
+            ->beforePosition(100);
+        $windows = [];
 
-        $target = $this->vlv->getEntries()->first();
-        $position = (int) $this->vlv->listOffset();
+        $windows[] = $this->windowOf($vlv->moveTo(50));
+        $windows[] = $this->windowOf($vlv->moveForward(25));
+        $windows[] = $this->windowOf($vlv->moveBackward(50));
+        $position = $vlv->position();
+        $windows[] = $this->windowOf($vlv->moveTo(100));
+        $windows[] = $this->windowOf($vlv->moveTo(1));
+
+        self::assertSame(
+            [
+                [201, 250, self::PEOPLE, false, false],
+                [201, 375, self::PEOPLE, false, false],
+                [201, 125, self::PEOPLE, false, false],
+                [101, self::PEOPLE, self::PEOPLE, false, true],
+                [105, 5, self::PEOPLE, true, false],
+            ],
+            $windows,
+        );
+        self::assertSame(
+            25,
+            $position,
+        );
+    }
+
+    public function test_a_typedown_targets_the_first_entry_at_or_past_the_value(): void
+    {
+        $vlv = (new Vlv(
+            $this->ldapClient(),
+            $this->search,
+            'sn',
+        ))
+            ->afterPosition(4)
+            ->startAtValue('M');
+
+        $target = $vlv->getEntries()->first();
+        $position = (int) $vlv->listOffset();
         $previous = (new Vlv(
-            $this->client,
+            $this->ldapClient(),
             $this->search,
             'sn',
             after: 0,
-        ))->startAt($position - 1)->getEntries()->first();
+        ))
+            ->startAt($position - 1)
+            ->getEntries()
+            ->first();
 
-        $this->assertGreaterThan(
-            1,
-            $position,
+        self::assertSame(
+            [
+                'Moreno',
+                'Lambert',
+            ],
+            [
+                $target?->get('sn')?->firstValue(),
+                $previous?->get('sn')?->firstValue(),
+            ],
         );
-        $this->assertGreaterThanOrEqual(
-            0,
-            strcasecmp(
-                (string) $target?->get('sn')?->firstValue(),
-                'M',
-            ),
-        );
-        $this->assertLessThan(
-            0,
-            strcasecmp(
-                (string) $previous?->get('sn')?->firstValue(),
-                'M',
-            ),
-        );
+    }
+
+    /**
+     * The window's size, its target's position and the list's size, then whether it sits at either end.
+     *
+     * @return array{int, ?int, ?int, bool, bool}
+     */
+    private function windowOf(Vlv $vlv): array
+    {
+        $entries = $vlv->getEntries();
+
+        return [
+            $entries->count(),
+            $vlv->listOffset(),
+            $vlv->listSize(),
+            $vlv->isAtStartOfList(),
+            $vlv->isAtEndOfList(),
+        ];
     }
 }
