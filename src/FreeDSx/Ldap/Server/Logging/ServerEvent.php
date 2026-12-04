@@ -177,7 +177,7 @@ enum ServerEvent: string
             self::AuthorizationDeniedRead => 'Access control denied a read.',
             self::ProxyAuthorizationDenied => 'Proxied authorization was denied.',
             self::ControlAuthorizationDenied => 'Access control denied a control.',
-            self::CriticalControlRejected => 'A critical control the server does not support was rejected.',
+            self::CriticalControlRejected => 'A critical control the server does not support or will not apply was rejected.',
             self::OperationRefused => 'An operation was refused before it was processed.',
             self::SchemaViolation => 'An add or modify violated the schema.',
             self::SyncEntrySkipped => 'An entry was left out of a content synchronization.',

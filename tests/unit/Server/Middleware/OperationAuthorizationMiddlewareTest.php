@@ -529,7 +529,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         );
     }
 
-    public function test_a_denied_subtree_delete_control_blocks_dispatch(): void
+    public function test_a_critical_subtree_delete_control_the_identity_may_not_use_is_unavailable(): void
     {
         $this->routeResolvesTo(HandlerId::Dispatch);
         $this->accessControl
@@ -550,7 +550,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
             self::fail('Expected an OperationException.');
         } catch (OperationException $e) {
             self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
                 $e->getCode(),
             );
         }
@@ -672,6 +672,89 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         );
     }
 
+    public function test_a_critical_control_the_identity_may_not_use_is_logged_as_refused_on_its_target(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException($this->denied());
+
+        try {
+            $this->subject->process(
+                $this->contextFor(
+                    new DeleteRequest('cn=foo,dc=bar'),
+                    Controls::subtreeDelete(),
+                ),
+                $this->next,
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException) {
+            self::assertSame(
+                [
+                    [[Control::OID_SUBTREE_DELETE]],
+                    [[EventContext::DN => 'cn=foo,dc=bar']],
+                    ['refused'],
+                    [ResultCode::UNAVAILABLE_CRITICAL_EXTENSION],
+                ],
+                [
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::CONTROL_OIDS,
+                    ),
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::TARGET,
+                    ),
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::REASON,
+                    ),
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::RESULT_CODE,
+                    ),
+                ],
+            );
+        }
+    }
+
+    public function test_a_request_refused_for_a_critical_control_logs_no_other_control_as_ignored(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException($this->denied());
+
+        try {
+            $this->subject->process(
+                $this->contextFor(
+                    new DeleteRequest('cn=foo,dc=bar'),
+                    Controls::relaxRules(false),
+                    Controls::subtreeDelete(),
+                ),
+                $this->next,
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException) {
+            self::assertSame(
+                [
+                    [[Control::OID_SUBTREE_DELETE]],
+                    ['refused'],
+                ],
+                [
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::CONTROL_OIDS,
+                    ),
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::REASON,
+                    ),
+                ],
+            );
+        }
+    }
+
     public function test_a_search_left_without_a_sync_control_it_may_not_use_still_passes_the_search_gate(): void
     {
         $this->routeFollowsTheSyncControl(HandlerId::Search);
@@ -745,7 +828,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         );
     }
 
-    public function test_sync_route_control_denial_blocks_dispatch(): void
+    public function test_a_critical_sync_control_the_identity_may_not_use_is_unavailable(): void
     {
         $this->routeResolvesTo(HandlerId::Sync);
         $this->accessControl
@@ -766,7 +849,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
             self::fail('Expected an OperationException.');
         } catch (OperationException $e) {
             self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
                 $e->getCode(),
             );
         }
@@ -1022,7 +1105,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
     }
 
     #[DataProvider('routesCarryingAPrivilegedControl')]
-    public function test_a_privileged_control_denial_blocks_every_route(
+    public function test_a_critical_privileged_control_the_identity_may_not_use_is_unavailable_on_every_route(
         HandlerId $routeId,
         RequestInterface $request,
     ): void {
@@ -1042,7 +1125,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
             self::fail('Expected an OperationException.');
         } catch (OperationException $e) {
             self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
                 $e->getCode(),
             );
         }

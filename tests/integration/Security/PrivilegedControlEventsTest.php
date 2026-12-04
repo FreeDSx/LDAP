@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
@@ -71,6 +72,36 @@ final class PrivilegedControlEventsTest extends TestCase
                 ),
             ],
         );
+    }
+
+    public function test_a_critical_control_the_identity_may_not_use_is_logged_as_refused(): void
+    {
+        try {
+            $this->authorizeOwnModify(Controls::relaxRules());
+            self::fail('Expected an OperationException.');
+        } catch (OperationException) {
+            self::assertSame(
+                [
+                    ['refused'],
+                    [
+                        [
+                            EventContext::USERNAME => self::USER_DN,
+                            EventContext::DN => self::USER_DN,
+                        ],
+                    ],
+                ],
+                [
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::REASON,
+                    ),
+                    $this->logger->valuesOf(
+                        ServerEvent::ControlAuthorizationDenied,
+                        EventContext::SUBJECT,
+                    ),
+                ],
+            );
+        }
     }
 
     public function test_a_sync_control_on_a_server_that_is_not_a_sync_provider_is_not_logged_as_denied(): void
