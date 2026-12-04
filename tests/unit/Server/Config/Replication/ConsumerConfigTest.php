@@ -94,6 +94,22 @@ final class ConsumerConfigTest extends TestCase
         self::assertFalse($this->subject->shouldReferWrites());
     }
 
+    public function test_it_requires_upstream_confidentiality_by_default(): void
+    {
+        self::assertTrue($this->subject->getRequireUpstreamConfidentiality());
+    }
+
+    public function test_the_upstream_confidentiality_requirement_is_fluent(): void
+    {
+        $result = $this->subject->setRequireUpstreamConfidentiality(false);
+
+        self::assertSame(
+            $this->subject,
+            $result,
+        );
+        self::assertFalse($this->subject->getRequireUpstreamConfidentiality());
+    }
+
     public function test_a_custom_checkpoint_is_used(): void
     {
         $checkpoint = $this->createMock(ReplicationCheckpointInterface::class);

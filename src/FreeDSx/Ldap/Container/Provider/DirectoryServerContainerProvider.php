@@ -136,12 +136,14 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaUpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
@@ -815,6 +817,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new CleartextPasswordStorageAdvisory(
                     $container->get(ServerOptions::class)->getPasswordConfig()->getStorage(),
                 ),
+                new CleartextBindAdvisory($container->get(ServerOptions::class)),
             ],
         );
     }
@@ -826,7 +829,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         $options = $container->get(ServerOptions::class);
 
-        return [
+        $requirements = [
             new PasswordHashingRequirement($options->getPasswordConfig()->getStorage()),
             new ManagerPasswordRequirement(
                 $options->getManager(),
@@ -836,6 +839,13 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             new ForkSafeStorageRequirement($options),
             new CoroutineSafeStorageRequirement($options),
         ];
+
+        $consumer = $options->getConsumerConfig();
+        if ($consumer !== null) {
+            $requirements[] = new ReplicaUpstreamConfidentialityRequirement($consumer);
+        }
+
+        return $requirements;
     }
 
     /**

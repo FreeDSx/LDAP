@@ -122,7 +122,7 @@ final class TestServerOptions
     public static function replicaOn(StorageConfigInterface $storageConfig): ServerOptions
     {
         return self::forStorage($storageConfig)->setReplicationConfig(ReplicationConfig::forReplica(
-            new ConsumerConfig(new ClientOptions()),
+            (new ConsumerConfig(new ClientOptions()))->setRequireUpstreamConfidentiality(false),
         ));
     }
 

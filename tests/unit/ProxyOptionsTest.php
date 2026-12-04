@@ -42,4 +42,20 @@ final class ProxyOptionsTest extends TestCase
             (new ProxyOptions(new ProxyServerOptions()))->setUseStartTls(true)->getUseStartTls(),
         );
     }
+
+    public function test_it_requires_upstream_confidentiality_by_default(): void
+    {
+        self::assertTrue(
+            (new ProxyOptions(new ProxyServerOptions()))->getRequireUpstreamConfidentiality(),
+        );
+    }
+
+    public function test_it_can_relax_the_upstream_confidentiality_requirement(): void
+    {
+        self::assertFalse(
+            (new ProxyOptions(new ProxyServerOptions()))
+                ->setRequireUpstreamConfidentiality(false)
+                ->getRequireUpstreamConfidentiality(),
+        );
+    }
 }

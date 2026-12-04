@@ -59,6 +59,9 @@ final class UpstreamConfidentialityRequirementTest extends TestCase
     {
         $this->expectNotToPerformAssertions();
 
-        (new UpstreamConfidentialityRequirement(new ProxyOptions(new ProxyServerOptions())))->assertMet();
+        (new UpstreamConfidentialityRequirement(new ProxyOptions(
+            serverOptions: new ProxyServerOptions(),
+            requireUpstreamConfidentiality: false,
+        )))->assertMet();
     }
 }
