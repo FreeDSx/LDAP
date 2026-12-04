@@ -118,6 +118,12 @@ so grant it only to identities you trust with the whole directory. Attribute rea
 The operational attributes computed on every read, `entryDN`, `hasSubordinates` and `subschemaSubentry`, are never sent
 (RFC 4533 §4.2). A replica computes its own and does not store them if a provider sends them.
 
+A full refresh is not held to the provider's search lookthrough or time limits
+([setMaxSearchLookthrough](Configuration.md#setmaxsearchlookthrough),
+[setMaxSearchTimeLimit](Configuration.md#setmaxsearchtimelimit) and the per-identity
+[setSearchLimitRules](Configuration.md#setsearchlimitrules)), as a replica must copy everything in its scope. A time
+limit the consumer itself requests still applies.
+
 Entries the sync identity cannot search are not sent. An entry that becomes hidden from it, or leaves the synced
 content, is sent as a delete named by the last DN where the identity could see it, and not at all if it never could.
 This follows changes to the entry itself. Changing the access rules, or the groups they name, announces nothing. After
