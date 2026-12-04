@@ -93,7 +93,7 @@ trait SubtreeDeleteTestsTrait
             self::fail('A subtree delete outside the granted container should have been refused.');
         } catch (OperationException $e) {
             self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
                 $e->getCode(),
             );
         }

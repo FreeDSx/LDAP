@@ -316,7 +316,7 @@ final class ServerControlsTest extends ServerTestCase
         );
     }
 
-    public function test_a_privileged_control_on_a_modify_is_denied_to_a_non_administrator(): void
+    public function test_a_critical_privileged_control_a_non_administrator_sends_is_unavailable_on_a_modify(): void
     {
         $this->authenticateUser();
 
@@ -331,7 +331,7 @@ final class ServerControlsTest extends ServerTestCase
             self::fail('Expected an OperationException was not thrown.');
         } catch (OperationException $e) {
             self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
                 $e->getCode(),
             );
         }

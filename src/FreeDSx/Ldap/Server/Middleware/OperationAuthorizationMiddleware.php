@@ -177,36 +177,74 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
             return false;
         }
 
-        $controls = $context->message->controls();
         $dn = $this->targetDnFor($request) ?? new Dn('');
-        $isTrimmed = false;
+        $denied = $this->deniedControls(
+            $context,
+            $dn,
+        );
+
+        // RFC 4511 section 4.1.11 has a critical control the server will not apply refused, and any other ignored.
+        $this->refuseAnyCritical(
+            $context,
+            $dn,
+            $denied,
+        );
+        foreach ($denied as $oid) {
+            $this->ignoreControl(
+                $context,
+                $dn,
+                $oid,
+            );
+        }
+
+        return $denied !== [];
+    }
+
+    /**
+     * The privileged controls on the request that the server serves and the identity may not use.
+     *
+     * @return list<string>
+     * @throws OperationException
+     */
+    private function deniedControls(
+        ServerRequestContext $context,
+        Dn $dn,
+    ): array {
+        $controls = $context->message->controls();
+        $denied = [];
 
         foreach (self::PRIVILEGED_CONTROLS as $oid) {
             if (!$controls->has($oid) || !$this->isServed($oid)) {
                 continue;
             }
+            if (!$this->isControlGranted($context, $dn, $oid)) {
+                $denied[] = $oid;
+            }
+        }
 
-            try {
-                $this->accessControl->authorizeControl(
-                    $context->tokenOrFail(),
-                    $dn,
-                    $oid,
-                );
-            } catch (OperationException $e) {
-                if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS || $this->isCritical($controls, $oid)) {
-                    throw $e;
-                }
-                // RFC 4511 section 4.1.11 has a server ignore a non-critical control it is unwilling to apply.
-                $this->ignoreControl(
+        return $denied;
+    }
+
+    /**
+     * Refuse the request when any control the identity may not use is critical, before any other is recorded as ignored.
+     *
+     * @param list<string> $denied
+     * @throws OperationException
+     */
+    private function refuseAnyCritical(
+        ServerRequestContext $context,
+        Dn $dn,
+        array $denied,
+    ): void {
+        foreach ($denied as $oid) {
+            if ($this->isCritical($context->message->controls(), $oid)) {
+                $this->refuseControl(
                     $context,
                     $dn,
                     $oid,
                 );
-                $isTrimmed = true;
             }
         }
-
-        return $isTrimmed;
     }
 
     /**
@@ -216,6 +254,33 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
     {
         return $oid !== Control::OID_SYNC_REQUEST
             || $this->isSyncProvider;
+    }
+
+    /**
+     * Whether a rule grants the identity the control on the target, any failure other than a denial propagating.
+     *
+     * @throws OperationException
+     */
+    private function isControlGranted(
+        ServerRequestContext $context,
+        Dn $dn,
+        string $oid,
+    ): bool {
+        try {
+            $this->accessControl->authorizeControl(
+                $context->tokenOrFail(),
+                $dn,
+                $oid,
+            );
+        } catch (OperationException $e) {
+            if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS) {
+                throw $e;
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -232,6 +297,38 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         }
 
         return false;
+    }
+
+    /**
+     * Record that a critical control the identity may not use refuses the request, then refuse it.
+     *
+     * @throws OperationException
+     */
+    private function refuseControl(
+        ServerRequestContext $context,
+        Dn $dn,
+        string $oid,
+    ): never {
+        $exception = new OperationException(
+            sprintf(
+                'Critical control %s cannot be used.',
+                $oid,
+            ),
+            ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
+        );
+        $this->eventLogger->recordFailure(
+            ServerEvent::ControlAuthorizationDenied,
+            $exception,
+            $this->controlDenialContext(
+                $dn,
+                $oid,
+                'refused',
+            ),
+            subject: $context->tokenOrFail(),
+            message: $context->message,
+        );
+
+        throw $exception;
     }
 
     /**
