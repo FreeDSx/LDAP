@@ -130,7 +130,7 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
             $this->token(),
         );
 
-        $response = $this->response?->getResponse();
+        $response = $this->handledResponse()->getResponse();
         self::assertInstanceOf(
             LdapResult::class,
             $response,
@@ -227,7 +227,7 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
             $this->token(),
         );
 
-        $response = $this->response?->getResponse();
+        $response = $this->handledResponse()->getResponse();
         self::assertInstanceOf(
             LdapResult::class,
             $response,
@@ -254,7 +254,7 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
             $token,
         );
 
-        $response = $this->response?->getResponse();
+        $response = $this->handledResponse()->getResponse();
         self::assertInstanceOf(
             LdapResult::class,
             $response,
@@ -453,6 +453,13 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
         $messages = [...$stream->messages];
         self::assertCount(1, $messages);
         $this->response = (new PasswordPolicyResponseInterceptor($this->context))->intercept($messages[0]);
+    }
+
+    private function handledResponse(): LdapMessageResponse
+    {
+        self::assertNotNull($this->response);
+
+        return $this->response;
     }
 
     private function modify(string $newPassword): LdapMessageRequest

@@ -232,7 +232,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
         self::assertInstanceOf(
             PasswordModifyResponse::class,
-            $this->response?->getResponse(),
+            $this->handledResponse()->getResponse(),
         );
 
         $entry = $this->backend->get(new Dn(self::USER_DN));
@@ -316,7 +316,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
         self::assertInstanceOf(
             PasswordModifyResponse::class,
-            $this->response?->getResponse(),
+            $this->handledResponse()->getResponse(),
         );
 
         $entry = $this->backend->get(new Dn(self::USER_DN));
@@ -371,7 +371,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
         self::assertInstanceOf(
             PasswordModifyResponse::class,
-            $this->response?->getResponse(),
+            $this->handledResponse()->getResponse(),
         );
         self::assertFalse(
             $token->mustChangePassword(),
@@ -442,6 +442,13 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         $this->response = (new PasswordPolicyResponseInterceptor($this->context))->intercept($messages[0]);
     }
 
+    private function handledResponse(): LdapMessageResponse
+    {
+        self::assertNotNull($this->response);
+
+        return $this->response;
+    }
+
     private function request(
         ?string $oldPassword,
         string $newPassword,
@@ -486,7 +493,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
     private function assertResultCode(int $expected): void
     {
-        $response = $this->response?->getResponse();
+        $response = $this->handledResponse()->getResponse();
         self::assertInstanceOf(
             LdapResult::class,
             $response,
@@ -499,7 +506,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
     private function assertControlError(int $expectedError): void
     {
-        $control = $this->response?->controls()->getByClass(PwdPolicyResponseControl::class);
+        $control = $this->handledResponse()->controls()->getByClass(PwdPolicyResponseControl::class);
         self::assertInstanceOf(
             PwdPolicyResponseControl::class,
             $control,

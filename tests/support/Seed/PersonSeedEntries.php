@@ -283,11 +283,10 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
     private function teams(int $count): iterable
     {
         for ($first = 1; $first <= $count; $first += self::TEAM_SIZE) {
-            $members = [];
-
-            for ($i = $first; $i <= min($first + self::TEAM_SIZE - 1, $count); $i++) {
-                $members[] = $this->dn->person($i);
-            }
+            $members = $this->teamMembers(
+                $first,
+                $count,
+            );
             $team = intdiv($first - 1, self::TEAM_SIZE) + 1;
 
             yield $this->group(
@@ -299,6 +298,24 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
                 $members[0],
             );
         }
+    }
+
+    /**
+     * The people of the team starting at the first, up to the team size or the last person seeded.
+     *
+     * @return list<string>
+     */
+    private function teamMembers(
+        int $first,
+        int $count,
+    ): array {
+        $members = [];
+
+        for ($i = $first; $i <= min($first + self::TEAM_SIZE - 1, $count); $i++) {
+            $members[] = $this->dn->person($i);
+        }
+
+        return $members;
     }
 
     /**
