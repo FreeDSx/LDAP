@@ -23,10 +23,7 @@ final readonly class PageCursor
     /**
      * @param int $position The key of the last entry delivered, or the count already delivered when sorted.
      */
-    private function __construct(
-        public int $position,
-        public bool $isOrdinal = false,
-    ) {}
+    private function __construct(public int $position) {}
 
     public static function afterEntry(int $entryKey): self
     {
@@ -38,9 +35,6 @@ final readonly class PageCursor
      */
     public static function afterSorted(int $delivered): self
     {
-        return new self(
-            $delivered,
-            true,
-        );
+        return new self($delivered);
     }
 }

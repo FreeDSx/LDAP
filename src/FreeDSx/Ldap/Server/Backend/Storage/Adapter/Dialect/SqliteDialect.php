@@ -73,7 +73,7 @@ final class SqliteDialect implements PdoDialectInterface
         return null;
     }
 
-    public function sortedQuery(
+    public function sortedKeysQuery(
         string $baseSql,
         array $baseParams,
         array $sortKeys,

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Search;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
@@ -297,6 +298,37 @@ class LdapSubentryVisibilityTest extends ServerTestCase
         );
     }
 
+    public function test_a_sorted_search_omits_subentries_when_the_control_is_absent(): void
+    {
+        $this->authenticateUser();
+
+        self::assertSame(
+            [
+                'ou=people,dc=foo,dc=bar',
+                'cn=carol,ou=people,dc=foo,dc=bar',
+                'cn=bob,ou=people,dc=foo,dc=bar',
+                'cn=alice,ou=people,dc=foo,dc=bar',
+            ],
+            $this->dnsSortedByCnDescending(self::PEOPLE_DN),
+        );
+    }
+
+    public function test_a_sorted_search_returns_only_subentries_when_the_control_is_true(): void
+    {
+        $this->authenticateUser();
+
+        self::assertSame(
+            [
+                'cn=root-policy,dc=foo,dc=bar',
+                'cn=people-policy,ou=people,dc=foo,dc=bar',
+            ],
+            $this->dnsSortedByCnDescending(
+                self::BASE_DN,
+                Controls::subentries(true),
+            ),
+        );
+    }
+
     public function test_size_limit_is_not_consumed_by_hidden_subentries(): void
     {
         $this->authenticateUser();
@@ -354,5 +386,29 @@ class LdapSubentryVisibilityTest extends ServerTestCase
         sort($dns);
 
         return $dns;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function dnsSortedByCnDescending(
+        string $baseDn,
+        Control ...$controls,
+    ): array {
+        $entries = $this->ldapClient()->search(
+            Operations::search(Filters::present('objectClass'))
+                ->base($baseDn)
+                ->useSubtreeScope(),
+            Controls::sort(SortKey::descending('cn')),
+            ...$controls,
+        );
+
+        return array_map(
+            static fn(Entry $entry): string => $entry->getDn()->toString(),
+            iterator_to_array(
+                $entries,
+                false,
+            ),
+        );
     }
 }

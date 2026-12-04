@@ -560,6 +560,70 @@ final class EntryListerTest extends TestCase
         );
     }
 
+    public function test_a_sorted_list_sorts_ten_thousand_keys_at_a_time_and_reads_its_entries_by_key(): void
+    {
+        $this->storeNumbered(10_001);
+
+        $dns = $this->dns($this->sortedByCn());
+
+        self::assertSame(
+            [
+                10_001,
+                self::numbered(0),
+                self::numbered(10_000),
+                2,
+                21,
+            ],
+            [
+                count($dns),
+                $dns[0],
+                $dns[10_000],
+                count($this->pdo->runsMatching('LIMIT ? OFFSET ?')),
+                count($this->pdo->runsMatching('WHERE entry_id IN (')),
+            ],
+        );
+    }
+
+    public function test_a_sorted_list_reads_whether_each_entry_has_children_along_with_it(): void
+    {
+        $this->store(
+            'ou=people,dc=example,dc=com',
+            new Attribute(
+                'sn',
+                'x',
+            ),
+        );
+        $this->store(
+            'cn=Alice,ou=people,dc=example,dc=com',
+            new Attribute(
+                'sn',
+                'x',
+            ),
+        );
+        $flags = [];
+
+        $entries = $this->subject->list(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::equal(
+                'sn',
+                'x',
+            ),
+            projection: new EntryProjection(withHasSubordinates: true),
+            sortKeys: [new SortKey('sn')],
+        ))->entries();
+        foreach ($entries as $entry) {
+            $flags[$entry->getDn()->toString()] = $entry->get('hasSubordinates')?->firstValue();
+        }
+
+        self::assertSame(
+            [
+                'ou=people,dc=example,dc=com' => 'TRUE',
+                'cn=Alice,ou=people,dc=example,dc=com' => 'FALSE',
+            ],
+            $flags,
+        );
+    }
+
     #[DataProvider('typedownsSqlCannotPlace')]
     public function test_a_typedown_sql_could_order_other_than_its_rule_is_not_counted_ahead(
         FilterInterface $filter,
@@ -1082,6 +1146,46 @@ final class EntryListerTest extends TestCase
                 ...$attributes,
             );
         }
+    }
+
+    private function storeNumbered(int $count): void
+    {
+        for ($i = 0; $i < $count; $i++) {
+            $this->store(
+                self::numbered($i),
+                new Attribute(
+                    'cn',
+                    sprintf(
+                        'e%05d',
+                        $i,
+                    ),
+                ),
+                new Attribute(
+                    'sn',
+                    'x',
+                ),
+            );
+        }
+    }
+
+    private static function numbered(int $i): string
+    {
+        return sprintf(
+            'cn=e%05d,dc=example,dc=com',
+            $i,
+        );
+    }
+
+    private function sortedByCn(): StorageListOptions
+    {
+        return new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::equal(
+                'sn',
+                'x',
+            ),
+            sortKeys: [new SortKey('cn')],
+        );
     }
 
     /**

@@ -16,13 +16,17 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 
 use function array_merge;
+use function array_pad;
 use function count;
 use function implode;
+use function sprintf;
 
 /**
  * Builds the SQL query for EntryLister::list().
@@ -31,6 +35,20 @@ use function implode;
  */
 final readonly class PdoListQueryBuilder
 {
+    /**
+     * Keys one read by key takes, well inside the placeholder limits of every supported driver.
+     */
+    public const KEYS_PER_READ = 512;
+
+    /**
+     * Key counts a read by key is padded to, keeping every read to a few prepared statements.
+     */
+    private const KEY_READ_SIZES = [
+        8,
+        64,
+        self::KEYS_PER_READ,
+    ];
+
     public function __construct(
         private PdoEntryListDialectInterface $dialect,
         private DescendantScope $subtreeScope = DescendantScope::ParentLinks,
@@ -58,37 +76,98 @@ final readonly class PdoListQueryBuilder
         );
     }
 
+    /**
+     * An unsorted list in key order, resumed by seeking past the last key read.
+     *
+     * @throws RuntimeException when the list is sorted.
+     */
     public function build(ListQuerySpec $spec): SqlQuery
     {
+        if ($spec->sortKeys !== []) {
+            throw new RuntimeException('A sorted list is read by its sorted keys.');
+        }
         $streamed = $this->tryBuildStreamingQuery($spec);
 
         if ($streamed !== null) {
             return $streamed;
         }
-        $query = $this->baseQuery($spec);
-
-        // A resumable walk needs one deterministic order, so an unsorted list gets the key order it seeks in.
-        $query = $spec->sortKeys !== []
-            ? $this->applySort($query, $spec->sortKeys)
-            : $query->appending(' ORDER BY entry_id');
+        $query = $this->baseQuery(
+            $spec,
+            $spec->entryColumns(),
+        )->appending(' ORDER BY entry_id');
 
         // Bound rather than inlined: an inlined limit makes every distinct client size limit its own prepared statement.
-        if ($spec->limit !== null) {
-            $query = $query->appending(
+        return $spec->limit === null
+            ? $query
+            : $query->appending(
                 ' LIMIT ?',
                 [$spec->limit],
             );
-        }
+    }
 
-        // A sort orders by something the key says nothing about, so resuming it skips what was already handed over.
-        if ($spec->after?->isOrdinal === true && $spec->limit !== null) {
+    /**
+     * The keys of a sorted list from a position in it, sorting no stored attributes along with them.
+     */
+    public function buildSortedKeys(
+        ListQuerySpec $spec,
+        int $offset,
+        int $count,
+    ): SqlQuery {
+        return $this->applySort(
+            $this->baseQuery(
+                $spec,
+                ListColumns::Keys,
+            ),
+            $spec->sortKeys,
+        )->appending(
+            ' LIMIT ? OFFSET ?',
+            [
+                $count,
+                $offset,
+            ],
+        );
+    }
+
+    /**
+     * The listed entries among the keys, scoped and filtered again since an entry can change once its key is read.
+     *
+     * @param non-empty-list<int> $keys
+     * @throws RuntimeException when given more keys than one read takes.
+     */
+    public function buildEntriesByKey(
+        ListQuerySpec $spec,
+        array $keys,
+    ): SqlQuery {
+        $padded = self::padded($keys);
+        $query = new SqlQuery(
+            $this->dialect->queryFetchAll($spec->entryColumns())
+                . ' WHERE entry_id IN (' . SqlFilterUtility::markers(count($padded)) . ')',
+            $padded,
+        );
+        $scope = $this->scopeCondition($spec);
+
+        if ($scope !== null) {
             $query = $query->appending(
-                ' OFFSET ?',
-                [$spec->after->position],
+                ' AND ' . $scope->sql,
+                $scope->params,
             );
         }
 
-        return $query;
+        // Only an exact filter is checked here, as any other is checked again on each entry read.
+        if ($spec->filter?->isExact === true) {
+            $query = $query->appending(
+                ' AND (' . ($spec->filter->correlatedSql ?? $spec->filter->sql) . ')',
+                $spec->filter->params,
+            );
+        }
+        $subentryCondition = $this->subentryCondition(
+            $spec->scope->subentries,
+            'entry_id',
+        );
+
+        return $subentryCondition === null
+            ? $query
+            : $query->appending(' AND ' . $subentryCondition);
     }
 
     /**
@@ -96,7 +175,10 @@ final readonly class PdoListQueryBuilder
      */
     public function buildCount(ListQuerySpec $spec): SqlQuery
     {
-        $base = $this->baseQuery($spec);
+        $base = $this->baseQuery(
+            $spec,
+            ListColumns::Keys,
+        );
         // A bounded count carries only the key past the filter and never copies the stored attributes.
         $query = new SqlQuery(
             "SELECT scoped.entry_id FROM ($base->sql) scoped",
@@ -123,7 +205,10 @@ final readonly class PdoListQueryBuilder
         ListQuerySpec $spec,
         SortBoundary $boundary,
     ): SqlQuery {
-        $base = $this->baseQuery($spec);
+        $base = $this->baseQuery(
+            $spec,
+            ListColumns::Keys,
+        );
 
         return new SqlQuery(
             $this->dialect->queryAheadCount(
@@ -149,7 +234,7 @@ final readonly class PdoListQueryBuilder
         array $filterParams,
         ListQuerySpec $spec,
     ): SqlQuery {
-        $fetchAll = $this->dialect->queryFetchAll($spec->withChildFlag);
+        $fetchAll = $this->dialect->queryFetchAll($spec->entryColumns());
         $params = $filterParams;
         $base = $spec->base();
         $after = $spec->after;
@@ -214,15 +299,16 @@ final readonly class PdoListQueryBuilder
     /**
      * The scoped and filtered rows, before any order or bound.
      */
-    private function baseQuery(ListQuerySpec $spec): SqlQuery
-    {
+    private function baseQuery(
+        ListQuerySpec $spec,
+        ListColumns $columns,
+    ): SqlQuery {
         $base = $spec->base();
         $subentryCondition = $this->subentryCondition(
             $spec->scope->subentries,
             'entry_id',
         );
-        // Resuming an unsorted list seeks on the key directly; a sorted one seeks on the projected key, which only
-        // exists once the sort has wrapped the query.
+        // An unsorted list resumes past the last key read, while a sorted one resumes by its position in the sort.
         $seek = $spec->after !== null && $spec->sortKeys === []
             ? new SqlQuery(
                 'entry_id > ?',
@@ -236,20 +322,20 @@ final readonly class PdoListQueryBuilder
                 $spec->filter,
                 $subentryCondition,
                 $seek,
-                $spec->withChildFlag,
+                $columns,
             ),
             $base === '' => $this->buildRootQuery(
                 $spec->filter,
                 $subentryCondition,
                 $seek,
-                $spec->withChildFlag,
+                $columns,
             ),
             default => $this->buildSubtreeQuery(
                 $base,
                 $spec->filter,
                 $subentryCondition,
                 $seek,
-                $spec->withChildFlag,
+                $columns,
             ),
         };
     }
@@ -262,7 +348,7 @@ final readonly class PdoListQueryBuilder
      */
     private function tryBuildStreamingQuery(ListQuerySpec $spec): ?SqlQuery
     {
-        if (!$spec->scope->subtree || $spec->limit === null || $spec->sortKeys !== []) {
+        if (!$spec->scope->subtree || $spec->limit === null) {
             return null;
         }
 
@@ -282,10 +368,10 @@ final readonly class PdoListQueryBuilder
         ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
         ?SqlQuery $seek,
-        bool $withChildFlag = false,
+        ListColumns $columns,
     ): SqlQuery {
         $query = new SqlQuery(
-            $this->dialect->queryFetchChildren($withChildFlag),
+            $this->dialect->queryFetchChildren($columns),
             [$base],
         );
 
@@ -313,7 +399,7 @@ final readonly class PdoListQueryBuilder
         ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
         ?SqlQuery $seek,
-        bool $withChildFlag = false,
+        ListColumns $columns,
     ): SqlQuery {
         $conditions = [];
         $params = [];
@@ -336,11 +422,14 @@ final readonly class PdoListQueryBuilder
         }
 
         if ($conditions === []) {
-            return new SqlQuery($this->dialect->queryFetchAll($withChildFlag));
+            return new SqlQuery($this->dialect->queryFetchAll($columns));
         }
 
         return new SqlQuery(
-            $this->dialect->queryFetchAll($withChildFlag) . ' WHERE ' . implode(' AND ', $conditions),
+            $this->dialect->queryFetchAll($columns) . ' WHERE ' . implode(
+                ' AND ',
+                $conditions,
+            ),
             $params,
         );
     }
@@ -350,11 +439,11 @@ final readonly class PdoListQueryBuilder
         ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
         ?SqlQuery $seek,
-        bool $withChildFlag,
+        ListColumns $columns,
     ): SqlQuery {
         if ($filterResult === null && $this->subtreeScope === DescendantScope::ParentLinks) {
             $query = new SqlQuery(
-                $this->dialect->querySubtree($withChildFlag),
+                $this->dialect->querySubtree($columns),
                 [$base],
             );
             $hasWhere = $subentryCondition !== null;
@@ -375,7 +464,7 @@ final readonly class PdoListQueryBuilder
             $filterResult,
             $subentryCondition,
             $seek,
-            $withChildFlag,
+            $columns,
         );
     }
 
@@ -387,9 +476,9 @@ final readonly class PdoListQueryBuilder
         ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
         ?SqlQuery $seek,
-        bool $withChildFlag,
+        ListColumns $columns,
     ): SqlQuery {
-        $fetchAll = $this->dialect->queryFetchAll($withChildFlag);
+        $fetchAll = $this->dialect->queryFetchAll($columns);
         $filterClause = $filterResult !== null
             ? "($filterResult->sql) AND"
             : '';
@@ -449,13 +538,39 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
+     * The scope checked on each row, as a read by key has no tree to walk.
+     */
+    private function scopeCondition(ListQuerySpec $spec): ?SqlQuery
+    {
+        $base = $spec->base();
+
+        if (!$spec->scope->subtree) {
+            return new SqlQuery(
+                'lc_parent_dn = ?',
+                [$base],
+            );
+        }
+        if ($base === '') {
+            return null;
+        }
+
+        return new SqlQuery(
+            "(lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')",
+            [
+                $base,
+                DescendantScope::DnSuffix->bindingFor($base),
+            ],
+        );
+    }
+
+    /**
      * @param list<SortKeySpec> $sortKeys
      */
     private function applySort(
         SqlQuery $query,
         array $sortKeys,
     ): SqlQuery {
-        $sorted = $this->dialect->sortedQuery(
+        $sorted = $this->dialect->sortedKeysQuery(
             $query->sql,
             $query->params,
             $sortKeys,
@@ -465,5 +580,30 @@ final readonly class PdoListQueryBuilder
             $sorted->sql,
             $sorted->params,
         );
+    }
+
+    /**
+     * The keys repeated up to the next read size, since a repeated key reads nothing more.
+     *
+     * @param non-empty-list<int> $keys
+     * @return non-empty-list<int>
+     * @throws RuntimeException when given more keys than one read takes.
+     */
+    private static function padded(array $keys): array
+    {
+        foreach (self::KEY_READ_SIZES as $size) {
+            if (count($keys) <= $size) {
+                return array_pad(
+                    $keys,
+                    $size,
+                    $keys[0],
+                );
+            }
+        }
+
+        throw new RuntimeException(sprintf(
+            'One read by key takes at most %d keys.',
+            self::KEYS_PER_READ,
+        ));
     }
 }

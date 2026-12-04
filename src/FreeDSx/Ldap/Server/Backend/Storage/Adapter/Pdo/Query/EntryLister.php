@@ -56,9 +56,15 @@ readonly class EntryLister implements ListEntryInterface
      */
     private const DN_BATCH_SIZE = 500;
 
+    /**
+     * Keys one sort reads, bounding what a walk holds since each further chunk sorts the list again.
+     */
+    private const SORTED_KEYS_PER_SORT = 10_000;
+
     public function __construct(
         private PdoConnection $connection,
         private PdoListQueryBuilder $queryBuilder,
+        private SortedListReader $sortedReader,
         private FilterTranslatorInterface $translator,
         private SqlSortKeys $sortKeys,
         private EntryRowCodec $codec,
@@ -84,10 +90,15 @@ readonly class EntryLister implements ListEntryInterface
             );
         }
 
-        return $this->keysetStream(
-            $options,
-            $filterResult,
-        );
+        return $options->sortKeys === []
+            ? $this->keysetStream(
+                $options,
+                $filterResult,
+            )
+            : $this->sortedStream(
+                $options,
+                $filterResult,
+            );
     }
 
     /**
@@ -216,7 +227,7 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     /**
-     * The general walk: the translated filter as far as SQL can take it, seeking on by key or by sort position.
+     * The unsorted walk: the translated filter as far as SQL can take it, seeking on by key.
      */
     private function keysetStream(
         StorageListOptions $options,
@@ -230,7 +241,7 @@ readonly class EntryLister implements ListEntryInterface
             $options,
             $filterResult,
             $batchSize,
-            $this->sortSpecs($options),
+            [],
         );
 
         return EntryStream::positioned(
@@ -240,6 +251,28 @@ readonly class EntryLister implements ListEntryInterface
                 $batchSize,
                 $spec,
                 $maxRows,
+            ),
+            $filterResult !== null && $filterResult->isExact,
+        );
+    }
+
+    /**
+     * The sorted walk: the translated filter as far as SQL can take it, resuming by position in the sorted keys.
+     */
+    private function sortedStream(
+        StorageListOptions $options,
+        ?SqlFilterResult $filterResult,
+    ): EntryStream {
+        return EntryStream::positioned(
+            $this->generateSortedBatches(
+                ListQuerySpec::fromOptions(
+                    $options,
+                    $filterResult,
+                    null,
+                    $this->sortSpecs($options),
+                ),
+                $options,
+                $this->maxRowsFor($options->bounds),
             ),
             $filterResult !== null && $filterResult->isExact,
         );
@@ -404,12 +437,6 @@ readonly class EntryLister implements ListEntryInterface
         $cursor = $bounds->resumeAfter();
         $read = 0;
 
-        // A sort orders by something the key says nothing about, so its walk resumes by count rather than by key.
-        $isSorted = $options->sortKeys !== [];
-        $delivered = $isSorted
-            ? $bounds->resumeAfter()->position ?? 0
-            : 0;
-
         while (true) {
             $limit = $bounds->limit();
             $remaining = $limit === null
@@ -420,15 +447,9 @@ readonly class EntryLister implements ListEntryInterface
                 $bounds->deadline,
                 $options->projection,
                 $remaining,
-                $isSorted
-                    ? $delivered
-                    : null,
             );
             $read += $batch->rows;
-            $delivered += $batch->rows;
-            $cursor = $isSorted
-                ? PageCursor::afterSorted($delivered)
-                : $batch->cursor ?? $cursor;
+            $cursor = $batch->cursor ?? $cursor;
 
             $pageIsFull = $batch->hasMore;
             $resultIsExhausted = $batch->rows < $batchSize;
@@ -447,9 +468,104 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     /**
+     * Each chunk sorts the list's keys alone, then reads its entries by key in that order.
+     *
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    private function generateSortedBatches(
+        ListQuerySpec $spec,
+        StorageListOptions $options,
+        ?int $maxRows,
+    ): Generator {
+        $delivered = $options->bounds->resumeAfter()->position ?? 0;
+        $read = 0;
+        $previousKeys = [];
+
+        while (true) {
+            $wanted = $this->sortedKeysWanted(
+                $maxRows,
+                $read,
+            );
+            $keys = $this->sortedReader->keysFrom(
+                $spec,
+                $delivered,
+                $wanted,
+            );
+            $batch = yield from $this->sortedChunk(
+                $spec,
+                $options,
+                $keys,
+                $read,
+                $delivered,
+            );
+            $read += $batch->rows;
+            // An entry that changed after its key was read has left the list and takes no position in it.
+            $delivered += $batch->rows;
+
+            // Only statements that disagree about an entry read the same keys again without handing any over.
+            $isStalled = $batch->rows === 0 && $keys === $previousKeys;
+            $previousKeys = $keys;
+            $ceilingIsReached = $maxRows !== null && $read >= $maxRows;
+
+            if ($batch->hasMore || count($keys) < $wanted || $ceilingIsReached || $isStalled) {
+                return new FetchedBatch(
+                    $read,
+                    PageCursor::afterSorted($delivered),
+                    $batch->hasMore,
+                );
+            }
+        }
+    }
+
+    /**
+     * Keys the next sort reads, no more than one sort takes nor than the read may still examine.
+     */
+    private function sortedKeysWanted(
+        ?int $maxRows,
+        int $read,
+    ): int {
+        return $maxRows === null
+            ? self::SORTED_KEYS_PER_SORT
+            : min(
+                self::SORTED_KEYS_PER_SORT,
+                $maxRows - $read,
+            );
+    }
+
+    /**
+     * The entries of one chunk of sorted keys, handed over no further than what is left of the slice.
+     *
+     * @param list<int> $keys
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    private function sortedChunk(
+        ListQuerySpec $spec,
+        StorageListOptions $options,
+        array $keys,
+        int $read,
+        int $delivered,
+    ): Generator {
+        $limit = $options->bounds->limit();
+
+        return yield from $this->decodedBatch(
+            new BatchedRows(
+                $this->sortedReader->rowsOf(
+                    $spec,
+                    $keys,
+                ),
+                $options->bounds->deadline,
+                $limit === null
+                    ? null
+                    : $limit - $read,
+            ),
+            $options->projection,
+            $delivered,
+        );
+    }
+
+    /**
      * One statement's worth of rows, released as this returns so only one is ever open.
      *
-     * @param ?int $deliveredBefore Rows handed over prior to this batch.
      * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
      */
     private function generateBatch(
@@ -457,16 +573,31 @@ readonly class EntryLister implements ListEntryInterface
         ?float $deadline,
         EntryProjection $projection,
         ?int $yieldCap = null,
+    ): Generator {
+        return yield from $this->decodedBatch(
+            new BatchedRows(
+                $this->connection->execute(
+                    $query->sql,
+                    $query->params,
+                )->rows(),
+                $deadline,
+                $yieldCap,
+            ),
+            $projection,
+        );
+    }
+
+    /**
+     * The rows as entries, each positioned by its key or, in a sorted list, by how many were handed over before it.
+     *
+     * @param ?int $deliveredBefore Rows of a sorted list handed over prior to these.
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    private function decodedBatch(
+        BatchedRows $rows,
+        EntryProjection $projection,
         ?int $deliveredBefore = null,
     ): Generator {
-        $rows = new BatchedRows(
-            $this->connection->execute(
-                $query->sql,
-                $query->params,
-            ),
-            $deadline,
-            $yieldCap,
-        );
         $allowed = $projection->allowed();
 
         // Reading runs ahead of handing over, so the cursor comes from the row being yielded, not the one just read.

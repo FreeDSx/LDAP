@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement;
 
 use Closure;
+use Generator;
 use PDOStatement;
 use Throwable;
 
@@ -52,6 +53,16 @@ final class PooledStatement
     public function fetch(): mixed
     {
         return $this->statement->fetch();
+    }
+
+    /**
+     * @return Generator<int, mixed>
+     */
+    public function rows(): Generator
+    {
+        while (($row = $this->statement->fetch()) !== false) {
+            yield $row;
+        }
     }
 
     /**
