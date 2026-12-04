@@ -81,6 +81,9 @@ readonly class ItemRules
         private BitMaskComparator $bitAndComparator,
         private BitMaskComparator $bitOrComparator,
     ) {
+        // Assigned first, as the rule matchers below read them.
+        $this->equalsMatchers = new WeakMap();
+        $this->lessThanMatchers = new WeakMap();
         $this->substringRules = new BoundedMemo(
             self::MAX_REMEMBERED_DESCRIPTIONS,
             MemoScope::Process,
@@ -93,8 +96,6 @@ readonly class ItemRules
             MemoScope::Process,
             fn(string $rule): Closure|false => $this->namedRuleMatcher($rule) ?? false,
         );
-        $this->equalsMatchers = new WeakMap();
-        $this->lessThanMatchers = new WeakMap();
     }
 
     /**
