@@ -103,7 +103,7 @@ final class ClientProtocolHandlerTest extends TestCase
 
         $this->mockQueue
             ->expects($this->once())
-            ->method('close');
+            ->method('closeAfterFailure');
 
         $this->subject->send(new DeleteRequest('foo'));
     }
@@ -152,7 +152,7 @@ final class ClientProtocolHandlerTest extends TestCase
 
         $this->mockQueue
             ->expects($this->once())
-            ->method('close');
+            ->method('closeAfterFailure');
 
         $this->subject->send(new DeleteRequest('foo'));
     }
@@ -168,7 +168,7 @@ final class ClientProtocolHandlerTest extends TestCase
 
         $this->mockQueue
             ->expects($this->never())
-            ->method('close');
+            ->method('closeAfterFailure');
 
         $this->subject->send(new DeleteRequest('foo'));
     }

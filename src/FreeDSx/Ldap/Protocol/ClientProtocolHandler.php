@@ -78,7 +78,7 @@ class ClientProtocolHandler
             return $messageFrom;
         } catch (UnsolicitedNotificationException $exception) {
             if ($exception->isNoticeOfDisconnection()) {
-                $this->queue()->close();
+                $this->queue()->closeAfterFailure();
 
                 throw new NoticeOfDisconnectException(
                     sprintf(
@@ -93,7 +93,7 @@ class ClientProtocolHandler
         } catch (SocketException $exception) {
             // A read timeout leaves the socket usable, unlike a transport failure.
             if (!$exception instanceof IdleTimeoutException) {
-                $this->queue?->close();
+                $this->queue?->closeAfterFailure();
             }
 
             throw new ConnectionException(
