@@ -28,7 +28,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 
 /**
- * Reads the requests sent behind a stream, buffering them for the dispatcher or, behind a persistent one, refusing them.
+ * Reads the requests sent behind a stream, buffering them for the dispatcher and refusing those it cannot buffer.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -36,6 +36,8 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 final readonly class OutOfSequenceResponder
 {
     private const OUT_OF_SEQUENCE = 'Another operation on this connection is still in progress.';
+
+    private const READ_AHEAD_FULL = 'More requests are waiting behind the operation in progress than the server reads ahead.';
 
     /**
      * Bounds the requests one poll reads, so a client sending them as fast as they are read cannot hold the stream up.
@@ -68,33 +70,66 @@ final readonly class OutOfSequenceResponder
     }
 
     /**
-     * Reads the requests waiting behind a stream that ends on its own, buffering each until one signals the stream.
+     * Reads the requests waiting behind a stream that ends on its own until one signals it, refusing those read-ahead cannot hold.
      *
      * @return ?LdapMessageRequest The Abandon, Cancel or Unbind that signals the stream.
      * @throws RequestValidationException If a request carries an unusable message ID.
      * @throws MessageDecodeException If a request has an envelope that parses and a body that does not.
+     * @throws EncoderException
      */
     public function signalOrBuffer(int $inFlightMessageId): ?LdapMessageRequest
     {
         for ($read = 0; $read < self::MAX_READS_PER_POLL; $read++) {
-            // Nothing drains the buffer until the stream ends, so reading pauses here and the socket holds the backlog.
-            if ($this->queue->isReadAheadPaused()) {
-                return null;
-            }
+            // Judged before the read, as reading a request holds it against the same budget.
+            $isReadAheadFull = $this->queue->isReadAheadPaused();
             $message = $this->queue->readWaitingRequest();
 
             if ($message === null || $this->isSignalFor($message, $inFlightMessageId)) {
                 return $message;
             }
-            $this->queue->bufferReadAhead($message);
-
-            // Buffered as well as signalled, as the session still has to end the way an unbind normally ends it.
-            if ($message->getRequest() instanceof UnbindRequest) {
+            if ($this->bufferOrRefuse($message, $inFlightMessageId, $isReadAheadFull)) {
                 return $message;
             }
         }
 
         return null;
+    }
+
+    /**
+     * Buffers a request read behind a stream that ends on its own, or refuses it past what read-ahead holds.
+     *
+     * @return bool Whether it is an unbind, which signals the stream.
+     * @throws RequestValidationException If a refused request reuses the stream's message ID.
+     * @throws EncoderException
+     */
+    private function bufferOrRefuse(
+        LdapMessageRequest $message,
+        int $inFlightMessageId,
+        bool $isReadAheadFull,
+    ): bool {
+        $request = $message->getRequest();
+
+        // Buffered even past what read-ahead holds, as the session still has to end the way an unbind normally ends it.
+        if ($request instanceof UnbindRequest || !$isReadAheadFull) {
+            $this->queue->bufferReadAhead($message);
+
+            return $request instanceof UnbindRequest;
+        }
+        $this->assertNotTheStreamMessageId(
+            $message,
+            $inFlightMessageId,
+        );
+
+        // An abandon has no response to refuse it with.
+        if (!$request instanceof AbandonRequest) {
+            $this->refuse(
+                $message,
+                ResultCode::BUSY,
+                self::READ_AHEAD_FULL,
+            );
+        }
+
+        return false;
     }
 
     /**
@@ -109,14 +144,10 @@ final readonly class OutOfSequenceResponder
         int $inFlightMessageId,
     ): bool {
         $request = $message->getRequest();
-
-        // RFC 4511 4.1.1.1: the ID of an operation still in progress cannot be used again.
-        if ($message->getMessageId() === $inFlightMessageId) {
-            throw new RequestValidationException(sprintf(
-                'The message ID %s is not valid.',
-                $inFlightMessageId,
-            ));
-        }
+        $this->assertNotTheStreamMessageId(
+            $message,
+            $inFlightMessageId,
+        );
 
         if ($this->isSignalFor($message, $inFlightMessageId)) {
             return true;
@@ -135,9 +166,30 @@ final readonly class OutOfSequenceResponder
         }
 
         // A refused request is never processed.
-        $this->refuse($message);
+        $this->refuse(
+            $message,
+            ResultCode::OPERATIONS_ERROR,
+            self::OUT_OF_SEQUENCE,
+        );
 
         return false;
+    }
+
+    /**
+     * RFC 4511 4.1.1.1: the ID of an operation still in progress cannot be used again.
+     *
+     * @throws RequestValidationException
+     */
+    private function assertNotTheStreamMessageId(
+        LdapMessageRequest $message,
+        int $inFlightMessageId,
+    ): void {
+        if ($message->getMessageId() === $inFlightMessageId) {
+            throw new RequestValidationException(sprintf(
+                'The message ID %s is not valid.',
+                $inFlightMessageId,
+            ));
+        }
     }
 
     /**
@@ -154,22 +206,27 @@ final readonly class OutOfSequenceResponder
     }
 
     /**
+     * Records the refusal and answers the request with the result code, leaving the session as it was.
+     *
      * @throws EncoderException
      */
-    private function refuse(LdapMessageRequest $message): void
-    {
+    private function refuse(
+        LdapMessageRequest $message,
+        int $resultCode,
+        string $reason,
+    ): void {
         $this->eventLogger->record(
             ServerEvent::OperationRefused,
             [
-                EventContext::RESULT_CODE => ResultCode::OPERATIONS_ERROR,
-                EventContext::REASON => self::OUT_OF_SEQUENCE,
+                EventContext::RESULT_CODE => $resultCode,
+                EventContext::REASON => $reason,
             ],
             message: $message,
         );
         $this->queue->sendMessage($this->responseFactory->getStandardResponse(
             $message,
-            ResultCode::OPERATIONS_ERROR,
-            self::OUT_OF_SEQUENCE,
+            $resultCode,
+            $reason,
         ));
     }
 }

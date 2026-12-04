@@ -218,6 +218,45 @@ final class LdapCancelServerTest extends ServerTestCase
         }
     }
 
+    public function testACancelBehindMoreRequestsThanTheServerReadsAheadStopsTheSearchAndTheExtraRequestsAreBusy(): void
+    {
+        $queue = $this->boundRawQueue();
+
+        try {
+            $queue->sendMessage(...[
+                $this->searchOfEveryEntry(2),
+                ...$this->whoAmIs(
+                    3,
+                    132,
+                ),
+                new LdapMessageRequest(
+                    133,
+                    Operations::cancel(2),
+                ),
+            ]);
+
+            self::assertSame(
+                [
+                    2 => ResultCode::CANCELED,
+                    130 => ResultCode::SUCCESS,
+                    131 => ResultCode::BUSY,
+                    132 => ResultCode::BUSY,
+                    133 => ResultCode::SUCCESS,
+                ],
+                $this->resultCodesFor(
+                    $queue,
+                    2,
+                    130,
+                    131,
+                    132,
+                    133,
+                ),
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
     private function searchOfEveryEntry(int $messageId): LdapMessageRequest
     {
         return new LdapMessageRequest(

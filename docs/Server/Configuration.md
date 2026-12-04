@@ -436,8 +436,8 @@ One identity may hold a quarter of it, but never less than what the largest requ
 * Every connection that has not bound, bound anonymously or failed its last bind counts as one identity. Anonymous
   clients can make each other wait.
 * With no request size limit, one identity may hold all of it.
-* While an identity holds all it may, its connections stop reading ahead, so an Abandon or Cancel sent during one of
-  their searches is not seen until that search ends.
+* While an identity holds all it may, requests sent during one of its searches are refused with `BUSY` (except
+  Abandon, Cancel or Unbind).
 
 The entries a page of a paged search collects before it is written count too. A page ends early with a cookie to
 continue from when there is no room for its next entry, and is answered with `BUSY` when there is no room for its first.
@@ -591,6 +591,7 @@ Fixed:
 * **Selected attributes:** 1,000 in a search, a Pre-Read control or a Post-Read control.
 * **Sort keys:** 100 in a sorting control.
 * **Controls:** 100 per request.
+* **Requests waiting behind a search:** 128 or 64 KiB. More are refused with `BUSY` (except Abandon, Cancel or Unbind).
 
 ## Access Control
 
