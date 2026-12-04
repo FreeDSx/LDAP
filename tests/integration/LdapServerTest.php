@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap;
 
+use FreeDSx\Asn1\Asn1;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\PagingControl;
@@ -37,6 +38,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\FreeDSx\Ldap\Protocol\EncodedFieldsControl;
 use Tests\Support\FreeDSx\Ldap\Protocol\ResponseSentAsRequest;
 use Tests\Support\FreeDSx\Ldap\Protocol\TrailingComponentRequest;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -1074,6 +1076,44 @@ final class LdapServerTest extends ServerTestCase
         } finally {
             $queue->close();
         }
+    }
+
+    public function testAControlWhoseCriticalityRepeatsIsAnsweredWithoutEndingTheSession(): void
+    {
+        $queue = $this->rawQueue();
+        $queue->sendMessage(new LdapMessageRequest(
+            1,
+            Operations::read(''),
+            new EncodedFieldsControl(
+                Control::OID_MANAGE_DSA_IT,
+                Asn1::boolean(true),
+                Asn1::boolean(false),
+            ),
+        ));
+        $refused = $this->resultCodesFor(
+            $queue,
+            1,
+        );
+        $queue->sendMessage(new LdapMessageRequest(
+            2,
+            Operations::whoami(),
+        ));
+        $answered = $this->resultCodesFor(
+            $queue,
+            2,
+        );
+        $queue->close();
+
+        $this->assertSame(
+            [
+                [1 => ResultCode::PROTOCOL_ERROR],
+                [2 => ResultCode::SUCCESS],
+            ],
+            [
+                $refused,
+                $answered,
+            ],
+        );
     }
 
     public function testAResponseSentToTheServerEndsTheSessionAsAProtocolError(): void
