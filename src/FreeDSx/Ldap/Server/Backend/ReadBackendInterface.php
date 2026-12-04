@@ -59,6 +59,19 @@ interface ReadBackendInterface
     ): ?int;
 
     /**
+     * The matches ordered ahead of a typedown assertion on the primary sort key, or null when only reading can tell.
+     *
+     * @throws OperationException
+     */
+    public function countAhead(
+        SearchRequest $request,
+        SubentryVisibility $subentries,
+        ControlBag $controls,
+        string $assertion,
+        ?SearchLimits $effectiveLimits = null,
+    ): ?int;
+
+    /**
      * Fetch a single entry by DN, or return null if it does not exist; linked values are bounded unless asked otherwise.
      */
     public function get(

@@ -141,6 +141,13 @@ final class InMemoryStorage implements
         return null;
     }
 
+    public function countAhead(
+        StorageListOptions $options,
+        string $assertion,
+    ): ?int {
+        return null;
+    }
+
     public function list(StorageListOptions $options): EntryStream
     {
         return $this->listFromArray(

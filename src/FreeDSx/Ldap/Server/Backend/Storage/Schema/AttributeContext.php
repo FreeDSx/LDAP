@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Schema;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
+use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
@@ -92,7 +93,8 @@ final readonly class AttributeContext implements AttributeContextInterface
             return $this->schema->isIntegerOrdered($attribute) === true;
         }
 
-        return $this->schema->getMatchingRule($orderingRule)?->oid === MatchingRuleOid::OID_INTEGER_ORDERING_MATCH;
+        // A sort may name integerMatch as well as integerOrderingMatch, and both compare values as integers.
+        return $this->schema->getComparator($orderingRule) instanceof IntegerComparator;
     }
 
     public function oidSpellings(

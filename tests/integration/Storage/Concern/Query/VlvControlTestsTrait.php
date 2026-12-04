@@ -145,6 +145,43 @@ trait VlvControlTestsTrait
         yield 'descending' => [new SortingControl(SortKey::descending('cn'))];
     }
 
+    public function testAVlvTypedownOnAnIntegerKeyComparesValuesAsNumbers(): void
+    {
+        $this->authenticateUser();
+        $search = Operations::search(Filters::present('uidNumber'))
+            ->base('dc=foo,dc=bar')
+            ->useSubtreeScope()
+            ->setAttributes(SearchRequest::ATTRIBUTES_NONE);
+        $sort = new SortingControl(SortKey::ascending('uidNumber'));
+        $smith = 'cn=Smith\, John,dc=foo,dc=bar';
+
+        $response = $this->ldapClient()->sendAndReceive(
+            $search,
+            new VlvControl(
+                before: 0,
+                after: 0,
+                assertion: '100',
+            ),
+            $sort,
+        );
+
+        self::assertSame(
+            [
+                ['cn=alice,ou=people,dc=foo,dc=bar', $smith],
+                [$smith],
+                2,
+            ],
+            [
+                $this->dnsOf($this->ldapClient()->search(
+                    $search,
+                    $sort,
+                )),
+                $this->dnsOf($this->entriesOf($response)),
+                $this->vlvResponseOf($response->controls())?->getOffset(),
+            ],
+        );
+    }
+
     #[DataProvider('listsHoldingTheKey')]
     public function testAVlvTypedownPastEveryValueTargetsPastTheEndOfTheList(SearchRequest $search): void
     {

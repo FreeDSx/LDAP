@@ -163,6 +163,11 @@ final class MysqlDialect implements PdoDialectInterface
         return "CONCAT($left, $right)";
     }
 
+    protected function castToInteger(string $expression): string
+    {
+        return "CAST($expression AS DECIMAL(65,0))";
+    }
+
     /**
      * The entry table's collation is case-insensitive, so the comparison is taken to bytes to match every other adapter.
      */

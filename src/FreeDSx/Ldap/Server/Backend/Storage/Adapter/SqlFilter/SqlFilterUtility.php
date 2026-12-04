@@ -157,6 +157,17 @@ final class SqlFilterUtility
     }
 
     /**
+     * ASCII non-digit within truncation; digit-only values compare numerically in PHP but lexically in SQL.
+     */
+    public static function isExactOrderingKey(string $key): bool
+    {
+        return Text::isAscii($key)
+            && !ctype_digit($key)
+            && Text::isUtf8($key)
+            && Text::lengthOf($key) <= self::MAX_INDEXED_VALUE_CHARS;
+    }
+
+    /**
      * A prepared value cut to what the column holds; non-UTF-8 returns '', which matches binary-syntax rows only.
      */
     public static function truncate(string $value): string

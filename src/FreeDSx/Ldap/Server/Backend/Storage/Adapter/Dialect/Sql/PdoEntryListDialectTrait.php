@@ -126,7 +126,6 @@ trait PdoEntryListDialectTrait
             $least = $this->leastSortValue(
                 $sortKey,
                 '__base.entry_id',
-                'CAST(eav.value_lower AS DECIMAL(65,0))',
             );
             $projections[] = "{$least} AS {$alias}";
             $orderTerms[] = "{$alias} IS NULL {$sortKey->direction}, {$alias} {$sortKey->direction}";
@@ -155,6 +154,31 @@ trait PdoEntryListDialectTrait
                 $baseParams,
             ),
         );
+    }
+
+    public function queryAheadCount(
+        string $baseSql,
+        SortKeySpec $primary,
+    ): string {
+        $least = $this->leastSortValue(
+            $primary,
+            '__base.entry_id',
+        );
+        $boundary = $primary->numeric
+            ? $this->castToInteger('?')
+            : '?';
+        // RFC 2891 §2.2: a missing value orders ahead of every value in descending order; COALESCE reads the key once.
+        $ahead = $primary->direction === 'ASC'
+            ? "__k < {$boundary}"
+            : "COALESCE(__k > {$boundary}, 1)";
+
+        return <<<SQL
+            SELECT COUNT(*) FROM (
+                SELECT {$least} AS __k
+                FROM ({$baseSql}) __base
+            ) __keyed
+            WHERE {$ahead}
+            SQL;
     }
 
     /**
@@ -193,15 +217,19 @@ trait PdoEntryListDialectTrait
     ): string;
 
     /**
+     * An expression cast to an integer in the dialect's own spelling.
+     */
+    abstract protected function castToInteger(string $expression): string;
+
+    /**
      * The least of the values a sort key orders an entry by (RFC 2891 §2), correlated on the entry's key.
      */
     private function leastSortValue(
         SortKeySpec $sortKey,
         string $entryId,
-        string $numericValue,
     ): string {
         $value = $sortKey->numeric
-            ? $numericValue
+            ? $this->castToInteger('eav.value_lower')
             : 'eav.value_lower';
 
         // Each linked DN is read in a nested select to keep a joined entries table from hiding the correlated entry_id.

@@ -60,12 +60,17 @@ readonly class AttributeIndexForms
 
     /**
      * One column holds one preparation, so an ordering comparison only reaches it when the same rule owns both.
+     *
+     * @param ?string $orderingRule The rule the comparison names, else the attribute's own.
      */
     public function orderingKey(
         string $attribute,
         string $value,
+        ?string $orderingRule = null,
     ): ?string {
-        $ordering = $this->orderingComparator($attribute);
+        $ordering = $orderingRule === null
+            ? $this->orderingComparator($attribute)
+            : $this->schema->getComparator($orderingRule);
 
         return $ordering !== null && $ordering === $this->equality->for($attribute)
             ? $this->key($attribute, $value)

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
@@ -25,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnecti
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
@@ -32,6 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -47,23 +50,90 @@ final class EntryListerTest extends TestCase
 
     private const BASE = 'dc=example,dc=com';
 
+    /**
+     * Each typedown fixture entry by DN, with its cn, its sn values and its uidNumber values.
+     *
+     * @var array<string, array{string, list<string>, list<string>}>
+     */
+    private const TYPEDOWN_ENTRIES = [
+        'cn=Alice,dc=example,dc=com' => [
+            'Alice',
+            ['Smith'],
+            ['10'],
+        ],
+        'cn=bob,dc=example,dc=com' => [
+            'bob',
+            ['smith'],
+            ['-3'],
+        ],
+        'cn=Carol,dc=example,dc=com' => [
+            'Carol',
+            [
+                'Zed',
+                'Adams',
+            ],
+            [
+                '200',
+                '7',
+            ],
+        ],
+        'cn=dave,dc=example,dc=com' => [
+            'dave',
+            [],
+            [],
+        ],
+        'cn=Eve,dc=example,dc=com' => [
+            'Eve',
+            ['van  Helsing'],
+            ['0'],
+        ],
+        'cn=frank,dc=example,dc=com' => [
+            'frank',
+            ['Brown'],
+            ['1000'],
+        ],
+        'cn=Gina,dc=example,dc=com' => [
+            'Gina',
+            ['Brownstone'],
+            ['10'],
+        ],
+        'cn=Hank,ou=people,dc=example,dc=com' => [
+            'Hank',
+            ['Abbott'],
+            ['5'],
+        ],
+        'cn=Ivy,dc=other' => [
+            'Ivy',
+            ['Aaron'],
+            ['1'],
+        ],
+    ];
+
     private RecordingPdo $pdo;
 
     private EntryLister $subject;
 
     private EntryWriter $storage;
 
+    private SortKeyComparator $comparator;
+
     protected function setUp(): void
     {
         $this->pdo = new RecordingPdo('sqlite::memory:');
         (new PdoSchema(new SqliteDialect()))->apply($this->pdo);
+        $options = TestServerOptions::sqlite();
+        $options->getSchemaConfig()->setSources(
+            SchemaResource::Core,
+            SchemaResource::Nis,
+        );
 
         $container = Container::forServer(
-            TestServerOptions::sqlite(),
+            $options,
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($this->pdo)],
         );
         $this->subject = $container->get(EntryLister::class);
         $this->storage = $container->get(EntryWriter::class);
+        $this->comparator = $container->get(SortKeyComparator::class);
 
         $this->store(
             self::BASE,
@@ -268,6 +338,314 @@ final class EntryListerTest extends TestCase
             'bogusAttr',
             'x',
         ))));
+    }
+
+    #[DataProvider('typedowns')]
+    public function test_the_entries_counted_ahead_of_a_typedown_are_those_the_walk_passes_first(
+        SortKey $sortKey,
+        string $assertion,
+    ): void {
+        $this->storeTypedownList();
+        $options = new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::present('cn'),
+            sortKeys: [$sortKey],
+        );
+
+        self::assertSame(
+            $this->walkedAhead(
+                $options,
+                $sortKey,
+                $assertion,
+            ),
+            $this->subject->countAhead(
+                $options,
+                $assertion,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{SortKey, string}>
+     */
+    public static function typedowns(): iterable
+    {
+        $assertions = [
+            'cn' => [
+                'b',
+                'Carol',
+                'e',
+                'z',
+            ],
+            'sn' => [
+                'a',
+                'adams',
+                'Brown',
+                'browns',
+                'SMITH',
+                '  Smith',
+                'sm',
+                'van helsing',
+                "van \t Helsing",
+                'zz',
+            ],
+            'uidNumber' => [
+                '-5',
+                '-3',
+                '0',
+                '7',
+                '8',
+                '1000',
+                '5000',
+            ],
+        ];
+
+        foreach ($assertions as $attribute => $values) {
+            foreach ($values as $value) {
+                yield "{$attribute} ascending to {$value}" => [
+                    SortKey::ascending($attribute),
+                    $value,
+                ];
+                yield "{$attribute} descending to {$value}" => [
+                    SortKey::descending($attribute),
+                    $value,
+                ];
+            }
+        }
+        yield 'uidNumber naming its integer rule' => [
+            SortKey::ascending(
+                'uidNumber',
+                'integerOrderingMatch',
+            ),
+            '8',
+        ];
+        yield 'uidNumber naming its integer equality rule' => [
+            SortKey::descending(
+                'uidNumber',
+                'integerMatch',
+            ),
+            '8',
+        ];
+    }
+
+    #[DataProvider('typedownScopes')]
+    public function test_the_entries_counted_ahead_of_a_typedown_are_those_the_walk_passes_first_in_every_scope(
+        ListScope $scope,
+        SortKey $sortKey,
+    ): void {
+        $this->storeTypedownList();
+        $this->store(
+            'cn=policy,dc=example,dc=com',
+            new Attribute(
+                'objectClass',
+                'top',
+                'subentry',
+            ),
+            new Attribute(
+                'cn',
+                'policy',
+            ),
+            new Attribute(
+                'sn',
+                'Carter',
+            ),
+        );
+        $options = new StorageListOptions(
+            scope: $scope,
+            filter: Filters::present('cn'),
+            sortKeys: [$sortKey],
+        );
+
+        self::assertSame(
+            $this->walkedAhead(
+                $options,
+                $sortKey,
+                'c',
+            ),
+            $this->subject->countAhead(
+                $options,
+                'c',
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{ListScope, SortKey}>
+     */
+    public static function typedownScopes(): iterable
+    {
+        $base = new Dn(self::BASE);
+
+        yield 'one level' => [
+            new ListScope(
+                $base,
+                false,
+            ),
+            SortKey::ascending('sn'),
+        ];
+        yield 'from the root' => [
+            new ListScope(
+                new Dn(''),
+                true,
+            ),
+            SortKey::descending('sn'),
+        ];
+        yield 'subentries hidden' => [
+            new ListScope(
+                $base,
+                true,
+                SubentryVisibility::Hide,
+            ),
+            SortKey::ascending('sn'),
+        ];
+        yield 'subentries only' => [
+            new ListScope(
+                $base,
+                true,
+                SubentryVisibility::Only,
+            ),
+            SortKey::descending('sn'),
+        ];
+    }
+
+    public function test_the_entries_counted_ahead_of_a_typedown_follow_the_primary_of_several_sort_keys(): void
+    {
+        $this->storeTypedownList();
+        $primary = SortKey::descending('uidNumber');
+        $options = new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::present('cn'),
+            sortKeys: [
+                $primary,
+                SortKey::ascending('sn'),
+            ],
+        );
+
+        self::assertSame(
+            $this->walkedAhead(
+                $options,
+                $primary,
+                '8',
+            ),
+            $this->subject->countAhead(
+                $options,
+                '8',
+            ),
+        );
+    }
+
+    public function test_a_sort_naming_the_integer_equality_rule_orders_values_as_integers(): void
+    {
+        $this->storeTypedownList();
+
+        self::assertSame(
+            [
+                'cn=bob,dc=example,dc=com',
+                'cn=Eve,dc=example,dc=com',
+                'cn=Hank,ou=people,dc=example,dc=com',
+                'cn=Carol,dc=example,dc=com',
+                'cn=Alice,dc=example,dc=com',
+                'cn=Gina,dc=example,dc=com',
+                'cn=frank,dc=example,dc=com',
+                'cn=dave,dc=example,dc=com',
+            ],
+            $this->dns(new StorageListOptions(
+                scope: $this->subtreeScope(),
+                filter: Filters::present('cn'),
+                sortKeys: [SortKey::ascending(
+                    'uidNumber',
+                    'integerMatch',
+                )],
+            )),
+        );
+    }
+
+    #[DataProvider('typedownsSqlCannotPlace')]
+    public function test_a_typedown_sql_could_order_other_than_its_rule_is_not_counted_ahead(
+        FilterInterface $filter,
+        ?SortKey $sortKey,
+        string $assertion,
+    ): void {
+        $this->storeTypedownList();
+
+        self::assertNull($this->subject->countAhead(
+            new StorageListOptions(
+                scope: $this->subtreeScope(),
+                filter: $filter,
+                sortKeys: $sortKey === null
+                    ? []
+                    : [$sortKey],
+            ),
+            $assertion,
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{FilterInterface, ?SortKey, string}>
+     */
+    public static function typedownsSqlCannotPlace(): iterable
+    {
+        $cn = Filters::present('cn');
+
+        yield 'an unsorted list' => [
+            $cn,
+            null,
+            'smith',
+        ];
+        yield 'a filter storage cannot decide alone' => [
+            Filters::equal(
+                'bogusAttr',
+                'x',
+            ),
+            SortKey::ascending('sn'),
+            'smith',
+        ];
+        yield 'a non-ASCII assertion' => [
+            $cn,
+            SortKey::ascending('sn'),
+            'é',
+        ];
+        yield 'a digit-only assertion ordered lexically' => [
+            $cn,
+            SortKey::ascending('sn'),
+            '123',
+        ];
+        yield 'a non-integer ordered as integers' => [
+            $cn,
+            SortKey::ascending('uidNumber'),
+            '7a',
+        ];
+        yield 'an integer past the cast' => [
+            $cn,
+            SortKey::ascending('uidNumber'),
+            '99999999999999999999',
+        ];
+        yield 'an ordering rule other than the attribute\'s own' => [
+            $cn,
+            SortKey::ascending(
+                'sn',
+                'caseExactOrderingMatch',
+            ),
+            'smith',
+        ];
+        yield 'an attribute with no ordering rule' => [
+            $cn,
+            SortKey::ascending('description'),
+            'x',
+        ];
+        yield 'an attribute option' => [
+            $cn,
+            SortKey::ascending('sn;lang-en'),
+            'smith',
+        ];
+        yield 'a descending key a padded comparison of the stored column misreads' => [
+            $cn,
+            SortKey::descending('sn'),
+            str_repeat(
+                'a',
+                254,
+            ),
+        ];
     }
 
     public function test_interleaved_lists_do_not_share_cursor_state(): void
@@ -660,6 +1038,74 @@ final class EntryListerTest extends TestCase
                 ),
             ),
         );
+    }
+
+    /**
+     * Entries holding several values, none, or values spelled unlike their stored form, below the base and beside it.
+     */
+    private function storeTypedownList(): void
+    {
+        $this->store(
+            'ou=people,dc=example,dc=com',
+            new Attribute(
+                'ou',
+                'people',
+            ),
+        );
+        $this->store(
+            'dc=other',
+            new Attribute(
+                'dc',
+                'other',
+            ),
+        );
+
+        foreach (self::TYPEDOWN_ENTRIES as $dn => [$cn, $surnames, $uidNumbers]) {
+            $attributes = [new Attribute(
+                'cn',
+                $cn,
+            )];
+            if ($surnames !== []) {
+                $attributes[] = new Attribute(
+                    'sn',
+                    ...$surnames,
+                );
+            }
+            if ($uidNumbers !== []) {
+                $attributes[] = new Attribute(
+                    'uidNumber',
+                    ...$uidNumbers,
+                );
+            }
+            $this->store(
+                $dn,
+                ...$attributes,
+            );
+        }
+    }
+
+    /**
+     * The entries the list holds before the first one whose key reaches the assertion under the key's own rule.
+     */
+    private function walkedAhead(
+        StorageListOptions $options,
+        SortKey $sortKey,
+        string $assertion,
+    ): int {
+        $ahead = 0;
+
+        foreach ($this->subject->list($options)->entries() as $entry) {
+            $values = $this->comparator->valuesOf(
+                $entry,
+                $sortKey->getAttribute(),
+            );
+            if ($this->comparator->reaches($values, $sortKey, $assertion)) {
+                return $ahead;
+            }
+            $ahead++;
+        }
+
+        return $ahead;
     }
 
     private function replicaLister(): EntryLister

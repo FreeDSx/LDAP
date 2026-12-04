@@ -90,7 +90,6 @@ final class SqliteDialect implements PdoDialectInterface
             $least = $this->leastSortValue(
                 $sortKey,
                 'entry_id',
-                'CAST(eav.value_lower AS INTEGER)',
             );
             $terms[] = "$least $sortKey->direction $nulls";
             $sortParams[] = $sortKey->attributeLower;
@@ -105,6 +104,11 @@ final class SqliteDialect implements PdoDialectInterface
                 $sortParams,
             ),
         );
+    }
+
+    protected function castToInteger(string $expression): string
+    {
+        return "CAST($expression AS INTEGER)";
     }
 
     protected function schemaName(): string

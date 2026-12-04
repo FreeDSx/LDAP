@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage;
 
+use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Control\Sorting\SortingControl;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -573,6 +576,23 @@ final class StorageReadBackendTest extends TestCase
             $this->subject->countMatches(
                 $request,
                 SubentryVisibility::All,
+            ),
+        );
+    }
+
+    public function test_the_absolute_false_counts_nothing_ahead_of_a_typedown(): void
+    {
+        $request = (new SearchRequest(new OrFilter()))
+            ->base('dc=example,dc=com')
+            ->useSubtreeScope();
+
+        self::assertSame(
+            0,
+            $this->subject->countAhead(
+                $request,
+                SubentryVisibility::All,
+                new ControlBag(new SortingControl(SortKey::ascending('cn'))),
+                'alice',
             ),
         );
     }

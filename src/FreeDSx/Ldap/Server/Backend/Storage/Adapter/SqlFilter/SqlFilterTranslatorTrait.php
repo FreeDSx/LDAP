@@ -572,7 +572,7 @@ trait SqlFilterTranslatorTrait
             $this->buildValueExists($attribute, $condition),
             [SqlFilterUtility::truncate($key)],
             isExact: $lexicalCanBeExact
-                && $this->isExactOrdered($key)
+                && SqlFilterUtility::isExactOrderingKey($key)
                 && $this->matchesCaseFolded($attribute)
                 && !$hasOption,
             sidecarCondition: $this->sidecarCondition(
@@ -753,17 +753,6 @@ trait SqlFilterTranslatorTrait
     private function matchesCaseFolded(string $attribute): bool
     {
         return $this->attributeContext->isCaseInsensitive($attribute) ?? true;
-    }
-
-    /**
-     * ASCII non-digit within truncation; digit-only values compare numerically in PHP but lexically in SQL.
-     */
-    private function isExactOrdered(string $value): bool
-    {
-        return Text::isAscii($value)
-            && !ctype_digit($value)
-            && Text::isUtf8($value)
-            && Text::lengthOf($value) <= SqlFilterUtility::MAX_INDEXED_VALUE_CHARS;
     }
 
     /**

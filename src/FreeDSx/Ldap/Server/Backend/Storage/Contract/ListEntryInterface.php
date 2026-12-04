@@ -39,6 +39,14 @@ interface ListEntryInterface
     public function countListed(StorageListOptions $options): ?int;
 
     /**
+     * The entries ordered ahead of a typedown assertion on the primary sort key, or null when only reading can tell.
+     */
+    public function countAhead(
+        StorageListOptions $options,
+        string $assertion,
+    ): ?int;
+
+    /**
      * The canonical DN of every entry directly below any of the parents, reading no entry and holding nothing open.
      *
      * @param list<string> $parents canonical DNs

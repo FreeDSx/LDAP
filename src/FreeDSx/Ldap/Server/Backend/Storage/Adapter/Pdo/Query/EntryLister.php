@@ -13,11 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
-use FreeDSx\Ldap\Control\Sorting\SortKey;
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
@@ -30,8 +27,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -65,10 +60,9 @@ readonly class EntryLister implements ListEntryInterface
         private PdoConnection $connection,
         private PdoListQueryBuilder $queryBuilder,
         private FilterTranslatorInterface $translator,
-        private AttributeContextInterface $attributeContext,
+        private SqlSortKeys $sortKeys,
         private EntryRowCodec $codec,
         private EntryLinks $links,
-        private LinkedAttributes $linked,
     ) {}
 
     public function list(StorageListOptions $options): EntryStream
@@ -150,8 +144,8 @@ readonly class EntryLister implements ListEntryInterface
      */
     public function countListed(StorageListOptions $options): ?int
     {
-        $filterResult = $this->translator->translate($options->filter);
-        if ($filterResult === null || !$filterResult->isExact) {
+        $filterResult = $this->exactFilterOf($options);
+        if ($filterResult === null) {
             return null;
         }
         $lookthrough = $options->bounds->lookthroughLimit;
@@ -168,6 +162,57 @@ readonly class EntryLister implements ListEntryInterface
                 $query->params,
             )
             ->fetchIntColumn();
+    }
+
+    /**
+     * Counted only where SQL orders the primary key as its rule would, matching the order the list is read in.
+     */
+    public function countAhead(
+        StorageListOptions $options,
+        string $assertion,
+    ): ?int {
+        $primary = $options->sortKeys[0] ?? null;
+        if ($primary === null) {
+            return null;
+        }
+        $boundary = $this->sortKeys->boundaryOf(
+            $primary,
+            $assertion,
+        );
+        if ($boundary === null) {
+            return null;
+        }
+        $filterResult = $this->exactFilterOf($options);
+        if ($filterResult === null) {
+            return null;
+        }
+        $query = $this->queryBuilder->buildAheadCount(
+            new ListQuerySpec(
+                scope: $options->scope,
+                filter: $filterResult,
+                limit: null,
+            ),
+            $boundary,
+        );
+
+        return $this->connection
+            ->execute(
+                $query->sql,
+                $query->params,
+            )
+            ->fetchIntColumn();
+    }
+
+    /**
+     * The filter's SQL form when SQL decides it alone, the only kind a count can rely on.
+     */
+    private function exactFilterOf(StorageListOptions $options): ?SqlFilterResult
+    {
+        $filterResult = $this->translator->translate($options->filter);
+
+        return $filterResult !== null && $filterResult->isExact
+            ? $filterResult
+            : null;
     }
 
     /**
@@ -315,48 +360,9 @@ readonly class EntryLister implements ListEntryInterface
     private function sortSpecs(StorageListOptions $options): array
     {
         return array_values(array_map(
-            $this->sortSpecOf(...),
+            $this->sortKeys->specOf(...),
             $options->sortKeys,
         ));
-    }
-
-    /**
-     * A linked attribute or a back-link orders by the DNs its links name, kept apart from the value index.
-     */
-    private function sortSpecOf(SortKey $sortKey): SortKeySpec
-    {
-        $name = $sortKey->getAttribute();
-        $direction = $sortKey->getUseReverseOrder()
-            ? 'DESC'
-            : 'ASC';
-        $attribute = new Attribute($name);
-        $reversed = $this->linked->linkedBy($name);
-
-        if ($this->linked->links($attribute)) {
-            return new SortKeySpec(
-                strtolower($this->linked->primaryName($name)),
-                $direction,
-                source: $this->linked->carriesUid($name)
-                    ? SortKeySource::LinksWithUid
-                    : SortKeySource::Links,
-            );
-        }
-        if ($reversed !== null && $this->linked->isBacklink($attribute)) {
-            return new SortKeySpec(
-                strtolower($reversed),
-                $direction,
-                source: SortKeySource::Backlinks,
-            );
-        }
-
-        return new SortKeySpec(
-            strtolower($name),
-            $direction,
-            $this->attributeContext->sortsNumerically(
-                $name,
-                $sortKey->getOrderingRule(),
-            ),
-        );
     }
 
     /**
