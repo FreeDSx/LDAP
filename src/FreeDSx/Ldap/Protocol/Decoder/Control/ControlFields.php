@@ -35,35 +35,19 @@ readonly class ControlFields
     ) {}
 
     /**
-     * @throws ProtocolException when the control has no type OID.
+     * @throws ProtocolException when the control has no type OID, or a criticality or value repeats or is out of order.
      */
     public static function of(SequenceType $control): self
     {
-        $oid = null;
-        $criticality = false;
-        $value = null;
+        $oid = $control->getChild(0);
 
-        // RFC 4511 4.1.11 does not forbid criticality on a response control.
-        foreach ($control->getChildren() as $i => $child) {
-            if ($child->getTagClass() !== AbstractType::TAG_CLASS_UNIVERSAL) {
-                continue;
-            }
-
-            if ($i === 0 && $child instanceof OctetStringType) {
-                $oid = $child->getValue();
-            } elseif ($child instanceof BooleanType) {
-                $criticality = $child->getValue();
-            } elseif ($child instanceof OctetStringType) {
-                $value = $child->getValue();
-            }
-        }
-
-        if ($oid === null) {
+        if (!($oid instanceof OctetStringType && $oid->getTagClass() === AbstractType::TAG_CLASS_UNIVERSAL)) {
             throw new ProtocolException('The received control is malformed. The control type OID is missing.');
         }
+        [$criticality, $value] = self::criticalityAndValue($control);
 
         return new self(
-            $oid,
+            $oid->getValue(),
             $criticality,
             $value,
         );
@@ -83,5 +67,37 @@ readonly class ControlFields
         $control->setValue($this->value);
 
         return $control;
+    }
+
+    /**
+     * Reads the criticality and value after the type OID, each at most once and in that order.
+     *
+     * @return array{bool, ?string}
+     * @throws ProtocolException
+     */
+    private static function criticalityAndValue(SequenceType $control): array
+    {
+        $criticality = null;
+        $value = null;
+
+        // RFC 4511 4.1.11 orders the fields, and does not forbid criticality on a response control.
+        foreach ($control->getChildren() as $i => $child) {
+            if ($i === 0 || $child->getTagClass() !== AbstractType::TAG_CLASS_UNIVERSAL) {
+                continue;
+            }
+
+            if ($child instanceof BooleanType && $criticality === null && $value === null) {
+                $criticality = $child->getValue();
+            } elseif ($child instanceof OctetStringType && $value === null) {
+                $value = $child->getValue();
+            } elseif ($child instanceof BooleanType || $child instanceof OctetStringType) {
+                throw new ProtocolException('The received control is malformed. A criticality or value repeats or is out of order.');
+            }
+        }
+
+        return [
+            $criticality ?? false,
+            $value,
+        ];
     }
 }

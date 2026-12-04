@@ -14,9 +14,11 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Decoder\Control;
 
 use FreeDSx\Asn1\Asn1;
+use FreeDSx\Asn1\Type\SequenceType;
 use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Protocol\Decoder\Control\ControlFields;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Protocol\TrailingComponentTrait;
 
@@ -89,6 +91,45 @@ final class ControlFieldsTest extends TestCase
         $this->expectExceptionMessage('The received control is malformed. The control type OID is missing.');
 
         ControlFields::of(Asn1::sequence(Asn1::boolean(true)));
+    }
+
+    #[DataProvider('misorderedFields')]
+    public function testItRefusesACriticalityOrValueThatRepeatsOrIsOutOfOrder(SequenceType $control): void
+    {
+        $this->expectException(ProtocolException::class);
+        $this->expectExceptionMessage('The received control is malformed. A criticality or value repeats or is out of order.');
+
+        ControlFields::of($control);
+    }
+
+    /**
+     * @return array<string, array{SequenceType}>
+     */
+    public static function misorderedFields(): array
+    {
+        return [
+            'a second criticality' => [
+                Asn1::sequence(
+                    Asn1::octetString('1.2.3'),
+                    Asn1::boolean(true),
+                    Asn1::boolean(false),
+                ),
+            ],
+            'a criticality after the value' => [
+                Asn1::sequence(
+                    Asn1::octetString('1.2.3'),
+                    Asn1::octetString('foo'),
+                    Asn1::boolean(true),
+                ),
+            ],
+            'a second value' => [
+                Asn1::sequence(
+                    Asn1::octetString('1.2.3'),
+                    Asn1::octetString('foo'),
+                    Asn1::octetString('bar'),
+                ),
+            ],
+        ];
     }
 
     public function testItSetsTheReceivedFieldsOnADecodedControl(): void
