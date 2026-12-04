@@ -1,0 +1,232 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Support\FreeDSx\Ldap\Pdo;
+
+use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
+use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+
+/**
+ * A SQLite store with its base entry to list from, recording the statements run against it.
+ */
+trait PdoListFixtureTrait
+{
+    private const BASE = 'dc=example,dc=com';
+
+    /**
+     * Each typedown fixture entry by DN, with its cn, its sn values and its uidNumber values.
+     *
+     * @var array<string, array{string, list<string>, list<string>}>
+     */
+    private const TYPEDOWN_ENTRIES = [
+        'cn=Alice,dc=example,dc=com' => [
+            'Alice',
+            ['Smith'],
+            ['10'],
+        ],
+        'cn=bob,dc=example,dc=com' => [
+            'bob',
+            ['smith'],
+            ['-3'],
+        ],
+        'cn=Carol,dc=example,dc=com' => [
+            'Carol',
+            [
+                'Zed',
+                'Adams',
+            ],
+            [
+                '200',
+                '7',
+            ],
+        ],
+        'cn=dave,dc=example,dc=com' => [
+            'dave',
+            [],
+            [],
+        ],
+        'cn=Eve,dc=example,dc=com' => [
+            'Eve',
+            ['van  Helsing'],
+            ['0'],
+        ],
+        'cn=frank,dc=example,dc=com' => [
+            'frank',
+            ['Brown'],
+            ['1000'],
+        ],
+        'cn=Gina,dc=example,dc=com' => [
+            'Gina',
+            ['Brownstone'],
+            ['10'],
+        ],
+        'cn=Hank,ou=people,dc=example,dc=com' => [
+            'Hank',
+            ['Abbott'],
+            ['5'],
+        ],
+        'cn=Ivy,dc=other' => [
+            'Ivy',
+            ['Aaron'],
+            ['1'],
+        ],
+    ];
+
+    private RecordingPdo $pdo;
+
+    private Container $container;
+
+    private EntryWriter $storage;
+
+    /**
+     * Opens the store with its base entry, leaving the container the subject is resolved from.
+     */
+    private function openListStore(): void
+    {
+        $this->pdo = new RecordingPdo('sqlite::memory:');
+        (new PdoSchema(new SqliteDialect()))->apply($this->pdo);
+        $this->container = $this->listContainer();
+        $this->storage = $this->container->get(EntryWriter::class);
+
+        $this->store(
+            self::BASE,
+            new Attribute(
+                'dc',
+                'example',
+            ),
+        );
+    }
+
+    /**
+     * @param array<class-string, object> $instances
+     */
+    private function listContainer(array $instances = []): Container
+    {
+        $options = TestServerOptions::sqlite();
+        $options->getSchemaConfig()->setSources(
+            SchemaResource::Core,
+            SchemaResource::Nis,
+        );
+
+        return Container::forServer(
+            $options,
+            [
+                PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($this->pdo),
+                ...$instances,
+            ],
+        );
+    }
+
+    private function store(
+        string $dn,
+        Attribute ...$attributes,
+    ): void {
+        $this->storage->store(EntryFixture::withUuid(new Entry(
+            new Dn($dn),
+            ...$attributes,
+        )));
+    }
+
+    /**
+     * Entries holding several values, none, or values spelled unlike their stored form, below the base and beside it.
+     */
+    private function storeTypedownList(): void
+    {
+        $this->store(
+            'ou=people,dc=example,dc=com',
+            new Attribute(
+                'ou',
+                'people',
+            ),
+        );
+        $this->store(
+            'dc=other',
+            new Attribute(
+                'dc',
+                'other',
+            ),
+        );
+
+        foreach (self::TYPEDOWN_ENTRIES as $dn => [$cn, $surnames, $uidNumbers]) {
+            $attributes = [new Attribute(
+                'cn',
+                $cn,
+            )];
+            if ($surnames !== []) {
+                $attributes[] = new Attribute(
+                    'sn',
+                    ...$surnames,
+                );
+            }
+            if ($uidNumbers !== []) {
+                $attributes[] = new Attribute(
+                    'uidNumber',
+                    ...$uidNumbers,
+                );
+            }
+            $this->store(
+                $dn,
+                ...$attributes,
+            );
+        }
+    }
+
+    private function subtreeScope(): ListScope
+    {
+        return new ListScope(
+            baseDn: new Dn(self::BASE),
+            subtree: true,
+        );
+    }
+
+    private function matching(
+        FilterInterface $filter,
+        bool $subtree = true,
+    ): StorageListOptions {
+        return new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(self::BASE),
+                subtree: $subtree,
+            ),
+            filter: $filter,
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function dnsOf(EntryStream $stream): array
+    {
+        $dns = [];
+
+        foreach ($stream->entries() as $entry) {
+            $dns[] = $entry->getDn()->toString();
+        }
+
+        return $dns;
+    }
+}

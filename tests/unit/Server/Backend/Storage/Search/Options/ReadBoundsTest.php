@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Search\Options;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ReadBoundsTest extends TestCase
@@ -44,5 +45,62 @@ final class ReadBoundsTest extends TestCase
             $cursor,
             $subject->resumeAfter(),
         );
+    }
+
+    public function test_a_lookthrough_limit_is_known_to_be_passed_one_candidate_past_it(): void
+    {
+        self::assertSame(
+            [null, 6],
+            [
+                (new ReadBounds())->lookthroughCeiling(),
+                (new ReadBounds(lookthroughLimit: 5))->lookthroughCeiling(),
+            ],
+        );
+    }
+
+    #[DataProvider('rowsToRead')]
+    public function test_a_read_takes_one_row_past_its_slice_and_no_more_than_its_lookthrough_allows(
+        ReadBounds $bounds,
+        ?int $rows,
+    ): void {
+        self::assertSame(
+            $rows,
+            $bounds->rowsToRead(),
+        );
+    }
+
+    /**
+     * @return array<string, array{ReadBounds, ?int}>
+     */
+    public static function rowsToRead(): array
+    {
+        return [
+            'no bounds' => [
+                new ReadBounds(),
+                null,
+            ],
+            'a lookthrough limit alone' => [
+                new ReadBounds(lookthroughLimit: 5),
+                6,
+            ],
+            'a slice alone' => [
+                new ReadBounds(slice: new PageSlice(3)),
+                4,
+            ],
+            'a lookthrough limit below the slice' => [
+                new ReadBounds(
+                    lookthroughLimit: 2,
+                    slice: new PageSlice(10),
+                ),
+                3,
+            ],
+            'a slice below the lookthrough limit' => [
+                new ReadBounds(
+                    lookthroughLimit: 10,
+                    slice: new PageSlice(2),
+                ),
+                3,
+            ],
+        ];
     }
 }

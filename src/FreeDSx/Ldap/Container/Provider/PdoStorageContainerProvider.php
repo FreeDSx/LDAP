@@ -42,9 +42,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListCounts;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlSortKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\PdoReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
@@ -114,6 +118,29 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             SortedListReader::class => static fn(Container $container): SortedListReader => new SortedListReader(
                 $container->get(PdoConnection::class),
                 $container->get(PdoListQueryBuilder::class),
+            ),
+            EntryRows::class => static fn(Container $container): EntryRows => new EntryRows(
+                $container->get(PdoConnection::class),
+                $container->get(EntryRowCodec::class),
+                $container->get(EntryLinks::class),
+            ),
+            UnsortedReads::class => static fn(Container $container): UnsortedReads => new UnsortedReads(
+                $container->get(PdoConnection::class),
+                $container->get(PdoListQueryBuilder::class),
+                $container->get(FilterTranslatorInterface::class),
+                $container->get(EntryRows::class),
+            ),
+            SortedReads::class => static fn(Container $container): SortedReads => new SortedReads(
+                $container->get(SortedListReader::class),
+                $container->get(SqlSortKeys::class),
+                $container->get(FilterTranslatorInterface::class),
+                $container->get(EntryRows::class),
+            ),
+            ListCounts::class => static fn(Container $container): ListCounts => new ListCounts(
+                $container->get(PdoConnection::class),
+                $container->get(PdoListQueryBuilder::class),
+                $container->get(FilterTranslatorInterface::class),
+                $container->get(SqlSortKeys::class),
             ),
             EntryLister::class => $this->makeLister(...),
             EntryWriter::class => $this->makeWriter(...),
@@ -377,13 +404,12 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     private function makeLister(Container $container): EntryLister
     {
         return new EntryLister(
+            $container->get(UnsortedReads::class),
+            $container->get(SortedReads::class),
+            $container->get(ListCounts::class),
+            $container->get(EntryRows::class),
             $container->get(PdoConnection::class),
             $container->get(PdoListQueryBuilder::class),
-            $container->get(SortedListReader::class),
-            $container->get(FilterTranslatorInterface::class),
-            $container->get(SqlSortKeys::class),
-            $container->get(EntryRowCodec::class),
-            $container->get(EntryLinks::class),
         );
     }
 
