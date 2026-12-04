@@ -26,12 +26,16 @@ use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 
 use function array_map;
 use function array_push;
+use function mb_scrub;
 use function strtolower;
 use function uasort;
 
@@ -57,6 +61,11 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
      */
     private array $announced = [];
 
+    /**
+     * @var array<string, string> The UUIDs the current refresh left out for a DN that is not UTF-8, keyed lower-cased.
+     */
+    private array $leftOut = [];
+
     public function __construct(
         private readonly ListEntryInterface $lister,
         private readonly WriteEntryInterface $writer,
@@ -65,11 +74,13 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
         private readonly ReplicaMoves $moves,
         private readonly DeferredLinksInterface $links,
         private readonly LinkedValueFilter $linkedValues,
+        private readonly EventLogger $eventLogger = new EventLogger(null),
     ) {}
 
     public function beginRefresh(): void
     {
         $this->announced = [];
+        $this->leftOut = [];
     }
 
     public function apply(
@@ -84,6 +95,20 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
 
             return;
         }
+
+        // RFC 4511 4.1.2: no client can name a DN that is not UTF-8, and a copy at the entry's past DN would go stale.
+        if (!$result->getEntry()->getDn()->isUtf8()) {
+            $this->leaveOut(
+                $uuid,
+                $session,
+            );
+            $this->skipNotUtf8($result->getEntry()->getDn());
+
+            return;
+        }
+
+        // A later change in the same refresh that places the entry again keeps it.
+        unset($this->leftOut[strtolower($uuid)]);
 
         if (!$session->isRefreshComplete()) {
             $this->announced[strtolower($uuid)] = $result->getEntry()->getDn()->toString();
@@ -157,6 +182,12 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
 
     public function completeRefresh(): void
     {
+        // The refresh has placed every branch that moved out of an entry left out, leaving the rest of it to remove.
+        foreach ($this->leftOut as $uuid) {
+            $this->removeWithDescendants($uuid);
+        }
+        $this->leftOut = [];
+
         // Each batch commits on its own, and one cut short is linked at the end of the next refresh.
         do {
             $more = $this->transaction->atomic(fn(): bool => $this->links->linkDeferred());
@@ -214,6 +245,46 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
             }
 
             $removed[] = $dn;
+        }
+
+        $this->writer->removeAll($removed);
+    }
+
+    /**
+     * Removes what the replica holds for an entry left out, at once unless a refresh is still placing entries.
+     */
+    private function leaveOut(
+        string $uuid,
+        Session $session,
+    ): void {
+        if ($session->isRefreshComplete()) {
+            $this->removeWithDescendants($uuid);
+
+            return;
+        }
+
+        $this->leftOut[strtolower($uuid)] = $uuid;
+    }
+
+    /**
+     * Removes the entry holding $uuid and every entry below it, wherever the replica holds them.
+     */
+    private function removeWithDescendants(string $uuid): void
+    {
+        $dn = $this->dnHolding($uuid);
+        if ($dn === null) {
+            return;
+        }
+
+        $removed = [$dn];
+        $options = StorageListOptions::matchAll(
+            $dn,
+            subtree: true,
+            projection: $this->uuidOnly(),
+        );
+
+        foreach ($this->lister->list($options)->entries() as $entry) {
+            $removed[] = $entry->getDn()->normalize();
         }
 
         $this->writer->removeAll($removed);
@@ -433,6 +504,23 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
             )
             ?->getDn()
             ->normalize();
+    }
+
+    /**
+     * Records an entry left out for its DN, with the bytes that are not UTF-8 replaced so the log stays readable.
+     */
+    private function skipNotUtf8(Dn $dn): void
+    {
+        $this->eventLogger->record(
+            ServerEvent::SyncEntrySkipped,
+            [
+                EventContext::DN => mb_scrub(
+                    $dn->toString(),
+                    'UTF-8',
+                ),
+                EventContext::REASON => 'DN not encoded as UTF-8',
+            ],
+        );
     }
 
     /**

@@ -1102,6 +1102,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container->get(LinkedAttributes::class),
                 $options->getLogger(),
             ),
+            new EventLogger(
+                $options->getLogger(),
+                $options->getEventLogPolicy(),
+            ),
         );
 
         return new LdapReplica(

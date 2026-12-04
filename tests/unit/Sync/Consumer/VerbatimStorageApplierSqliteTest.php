@@ -54,6 +54,7 @@ final class VerbatimStorageApplierSqliteTest extends TestCase
             ),
             $this->fromContainer(DeferredLinksInterface::class),
             new LinkedValueFilter($this->fromContainer(LinkedAttributes::class)),
+            $this->recordingEventLogger(),
         );
     }
 

@@ -45,6 +45,7 @@ final class VerbatimStorageApplierTest extends TestCase
             ),
             new NoDeferredLinks(),
             new LinkedValueFilter($linked),
+            $this->recordingEventLogger(),
         );
     }
 }
