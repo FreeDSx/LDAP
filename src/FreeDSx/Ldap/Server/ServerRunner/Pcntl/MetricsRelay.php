@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\Process\Child\ReapedChild;
 
 use function getmypid;
@@ -37,7 +38,7 @@ use function time;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class MetricsRelay
+class MetricsRelay implements ChildReporterFactoryInterface
 {
     private bool $isSnapshotFailing = false;
 
@@ -83,9 +84,6 @@ class MetricsRelay
         $this->publish();
     }
 
-    /**
-     * Null when nothing collects a child's operations, or its channel cannot be made.
-     */
     public function openChildReporter(): ?ChildReporter
     {
         if ($this->metricsRollup === null) {

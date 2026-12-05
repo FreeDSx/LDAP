@@ -177,6 +177,7 @@ use FreeDSx\Ldap\Server\Process\BackgroundTask\PcntlBackgroundTasks;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\SwooleBackgroundTasks;
 use FreeDSx\Ldap\Server\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\Process\Signals\PcntlShutdownSignals;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
@@ -1032,6 +1033,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $options->getEventLogPolicy(),
             ),
             gracefulStopSeconds: $options->getNetworkConfig()->getShutdownTimeout(),
+            reporters: $container->get(ChildReporterFactoryInterface::class),
         );
     }
 
