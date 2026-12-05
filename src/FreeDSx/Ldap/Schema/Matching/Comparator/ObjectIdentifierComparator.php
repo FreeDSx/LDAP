@@ -13,7 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\ObjectIdentifierAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\UnresolvedObjectIdentifierAssertion;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use FreeDSx\Ldap\Schema\Schema;
 
@@ -59,5 +63,32 @@ final readonly class ObjectIdentifierComparator implements MatchingRuleComparato
         SubstringAssertion $assertion,
     ): bool {
         return $this->unresolved->substringMatches($value, $assertion);
+    }
+
+    /**
+     * Only an unresolved spelling is worth preparing: a name the schema defines is no longer than the schema's own.
+     */
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        $oid = $this->schema->oidFor($assertion);
+
+        if ($oid !== null) {
+            return new ObjectIdentifierAssertion(
+                $this->schema,
+                $this->unresolved,
+                $assertion,
+                $oid,
+            );
+        }
+
+        return new UnresolvedObjectIdentifierAssertion(
+            $this->schema,
+            $this->unresolved->prepare($assertion),
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return $this->unresolved->prepareSubstring($assertion);
     }
 }

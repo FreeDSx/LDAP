@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Search\Filter\LessThanOrEqualFilter;
 use FreeDSx\Ldap\Search\Filter\MatchingRuleFilter;
 use FreeDSx\Ldap\Search\Filter\NotFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use WeakMap;
 
@@ -38,7 +39,7 @@ use function array_diff_key;
 final readonly class LinkedLeafWitness
 {
     /**
-     * @var WeakMap<FilterInterface, array{array<string, list<string>>, array<string, true>}>
+     * @var WeakMap<FilterInterface, array{array<string, AskedLinks>, array<string, true>}>
      */
     private WeakMap $assertedCache;
 
@@ -85,7 +86,9 @@ final readonly class LinkedLeafWitness
     }
 
     /**
-     * @return array{array<string, list<string>>, array<string, true>}
+     * Each asserted value is resolved to the link it names here, once per filter rather than once per entry.
+     *
+     * @return array{array<string, AskedLinks>, array<string, true>}
      */
     private function assertedBy(FilterInterface $filter): array
     {
@@ -97,9 +100,17 @@ final readonly class LinkedLeafWitness
             $asserted,
             $everyValue,
         );
+        $asked = [];
+
+        foreach ($asserted as $name => $values) {
+            $asked[$name] = $this->linked->askedLinks(
+                $name,
+                $values,
+            );
+        }
 
         return [
-            $asserted,
+            $asked,
             $everyValue,
         ];
     }
@@ -107,7 +118,7 @@ final readonly class LinkedLeafWitness
     /**
      * A copy carrying the asserted linked values as well, since a bounded read may have stopped short of them.
      *
-     * @param array<string, list<string>> $asserted
+     * @param array<string, AskedLinks> $asserted
      * @param array<string, true> $everyValue The names a leaf tests every value of.
      */
     private function answering(
@@ -117,7 +128,7 @@ final readonly class LinkedLeafWitness
     ): Entry {
         $copy = $entry->makeCopy();
 
-        foreach ($asserted as $name => $values) {
+        foreach ($asserted as $name => $asked) {
             $held = isset($everyValue[$name])
                 ? $this->everyValueOf(
                     $entry,
@@ -126,7 +137,7 @@ final readonly class LinkedLeafWitness
                 : $this->heldOf(
                     $entry,
                     $name,
-                    $values,
+                    $asked,
                 );
 
             if ($held !== []) {
@@ -158,18 +169,20 @@ final readonly class LinkedLeafWitness
     }
 
     /**
-     * @param list<string> $values
-     *
      * @return list<string>
      */
     private function heldOf(
         Entry $entry,
         string $name,
-        array $values,
+        AskedLinks $asked,
     ): array {
-        $held = $values === []
+        $held = $asked->values === []
             ? []
-            : $this->links->heldLinkValues($entry->getDn(), $name, $values);
+            : $this->links->heldLinkValues(
+                $entry->getDn(),
+                $name,
+                $asked,
+            );
 
         if ($held !== [] || $entry->get($name, true) !== null) {
             return $held;

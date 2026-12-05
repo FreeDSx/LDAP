@@ -189,17 +189,14 @@ final class FilterPlannerTest extends TestCase
 
     public function test_a_substring_assertion_tests_values_with_the_planned_rule(): void
     {
-        $prepared = $this->subject->substringAssertion(
-            Filters::startsWith(
+        $rule = $this->subject->substringRule(MatchingRuleOid::OID_CASE_IGNORE_SUBSTRINGS_MATCH);
+
+        self::assertTrue($rule->substringMatches(
+            'Alice',
+            $this->subject->substringAssertion(Filters::startsWith(
                 'cn',
                 'al',
-            ),
-            MatchingRuleOid::OID_CASE_IGNORE_SUBSTRINGS_MATCH,
-        );
-
-        self::assertTrue($prepared->comparator->substringMatches(
-            'Alice',
-            $prepared->assertion,
+            )),
         ));
     }
 
@@ -289,17 +286,14 @@ final class FilterPlannerTest extends TestCase
 
     public function test_an_extensible_match_item_is_planned_as_the_matcher_of_its_rule(): void
     {
-        $matcher = $this->subject->matcher(Filters::extensible(
+        $rule = $this->subject->matcher(Filters::extensible(
             'cn',
             'Alice',
             MatchingRuleOid::OID_CASE_IGNORE_MATCH,
         ));
 
-        self::assertNotFalse($matcher);
-        self::assertTrue($matcher(
-            'ALICE',
-            'alice',
-        ));
+        self::assertNotFalse($rule);
+        self::assertTrue($rule->prepare('alice')->matches('ALICE'));
     }
 
     public function test_an_or_merges_only_the_equality_items_sharing_a_description(): void

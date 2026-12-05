@@ -83,7 +83,7 @@ final class HeldRequestsTest extends TestCase
     public function test_the_largest_request_allowed_holds_its_bytes_and_one_element_for_every_two_bytes(): void
     {
         self::assertSame(
-            [81_150, 17_150],
+            [121_150, 25_150],
             [
                 HeldRequests::largestHeld(
                     1_000,
@@ -111,7 +111,7 @@ final class HeldRequestsTest extends TestCase
     public function test_it_estimates_what_a_decoded_request_holds_from_its_bytes_and_elements(): void
     {
         self::assertSame(
-            2_750,
+            3_550,
             HeldRequests::estimate(
                 1_000,
                 10,
@@ -122,7 +122,7 @@ final class HeldRequestsTest extends TestCase
     public function test_a_request_that_fits_is_admitted_at_what_its_declared_bytes_will_hold(): void
     {
         self::assertSame(
-            [true, 57_820],
+            [true, 57_980],
             [
                 $this->subject->admit(
                     50_000,
@@ -145,7 +145,7 @@ final class HeldRequestsTest extends TestCase
         );
 
         self::assertSame(
-            57_820,
+            57_980,
             $this->budget->held(),
         );
     }
@@ -158,7 +158,7 @@ final class HeldRequestsTest extends TestCase
             [true, self::LIMIT + 4_096],
             [
                 $this->subject->admit(
-                    3_283,
+                    3_144,
                     microtime(true) - 1,
                 ),
                 $this->budget->held(),
@@ -173,7 +173,7 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [false, self::LIMIT],
             [
-                $this->subject->tryAdmit(3_284),
+                $this->subject->tryAdmit(3_145),
                 $this->budget->held(),
             ],
         );
@@ -182,7 +182,7 @@ final class HeldRequestsTest extends TestCase
     public function test_a_request_is_admitted_at_once_when_the_process_has_room(): void
     {
         self::assertSame(
-            [true, 57_820],
+            [true, 57_980],
             [
                 $this->subject->tryAdmit(50_000),
                 $this->budget->held(),
@@ -297,8 +297,8 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [true, false],
             [
-                $this->subject->couldEverAdmit(86_678),
-                $this->subject->couldEverAdmit(86_679),
+                $this->subject->couldEverAdmit(86_539),
+                $this->subject->couldEverAdmit(86_540),
             ],
         );
     }
@@ -317,8 +317,8 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [true, false],
             [
-                $subject->couldEverAdmit(3_283),
-                $subject->couldEverAdmit(3_284),
+                $subject->couldEverAdmit(3_144),
+                $subject->couldEverAdmit(3_145),
             ],
         );
     }
@@ -336,7 +336,7 @@ final class HeldRequestsTest extends TestCase
         unset($request);
 
         self::assertSame(
-            [true, 13_100, 0],
+            [true, 13_900, 0],
             [$isHeld, $held, $this->budget->held()],
         );
     }
@@ -434,8 +434,8 @@ final class HeldRequestsTest extends TestCase
             $this->subject->refuse(
                 7,
                 10,
-                0,
-                625,
+                139,
+                416,
             );
         } catch (RequestRefusedException $e) {
             self::assertSame(
@@ -452,8 +452,8 @@ final class HeldRequestsTest extends TestCase
 
         $isHeld = $this->subject->hold(
             $request,
-            779,
-            20,
+            1_474,
+            10,
         );
 
         self::assertSame(
@@ -558,7 +558,7 @@ final class HeldRequestsTest extends TestCase
             });
 
         self::assertSame(
-            [true, 57_820],
+            [true, 57_980],
             [
                 $this->subject->admit(
                     50_000,
@@ -602,7 +602,7 @@ final class HeldRequestsTest extends TestCase
     {
         $identityConnections = $this->fillTheShare();
 
-        self::assertTrue($this->shareLimited->tryAdmit(3_283));
+        self::assertTrue($this->shareLimited->tryAdmit(3_144));
     }
 
     public function test_a_request_is_admitted_while_another_identity_holds_as_much_as_a_share(): void
@@ -679,7 +679,7 @@ final class HeldRequestsTest extends TestCase
         $this->subject->arrived();
 
         self::assertSame(
-            [57_820, 0, 0],
+            [57_980, 0, 0],
             [$heldBeforeArriving, $this->budget->heldBy($anonymous), $this->budget->held()],
         );
     }

@@ -517,7 +517,7 @@ final class LdapCancelServerTest extends ServerTestCase
                     'description',
                     str_repeat(
                         'b',
-                        5_000,
+                        6_250,
                     ),
                 ),
             ),

@@ -14,8 +14,12 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Schema\Matching\Assertion\KeyedAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\UnpreparedSubstring;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
 /**
@@ -45,6 +49,23 @@ final class DistinguishedNameComparator implements MatchingRuleComparatorInterfa
         SubstringAssertion $assertion,
     ): bool {
         return false;
+    }
+
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return new KeyedAssertion(
+            $this,
+            $assertion,
+            $this->normalize($assertion),
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return new UnpreparedSubstring(
+            $this,
+            $assertion,
+        );
     }
 
     public function indexKey(string $value): string

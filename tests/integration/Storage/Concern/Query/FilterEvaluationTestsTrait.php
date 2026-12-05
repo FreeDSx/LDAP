@@ -349,6 +349,16 @@ trait FilterEvaluationTestsTrait
             ),
             0,
         ];
+        // OpenLDAP and 389DS both answer a mask past the 64-bit range as Undefined.
+        yield 'negating bitAnd with a mask past the 64-bit range is still Undefined' => [
+            Filters::not(Filters::extensible(
+                'uidNumber',
+                '99999999999999999999',
+                '1.2.840.113556.1.4.803',
+                false,
+            )),
+            0,
+        ];
         // RFC 4517 4.2 assigns generalizedTimeMatch 2.5.13.27 and generalizedTimeOrderingMatch 2.5.13.28.
         yield 'negating generalizedTimeMatch named by its OID matches every stamped entry' => [
             Filters::not(Filters::extensible(

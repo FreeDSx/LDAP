@@ -17,14 +17,34 @@ use FreeDSx\Ldap\Schema\Matching\Comparator\TelephoneNumberComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class TelephoneNumberComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private TelephoneNumberComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new TelephoneNumberComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            '+1 555-0100',
+            '+15550100',
+            '+1 555 0100',
+            '+1 555-0101',
+        );
+        self::assertPreparedSubstringAgrees(
+            $this->subject,
+            new SubstringAssertion(initial: '+1 555'),
+            '+1-555-0100',
+            '+1 556 0100',
+        );
     }
 
     public function test_equals_strips_spaces_and_hyphens(): void

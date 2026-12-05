@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Search\Filter\GreaterThanOrEqualFilter;
@@ -24,7 +25,6 @@ use FreeDSx\Ldap\Search\Filter\MatchingRuleFilter;
 use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
-use Closure;
 
 use function is_string;
 use function spl_object_id;
@@ -92,14 +92,14 @@ readonly class FilterPlanner
         return $this->rules->substringRuleOid($filter->getAttribute()) ?? false;
     }
 
-    public function substringAssertion(
-        SubstringFilter $filter,
-        string $ruleOid,
-    ): PreparedSubstring {
-        return $this->rules->prepareSubstring(
-            $filter,
-            $ruleOid,
-        );
+    public function substringRule(string $ruleOid): MatchingRuleComparatorInterface
+    {
+        return $this->rules->substringRule($ruleOid);
+    }
+
+    public function substringAssertion(SubstringFilter $filter): SubstringAssertion
+    {
+        return $this->rules->substringAssertion($filter);
     }
 
     /**
@@ -118,27 +118,25 @@ readonly class FilterPlanner
     }
 
     /**
-     * The rule's matcher, or false when the item is Undefined because the rule cannot be applied or the value is invalid.
-     *
-     * @return (Closure(string, string): bool)|false
+     * The rule the item applies, or false when it is Undefined because the rule cannot apply or the value is invalid.
      */
-    public function matcher(MatchingRuleFilter $filter): Closure|false
+    public function matcher(MatchingRuleFilter $filter): ExtensibleRule|false
     {
         if (!$this->preconditions->attributeIsRecognized($filter)) {
             return false;
         }
 
         // RFC 4511 4.5.1.7: an unrecognized rule makes the item Undefined, and a server must not answer with an error.
-        $matcher = $this->rules->ruleMatcher(
+        $rule = $this->rules->extensibleRule(
             $filter->getMatchingRule(),
             $filter->getAttribute(),
         );
 
-        if ($matcher === null || !$this->preconditions->ruleAssertionIsValid($filter)) {
+        if ($rule === null || !$this->preconditions->ruleAssertionIsValid($filter)) {
             return false;
         }
 
-        return $matcher;
+        return $rule;
     }
 
     /**

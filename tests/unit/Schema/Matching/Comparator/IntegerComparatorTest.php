@@ -19,14 +19,42 @@ use FreeDSx\Ldap\Schema\Matching\IndexableComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorRegistry;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class IntegerComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private IntegerComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new IntegerComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            '010',
+            '10',
+            '+10',
+            '9',
+            '-10',
+            '100',
+            'abc',
+        );
+    }
+
+    public function test_a_prepared_assertion_that_is_not_an_integer_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            'abc',
+            '10',
+            'abc',
+            'abd',
+        );
     }
 
     public function test_equals_same_value(): void

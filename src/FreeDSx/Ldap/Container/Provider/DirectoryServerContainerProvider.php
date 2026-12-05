@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -406,6 +407,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ServerOptions::class)->getSchema(),
             $container->get(EqualityComparatorResolver::class),
             new CaseIgnoreComparator(),
+            new CaseExactComparator(),
             new IntegerComparator(),
             new BitMaskComparator(requireAllBits: true),
             new BitMaskComparator(requireAllBits: false),

@@ -28,13 +28,17 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
+use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\UndefinedCause;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\Rule\InvocationOrder;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
+use Tests\Support\FreeDSx\Ldap\Schema\RuleUnderTestSchema;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -2317,6 +2321,127 @@ final class FilterEvaluatorTest extends TestCase
         self::assertSame(
             $expected,
             $this->subject->undefinedCause($filter),
+        );
+    }
+
+    #[DataProvider('preparedOnceProvider')]
+    public function test_an_item_prepares_its_assertion_once_for_every_value_of_an_entry(
+        FilterInterface $filter,
+        string $preparation,
+    ): void {
+        $this->evaluatorPreparing(
+            $preparation,
+            self::once(),
+            comparesValues: false,
+        )->evaluate(
+            $this->ruleUnderTestEntry(
+                'alpha',
+                'beta',
+                'gamma',
+            ),
+            $filter,
+        );
+    }
+
+    #[DataProvider('preparedOnceProvider')]
+    public function test_an_item_prepares_its_assertion_once_it_meets_a_value_in_another_entry(
+        FilterInterface $filter,
+        string $preparation,
+    ): void {
+        $subject = $this->evaluatorPreparing(
+            $preparation,
+            self::once(),
+        );
+
+        foreach (['alpha', 'beta', 'gamma'] as $value) {
+            $subject->evaluate(
+                $this->ruleUnderTestEntry($value),
+                $filter,
+            );
+        }
+    }
+
+    #[DataProvider('preparedOnceProvider')]
+    public function test_an_item_tested_against_one_value_compares_it_without_preparing(
+        FilterInterface $filter,
+        string $preparation,
+    ): void {
+        $this->evaluatorPreparing(
+            $preparation,
+            self::never(),
+        )->evaluate(
+            $this->ruleUnderTestEntry('alpha'),
+            $filter,
+        );
+    }
+
+    public static function preparedOnceProvider(): Generator
+    {
+        yield 'an ordering item' => [
+            Filters::lessThanOrEqual(
+                RuleUnderTestSchema::ATTRIBUTE,
+                'a',
+            ),
+            'prepare',
+        ];
+        yield 'an extensible match item' => [
+            Filters::extensible(
+                RuleUnderTestSchema::ATTRIBUTE,
+                'delta',
+                RuleUnderTestSchema::EQUALITY,
+            ),
+            'prepare',
+        ];
+        yield 'an equality item whose rule has no canonical key' => [
+            Filters::equal(
+                RuleUnderTestSchema::ATTRIBUTE,
+                'delta',
+            ),
+            'prepare',
+        ];
+        yield 'a substring item' => [
+            Filters::contains(
+                RuleUnderTestSchema::ATTRIBUTE,
+                'zz',
+            ),
+            'prepareSubstring',
+        ];
+    }
+
+    /**
+     * An evaluator whose test type's rules prepare through a mock expecting the given preparations.
+     */
+    private function evaluatorPreparing(
+        string $preparation,
+        InvocationOrder $preparations,
+        bool $comparesValues = true,
+    ): FilterEvaluatorInterface {
+        $rule = new CaseIgnoreComparator();
+        $comparator = $this->createMock(MatchingRuleComparatorInterface::class);
+        $comparator->expects($preparations)
+            ->method($preparation)
+            ->willReturnCallback($rule->$preparation(...));
+
+        if (!$comparesValues) {
+            foreach (['equals', 'compare', 'substringMatches'] as $comparison) {
+                $comparator->expects(self::never())->method($comparison);
+            }
+        }
+
+        return $this->fromContainer(
+            FilterEvaluatorInterface::class,
+            options: RuleUnderTestSchema::options($comparator),
+        );
+    }
+
+    private function ruleUnderTestEntry(string ...$values): Entry
+    {
+        return new Entry(
+            new Dn('cn=x,dc=example,dc=com'),
+            new Attribute(
+                RuleUnderTestSchema::ATTRIBUTE,
+                ...$values,
+            ),
         );
     }
 

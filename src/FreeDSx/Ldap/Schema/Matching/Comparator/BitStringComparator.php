@@ -13,20 +13,35 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\KeyedAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\NormalizedSubstring;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\NormalizingComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
 /**
  * Bit string comparator matching the bits within the 'nnnn'B form (RFC 4517 section 4.2.1).
  */
-final class BitStringComparator implements MatchingRuleComparatorInterface, CanonicalIndexKeyInterface
+final class BitStringComparator implements
+    MatchingRuleComparatorInterface,
+    CanonicalIndexKeyInterface,
+    NormalizingComparatorInterface
 {
+    private readonly CaseExactComparator $exact;
+
+    public function __construct()
+    {
+        $this->exact = new CaseExactComparator();
+    }
+
     public function equals(
         string $a,
         string $b,
     ): bool {
-        return $this->bits($a) === $this->bits($b);
+        return $this->normalize($a) === $this->normalize($b);
     }
 
     public function compare(
@@ -34,8 +49,8 @@ final class BitStringComparator implements MatchingRuleComparatorInterface, Cano
         string $b,
     ): int {
         return strcmp(
-            $this->bits($a),
-            $this->bits($b),
+            $this->normalize($a),
+            $this->normalize($b),
         );
     }
 
@@ -43,15 +58,32 @@ final class BitStringComparator implements MatchingRuleComparatorInterface, Cano
         string $value,
         SubstringAssertion $assertion,
     ): bool {
-        return (new CaseExactComparator())->substringMatches(
-            $this->bits($value),
+        return $this->exact->substringMatches(
+            $this->normalize($value),
             $assertion,
+        );
+    }
+
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return new KeyedAssertion(
+            $this,
+            $assertion,
+            $this->normalize($assertion),
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return new NormalizedSubstring(
+            $this,
+            $this->exact->prepareSubstring($assertion),
         );
     }
 
     public function indexKey(string $value): string
     {
-        return $this->bits($value);
+        return $this->normalize($value);
     }
 
     /**
@@ -65,7 +97,7 @@ final class BitStringComparator implements MatchingRuleComparatorInterface, Cano
     /**
      * A value that is not in the 'nnnn'B form is compared as-is rather than silently reduced to nothing.
      */
-    private function bits(string $value): string
+    public function normalize(string $value): string
     {
         $trimmed = trim($value);
 

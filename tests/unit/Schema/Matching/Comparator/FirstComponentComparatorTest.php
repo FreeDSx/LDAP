@@ -18,9 +18,12 @@ use FreeDSx\Ldap\Schema\Matching\Comparator\FirstComponentComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class FirstComponentComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private const OBJECT_CLASS_DEFINITION = "( 2.5.6.6 NAME 'person' DESC 'natural persons' SUP 2.5.6.0 STRUCTURAL MUST ( sn $ cn ) )";
 
     private FirstComponentComparator $subject;
@@ -31,6 +34,23 @@ final class FirstComponentComparatorTest extends TestCase
     {
         $this->subject = new FirstComponentComparator(new CaseIgnoreComparator());
         $this->integerSubject = new FirstComponentComparator(new IntegerComparator());
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->integerSubject,
+            '010',
+            '( 10 NAME )',
+            '( 9 NAME )',
+            '10',
+        );
+        self::assertPreparedSubstringAgrees(
+            $this->subject,
+            new SubstringAssertion(initial: '2.5.6'),
+            self::OBJECT_CLASS_DEFINITION,
+            "( 2.5.4.3 NAME 'cn' )",
+        );
     }
 
     public function test_equals_matches_a_bare_oid_against_a_definition(): void

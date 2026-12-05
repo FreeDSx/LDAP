@@ -13,14 +13,22 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\NormalizedAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\NormalizedSubstring;
 use FreeDSx\Ldap\Schema\Matching\IndexableComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\NormalizingComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
 /**
  * Compares only the leading component of a parenthesised definition (RFC 4517 sections 4.2.15 and 4.2.26).
  */
-final readonly class FirstComponentComparator implements MatchingRuleComparatorInterface, IndexableComparatorInterface
+final readonly class FirstComponentComparator implements
+    MatchingRuleComparatorInterface,
+    IndexableComparatorInterface,
+    NormalizingComparatorInterface
 {
     public function __construct(private MatchingRuleComparatorInterface $component) {}
 
@@ -29,8 +37,8 @@ final readonly class FirstComponentComparator implements MatchingRuleComparatorI
         string $b,
     ): bool {
         return $this->component->equals(
-            $this->firstComponent($a),
-            $this->firstComponent($b),
+            $this->normalize($a),
+            $this->normalize($b),
         );
     }
 
@@ -39,8 +47,8 @@ final readonly class FirstComponentComparator implements MatchingRuleComparatorI
         string $b,
     ): int {
         return $this->component->compare(
-            $this->firstComponent($a),
-            $this->firstComponent($b),
+            $this->normalize($a),
+            $this->normalize($b),
         );
     }
 
@@ -49,15 +57,31 @@ final readonly class FirstComponentComparator implements MatchingRuleComparatorI
         SubstringAssertion $assertion,
     ): bool {
         return $this->component->substringMatches(
-            $this->firstComponent($value),
+            $this->normalize($value),
             $assertion,
+        );
+    }
+
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return new NormalizedAssertion(
+            $this,
+            $this->component->prepare($this->normalize($assertion)),
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return new NormalizedSubstring(
+            $this,
+            $this->component->prepareSubstring($assertion),
         );
     }
 
     public function indexKey(string $value): ?string
     {
         return $this->component instanceof IndexableComparatorInterface
-            ? $this->component->indexKey($this->firstComponent($value))
+            ? $this->component->indexKey($this->normalize($value))
             : null;
     }
 
@@ -71,7 +95,7 @@ final readonly class FirstComponentComparator implements MatchingRuleComparatorI
     /**
      * A value without parentheses is returned whole, so a bare assertion still compares against a full definition.
      */
-    private function firstComponent(string $value): string
+    public function normalize(string $value): string
     {
         $trimmed = trim($value);
 

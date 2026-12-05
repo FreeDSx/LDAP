@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\LinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -66,21 +67,9 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
     public function heldLinkValues(
         Dn $owner,
         string $attribute,
-        array $values,
+        AskedLinks $asked,
     ): array {
-        $asked = [];
-        $names = [];
-
-        foreach ($values as $value) {
-            $target = $this->declared->targetOf(
-                $attribute,
-                $value,
-            );
-            $asked[$target->identity()] = $value;
-            $names[$target->lcDn] = true;
-        }
-
-        if ($asked === []) {
+        if ($asked->values === []) {
             return [];
         }
         $held = [];
@@ -88,7 +77,7 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         $rows = $this->heldRows(
             $owner,
             $attribute,
-            array_keys($names),
+            array_keys($asked->names),
         );
 
         foreach ($rows as $row) {
@@ -97,8 +86,8 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
                 $this->stringColumn($row['target_uid'] ?? null),
             );
 
-            if (isset($asked[$identity])) {
-                $held[] = $asked[$identity];
+            if (isset($asked->values[$identity])) {
+                $held[] = $asked->values[$identity];
             }
         }
 

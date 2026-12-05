@@ -15,6 +15,8 @@ namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\StringPrep;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
@@ -52,6 +54,16 @@ final readonly class CaseExactComparator implements MatchingRuleComparatorInterf
             $value,
             $assertion,
         );
+    }
+
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return $this->inner->prepare($assertion);
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return $this->inner->prepareSubstring($assertion);
     }
 
     public function indexKey(string $value): string

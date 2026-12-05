@@ -252,7 +252,10 @@ final class SortKeyComparatorTest extends TestCase
             $this->subject->reaches(
                 $values,
                 $sortKey,
-                'mango',
+                $this->subject->prepare(
+                    $sortKey,
+                    'mango',
+                ),
             ),
         );
     }

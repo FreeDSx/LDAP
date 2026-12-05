@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 
 use function array_keys;
@@ -120,6 +121,33 @@ final class LinkedAttributes
         return LinkTarget::of(
             $value,
             $this->carriesUid($name),
+        );
+    }
+
+    /**
+     * The values asked about, each resolved to the link it names once rather than for every entry asked.
+     *
+     * @param list<string> $values
+     */
+    public function askedLinks(
+        string $name,
+        array $values,
+    ): AskedLinks {
+        $asked = [];
+        $names = [];
+
+        foreach ($values as $value) {
+            $target = $this->targetOf(
+                $name,
+                $value,
+            );
+            $asked[$target->identity()] = $value;
+            $names[$target->lcDn] = true;
+        }
+
+        return new AskedLinks(
+            $asked,
+            $names,
         );
     }
 

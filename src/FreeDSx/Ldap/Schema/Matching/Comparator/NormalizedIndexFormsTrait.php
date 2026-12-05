@@ -20,15 +20,15 @@ namespace FreeDSx\Ldap\Schema\Matching\Comparator;
  */
 trait NormalizedIndexFormsTrait
 {
-    public function indexKey(string $value): ?string
+    public function indexKey(string $value): string
     {
         return $this->normalize($value);
     }
 
-    public function indexFragment(string $fragment): ?string
+    public function indexFragment(string $fragment): string
     {
         return $this->normalize($fragment);
     }
 
-    abstract private function normalize(string $value): string;
+    abstract public function normalize(string $value): string;
 }

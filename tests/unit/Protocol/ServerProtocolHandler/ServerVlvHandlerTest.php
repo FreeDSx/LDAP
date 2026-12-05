@@ -42,6 +42,8 @@ use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerVlvHandler;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
+use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
@@ -70,12 +72,14 @@ use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvRefusedException;
 use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
 use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
+use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Rule\InvocationOrder;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\SequenceClock;
+use Tests\Support\FreeDSx\Ldap\Schema\RuleUnderTestSchema;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -294,6 +298,45 @@ final class ServerVlvHandlerTest extends TestCase
             ['c', 'd', 'e'],
             4,
         ];
+    }
+
+    public function testATypedownPreparesItsAssertionOnceForTheWholeList(): void
+    {
+        $rule = new CaseIgnoreComparator();
+        $comparator = $this->createMock(MatchingRuleComparatorInterface::class);
+        $comparator->expects(self::once())
+            ->method('prepare')
+            ->willReturnCallback($rule->prepare(...));
+        $this->subject = $this->makeHandler(options: RuleUnderTestSchema::options($comparator));
+        $this->listing(array_map(
+            static fn(string $value): Entry => Entry::create(
+                sprintf(
+                    'cn=%s,dc=foo,dc=bar',
+                    $value,
+                ),
+                [RuleUnderTestSchema::ATTRIBUTE => $value],
+            ),
+            [
+                'a',
+                'b',
+                'c',
+                'd',
+            ],
+        ));
+
+        $responses = $this->responsesTo($this->vlvMessage(
+            new VlvControl(
+                before: 0,
+                after: 0,
+                assertion: 'c',
+            ),
+            sort: new SortingControl(new SortKey(RuleUnderTestSchema::ATTRIBUTE)),
+        ));
+
+        self::assertSame(
+            3,
+            $this->vlvResponse($responses)->getOffset(),
+        );
     }
 
     public function testATypedownComparesTheValuesHeldUnderEveryOptionOfTheKey(): void
@@ -1350,6 +1393,7 @@ final class ServerVlvHandlerTest extends TestCase
         SearchLimits $limits = new SearchLimits(),
         array $withheld = [],
         ReadScopeInterface $scope = new UnrestrictedReadScope(),
+        ?ServerOptions $options = null,
     ): ServerVlvHandler {
         $accessControl = $this->createMock(AccessControlInterface::class);
         $accessControl
@@ -1395,18 +1439,24 @@ final class ServerVlvHandlerTest extends TestCase
                 new VlvListWalker(
                     $this->mockBackend,
                     $heldResponses,
-                    $this->fromContainer(SortKeyComparator::class),
+                    $this->fromContainer(
+                        SortKeyComparator::class,
+                        options: $options,
+                    ),
                     $limits,
                 ),
                 $clock,
                 $limits,
             ),
-            schema: $this->schema,
+            schema: $options?->getSchema() ?? $this->schema,
             withheldSortKeys: $this->fromContainer(
                 WithheldSortKeyFilter::class,
                 [AccessControlInterface::class => $accessControl],
             ),
-            valueTargets: $this->fromContainer(ValueTargetValidator::class),
+            valueTargets: $this->fromContainer(
+                ValueTargetValidator::class,
+                options: $options,
+            ),
         );
     }
 

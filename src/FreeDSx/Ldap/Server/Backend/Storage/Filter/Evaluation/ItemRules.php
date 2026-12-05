@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -26,14 +27,12 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
 use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
-use Closure;
 use WeakMap;
 
 use function array_values;
-use function strtolower;
 
 /**
- * Which comparator or matcher a substring, ordering or extensible match item applies, resolved from the schema.
+ * Which comparator a substring, ordering or extensible match item applies, resolved from the schema.
  *
  * @internal
  *
@@ -53,37 +52,29 @@ readonly class ItemRules
     private BoundedMemo $substringRules;
 
     /**
-     * The matcher each named rule applies, with false for a rule that cannot be applied.
+     * What each named rule applies, with false for a rule that cannot be applied.
      *
-     * @var BoundedMemo<string, (Closure(string, string): bool)|false>
+     * @var BoundedMemo<string, ExtensibleRule|false>
      */
-    private BoundedMemo $ruleMatchers;
+    private BoundedMemo $extensibleRules;
 
     /**
-     * The equality matcher of each comparator, shared by every item it applies to however the item spells its rule or type.
+     * The rule of each equality comparator an item naming no rule applies, shared however the item spells its type.
      *
-     * @var WeakMap<MatchingRuleComparatorInterface, Closure(string, string): bool>
+     * @var WeakMap<MatchingRuleComparatorInterface, ExtensibleRule>
      */
-    private WeakMap $equalsMatchers;
-
-    /**
-     * The less-than matcher of each ordering comparator, shared by every item it applies to.
-     *
-     * @var WeakMap<MatchingRuleComparatorInterface, Closure(string, string): bool>
-     */
-    private WeakMap $lessThanMatchers;
+    private WeakMap $equalityRules;
 
     public function __construct(
         private Schema $schema,
         private EqualityComparatorResolver $equalityResolver,
         private CaseIgnoreComparator $defaultComparator,
+        private CaseExactComparator $caseExactComparator,
         private IntegerComparator $integerComparator,
         private BitMaskComparator $bitAndComparator,
         private BitMaskComparator $bitOrComparator,
     ) {
-        // Assigned first, as the rule matchers below read them.
-        $this->equalsMatchers = new WeakMap();
-        $this->lessThanMatchers = new WeakMap();
+        $this->equalityRules = new WeakMap();
         $this->substringRules = new BoundedMemo(
             self::MAX_REMEMBERED_DESCRIPTIONS,
             MemoScope::Process,
@@ -91,10 +82,10 @@ readonly class ItemRules
                 Attribute::normalizeName($description),
             ) ?? false,
         );
-        $this->ruleMatchers = new BoundedMemo(
+        $this->extensibleRules = new BoundedMemo(
             self::MAX_REMEMBERED_RULES,
             MemoScope::Process,
-            fn(string $rule): Closure|false => $this->namedRuleMatcher($rule) ?? false,
+            fn(string $rule): ExtensibleRule|false => $this->namedRule($rule) ?? false,
         );
     }
 
@@ -110,17 +101,17 @@ readonly class ItemRules
             : $ruleOid;
     }
 
-    public function prepareSubstring(
-        SubstringFilter $filter,
-        string $ruleOid,
-    ): PreparedSubstring {
-        return new PreparedSubstring(
-            $this->schema->getComparator($ruleOid) ?? $this->defaultComparator,
-            new SubstringAssertion(
-                initial: $filter->getStartsWith(),
-                any: array_values($filter->getContains()),
-                final: $filter->getEndsWith(),
-            ),
+    public function substringRule(string $ruleOid): MatchingRuleComparatorInterface
+    {
+        return $this->schema->getComparator($ruleOid) ?? $this->defaultComparator;
+    }
+
+    public function substringAssertion(SubstringFilter $filter): SubstringAssertion
+    {
+        return new SubstringAssertion(
+            initial: $filter->getStartsWith(),
+            any: array_values($filter->getContains()),
+            final: $filter->getEndsWith(),
         );
     }
 
@@ -150,88 +141,68 @@ readonly class ItemRules
     }
 
     /**
-     * Resolve the assertion for a rule or null when the rule cannot be applied, so the item is Undefined.
-     *
-     * @return null|(Closure(string, string): bool)
+     * The rule an extensible match item applies, or null when it cannot be applied and the item is Undefined.
      */
-    public function ruleMatcher(
+    public function extensibleRule(
         ?string $rule,
         ?string $attribute,
-    ): ?Closure {
+    ): ?ExtensibleRule {
         // RFC 4511 4.5.1.7.7: an absent matchingRule means the EQUALITY rule of the attribute type.
         if ($rule === null) {
             $comparator = $attribute !== null
                 ? $this->equalityResolver->for($attribute)
                 : $this->defaultComparator;
 
-            return $this->equalsMatcher($comparator);
+            return $this->equalityRules[$comparator] ??= new ExtensibleRule(
+                $comparator,
+                isOrdering: false,
+            );
         }
-        $matcher = $this->ruleMatchers->for($rule);
+        $resolved = $this->extensibleRules->for($rule);
 
-        return $matcher === false
+        return $resolved === false
             ? null
-            : $matcher;
+            : $resolved;
     }
 
-    /**
-     * @return Closure(string, string): bool
-     */
-    private function equalsMatcher(MatchingRuleComparatorInterface $comparator): Closure
-    {
-        return $this->equalsMatchers[$comparator] ??= $comparator->equals(...);
-    }
-
-    /**
-     * @return null|(Closure(string, string): bool)
-     */
-    private function namedRuleMatcher(string $rule): ?Closure
+    private function namedRule(string $rule): ?ExtensibleRule
     {
         $schemaComparator = $this->schema->getComparator($rule);
 
         if ($schemaComparator !== null) {
-            return $this->schemaRuleMatcher(
+            return $this->schemaRule(
                 $rule,
                 $schemaComparator,
             );
         }
 
-        return match ($rule) {
-            MatchingRuleOid::OID_CASE_IGNORE_MATCH => static fn(
-                string $v,
-                string $a,
-            ): bool => strtolower($v) === strtolower($a),
-            MatchingRuleOid::OID_CASE_EXACT_MATCH => static fn(
-                string $v,
-                string $a,
-            ): bool => $v === $a,
-            MatchingRuleOid::OID_BIT_AND_MATCH => $this->equalsMatcher($this->bitAndComparator),
-            MatchingRuleOid::OID_BIT_OR_MATCH => $this->equalsMatcher($this->bitOrComparator),
+        $comparator = match ($rule) {
+            MatchingRuleOid::OID_CASE_IGNORE_MATCH => $this->defaultComparator,
+            MatchingRuleOid::OID_CASE_EXACT_MATCH => $this->caseExactComparator,
+            MatchingRuleOid::OID_BIT_AND_MATCH => $this->bitAndComparator,
+            MatchingRuleOid::OID_BIT_OR_MATCH => $this->bitOrComparator,
             default => null,
         };
+
+        return $comparator === null
+            ? null
+            : new ExtensibleRule(
+                $comparator,
+                isOrdering: false,
+            );
     }
 
-    /**
-     * @return null|(Closure(string, string): bool)
-     */
-    private function schemaRuleMatcher(
+    private function schemaRule(
         string $rule,
         MatchingRuleComparatorInterface $comparator,
-    ): ?Closure {
+    ): ?ExtensibleRule {
         if ($this->schema->isSubstringRule($rule)) {
             return null;
         }
 
-        // RFC 4517: an ordering rule is TRUE when the attribute value is less than the assertion value.
-        if ($this->schema->isOrderingRule($rule)) {
-            return $this->lessThanMatchers[$comparator] ??= static fn(
-                string $value,
-                string $assertion,
-            ): bool => $comparator->compare(
-                $value,
-                $assertion,
-            ) < 0;
-        }
-
-        return $this->equalsMatcher($comparator);
+        return new ExtensibleRule(
+            $comparator,
+            isOrdering: $this->schema->isOrderingRule($rule),
+        );
     }
 }

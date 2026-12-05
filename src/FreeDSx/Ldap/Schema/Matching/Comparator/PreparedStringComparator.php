@@ -13,8 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\KeyedAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\PreparedStringSubstring;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\StringPrep;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
@@ -56,6 +60,30 @@ final readonly class PreparedStringComparator implements MatchingRuleComparatorI
         return $this->matcher->substringMatches(
             $this->prep->prepareForEquality($value),
             $this->prepareAssertion($assertion),
+        );
+    }
+
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return new KeyedAssertion(
+            $this,
+            $assertion,
+            $this->prep->prepareForEquality($assertion),
+        );
+    }
+
+    /**
+     * A fragment its preparation leaves unchanged stays the filter's own, rather than a copy kept for the plan's life.
+     */
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        $prepared = $this->prepareAssertion($assertion);
+
+        return new PreparedStringSubstring(
+            $this->prep,
+            $prepared->initial === $assertion->initial ? $assertion->initial : $prepared->initial,
+            $prepared->any === $assertion->any ? $assertion->any : $prepared->any,
+            $prepared->final === $assertion->final ? $assertion->final : $prepared->final,
         );
     }
 

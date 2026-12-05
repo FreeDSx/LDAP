@@ -16,14 +16,40 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\GeneralizedTimeComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class GeneralizedTimeComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private GeneralizedTimeComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new GeneralizedTimeComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            '20250101120000Z',
+            '20250101130000+0100',
+            '20250101120000.000Z',
+            '20240101000000Z',
+            '20260101000000Z',
+            'not a time',
+        );
+    }
+
+    public function test_an_unparsable_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            'not a time',
+            '20250101120000Z',
+            'not a time',
+        );
     }
 
     public function test_equals_same_utc_timestamp(): void

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Schema;
 
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\MatchingRule;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 
@@ -36,6 +37,24 @@ final class FixedSchemaSource implements SchemaSourceInterface
         }
 
         return new self($schema);
+    }
+
+    /**
+     * Matching rules carrying the comparators a test supplies, with the types that apply them.
+     *
+     * @param list<MatchingRule> $rules
+     */
+    public static function withMatchingRules(
+        array $rules,
+        AttributeType ...$types,
+    ): self {
+        $source = self::withAttributeTypes(...$types);
+
+        foreach ($rules as $rule) {
+            $source->schema->addMatchingRule($rule);
+        }
+
+        return $source;
     }
 
     public function load(): Schema
