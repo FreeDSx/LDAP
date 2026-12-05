@@ -30,6 +30,7 @@ final readonly class ListQuerySpec
     /**
      * @param list<SortKeySpec> $sortKeys
      * @param ?int $limit Rows the query may return, or null for no bound.
+     * @param ?int $namingContextId The context the base sits in, which a scoped search prunes to, or null to span contexts.
      */
     public function __construct(
         public ListScope $scope,
@@ -38,6 +39,7 @@ final readonly class ListQuerySpec
         public array $sortKeys = [],
         public ?PageCursor $after = null,
         public bool $withChildFlag = false,
+        public ?int $namingContextId = null,
     ) {}
 
     /**
@@ -48,6 +50,7 @@ final readonly class ListQuerySpec
         ?SqlFilterResult $filter,
         ?int $limit,
         array $sortKeys,
+        ?int $namingContextId = null,
     ): self {
         return new self(
             scope: $options->scope,
@@ -56,6 +59,7 @@ final readonly class ListQuerySpec
             sortKeys: $sortKeys,
             after: $options->bounds->resumeAfter(),
             withChildFlag: $options->projection->withHasSubordinates,
+            namingContextId: $namingContextId,
         );
     }
 
@@ -87,6 +91,7 @@ final readonly class ListQuerySpec
             sortKeys: $this->sortKeys,
             after: $after,
             withChildFlag: $this->withChildFlag,
+            namingContextId: $this->namingContextId,
         );
     }
 }

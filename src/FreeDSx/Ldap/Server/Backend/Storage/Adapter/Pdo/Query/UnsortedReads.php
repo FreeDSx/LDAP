@@ -55,14 +55,17 @@ readonly class UnsortedReads
     /**
      * The list's entries in key order, its filter taken as far as SQL can take it.
      */
-    public function stream(StorageListOptions $options): EntryStream
-    {
+    public function stream(
+        StorageListOptions $options,
+        ?int $namingContextId = null,
+    ): EntryStream {
         $filterResult = $this->translator->translate($options->filter);
 
         // A composed filter with a narrow driver streams off it; PHP re-evaluates the full filter.
         $composed = $this->tryComposedStreamingQuery(
             $filterResult,
             $options,
+            $namingContextId,
         );
         if ($composed !== null) {
             return EntryStream::positioned(
@@ -77,6 +80,7 @@ readonly class UnsortedReads
         return $this->keysetStream(
             $options,
             $filterResult,
+            $namingContextId,
         );
     }
 
@@ -86,6 +90,7 @@ readonly class UnsortedReads
     private function keysetStream(
         StorageListOptions $options,
         ?SqlFilterResult $filterResult,
+        ?int $namingContextId,
     ): EntryStream {
         $maxRows = $options->bounds->rowsToRead();
         $batchSize = $maxRows === null
@@ -99,6 +104,7 @@ readonly class UnsortedReads
             $filterResult,
             $batchSize,
             [],
+            $namingContextId,
         );
         $walk = $filterResult !== null && $spec->scope->subtree
             ? $this->selectivity->walkOf(
@@ -133,6 +139,7 @@ readonly class UnsortedReads
     private function tryComposedStreamingQuery(
         ?SqlFilterResult $filterResult,
         StorageListOptions $options,
+        ?int $namingContextId,
     ): ?SqlQuery {
         if ($filterResult === null || !$options->scope->subtree) {
             return null;
@@ -151,6 +158,7 @@ readonly class UnsortedReads
                 $filterResult,
                 self::COMPOSED_DRIVER_PROBE_LIMIT,
                 [],
+                $namingContextId,
             ),
         );
     }

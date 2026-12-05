@@ -1147,6 +1147,57 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
+    public function test_a_filtered_subtree_search_prunes_to_its_naming_context(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            namingContextId: 7,
+        ));
+
+        self::assertStringContainsString(
+            'naming_context_id = ?',
+            $query->sql,
+        );
+        self::assertContains(
+            7,
+            $query->params,
+        );
+    }
+
+    public function test_a_bounded_filtered_subtree_search_prunes_its_candidates_to_the_naming_context(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 10,
+            namingContextId: 7,
+        ));
+
+        self::assertStringContainsString(
+            'scope.naming_context_id = ?',
+            $query->sql,
+        );
+        self::assertContains(
+            7,
+            $query->params,
+        );
+    }
+
+    public function test_a_one_level_search_is_not_pruned_by_a_naming_context(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            subtree: false,
+            namingContextId: 7,
+        ));
+
+        self::assertStringNotContainsString(
+            'naming_context_id',
+            $query->sql,
+        );
+    }
+
     /**
      * The candidate selects a list over a leaf holding the given number of values is read with.
      */
@@ -1269,6 +1320,7 @@ final class PdoListQueryBuilderTest extends TestCase
         array $sortKeys = [],
         bool $withChildFlag = false,
         SubentryVisibility $subentries = SubentryVisibility::All,
+        ?int $namingContextId = null,
     ): ListQuerySpec {
         return new ListQuerySpec(
             scope: new ListScope(
@@ -1280,6 +1332,7 @@ final class PdoListQueryBuilderTest extends TestCase
             limit: $limit,
             sortKeys: $sortKeys,
             withChildFlag: $withChildFlag,
+            namingContextId: $namingContextId,
         );
     }
 

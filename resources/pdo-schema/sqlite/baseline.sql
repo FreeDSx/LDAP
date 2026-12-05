@@ -1,13 +1,24 @@
+-- One row per naming context: the stable id carried by every entry below a suffix.
+CREATE TABLE IF NOT EXISTS naming_contexts (
+    naming_context_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+    lc_suffix          TEXT NOT NULL UNIQUE,
+    suffix             TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS entries (
-    entry_id      INTEGER PRIMARY KEY AUTOINCREMENT,
-    entry_uuid    TEXT NOT NULL UNIQUE,
-    lc_dn         TEXT NOT NULL UNIQUE,
-    dn            TEXT NOT NULL,
-    lc_parent_dn  TEXT NOT NULL DEFAULT '',
-    attributes    BLOB NOT NULL DEFAULT 'a:0:{}'
+    entry_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_uuid        TEXT NOT NULL UNIQUE,
+    lc_dn             TEXT NOT NULL UNIQUE,
+    dn                TEXT NOT NULL,
+    lc_parent_dn      TEXT NOT NULL DEFAULT '',
+    naming_context_id INTEGER NOT NULL REFERENCES naming_contexts(naming_context_id),
+    attributes        BLOB NOT NULL DEFAULT 'a:0:{}'
 );
 
 CREATE INDEX IF NOT EXISTS idx_lc_parent_dn ON entries (lc_parent_dn);
+
+-- The equality prefix a subtree or one-level search prunes on, keeping a small context off a large sibling.
+CREATE INDEX IF NOT EXISTS idx_entries_nc ON entries (naming_context_id);
 
 -- Named apart from entries.entry_id so the correlated filter and sort SQL cannot bind to the inner scope.
 CREATE TABLE IF NOT EXISTS entry_attribute_values (

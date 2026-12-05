@@ -1,14 +1,28 @@
+-- One row per naming context: the stable id carried by every entry below a suffix.
+CREATE TABLE IF NOT EXISTS naming_contexts (
+    naming_context_id  BIGINT NOT NULL AUTO_INCREMENT,
+    lc_suffix          VARBINARY(3072) NOT NULL,
+    suffix             VARBINARY(3072) NOT NULL,
+    PRIMARY KEY (naming_context_id),
+    UNIQUE KEY uq_nc_lc_suffix (lc_suffix)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS entries (
-    entry_id      BIGINT NOT NULL AUTO_INCREMENT,
-    entry_uuid    VARCHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    lc_dn         VARBINARY(3072) NOT NULL,
-    dn            VARBINARY(3072) NOT NULL,
-    lc_parent_dn  VARBINARY(3072) NOT NULL DEFAULT '',
-    attributes    LONGBLOB NOT NULL,
+    entry_id          BIGINT NOT NULL AUTO_INCREMENT,
+    entry_uuid        VARCHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    lc_dn             VARBINARY(3072) NOT NULL,
+    dn                VARBINARY(3072) NOT NULL,
+    lc_parent_dn      VARBINARY(3072) NOT NULL DEFAULT '',
+    naming_context_id BIGINT NOT NULL,
+    attributes        LONGBLOB NOT NULL,
     PRIMARY KEY (entry_id),
     UNIQUE KEY uq_lc_dn (lc_dn),
     UNIQUE KEY uq_entry_uuid (entry_uuid),
-    INDEX idx_lc_parent_dn (lc_parent_dn)
+    INDEX idx_lc_parent_dn (lc_parent_dn),
+    -- The equality prefix a subtree or one-level search prunes on, keeping a small context off a large sibling.
+    INDEX idx_entries_nc (naming_context_id),
+    CONSTRAINT fk_entries_nc FOREIGN KEY (naming_context_id)
+        REFERENCES naming_contexts(naming_context_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Named apart from entries.entry_id so the correlated filter and sort SQL cannot bind to the inner scope.

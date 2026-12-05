@@ -398,6 +398,17 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
+     * The naming context the entry at a base DN sits in, which a scoped search prunes to.
+     */
+    public function buildNamingContextLookup(string $base): SqlQuery
+    {
+        return new SqlQuery(
+            'SELECT naming_context_id FROM entries WHERE lc_dn = ?',
+            [$base],
+        );
+    }
+
+    /**
      * The rows a leaf matches, counted no further than the cap.
      */
     public function buildLeafCount(
@@ -484,14 +495,24 @@ final readonly class PdoListQueryBuilder
                 'scope.lc_dn',
             );
         }
-
-        return new SqlQuery(
+        $query = new SqlQuery(
             "(scope.lc_dn = ? OR scope.lc_dn LIKE ? ESCAPE '!')",
             [
                 $base,
                 DescendantScope::DnSuffix->bindingFor($base),
             ],
         );
+        $namingContext = $this->namingContextClause(
+            $spec->namingContextId,
+            'scope.naming_context_id',
+        );
+
+        return $namingContext->sql === ''
+            ? $query
+            : $query->appending(
+                ' AND ' . $namingContext->sql,
+                $namingContext->params,
+            );
     }
 
     /**
@@ -577,6 +598,7 @@ final readonly class PdoListQueryBuilder
                 $subentryCondition,
                 $seek,
                 $columns,
+                $spec->namingContextId,
             ),
         };
     }
@@ -705,6 +727,7 @@ final readonly class PdoListQueryBuilder
         ?string $subentryCondition,
         ?SqlQuery $seek,
         ListColumns $columns,
+        ?int $namingContextId = null,
     ): SqlQuery {
         if ($filterResult === null && $this->subtreeScope === DescendantScope::ParentLinks) {
             $query = new SqlQuery(
@@ -730,6 +753,7 @@ final readonly class PdoListQueryBuilder
             $subentryCondition,
             $seek,
             $columns,
+            $namingContextId,
         );
     }
 
@@ -742,23 +766,36 @@ final readonly class PdoListQueryBuilder
         ?string $subentryCondition,
         ?SqlQuery $seek,
         ListColumns $columns,
+        ?int $namingContextId = null,
     ): SqlQuery {
         $fetchAll = $this->dialect->queryFetchAll($columns);
         $filterClause = $filterResult !== null
             ? "($filterResult->sql) AND"
             : '';
+        $namingContext = $this->namingContextClause(
+            $namingContextId,
+            'naming_context_id',
+        );
+        $namingContextClause = $namingContext->sql === ''
+            ? ''
+            : "AND $namingContext->sql";
         $subentryClause = $subentryCondition !== null
             ? "AND $subentryCondition"
             : '';
         $sql = <<<SQL
             $fetchAll WHERE $filterClause
             (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')
+            $namingContextClause
             $subentryClause
             SQL;
 
         $params = $filterResult->params ?? [];
         $params[] = $base;
         $params[] = DescendantScope::DnSuffix->bindingFor($base);
+        array_push(
+            $params,
+            ...$namingContext->params,
+        );
 
         return $this->appendSeek(
             new SqlQuery(
@@ -827,6 +864,23 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
+     * The equality pruning a scope to one naming context, or an empty query when the search spans contexts.
+     */
+    private function namingContextClause(
+        ?int $namingContextId,
+        string $column,
+    ): SqlQuery {
+        if ($namingContextId === null) {
+            return new SqlQuery('');
+        }
+
+        return new SqlQuery(
+            "$column = ?",
+            [$namingContextId],
+        );
+    }
+
+    /**
      * The scope checked on each row, as a read by key has no tree to walk.
      */
     private function scopeCondition(ListQuerySpec $spec): ?SqlQuery
@@ -842,14 +896,24 @@ final readonly class PdoListQueryBuilder
         if ($base === '') {
             return null;
         }
-
-        return new SqlQuery(
+        $query = new SqlQuery(
             "(lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')",
             [
                 $base,
                 DescendantScope::DnSuffix->bindingFor($base),
             ],
         );
+        $namingContext = $this->namingContextClause(
+            $spec->namingContextId,
+            'naming_context_id',
+        );
+
+        return $namingContext->sql === ''
+            ? $query
+            : $query->appending(
+                ' AND ' . $namingContext->sql,
+                $namingContext->params,
+            );
     }
 
     /**
