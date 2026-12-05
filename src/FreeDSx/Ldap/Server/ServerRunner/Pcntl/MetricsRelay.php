@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\Process\Child\ReapedChild;
 
 use function getmypid;
@@ -123,27 +124,15 @@ class MetricsRelay
         array $running,
     ): void {
         foreach ($reaped as $child) {
-            $this->collect($child->process);
-            $child->process->getChannel()?->close();
+            $child->process->getReporter()?->release();
             $this->recordClose($child);
         }
 
         foreach ($running as $child) {
-            $this->collect($child);
+            $child->getReporter()?->collect();
         }
 
         $this->publish();
-    }
-
-    private function collect(ChildProcess $child): void
-    {
-        $channel = $child->getChannel();
-
-        if ($channel === null || $this->metricsRollup === null) {
-            return;
-        }
-
-        $this->metricsRollup->collect($channel);
     }
 
     private function recordClose(ReapedChild $child): void

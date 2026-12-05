@@ -13,11 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Process\Child;
 
-use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
+use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
-use Tests\Support\FreeDSx\Ldap\Server\Process\Channel\FakeChannelMessageFactory;
 
 final class ChildProcessTest extends TestCase
 {
@@ -38,25 +39,29 @@ final class ChildProcessTest extends TestCase
         );
     }
 
-    public function test_the_channel_is_null_by_default(): void
+    public function test_the_reporter_is_null_by_default(): void
     {
-        self::assertNull($this->subject->getChannel());
+        self::assertNull($this->subject->getReporter());
     }
 
-    public function test_it_should_get_the_channel_when_present(): void
+    public function test_it_should_get_the_reporter_when_present(): void
     {
         $this->requireUnix('UNIX socket pairs are unavailable on Windows; the channel is Linux/PCNTL-only.');
 
-        $channel = ChildChannel::create(new FakeChannelMessageFactory());
+        $rollup = new MetricsRollupCoordinator(new InMemoryMetricsRecorder());
+        $reporter = new ChildReporter(
+            $rollup->openChannel(),
+            $rollup,
+        );
 
         $subject = new ChildProcess(
             9002,
-            $channel,
+            $reporter,
         );
 
         self::assertSame(
-            $channel,
-            $subject->getChannel(),
+            $reporter,
+            $subject->getReporter(),
         );
     }
 }

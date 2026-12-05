@@ -13,15 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Process\Child;
 
-use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
-
 use function posix_kill;
 
 readonly class ChildProcess
 {
     public function __construct(
         private int $pid,
-        private ?ChildChannel $channel = null,
+        private ?ChildReporter $reporter = null,
     ) {}
 
     public function getPid(): int
@@ -29,9 +27,9 @@ readonly class ChildProcess
         return $this->pid;
     }
 
-    public function getChannel(): ?ChildChannel
+    public function getReporter(): ?ChildReporter
     {
-        return $this->channel;
+        return $this->reporter;
     }
 
     public function signal(int $signal): void
