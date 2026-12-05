@@ -91,6 +91,11 @@ final class SqliteDialect implements PdoDialectInterface
         return '';
     }
 
+    public function readsSubqueriesWhole(): bool
+    {
+        return true;
+    }
+
     public function sortedKeysQuery(
         string $baseSql,
         array $baseParams,

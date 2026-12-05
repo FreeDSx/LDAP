@@ -28,9 +28,14 @@ final class SqlFilterResult
     public readonly ?string $correlatedSql;
 
     /**
+     * How the filter's parts combine, derived from $sidecarCondition for a leaf.
+     */
+    public readonly FilterShape $shape;
+
+    /**
      * @param list<string> $params
      * @param ?string $sidecarCondition Single drivable leaf's sidecar WHERE body for the streaming fast path.
-     * @param list<SidecarLeaf> $drivableLeaves A composed filter's drivable child leaves, for composed-filter streaming.
+     * @param ?FilterShape $shape Explicit shape wherever it is not the one $sidecarCondition derives.
      * @param ?string $correlatedSql Explicit correlated form for composites; leaves derive it from $sidecarCondition.
      * @param ?string $valuesOf The attribute of a leaf matching on its params alone, which an OR merges by attribute.
      * @param list<SidecarLeaf> $sidecarSeeks One condition per value of a leaf matching any of them, each read alone.
@@ -40,13 +45,36 @@ final class SqlFilterResult
         public readonly array $params,
         public readonly bool $isExact = true,
         public readonly ?string $sidecarCondition = null,
-        public readonly array $drivableLeaves = [],
+        ?FilterShape $shape = null,
         ?string $correlatedSql = null,
         public readonly ?string $valuesOf = null,
         public readonly array $sidecarSeeks = [],
     ) {
         $this->correlatedSql = $correlatedSql
             ?? ($sidecarCondition !== null ? self::correlatedLeaf($sidecarCondition) : null);
+        $this->shape = $shape ?? ($sidecarCondition !== null
+            ? FilterShape::sidecar(new SidecarLeaf(
+                $sidecarCondition,
+                $params,
+            ))
+            : FilterShape::opaque());
+    }
+
+    /**
+     * The same filter, left for the evaluator to settle and for a negation to refuse.
+     */
+    public function inexact(): self
+    {
+        return new self(
+            $this->sql,
+            $this->params,
+            isExact: false,
+            sidecarCondition: $this->sidecarCondition,
+            shape: $this->shape,
+            correlatedSql: $this->correlatedSql,
+            valuesOf: $this->valuesOf,
+            sidecarSeeks: $this->sidecarSeeks,
+        );
     }
 
     /**

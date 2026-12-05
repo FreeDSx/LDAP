@@ -69,6 +69,11 @@ interface PdoEntryListDialectInterface
     public function perRowSubqueryHint(): string;
 
     /**
+     * Whether each statement reads an `IN (subquery)` set whole rather than checking it per row in key order.
+     */
+    public function readsSubqueriesWhole(): bool;
+
+    /**
      * A parameterless condition restricting $dnColumn to entries that lack, or carry, the subentry object class.
      */
     public function querySubentryCondition(

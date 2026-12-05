@@ -187,8 +187,8 @@ final class SqliteFilterTranslatorTest extends TestCase
         $result = $this->subject->translate(new OrFilter());
 
         self::assertSame(
-            ['1 = 0', true],
-            [$result?->sql, $result?->isExact],
+            ['1 = 0', true, '1 = 0'],
+            [$result?->sql, $result?->isExact, $result?->correlatedSql],
         );
     }
 
@@ -453,11 +453,49 @@ final class SqliteFilterTranslatorTest extends TestCase
 
         self::assertNotNull($result);
         self::assertSame(
-            '1 = 0',
-            $result->sql,
+            [
+                '1 = 0',
+                '1 = 0',
+            ],
+            [
+                $result->sql,
+                $result->correlatedSql,
+            ],
         );
         // Undefined only behaves like false until a negation is layered over it, so the evaluator must still run.
         self::assertFalse($result->isExact);
+    }
+
+    public function test_an_and_holding_a_part_that_matches_nothing_matches_nothing(): void
+    {
+        $undefined = $this->subject->translate(new AndFilter(
+            new EqualityFilter(
+                'cn',
+                'alice',
+            ),
+            new EqualityFilter(
+                'cn;',
+                'x',
+            ),
+        ));
+        $false = $this->subject->translate(new AndFilter(
+            new EqualityFilter(
+                'cn',
+                'alice',
+            ),
+            new OrFilter(),
+        ));
+
+        self::assertSame(
+            [
+                ['1 = 0', false],
+                ['1 = 0', true],
+            ],
+            [
+                [$undefined?->sql, $undefined?->isExact],
+                [$false?->sql, $false?->isExact],
+            ],
+        );
     }
 
     public function test_negating_an_attribute_the_schema_does_not_define_is_untranslatable(): void
@@ -801,16 +839,18 @@ final class SqliteFilterTranslatorTest extends TestCase
             ),
         ));
 
-        self::assertNotNull($result);
-        self::assertStringContainsString(
-            '1 = 0',
-            $result->sql,
+        self::assertSame(
+            [
+                "s.attr_name_lower = 'cn' AND s.value_lower = ?",
+                ['alice'],
+                false,
+            ],
+            [
+                $result?->sidecarCondition,
+                $result?->params,
+                $result?->isExact,
+            ],
         );
-        self::assertContains(
-            'alice',
-            $result->params,
-        );
-        self::assertFalse($result->isExact);
     }
 
     /**
@@ -1641,33 +1681,23 @@ final class SqliteFilterTranslatorTest extends TestCase
         self::assertNull($result->sidecarCondition);
     }
 
-    public function test_composed_and_exposes_each_childs_drivable_leaf(): void
+    public function test_composed_and_exposes_each_childs_leaf_as_a_driver(): void
     {
         $result = $this->subject->translate(new AndFilter(
             new EqualityFilter('sn', 'person'),
             new EqualityFilter('cn', 'alice'),
         ));
 
-        self::assertNotNull($result);
-        self::assertCount(
-            2,
-            $result->drivableLeaves,
-        );
         self::assertSame(
-            "s.attr_name_lower = 'sn' AND s.value_lower = ?",
-            $result->drivableLeaves[0]->condition,
-        );
-        self::assertSame(
-            ['person'],
-            $result->drivableLeaves[0]->params,
-        );
-        self::assertSame(
-            ['alice'],
-            $result->drivableLeaves[1]->params,
+            [
+                [["s.attr_name_lower = 'sn' AND s.value_lower = ?", ['person']]],
+                [["s.attr_name_lower = 'cn' AND s.value_lower = ?", ['alice']]],
+            ],
+            self::driversOf($result),
         );
     }
 
-    public function test_nested_and_flattens_drivable_leaves(): void
+    public function test_nested_and_flattens_its_drivers(): void
     {
         $result = $this->subject->translate(new AndFilter(
             new AndFilter(
@@ -1677,24 +1707,93 @@ final class SqliteFilterTranslatorTest extends TestCase
             new EqualityFilter('c', '3'),
         ));
 
-        self::assertNotNull($result);
         self::assertCount(
             3,
-            $result->drivableLeaves,
+            self::driversOf($result),
         );
     }
 
-    public function test_or_exposes_no_drivable_leaves(): void
+    public function test_an_or_in_a_nested_and_drives_with_the_leaves_of_the_ors_inside_it(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            new AndFilter(
+                new EqualityFilter(
+                    'sn',
+                    'person',
+                ),
+                new OrFilter(
+                    new EqualityFilter(
+                        'uid',
+                        'alice',
+                    ),
+                    new OrFilter(
+                        new EqualityFilter(
+                            'mail',
+                            'alice@example.com',
+                        ),
+                        new EqualityFilter(
+                            'cn',
+                            'alice',
+                        ),
+                    ),
+                ),
+            ),
+        ));
+
+        self::assertSame(
+            [
+                [["s.attr_name_lower = 'sn' AND s.value_lower = ?", ['person']]],
+                [
+                    ["s.attr_name_lower = 'mail' AND s.value_lower = ?", ['alice@example.com']],
+                    ["s.attr_name_lower = 'cn' AND s.value_lower = ?", ['alice']],
+                    ["s.attr_name_lower = 'uid' AND s.value_lower = ?", ['alice']],
+                ],
+            ],
+            self::driversOf($result),
+        );
+    }
+
+    public function test_an_or_holding_more_than_leaves_is_no_driver(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            new EqualityFilter(
+                'sn',
+                'person',
+            ),
+            new OrFilter(
+                new EqualityFilter(
+                    'uid',
+                    'alice',
+                ),
+                new AndFilter(
+                    new EqualityFilter(
+                        'mail',
+                        'alice@example.com',
+                    ),
+                    new EqualityFilter(
+                        'cn',
+                        'alice',
+                    ),
+                ),
+            ),
+        ));
+
+        self::assertSame(
+            [[["s.attr_name_lower = 'sn' AND s.value_lower = ?", ['person']]]],
+            self::driversOf($result),
+        );
+    }
+
+    public function test_or_exposes_no_drivers(): void
     {
         $result = $this->subject->translate(new OrFilter(
             new EqualityFilter('cn', 'a'),
             new EqualityFilter('cn', 'b'),
         ));
 
-        self::assertNotNull($result);
         self::assertSame(
             [],
-            $result->drivableLeaves,
+            self::driversOf($result),
         );
     }
 
@@ -1793,6 +1892,27 @@ final class SqliteFilterTranslatorTest extends TestCase
         self::assertSame(
             [],
             $result->params,
+        );
+        self::assertNull($result->shape->rows);
+    }
+
+    public function test_a_linked_leaf_is_counted_from_the_links_naming_the_asserted_value(): void
+    {
+        $result = $this->subject->translate(new EqualityFilter(
+            'member',
+            'CN=Alice,DC=foo,DC=bar',
+        ));
+
+        self::assertSame(
+            [
+                "SELECT 1 FROM entry_attribute_links l JOIN entries t ON t.entry_id = l.target_entry_id "
+                    . "WHERE l.attr_name_lower = 'member' AND t.lc_dn = ?",
+                ['cn=alice,dc=foo,dc=bar'],
+            ],
+            [
+                $result?->shape->rows?->select,
+                $result?->shape->rows?->params,
+            ],
         );
     }
 
@@ -1916,6 +2036,23 @@ final class SqliteFilterTranslatorTest extends TestCase
                 $seek->params,
             ],
             $result->sidecarSeeks ?? [],
+        );
+    }
+
+    /**
+     * @return list<list<array{string, list<string>}>>
+     */
+    private static function driversOf(?SqlFilterResult $result): array
+    {
+        return array_map(
+            static fn(array $driver): array => array_map(
+                static fn(SidecarLeaf $leaf): array => [
+                    $leaf->condition,
+                    $leaf->params,
+                ],
+                $driver,
+            ),
+            $result?->shape->drivers() ?? [],
         );
     }
 

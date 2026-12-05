@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use Generator;
 
+use function count;
 use function min;
 
 /**
@@ -35,7 +36,7 @@ use function min;
 readonly class UnsortedReads
 {
     /**
-     * The most matches a composed AND's leaf may have and still drive the read, as counted by a near-free probe.
+     * A composed AND's driver leads the read only when it matches fewer rows than this, as counted by near-free probes.
      */
     private const COMPOSED_DRIVER_PROBE_LIMIT = 128;
 
@@ -48,7 +49,7 @@ readonly class UnsortedReads
         private PdoListQueryBuilder $queryBuilder,
         private FilterTranslatorInterface $translator,
         private EntryRows $rows,
-        private LeafSelectivity $selectivity,
+        private FilterSelectivity $selectivity,
     ) {}
 
     /**
@@ -58,7 +59,7 @@ readonly class UnsortedReads
     {
         $filterResult = $this->translator->translate($options->filter);
 
-        // A composed filter with a selective drivable leaf streams off that leaf; PHP re-evaluates the full filter.
+        // A composed filter with a narrow driver streams off it; PHP re-evaluates the full filter.
         $composed = $this->tryComposedStreamingQuery(
             $filterResult,
             $options,
@@ -80,7 +81,7 @@ readonly class UnsortedReads
     }
 
     /**
-     * The read for a list no leaf drives, in batches sized to the slice and the lookthrough limit.
+     * The read for a list no driver leads, in batches sized to the slice and the lookthrough limit.
      */
     private function keysetStream(
         StorageListOptions $options,
@@ -127,29 +128,24 @@ readonly class UnsortedReads
     }
 
     /**
-     * Drives a composed AND off its most selective drivable leaf, or null when the fast path does not apply.
+     * Drives a composed AND off its narrowest driver, a leaf or an OR of leaves, or null when no driver is narrow.
      */
     private function tryComposedStreamingQuery(
         ?SqlFilterResult $filterResult,
         StorageListOptions $options,
     ): ?SqlQuery {
-        if ($filterResult === null || $filterResult->drivableLeaves === []) {
+        if ($filterResult === null || !$options->scope->subtree) {
             return null;
         }
-
-        if (!$options->scope->subtree) {
-            return null;
-        }
-
-        $driver = $this->selectDriverLeaf($filterResult->drivableLeaves);
+        $driver = $this->selectDriver($filterResult->shape->drivers());
 
         if ($driver === null) {
             return null;
         }
 
-        // This bound cannot truncate the leaf, as it was chosen for matching fewer rows than the probe cap.
+        // This bound cannot truncate the driver, as it was chosen for matching fewer rows than the probe cap.
         return $this->queryBuilder->buildStreamingQuery(
-            [$driver],
+            $driver,
             ListQuerySpec::fromOptions(
                 $options,
                 $filterResult,
@@ -160,23 +156,29 @@ readonly class UnsortedReads
     }
 
     /**
-     * The drivable leaf with the fewest matches under the probe cap, or null when every leaf is broader than the cap.
+     * The driver with the fewest matches under the probe cap, or null when every driver is broader than the cap.
      *
-     * @param list<SidecarLeaf> $leaves
+     * @param list<non-empty-list<SidecarLeaf>> $drivers
+     *
+     * @return ?non-empty-list<SidecarLeaf>
      */
-    private function selectDriverLeaf(array $leaves): ?SidecarLeaf
+    private function selectDriver(array $drivers): ?array
     {
         $best = null;
         $bestCount = self::COMPOSED_DRIVER_PROBE_LIMIT;
 
-        foreach ($leaves as $leaf) {
-            $count = $this->selectivity->count(
-                $leaf,
-                self::COMPOSED_DRIVER_PROBE_LIMIT,
+        foreach ($drivers as $leaves) {
+            // An OR is held to the seek cap, as each leaf is a term of one compound select and a probe of its own.
+            if (count($leaves) > PdoListQueryBuilder::MAX_SEEKS) {
+                continue;
+            }
+            $count = $this->selectivity->countTogether(
+                $leaves,
+                $bestCount,
             );
 
             if ($count < $bestCount) {
-                $best = $leaf;
+                $best = $leaves;
                 $bestCount = $count;
             }
 
@@ -189,7 +191,7 @@ readonly class UnsortedReads
     }
 
     /**
-     * A query that is never resumed, such as the drive off a composed AND's leaf, read as one statement.
+     * A query that is never resumed, such as the drive off a composed AND's driver, read as one statement.
      *
      * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
      */
@@ -291,7 +293,7 @@ readonly class UnsortedReads
             $batch = yield from $this->rows->read(
                 $walking
                     ? $this->queryBuilder->buildEntryWalk(
-                        $walk->leaf,
+                        $walk->check,
                         $resumed,
                         $boundary,
                     )

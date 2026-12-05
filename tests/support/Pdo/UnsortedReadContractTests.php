@@ -558,6 +558,136 @@ trait UnsortedReadContractTests
         ];
     }
 
+    public function test_an_and_is_driven_off_an_or_of_leaves_narrower_than_its_other_parts(): void
+    {
+        $this->storePeople(
+            0,
+            19,
+        );
+
+        $pages = $this->unsortedPages(
+            Filters::and(
+                Filters::equal(
+                    'objectClass',
+                    'person',
+                ),
+                Filters::or(
+                    Filters::equal(
+                        'uid',
+                        'u3',
+                    ),
+                    Filters::equal(
+                        'mail',
+                        'm7@example.com',
+                    ),
+                ),
+            ),
+            5,
+        );
+
+        self::assertSame(
+            [
+                [[
+                    self::unsortedDn(3),
+                    self::unsortedDn(7),
+                ]],
+                true,
+            ],
+            [
+                $pages,
+                $this->pdo->runsMatching(' UNION ') !== [],
+            ],
+        );
+    }
+
+    public function test_an_or_matching_more_between_its_leaves_than_the_probe_cap_drives_nothing(): void
+    {
+        $this->storePeople(
+            0,
+            199,
+        );
+
+        $pages = $this->unsortedPages(
+            Filters::and(
+                Filters::equal(
+                    'objectClass',
+                    'person',
+                ),
+                Filters::or(
+                    Filters::equal(
+                        'sn',
+                        'first',
+                    ),
+                    Filters::equal(
+                        'title',
+                        'second',
+                    ),
+                ),
+            ),
+            250,
+        );
+
+        self::assertSame(
+            [
+                [self::unsortedRange(
+                    0,
+                    199,
+                )],
+                false,
+            ],
+            [
+                $pages,
+                $this->pdo->runsMatching(' UNION ') !== [],
+            ],
+        );
+    }
+
+    public function test_an_or_of_more_leaves_than_the_seek_cap_drives_nothing(): void
+    {
+        $this->storePeople(
+            0,
+            19,
+        );
+        $arms = array_map(
+            static fn(string $attribute): FilterInterface => Filters::equal(
+                $attribute,
+                'none',
+            ),
+            [
+                'mail',
+                'sn',
+                'title',
+                'cn',
+                'description',
+                'l',
+                'ou',
+                'st',
+            ],
+        );
+
+        $this->unsortedPages(
+            Filters::and(
+                Filters::equal(
+                    'objectClass',
+                    'person',
+                ),
+                Filters::or(
+                    Filters::equal(
+                        'uid',
+                        'u3',
+                    ),
+                    ...$arms,
+                ),
+            ),
+            5,
+        );
+
+        self::assertSame(
+            [],
+            $this->pdo->runsMatching(' UNION '),
+        );
+    }
+
     /**
      * Every page of an unsorted read below the base, cut off well past what the fixtures need rather than hanging.
      *
@@ -677,6 +807,45 @@ trait UnsortedReadContractTests
                     'sn',
                     'x',
                 ),
+            );
+        }
+    }
+
+    /**
+     * People with their own uid and mail, the first hundred surnamed "first" and the rest titled "second".
+     */
+    private function storePeople(
+        int $from,
+        int $to,
+    ): void {
+        $numbers = range(
+            $from,
+            $to,
+        );
+        foreach ($numbers as $i) {
+            $this->storeUnsorted(
+                $i,
+                new Attribute(
+                    'objectClass',
+                    'person',
+                ),
+                new Attribute(
+                    'uid',
+                    'u' . $i,
+                ),
+                new Attribute(
+                    'mail',
+                    'm' . $i . '@example.com',
+                ),
+                $i < 100
+                    ? new Attribute(
+                        'sn',
+                        'first',
+                    )
+                    : new Attribute(
+                        'title',
+                        'second',
+                    ),
             );
         }
     }

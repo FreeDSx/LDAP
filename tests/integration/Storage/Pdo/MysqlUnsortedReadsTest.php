@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
@@ -45,5 +46,41 @@ final class MysqlUnsortedReadsTest extends TestCase
     protected function tearDown(): void
     {
         $this->database?->drop();
+    }
+
+    public function test_a_broad_composite_is_left_to_its_own_plan_rather_than_walked(): void
+    {
+        $this->storeUnsortedNumbered(
+            0,
+            129,
+        );
+
+        $pages = $this->unsortedPages(
+            Filters::and(
+                Filters::present('cn'),
+                Filters::equal(
+                    'sn',
+                    'x',
+                ),
+            ),
+            5,
+        );
+
+        self::assertSame(
+            [
+                array_chunk(
+                    self::unsortedRange(
+                        0,
+                        129,
+                    ),
+                    5,
+                ),
+                false,
+            ],
+            [
+                $pages,
+                $this->walked(),
+            ],
+        );
     }
 }

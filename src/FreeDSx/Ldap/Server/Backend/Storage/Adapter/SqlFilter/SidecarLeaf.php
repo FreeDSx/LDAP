@@ -25,4 +25,15 @@ final readonly class SidecarLeaf
         public string $condition,
         public array $params,
     ) {}
+
+    /**
+     * The sidecar rows the leaf matches.
+     */
+    public function rows(): LeafRows
+    {
+        return new LeafRows(
+            "SELECT 1 FROM entry_attribute_values s WHERE $this->condition",
+            $this->params,
+        );
+    }
 }

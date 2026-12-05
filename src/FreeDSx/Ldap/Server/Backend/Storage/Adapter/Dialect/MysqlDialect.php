@@ -164,6 +164,14 @@ final class MysqlDialect implements PdoDialectInterface
         return '/*+ NO_SEMIJOIN() */ ';
     }
 
+    /**
+     * Its semijoin plans already check a filter's subqueries per row in key order.
+     */
+    public function readsSubqueriesWhole(): bool
+    {
+        return false;
+    }
+
     protected function charLength(string $column): string
     {
         return "CHAR_LENGTH($column)";

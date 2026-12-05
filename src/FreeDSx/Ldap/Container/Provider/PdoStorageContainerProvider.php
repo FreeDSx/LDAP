@@ -43,7 +43,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\LeafSelectivity;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListCounts;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
@@ -120,7 +120,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(PdoConnection::class),
                 $container->get(PdoListQueryBuilder::class),
             ),
-            LeafSelectivity::class => static fn(Container $container): LeafSelectivity => new LeafSelectivity(
+            FilterSelectivity::class => static fn(Container $container): FilterSelectivity => new FilterSelectivity(
                 $container->get(PdoConnection::class),
                 $container->get(PdoListQueryBuilder::class),
             ),
@@ -133,7 +133,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(PdoListQueryBuilder::class),
                 $container->get(FilterTranslatorInterface::class),
                 $container->get(EntryRows::class),
-                $container->get(LeafSelectivity::class),
+                $container->get(FilterSelectivity::class),
             ),
             SortedReads::class => static fn(Container $container): SortedReads => new SortedReads(
                 $container->get(SortedListReader::class),

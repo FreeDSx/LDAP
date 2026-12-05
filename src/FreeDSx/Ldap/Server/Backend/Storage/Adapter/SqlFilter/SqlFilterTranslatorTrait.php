@@ -110,6 +110,8 @@ trait SqlFilterTranslatorTrait
                 '1 = 0',
                 [],
                 isExact: false,
+                shape: FilterShape::nothing(),
+                correlatedSql: '1 = 0',
             );
         }
 
@@ -261,6 +263,14 @@ trait SqlFilterTranslatorTrait
             ? ''
             : " AND $target";
 
+        // Only an asserted value is cheap to count, as no index leads with the attribute for a presence check.
+        $shape = $target === null
+            ? FilterShape::opaque()
+            : FilterShape::counted(new LeafRows(
+                "SELECT 1 FROM entry_attribute_links l $join WHERE l.attr_name_lower = '$attribute'$match",
+                $params,
+            ));
+
         // Note: The correlated form names the outer table
         return new SqlFilterResult(
             <<<SQL
@@ -271,6 +281,7 @@ trait SqlFilterTranslatorTrait
                     WHERE l.attr_name_lower = '$attribute'$match)
                 SQL,
             $params,
+            shape: $shape,
             correlatedSql: <<<SQL
                 EXISTS (
                     SELECT 1
@@ -319,6 +330,7 @@ trait SqlFilterTranslatorTrait
         return new SqlFilterResult(
             $sql,
             [],
+            shape: FilterShape::check(),
             correlatedSql: $sql,
         );
     }
@@ -330,6 +342,7 @@ trait SqlFilterTranslatorTrait
             return new SqlFilterResult(
                 '1 = 1',
                 [],
+                shape: FilterShape::check(),
                 correlatedSql: '1 = 1',
             );
         }
@@ -798,7 +811,7 @@ trait SqlFilterTranslatorTrait
     private function translateAnd(AndFilter $filter): ?SqlFilterResult
     {
         $kept = [];
-        $drivableLeaves = [];
+        $nothing = null;
         $isComplete = true;
 
         foreach ($filter->get() as $child) {
@@ -807,8 +820,16 @@ trait SqlFilterTranslatorTrait
                 $isComplete = false;
                 continue;
             }
+
+            // A false part makes the AND false; an undefined one leaves it never true, for the evaluator to settle.
+            if ($result->shape->kind === FilterShapeKind::Nothing && $nothing?->isExact !== true) {
+                $nothing = $result;
+            }
             $kept[] = $result;
-            array_push($drivableLeaves, ...$this->drivableLeavesOf($result));
+        }
+
+        if ($nothing !== null) {
+            return $nothing;
         }
 
         if ($kept === []) {
@@ -819,27 +840,7 @@ trait SqlFilterTranslatorTrait
             $kept,
             'AND',
             $isComplete,
-            $drivableLeaves,
         );
-    }
-
-    /**
-     * A child's contribution to an AND's drivable-leaf set: itself if a single leaf, or its own leaves if a nested AND.
-     *
-     * @return list<SidecarLeaf>
-     */
-    private function drivableLeavesOf(SqlFilterResult $result): array
-    {
-        if ($result->sidecarCondition !== null) {
-            return [
-                new SidecarLeaf(
-                    $result->sidecarCondition,
-                    $result->params,
-                ),
-            ];
-        }
-
-        return $result->drivableLeaves;
     }
 
     /**
@@ -853,16 +854,28 @@ trait SqlFilterTranslatorTrait
                 '1 = 0',
                 [],
                 isExact: true,
+                shape: FilterShape::nothing(),
+                correlatedSql: '1 = 0',
             );
         }
         $children = [];
         $values = [];
         $isExact = [];
+        $nothing = null;
 
         foreach ($filter->get() as $child) {
             $result = $this->dispatch($child);
             if ($result === null) {
                 return null;
+            }
+
+            // A part matching no entry adds nothing to the OR, though an undefined one still leaves it inexact.
+            if ($result->shape->kind === FilterShapeKind::Nothing) {
+                $nothing = $nothing?->isExact === false
+                    ? $nothing
+                    : $result;
+
+                continue;
             }
             $attribute = $result->valuesOf;
             if ($attribute === null) {
@@ -886,36 +899,40 @@ trait SqlFilterTranslatorTrait
             );
         }
 
-        return match (count($children)) {
-            0 => null,
+        $or = match (count($children)) {
+            0 => $nothing,
             1 => $children[0],
             default => $this->composite(
                 $children,
                 'OR',
             ),
         };
+
+        return $nothing?->isExact === false
+            ? $or?->inexact()
+            : $or;
     }
 
     /**
      * Children joined by the operator, exact only when every child is and none was left to the evaluator.
      *
      * @param list<SqlFilterResult> $children
-     * @param list<SidecarLeaf> $drivableLeaves
      */
     private function composite(
         array $children,
         string $operator,
         bool $isComplete = true,
-        array $drivableLeaves = [],
     ): SqlFilterResult {
         $parts = [];
         $correlatedParts = [];
+        $shapes = [];
         $params = [];
         $isExact = $isComplete;
         $allCorrelatable = true;
 
         foreach ($children as $child) {
             $parts[] = '(' . $child->sql . ')';
+            $shapes[] = $child->shape;
             array_push(
                 $params,
                 ...$child->params,
@@ -936,7 +953,9 @@ trait SqlFilterTranslatorTrait
             ),
             $params,
             isExact: $isExact,
-            drivableLeaves: $drivableLeaves,
+            shape: $operator === 'AND'
+                ? FilterShape::all($shapes)
+                : FilterShape::any($shapes),
             correlatedSql: $allCorrelatable
                 ? SqlFilterUtility::grouped(
                     $correlatedParts,
@@ -960,6 +979,7 @@ trait SqlFilterTranslatorTrait
         return new SqlFilterResult(
             'NOT (' . $result->sql . ')',
             $result->params,
+            shape: FilterShape::not($result->shape),
             correlatedSql: $result->correlatedSql !== null
                 ? 'NOT (' . $result->correlatedSql . ')'
                 : null,
