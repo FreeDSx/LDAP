@@ -44,7 +44,7 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\SwooleTableMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
@@ -93,7 +93,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             MetricsRecorderInterface::class => $this->makeMetricsRecorder(...),
             MetricsSnapshotProvider::class => $this->makeMetricsSnapshotProvider(...),
             SnapshotFile::class => $this->makeSnapshotFile(...),
-            OperationRollupCoordinator::class => $this->makeOperationRollupCoordinator(...),
+            MetricsRollupCoordinator::class => $this->makeMetricsRollupCoordinator(...),
         ];
     }
 
@@ -159,7 +159,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             metrics: new MetricsRelay(
                 $metricsRecorder,
                 $this->makeSnapshotPublisher($container),
-                $this->makeOperationRollup($container),
+                $this->makeMetricsRollup($container),
                 $this->makeEventLogger($options),
             ),
             resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
@@ -301,29 +301,29 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $shared[SwooleTableMetricsRecorder::class] = $container->get(SwooleTableMetricsRecorder::class);
         }
 
-        $operationRollup = $this->makeOperationRollup($container);
-        if ($operationRollup !== null) {
-            $shared[OperationRollupCoordinator::class] = $operationRollup;
+        $metricsRollup = $this->makeMetricsRollup($container);
+        if ($metricsRollup !== null) {
+            $shared[MetricsRollupCoordinator::class] = $metricsRollup;
         }
 
         return $shared + $container->get(ListenerContributorInterface::class)->reloadInstances();
     }
 
     /**
-     * The child-to-parent operation rollup for the forking runner; built only when cn=monitor is enabled.
+     * The child-to-parent metrics rollup for the forking runner; built only when cn=monitor is enabled.
      */
-    private function makeOperationRollup(Container $container): ?OperationRollupCoordinator
+    private function makeMetricsRollup(Container $container): ?MetricsRollupCoordinator
     {
         if (!$container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()) {
             return null;
         }
 
-        return $container->get(OperationRollupCoordinator::class);
+        return $container->get(MetricsRollupCoordinator::class);
     }
 
-    private function makeOperationRollupCoordinator(Container $container): OperationRollupCoordinator
+    private function makeMetricsRollupCoordinator(Container $container): MetricsRollupCoordinator
     {
-        return new OperationRollupCoordinator($container->get(InMemoryMetricsRecorder::class));
+        return new MetricsRollupCoordinator($container->get(InMemoryMetricsRecorder::class));
     }
 
     /**

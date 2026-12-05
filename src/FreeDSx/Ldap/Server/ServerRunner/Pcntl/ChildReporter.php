@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Pcntl;
 
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 
 /**
@@ -27,7 +27,7 @@ readonly class ChildReporter
 {
     public function __construct(
         private ChildChannel $channel,
-        private OperationRollupCoordinator $operationRollup,
+        private MetricsRollupCoordinator $metricsRollup,
     ) {}
 
     public function channel(): ChildChannel
@@ -49,7 +49,7 @@ readonly class ChildReporter
     public function inChild(): void
     {
         $this->channel->childKeepWrite();
-        $this->operationRollup->enterChild($this->channel);
+        $this->metricsRollup->enterChild($this->channel);
     }
 
     /**
@@ -57,7 +57,7 @@ readonly class ChildReporter
      */
     public function finish(): void
     {
-        $this->operationRollup->finish();
+        $this->metricsRollup->finish();
     }
 
     /**

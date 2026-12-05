@@ -17,11 +17,11 @@ use FreeDSx\Ldap\Server\Process\Channel\ChannelMessageFactory;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 
 /**
- * Moves child operation metrics to the parent over a ChildChannel.
+ * Moves a child's metrics to the parent over a ChildChannel.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class OperationRollupCoordinator
+final class MetricsRollupCoordinator
 {
     /**
      * Batch sends by op count and elapsed time to keep the frame rate low.

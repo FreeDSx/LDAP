@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
@@ -123,7 +123,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
         return new MetricsMiddleware(
             $container->get(MetricsRecorderInterface::class),
             $options->isMonitorEnabled()
-                ? $container->get(OperationRollupCoordinator::class)
+                ? $container->get(MetricsRollupCoordinator::class)
                 : null,
         );
     }

@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Pcntl;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ChildReporter;
 use PHPUnit\Framework\TestCase;
@@ -34,7 +34,7 @@ final class ChildReporterTest extends TestCase
     {
         $this->requirePcntl();
 
-        $rollup = new OperationRollupCoordinator(new InMemoryMetricsRecorder());
+        $rollup = new MetricsRollupCoordinator(new InMemoryMetricsRecorder());
         $this->channel = $rollup->openChannel();
 
         $this->subject = new ChildReporter(
