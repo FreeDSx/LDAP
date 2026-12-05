@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Process\BackgroundTask;
 
+use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
+
 /**
  * Mutable runtime scheduling state for one forked periodic task.
  *
@@ -21,7 +23,7 @@ namespace FreeDSx\Ldap\Server\Process\BackgroundTask;
  */
 class PeriodicTaskState
 {
-    public ?int $pid = null;
+    public ?ChildProcess $child = null;
 
     public function __construct(public float $lastRunAt) {}
 }

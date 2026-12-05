@@ -409,6 +409,7 @@ class PcntlServerRunner implements ServerRunnerInterface
         // Without disturbing the accept loop or the connections still in flight.
         $this->server->close(shutdown: false);
         $this->childProcesses->releaseInherited();
+        $this->backgroundTasks->releaseInherited();
         $this->isMainProcess = false;
 
         (new ConnectionChild(
@@ -424,13 +425,14 @@ class PcntlServerRunner implements ServerRunnerInterface
     }
 
     /**
-     * Prepare a freshly forked background-task child: drop the inherited server socket, connections and signal
-     * handlers, then reset inherited per-connection state.
+     * Prepare a freshly forked background-task child: drop the inherited server socket, connections, task channels and
+     * signal handlers, then reset inherited per-connection state.
      */
     private function enterChild(): void
     {
         $this->server->close(shutdown: false);
         $this->childProcesses->releaseInherited();
+        $this->backgroundTasks->releaseInherited();
         $this->isMainProcess = false;
 
         // A sweep child is terminated by SIGTERM; the replica daemon installs its own handlers when it runs.

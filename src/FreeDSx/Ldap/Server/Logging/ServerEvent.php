@@ -224,7 +224,7 @@ enum ServerEvent: string
             self::ReloadAdoptFailed => 'The reloaded configuration could not be adopted on start; accepting no connections until a reload succeeds.',
             self::MetricsSnapshotFailed => 'Publishing the metrics snapshot failed.',
             self::MetricsSnapshotRecovered => 'Publishing the metrics snapshot recovered.',
-            self::MetricsChannelUnavailable => 'Unable to create a child metrics channel; continuing without operation rollup.',
+            self::MetricsChannelUnavailable => 'A forked process got no metrics channel; its metrics will not reach cn=monitor.',
             self::TaskFailed => 'A background task failed.',
             self::SocketUnusable => 'The existing socket cannot be used. To run the LDAP server, you must remove the existing socket.',
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
