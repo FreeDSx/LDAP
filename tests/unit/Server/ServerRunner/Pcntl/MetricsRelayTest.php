@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\Process\Child\ReapedChild;
@@ -65,7 +65,7 @@ final class MetricsRelayTest extends TestCase
                 $this->recorder,
                 new FileSnapshotWriter($this->snapshotFile),
             ),
-            new OperationRollupCoordinator($this->recorder),
+            new MetricsRollupCoordinator($this->recorder),
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
@@ -161,7 +161,7 @@ final class MetricsRelayTest extends TestCase
         self::assertNotNull($channel);
 
         $childRecorder = new InMemoryMetricsRecorder();
-        $child = new OperationRollupCoordinator($childRecorder);
+        $child = new MetricsRollupCoordinator($childRecorder);
         $child->enterChild($channel);
         $childRecorder->operationObserved(new OperationObservation(
             OperationType::Search,

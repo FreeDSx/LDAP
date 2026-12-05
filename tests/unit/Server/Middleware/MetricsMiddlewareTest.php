@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
@@ -268,7 +268,7 @@ final class MetricsMiddlewareTest extends TestCase
     {
         $this->requireUnix('The rollup uses a UNIX socket pair, unavailable on Windows; it is Linux/PCNTL-only.');
 
-        $coordinator = new OperationRollupCoordinator($this->recorder);
+        $coordinator = new MetricsRollupCoordinator($this->recorder);
         $channel = $coordinator->openChannel();
         $coordinator->enterChild($channel);
         $subject = new MetricsMiddleware(
@@ -284,7 +284,7 @@ final class MetricsMiddlewareTest extends TestCase
         $coordinator->finish();
 
         $parentRecorder = new InMemoryMetricsRecorder();
-        (new OperationRollupCoordinator($parentRecorder))->collect($channel);
+        (new MetricsRollupCoordinator($parentRecorder))->collect($channel);
 
         self::assertSame(
             ['search' => 1],
