@@ -49,9 +49,11 @@ readonly class EntryLister implements ListEntryInterface
 
     public function list(StorageListOptions $options): EntryStream
     {
+        $namingContextId = $this->namingContextIdFor($options);
+
         return $options->sortKeys === []
-            ? $this->unsorted->stream($options)
-            : $this->sorted->stream($options);
+            ? $this->unsorted->stream($options, $namingContextId)
+            : $this->sorted->stream($options, $namingContextId);
     }
 
     /**
@@ -105,7 +107,10 @@ readonly class EntryLister implements ListEntryInterface
 
     public function countListed(StorageListOptions $options): ?int
     {
-        return $this->counts->listed($options);
+        return $this->counts->listed(
+            $options,
+            $this->namingContextIdFor($options),
+        );
     }
 
     public function countAhead(
@@ -115,7 +120,32 @@ readonly class EntryLister implements ListEntryInterface
         return $this->counts->ahead(
             $options,
             $assertion,
+            $this->namingContextIdFor($options),
         );
+    }
+
+    /**
+     * The naming context the search is scoped to, or null when it spans every context or is confined without one.
+     */
+    private function namingContextIdFor(StorageListOptions $options): ?int
+    {
+        // Only a subtree scope reads across a context; a one-level scope is already confined to the parent.
+        if (!$options->scope->subtree) {
+            return null;
+        }
+        $base = $options->scope->baseDn->normalizedString();
+
+        if ($base === '') {
+            return null;
+        }
+        $query = $this->queryBuilder->buildNamingContextLookup($base);
+
+        return $this->connection
+            ->execute(
+                $query->sql,
+                $query->params,
+            )
+            ->fetchIntColumn();
     }
 
     /**

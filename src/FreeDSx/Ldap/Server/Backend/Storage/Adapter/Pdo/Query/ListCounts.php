@@ -37,8 +37,10 @@ readonly class ListCounts
     /**
      * The entries the list holds up to one past its lookthrough limit, or null when SQL cannot decide the filter alone.
      */
-    public function listed(StorageListOptions $options): ?int
-    {
+    public function listed(
+        StorageListOptions $options,
+        ?int $namingContextId = null,
+    ): ?int {
         $filterResult = $this->exactFilterOf($options);
 
         if ($filterResult === null) {
@@ -49,6 +51,7 @@ readonly class ListCounts
             scope: $options->scope,
             filter: $filterResult,
             limit: $options->bounds->lookthroughCeiling(),
+            namingContextId: $namingContextId,
         ));
 
         return $this->connection
@@ -65,6 +68,7 @@ readonly class ListCounts
     public function ahead(
         StorageListOptions $options,
         string $assertion,
+        ?int $namingContextId = null,
     ): ?int {
         $primary = $options->sortKeys[0] ?? null;
 
@@ -92,6 +96,7 @@ readonly class ListCounts
                 scope: $options->scope,
                 filter: $filterResult,
                 limit: null,
+                namingContextId: $namingContextId,
             ),
             $boundary,
         );

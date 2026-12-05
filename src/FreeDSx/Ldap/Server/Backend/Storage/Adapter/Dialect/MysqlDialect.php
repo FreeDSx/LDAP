@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoJournalDialectTra
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoBacklinkReadDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoLinkReadDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoLinkWriteDialectTrait;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoNamingContextDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoPendingLinkDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoRowLockDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoSchemaTrait;
@@ -55,6 +56,7 @@ final class MysqlDialect implements PdoDialectInterface
     use PdoJournalDialectTrait;
     use PdoLinkReadDialectTrait;
     use PdoLinkWriteDialectTrait;
+    use PdoNamingContextDialectTrait;
     use PdoPendingLinkDialectTrait;
     use PdoRowLockDialectTrait;
     use PdoSchemaTrait;
@@ -139,6 +141,17 @@ final class MysqlDialect implements PdoDialectInterface
             FROM entries FORCE INDEX (uq_lc_dn)
             WHERE lc_dn IN ($markers)
             $shareLock
+        SQL;
+    }
+
+    /**
+     * MySQL spells the leave-an-existing-row-untouched insert as INSERT IGNORE rather than ON CONFLICT.
+     */
+    public function queryInsertNamingContext(): string
+    {
+        return <<<SQL
+            INSERT IGNORE INTO naming_contexts (lc_suffix, suffix)
+            VALUES (?, ?)
         SQL;
     }
 

@@ -46,8 +46,10 @@ readonly class SortedReads
     /**
      * The list's entries in sort order, its filter taken as far as SQL can take it.
      */
-    public function stream(StorageListOptions $options): EntryStream
-    {
+    public function stream(
+        StorageListOptions $options,
+        ?int $namingContextId = null,
+    ): EntryStream {
         $filterResult = $this->translator->translate($options->filter);
 
         return EntryStream::positioned(
@@ -57,6 +59,7 @@ readonly class SortedReads
                     $filterResult,
                     null,
                     $this->sortSpecs($options),
+                    $namingContextId,
                 ),
                 $options,
                 $options->bounds->rowsToRead(),

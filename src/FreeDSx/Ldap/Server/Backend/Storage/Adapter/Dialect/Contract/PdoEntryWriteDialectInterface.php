@@ -38,22 +38,22 @@ interface PdoEntryWriteDialectInterface
     public function queryEntryUuid(): string;
 
     /**
-     * Insert one entry, failing when the DN or entryUUID is taken. Parameters: [entry_uuid, lc_dn, dn, lc_parent_dn, attributes]
+     * Insert one entry, failing when the DN or entryUUID is taken. Parameters: [entry_uuid, lc_dn, dn, lc_parent_dn, naming_context_id, attributes]
      */
     public function queryInsert(): string;
 
     /**
-     * Rewrite the entry at the DN, keeping its identity. Parameters: [dn, lc_parent_dn, attributes, lc_dn]
+     * Rewrite the entry at the DN, keeping its identity. Parameters: [dn, lc_parent_dn, naming_context_id, attributes, lc_dn]
      */
     public function queryUpdate(): string;
 
     /**
-     * Re-key one entry in place. Parameters: [dn, lc_dn, lc_parent_dn, current lc_dn]
+     * Re-key one entry in place. Parameters: [dn, lc_dn, lc_parent_dn, naming_context_id, current lc_dn]
      */
     public function queryRenameEntry(): string;
 
     /**
-     * Re-key every entry the scope finds beneath a DN, keeping each stored DN's own spelling of its leading RDNs.
+     * Re-key every entry the scope finds beneath a DN, restamping its context. Parameters end: [..., naming_context_id, scope]
      */
     public function queryRenameDescendants(DescendantScope $scope): string;
 

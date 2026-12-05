@@ -26,8 +26,8 @@ trait PdoEntryWriteDialectTrait
     public function queryInsert(): string
     {
         return <<<SQL
-            INSERT INTO entries (entry_uuid, lc_dn, dn, lc_parent_dn, attributes)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO entries (entry_uuid, lc_dn, dn, lc_parent_dn, naming_context_id, attributes)
+            VALUES (?, ?, ?, ?, ?, ?)
         SQL;
     }
 
@@ -37,6 +37,7 @@ trait PdoEntryWriteDialectTrait
             UPDATE entries
             SET dn = ?,
                 lc_parent_dn = ?,
+                naming_context_id = ?,
                 attributes = ?
             WHERE lc_dn = ?
         SQL;
@@ -66,7 +67,8 @@ trait PdoEntryWriteDialectTrait
             UPDATE entries
             SET dn = ?,
                 lc_dn = ?,
-                lc_parent_dn = ?
+                lc_parent_dn = ?,
+                naming_context_id = ?
             WHERE lc_dn = ?
         SQL;
     }
@@ -96,7 +98,8 @@ trait PdoEntryWriteDialectTrait
                     ELSE $canonical
                 END,
                 lc_dn = $canonical,
-                lc_parent_dn = $parent
+                lc_parent_dn = $parent,
+                naming_context_id = ?
             WHERE $descendants
         SQL;
     }

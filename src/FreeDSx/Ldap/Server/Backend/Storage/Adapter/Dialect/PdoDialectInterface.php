@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoBacklinkRead
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoDeferredLinkDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoLinkReadDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoLinkWriteDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoNamingContextDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoPendingLinkDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoRowLockDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
@@ -41,6 +42,7 @@ interface PdoDialectInterface extends
     PdoJournalDialectInterface,
     PdoLinkReadDialectInterface,
     PdoLinkWriteDialectInterface,
+    PdoNamingContextDialectInterface,
     PdoPendingLinkDialectInterface,
     PdoRowLockDialectInterface,
     PdoSchemaDialectInterface,
