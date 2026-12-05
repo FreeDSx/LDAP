@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDia
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\LeafRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
@@ -275,21 +276,40 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
-     * The listed entries in key order, each checked against a sidecar leaf, up to a boundary key when given.
+     * Whether the dialect reads each `IN (subquery)` set whole on every statement rather than checking it per row.
+     */
+    public function readsSubqueriesWhole(): bool
+    {
+        return $this->dialect->readsSubqueriesWhole();
+    }
+
+    /**
+     * A sidecar leaf checked against each listed entry in turn.
+     */
+    public function perRowCheck(SidecarLeaf $leaf): SqlQuery
+    {
+        return new SqlQuery(
+            SqlFilterResult::correlatedLeaf(
+                $leaf->condition,
+                $this->dialect->perRowSubqueryHint(),
+            ),
+            $leaf->params,
+        );
+    }
+
+    /**
+     * The listed entries in key order, each passing a per-row check, up to a boundary key when given.
      */
     public function buildEntryWalk(
-        SidecarLeaf $leaf,
+        SqlQuery $check,
         ListQuerySpec $spec,
         ?int $boundary,
     ): SqlQuery {
         $limit = $spec->limit ?? throw new RuntimeException(
             'A walk over the entries requires a row bound.',
         );
-        $conditions = ['(' . SqlFilterResult::correlatedLeaf(
-            $leaf->condition,
-            $this->dialect->perRowSubqueryHint(),
-        ) . ')'];
-        $params = $leaf->params;
+        $conditions = ['(' . $check->sql . ')'];
+        $params = $check->params;
         $scope = $this->scopeCondition($spec);
 
         if ($scope !== null) {
@@ -378,16 +398,16 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
-     * The rows a sidecar condition matches, counted no further than the cap.
+     * The rows a leaf matches, counted no further than the cap.
      */
     public function buildLeafCount(
-        SidecarLeaf $leaf,
+        LeafRows $rows,
         int $cap,
     ): SqlQuery {
         return new SqlQuery(
-            "SELECT COUNT(*) FROM (SELECT 1 FROM entry_attribute_values s WHERE $leaf->condition LIMIT ?) probe",
+            "SELECT COUNT(*) FROM ($rows->select LIMIT ?) probe",
             [
-                ...$leaf->params,
+                ...$rows->params,
                 $cap,
             ],
         );

@@ -913,11 +913,12 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_an_entry_walk_checks_each_entry_in_key_order_up_to_its_boundary(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntryWalk(
-            new SidecarLeaf(
+        $builder = new PdoListQueryBuilder(new SqliteDialect());
+        $query = $builder->buildEntryWalk(
+            $builder->perRowCheck(new SidecarLeaf(
                 "s.attr_name_lower = 'cn'",
                 ['smith'],
-            ),
+            )),
             self::querySpec(
                 base: 'ou=people,dc=foo,dc=bar',
                 limit: 500,
@@ -948,20 +949,16 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
-    public function test_mysql_keeps_a_walk_checking_each_entry_in_turn(): void
+    public function test_mysql_keeps_a_leaf_checked_against_each_entry_in_turn(): void
     {
-        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildEntryWalk(
-            new SidecarLeaf(
-                "s.attr_name_lower = 'cn'",
-                [],
-            ),
-            self::querySpec(limit: 500),
-            null,
-        );
+        $check = (new PdoListQueryBuilder(new MysqlDialect()))->perRowCheck(new SidecarLeaf(
+            "s.attr_name_lower = 'cn'",
+            [],
+        ));
 
         self::assertStringContainsString(
             'SELECT /*+ NO_SEMIJOIN() */ 1',
-            self::flat($query->sql),
+            self::flat($check->sql),
         );
     }
 
@@ -992,10 +989,10 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_a_leaf_count_binds_its_cap(): void
     {
         $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildLeafCount(
-            new SidecarLeaf(
+            (new SidecarLeaf(
                 "s.attr_name_lower = 'cn' AND s.value_lower = ?",
                 ['smith'],
-            ),
+            ))->rows(),
             128,
         );
 

@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter;
+
+use function array_push;
+use function in_array;
+
+/**
+ * How a translated filter's parts combine, as far as storage can count the rows each one matches.
+ *
+ * @internal
+ *
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+readonly class FilterShape
+{
+    /**
+     * @param ?LeafRows $rows The rows a leaf matches, or null where storage cannot count them cheaply.
+     * @param list<FilterShape> $parts
+     */
+    private function __construct(
+        public FilterShapeKind $kind,
+        public ?LeafRows $rows = null,
+        public ?SidecarLeaf $driver = null,
+        public array $parts = [],
+    ) {}
+
+    /**
+     * A sidecar leaf that an AND can also be driven from.
+     */
+    public static function sidecar(SidecarLeaf $leaf): self
+    {
+        return new self(
+            FilterShapeKind::Leaf,
+            $leaf->rows(),
+            $leaf,
+        );
+    }
+
+    /**
+     * A leaf counted from rows outside the sidecar, never one an AND is driven from.
+     */
+    public static function counted(LeafRows $rows): self
+    {
+        return new self(
+            FilterShapeKind::Leaf,
+            $rows,
+        );
+    }
+
+    /**
+     * A leaf whose matches storage cannot count cheaply.
+     */
+    public static function opaque(): self
+    {
+        return new self(FilterShapeKind::Leaf);
+    }
+
+    public static function nothing(): self
+    {
+        return new self(FilterShapeKind::Nothing);
+    }
+
+    public static function check(): self
+    {
+        return new self(FilterShapeKind::Check);
+    }
+
+    /**
+     * @param list<FilterShape> $parts
+     */
+    public static function all(array $parts): self
+    {
+        return new self(
+            FilterShapeKind::All,
+            parts: $parts,
+        );
+    }
+
+    /**
+     * @param list<FilterShape> $parts
+     */
+    public static function any(array $parts): self
+    {
+        return new self(
+            FilterShapeKind::Any,
+            parts: $parts,
+        );
+    }
+
+    public static function not(FilterShape $part): self
+    {
+        return new self(
+            FilterShapeKind::Not,
+            parts: [$part],
+        );
+    }
+
+    /**
+     * Whether the shape combines parts rather than standing for a single leaf.
+     */
+    public function isComposite(): bool
+    {
+        return in_array(
+            $this->kind,
+            [
+                FilterShapeKind::All,
+                FilterShapeKind::Any,
+                FilterShapeKind::Not,
+            ],
+            true,
+        );
+    }
+
+    /**
+     * The leaves whose sets reading the shape builds, leaving out per-row checks and parts that match nothing.
+     *
+     * @return list<FilterShape>
+     */
+    public function sets(): array
+    {
+        if ($this->kind === FilterShapeKind::Leaf) {
+            return [$this];
+        }
+        $sets = [];
+
+        foreach ($this->parts as $part) {
+            array_push(
+                $sets,
+                ...$part->sets(),
+            );
+        }
+
+        return $sets;
+    }
+
+    /**
+     * The sets of sidecar leaves an AND can be driven from, each set read together.
+     *
+     * @return list<non-empty-list<SidecarLeaf>>
+     */
+    public function drivers(): array
+    {
+        if ($this->kind !== FilterShapeKind::All) {
+            return [];
+        }
+        $drivers = [];
+
+        foreach ($this->parts as $part) {
+            array_push(
+                $drivers,
+                ...$part->driversWithinAll(),
+            );
+        }
+
+        return $drivers;
+    }
+
+    /**
+     * @return list<non-empty-list<SidecarLeaf>>
+     */
+    private function driversWithinAll(): array
+    {
+        return match ($this->kind) {
+            FilterShapeKind::Leaf => $this->driver === null
+                ? []
+                : [[$this->driver]],
+            FilterShapeKind::All => $this->drivers(),
+            FilterShapeKind::Any => $this->armsAsDriver(),
+            default => [],
+        };
+    }
+
+    /**
+     * An OR of sidecar leaves alone, read together as one driver.
+     *
+     * @return list<non-empty-list<SidecarLeaf>>
+     */
+    private function armsAsDriver(): array
+    {
+        $arms = $this->arms();
+
+        return $arms === []
+            ? []
+            : [$arms];
+    }
+
+    /**
+     * The sidecar leaves of an OR and the ORs nested in it, or none when any part is something else.
+     *
+     * @return list<SidecarLeaf>
+     */
+    private function arms(): array
+    {
+        $arms = [];
+
+        foreach ($this->parts as $part) {
+            $leaves = $part->armLeaves();
+
+            if ($leaves === []) {
+                return [];
+            }
+            array_push(
+                $arms,
+                ...$leaves,
+            );
+        }
+
+        return $arms;
+    }
+
+    /**
+     * The sidecar leaves this part adds to an OR's arms, or none when it is something else.
+     *
+     * @return list<SidecarLeaf>
+     */
+    private function armLeaves(): array
+    {
+        return match (true) {
+            $this->driver !== null => [$this->driver],
+            $this->kind === FilterShapeKind::Any => $this->arms(),
+            default => [],
+        };
+    }
+}

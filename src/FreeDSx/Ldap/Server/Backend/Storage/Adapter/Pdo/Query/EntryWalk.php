@@ -13,10 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
-
 /**
- * A read over the entries in key order, checking each against one leaf and passing no more than a budget per batch.
+ * A read over the entries in key order, checking each against the filter and passing no more than a budget per batch.
  *
  * @internal
  *
@@ -25,10 +23,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 readonly class EntryWalk
 {
     /**
-     * @param int $budget The entries a batch may pass over before reading the leaf's matches takes over.
+     * @param SqlQuery $check The filter as a condition on each entry in turn.
+     * @param int $budget The entries a batch may pass over before reading the filter's matches takes over.
      */
     public function __construct(
-        public SidecarLeaf $leaf,
+        public SqlQuery $check,
         public int $budget,
     ) {}
 }
