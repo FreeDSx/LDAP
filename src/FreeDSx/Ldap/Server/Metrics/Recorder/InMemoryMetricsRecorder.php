@@ -254,10 +254,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
             $this->operationMetrics(),
             $this->operationsInProgress,
             $this->trafficMetrics(),
-            new JournalMetrics(
-                $this->journalPruneSuccesses,
-                $this->journalPruneFailures,
-            ),
+            $this->journalMetrics(),
         );
     }
 
@@ -266,6 +263,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $delta = new MetricsDelta(
             $this->operationMetrics(),
             $this->trafficMetrics(),
+            $this->journalMetrics(),
         );
 
         $this->resetDelta();
@@ -284,12 +282,15 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->bytesSent = 0;
         $this->bytesReceived = 0;
         $this->entriesReturned = 0;
+        $this->journalPruneSuccesses = 0;
+        $this->journalPruneFailures = 0;
     }
 
     public function mergeDelta(MetricsDelta $delta): void
     {
         $this->mergeOperations($delta->operations);
         $this->mergeTraffic($delta->traffic);
+        $this->mergeJournal($delta->journal);
     }
 
     private function operationMetrics(): OperationMetrics
@@ -310,6 +311,14 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
             $this->bytesSent,
             $this->bytesReceived,
             $this->entriesReturned,
+        );
+    }
+
+    private function journalMetrics(): JournalMetrics
+    {
+        return new JournalMetrics(
+            $this->journalPruneSuccesses,
+            $this->journalPruneFailures,
         );
     }
 
@@ -390,6 +399,18 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->entriesReturned = max(
             0,
             $this->entriesReturned + $delta->entriesReturned,
+        );
+    }
+
+    private function mergeJournal(JournalMetrics $delta): void
+    {
+        $this->journalPruneSuccesses = max(
+            0,
+            $this->journalPruneSuccesses + $delta->pruneSuccesses,
+        );
+        $this->journalPruneFailures = max(
+            0,
+            $this->journalPruneFailures + $delta->pruneFailures,
         );
     }
 

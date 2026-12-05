@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessageFactory;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use PHPUnit\Framework\TestCase;
@@ -38,6 +39,10 @@ final class MetricsDeltaMessageTest extends TestCase
                 bytesSent: 4096,
                 bytesReceived: 256,
                 entriesReturned: 4,
+            ),
+            new JournalMetrics(
+                pruneSuccesses: 2,
+                pruneFailures: 1,
             ),
         );
 
@@ -71,6 +76,10 @@ final class MetricsDeltaMessageTest extends TestCase
         self::assertSame(
             $delta->traffic->entriesReturned,
             $rebuilt->delta()->traffic->entriesReturned,
+        );
+        self::assertEquals(
+            $delta->journal,
+            $rebuilt->delta()->journal,
         );
     }
 }
