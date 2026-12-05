@@ -8,7 +8,13 @@ jobs:
       matrix:
         operating-system: [ubuntu-latest, windows-latest]
         php-versions: ['8.2', '8.3', '8.4', '8.5']
-    name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}
+        database: ['mysql:8.0']
+        include:
+          - operating-system: ubuntu-latest
+            php-versions: '8.4'
+            database: 'mariadb:10.6'
+            label: ' with MariaDB 10.6'
+    name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }}
     steps:
       - name: Checkout
         uses: actions/checkout@v3
@@ -48,7 +54,7 @@ jobs:
           coverage: none
           tools: composer:2.9
 
-      # Linux: MySQL 8.0 for MysqlLdapBackendStorageTest. Test self-skips on other platforms.
+      # Linux: the matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on other platforms.
       # Durability is traded for speed (memory-backed datadir, no binlog, no flush per commit) since the data is throwaway.
       - name: Start MySQL
         if: runner.os == 'Linux'
@@ -58,7 +64,7 @@ jobs:
             -e MYSQL_ROOT_PASSWORD=root \
             -e MYSQL_DATABASE=freedsx \
             -p 3306:3306 \
-            mysql:8.0 \
+            ${{ matrix.database }} \
             --skip-log-bin \
             --innodb-flush-log-at-trx-commit=0 \
             --innodb-doublewrite=0

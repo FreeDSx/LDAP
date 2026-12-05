@@ -67,6 +67,11 @@ final class MysqlDialect implements PdoDialectInterface
     private const LOCK_BATCH_SIZE = 500;
 
     /**
+     * MariaDB has no FOR SHARE, and both servers take this older spelling as the same shared row lock.
+     */
+    private const SHARE_LOCK = 'LOCK IN SHARE MODE';
+
+    /**
      * Sorted and taken through the key's own index, so overlapping batches always lock in the same order.
      *
      * @param list<string|int> $keys
@@ -109,11 +114,12 @@ final class MysqlDialect implements PdoDialectInterface
         string|int $key,
     ): bool {
         $keyColumn = $table->keyColumn();
+        $shareLock = self::SHARE_LOCK;
         $statement = $pdo->prepare(<<<SQL
             SELECT $keyColumn
             FROM {$table->value}
             WHERE $keyColumn = ?
-            FOR SHARE
+            $shareLock
             SQL);
         $statement->execute([$key]);
 
@@ -126,12 +132,13 @@ final class MysqlDialect implements PdoDialectInterface
     public function queryResolveDns(int $count): string
     {
         $markers = SqlFilterUtility::markers($count);
+        $shareLock = self::SHARE_LOCK;
 
         return <<<SQL
             SELECT entry_id, lc_dn
             FROM entries FORCE INDEX (uq_lc_dn)
             WHERE lc_dn IN ($markers)
-            FOR SHARE
+            $shareLock
         SQL;
     }
 
