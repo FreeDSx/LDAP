@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -116,11 +117,15 @@ readonly class VlvListWalker
         }
         $listSize = 0;
         $reachedAt = null;
+        $assertion = $this->comparator->prepare(
+            $target->primaryKey,
+            $target->assertion,
+        );
 
         foreach ($entries as $raw => $visible) {
             $listSize++;
 
-            if ($reachedAt === null && $this->reaches($target, $raw, $gate)) {
+            if ($reachedAt === null && $this->reaches($target, $assertion, $raw, $gate)) {
                 $reachedAt = $listSize;
             }
         }
@@ -136,6 +141,7 @@ readonly class VlvListWalker
      */
     private function reaches(
         ValueTarget $target,
+        PreparedAssertionInterface $assertion,
         Entry $raw,
         SearchResultGate $gate,
     ): bool {
@@ -154,7 +160,7 @@ readonly class VlvListWalker
         return $this->comparator->reaches(
             $values,
             $target->primaryKey,
-            $target->assertion,
+            $assertion,
         );
     }
 

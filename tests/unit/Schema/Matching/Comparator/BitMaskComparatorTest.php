@@ -111,4 +111,30 @@ final class BitMaskComparatorTest extends TestCase
             MatchingRuleComparatorRegistry::default()->get(MatchingRuleOid::OID_BIT_AND_MATCH),
         );
     }
+
+    public function test_only_a_mask_within_the_64_bit_range_is_accepted(): void
+    {
+        $subject = new BitMaskComparator(requireAllBits: true);
+
+        self::assertSame(
+            [true, true, false, false],
+            [
+                $subject->accepts('9223372036854775807'),
+                $subject->accepts('-9223372036854775808'),
+                $subject->accepts('9223372036854775808'),
+                $subject->accepts(str_repeat(
+                    '9',
+                    400,
+                )),
+            ],
+        );
+    }
+
+    public function test_a_value_past_the_64_bit_range_matches_no_mask(): void
+    {
+        self::assertFalse((new BitMaskComparator(requireAllBits: false))->equals(
+            '9223372036854775808',
+            '1',
+        ));
+    }
 }

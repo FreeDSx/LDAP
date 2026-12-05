@@ -165,7 +165,7 @@ final class RequestArrivalTest extends TestCase
         $subject->admit();
 
         self::assertSame(
-            57_820,
+            57_980,
             $this->budget->held(),
         );
     }
@@ -178,7 +178,7 @@ final class RequestArrivalTest extends TestCase
         $subject->admitAtOnce();
 
         self::assertSame(
-            57_820,
+            57_980,
             $this->budget->held(),
         );
     }
@@ -236,7 +236,7 @@ final class RequestArrivalTest extends TestCase
         $subject->admit();
 
         self::assertSame(
-            57_820,
+            57_980,
             $this->budget->held(),
         );
     }

@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -46,6 +47,7 @@ final class ItemRulesTest extends TestCase
             $schema,
             new EqualityComparatorResolver($schema),
             new CaseIgnoreComparator(),
+            new CaseExactComparator(),
             new IntegerComparator(),
             new BitMaskComparator(requireAllBits: true),
             new BitMaskComparator(requireAllBits: false),
@@ -54,6 +56,7 @@ final class ItemRulesTest extends TestCase
             $emptySchema,
             new EqualityComparatorResolver($emptySchema),
             new CaseIgnoreComparator(),
+            new CaseExactComparator(),
             new IntegerComparator(),
             new BitMaskComparator(requireAllBits: true),
             new BitMaskComparator(requireAllBits: false),
@@ -62,43 +65,31 @@ final class ItemRulesTest extends TestCase
 
     public function test_a_rule_the_schema_defines_matches_through_its_comparator(): void
     {
-        $matcher = $this->subject->ruleMatcher(
+        $rule = $this->subject->extensibleRule(
             MatchingRuleOid::OID_CASE_IGNORE_MATCH,
             'cn',
         );
 
-        self::assertNotNull($matcher);
-        self::assertTrue($matcher(
-            'Alice  Smith',
-            'alice smith',
-        ));
+        self::assertNotNull($rule);
+        self::assertTrue($rule->prepare('alice smith')->matches('Alice  Smith'));
     }
 
     public function test_an_ordering_rule_matches_a_value_less_than_the_assertion(): void
     {
-        $matcher = $this->subject->ruleMatcher(
+        $rule = $this->subject->extensibleRule(
             MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
             'uidNumber',
         );
 
-        self::assertNotNull($matcher);
-        self::assertTrue($matcher(
-            '5',
-            '10',
-        ));
-        self::assertFalse($matcher(
-            '10',
-            '10',
-        ));
-        self::assertFalse($matcher(
-            '10',
-            '5',
-        ));
+        self::assertNotNull($rule);
+        self::assertTrue($rule->prepare('10')->matches('5'));
+        self::assertFalse($rule->prepare('10')->matches('10'));
+        self::assertFalse($rule->prepare('5')->matches('10'));
     }
 
     public function test_a_substring_rule_has_no_matcher_for_an_extensible_match(): void
     {
-        self::assertNull($this->subject->ruleMatcher(
+        self::assertNull($this->subject->extensibleRule(
             MatchingRuleOid::OID_CASE_IGNORE_SUBSTRINGS_MATCH,
             'cn',
         ));
@@ -106,7 +97,7 @@ final class ItemRulesTest extends TestCase
 
     public function test_an_unrecognized_rule_has_no_matcher(): void
     {
-        self::assertNull($this->subject->ruleMatcher(
+        self::assertNull($this->subject->extensibleRule(
             '1.2.3.4.5',
             'cn',
         ));
@@ -114,113 +105,42 @@ final class ItemRulesTest extends TestCase
 
     public function test_an_absent_rule_matches_by_the_equality_rule_of_the_type(): void
     {
-        $matcher = $this->subject->ruleMatcher(
+        $rule = $this->subject->extensibleRule(
             null,
             'mail',
         );
 
-        self::assertNotNull($matcher);
-        self::assertTrue($matcher(
-            'Alice@Example.com',
-            'alice@example.com',
-        ));
+        self::assertNotNull($rule);
+        self::assertTrue($rule->prepare('alice@example.com')->matches('Alice@Example.com'));
     }
 
     public function test_an_absent_rule_and_type_match_without_regard_to_case(): void
     {
-        $matcher = $this->subject->ruleMatcher(
+        $rule = $this->subject->extensibleRule(
             null,
             null,
         );
 
-        self::assertNotNull($matcher);
-        self::assertTrue($matcher(
-            'Alice',
-            'ALICE',
-        ));
+        self::assertNotNull($rule);
+        self::assertTrue($rule->prepare('ALICE')->matches('Alice'));
     }
 
-    #[DataProvider('ruleSpellingProvider')]
-    public function test_items_naming_the_same_rule_share_one_matcher_however_it_is_spelled(
-        string $rule,
-        string $spelledAs,
-    ): void {
-        self::assertSame(
-            $this->subject->ruleMatcher(
-                $rule,
-                'cn',
-            ),
-            $this->subject->ruleMatcher(
-                $spelledAs,
-                'sn',
-            ),
-        );
-    }
-
-    public static function ruleSpellingProvider(): Generator
+    public function test_an_ordering_rule_keeps_its_own_meaning_when_its_comparator_also_serves_an_equality_rule(): void
     {
-        yield 'the same OID' => [
-            MatchingRuleOid::OID_CASE_EXACT_MATCH,
-            MatchingRuleOid::OID_CASE_EXACT_MATCH,
-        ];
-        yield 'its name in another case' => [
-            MatchingRuleOid::OID_CASE_EXACT_MATCH,
-            'CASEEXACTMATCH',
-        ];
-        yield 'an ordering rule by name' => [
-            MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
-            MatchingRuleOid::NAME_INTEGER_ORDERING_MATCH,
-        ];
-    }
-
-    #[DataProvider('typeSpellingProvider')]
-    public function test_items_naming_the_same_type_without_a_rule_share_one_matcher_however_it_is_spelled(
-        string $spelledAs,
-    ): void {
-        self::assertSame(
-            $this->subject->ruleMatcher(
-                null,
-                'cn',
-            ),
-            $this->subject->ruleMatcher(
-                null,
-                $spelledAs,
-            ),
-        );
-    }
-
-    public static function typeSpellingProvider(): Generator
-    {
-        yield 'with options' => ['cn;x-option'];
-        yield 'by another name' => ['commonName'];
-        yield 'by OID' => ['2.5.4.3'];
-    }
-
-    public function test_an_ordering_rule_keeps_its_own_matcher_when_its_comparator_also_serves_an_equality_rule(): void
-    {
-        $equality = $this->subject->ruleMatcher(
+        $equality = $this->subject->extensibleRule(
             MatchingRuleOid::OID_INTEGER_MATCH,
             'uidNumber',
         );
-        $ordering = $this->subject->ruleMatcher(
+        $ordering = $this->subject->extensibleRule(
             MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
             'uidNumber',
         );
 
         self::assertNotNull($equality);
         self::assertNotNull($ordering);
-        self::assertTrue($equality(
-            '10',
-            '10',
-        ));
-        self::assertTrue($ordering(
-            '5',
-            '10',
-        ));
-        self::assertFalse($ordering(
-            '10',
-            '10',
-        ));
+        self::assertTrue($equality->prepare('10')->matches('10'));
+        self::assertTrue($ordering->prepare('10')->matches('5'));
+        self::assertFalse($ordering->prepare('10')->matches('10'));
     }
 
     #[DataProvider('builtinRuleProvider')]
@@ -230,18 +150,15 @@ final class ItemRulesTest extends TestCase
         string $assertion,
         bool $expected,
     ): void {
-        $matcher = $this->withoutRules->ruleMatcher(
+        $builtin = $this->withoutRules->extensibleRule(
             $rule,
             'cn',
         );
 
-        self::assertNotNull($matcher);
+        self::assertNotNull($builtin);
         self::assertSame(
             $expected,
-            $matcher(
-                $value,
-                $assertion,
-            ),
+            $builtin->prepare($assertion)->matches($value),
         );
     }
 
@@ -259,6 +176,12 @@ final class ItemRulesTest extends TestCase
             'Bob',
             false,
         ];
+        yield 'caseIgnoreMatch on a value with insignificant spaces' => [
+            MatchingRuleOid::OID_CASE_IGNORE_MATCH,
+            'Alice  Smith',
+            'alice smith',
+            true,
+        ];
         yield 'caseExactMatch on the same value' => [
             MatchingRuleOid::OID_CASE_EXACT_MATCH,
             'Alice',
@@ -270,6 +193,12 @@ final class ItemRulesTest extends TestCase
             'Alice',
             'alice',
             false,
+        ];
+        yield 'caseExactMatch on a value with insignificant spaces' => [
+            MatchingRuleOid::OID_CASE_EXACT_MATCH,
+            'Alice  Smith',
+            'Alice Smith',
+            true,
         ];
         yield 'bitAnd with every asserted bit set' => [
             MatchingRuleOid::OID_BIT_AND_MATCH,
@@ -356,25 +285,23 @@ final class ItemRulesTest extends TestCase
         ];
     }
 
-    public function test_a_prepared_substring_tests_values_with_the_rule_and_every_component(): void
+    public function test_a_substring_item_tests_values_with_its_rule_and_every_component(): void
     {
-        $prepared = $this->subject->prepareSubstring(
-            Filters::substring(
-                'cn',
-                'A',
-                'ce',
-                'li',
-            ),
-            MatchingRuleOid::OID_CASE_IGNORE_SUBSTRINGS_MATCH,
-        );
-
-        self::assertTrue($prepared->comparator->substringMatches(
-            'ALICE',
-            $prepared->assertion,
+        $rule = $this->subject->substringRule(MatchingRuleOid::OID_CASE_IGNORE_SUBSTRINGS_MATCH);
+        $assertion = $this->subject->substringAssertion(Filters::substring(
+            'cn',
+            'A',
+            'ce',
+            'li',
         ));
-        self::assertFalse($prepared->comparator->substringMatches(
+
+        self::assertTrue($rule->substringMatches(
+            'ALICE',
+            $assertion,
+        ));
+        self::assertFalse($rule->substringMatches(
             'Alce',
-            $prepared->assertion,
+            $assertion,
         ));
     }
 

@@ -38,4 +38,14 @@ interface MatchingRuleComparatorInterface
         string $value,
         SubstringAssertion $assertion,
     ): bool;
+
+    /**
+     * The assertion prepared once, as compare() and equals() would prepare it on every call.
+     */
+    public function prepare(string $assertion): PreparedAssertionInterface;
+
+    /**
+     * The substring assertion prepared once, as substringMatches() would prepare it on every call.
+     */
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface;
 }

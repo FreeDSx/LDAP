@@ -16,14 +16,29 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\DistinguishedNameComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class DistinguishedNameComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private DistinguishedNameComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new DistinguishedNameComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            'CN=Alice, DC=Example, DC=Com',
+            'cn=alice,dc=example,dc=com',
+            'cn=bob,dc=example,dc=com',
+            'cn=alice,dc=example',
+            'not a dn',
+        );
     }
 
     public function test_equals_same_dn(): void

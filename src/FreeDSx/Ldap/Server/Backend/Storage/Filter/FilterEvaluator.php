@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
@@ -31,6 +33,7 @@ use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\EntryValueSelector;
+use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ExtensibleRule;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterEvaluation;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlan;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterPlanner;
@@ -38,6 +41,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\OrGrouping;
 use WeakMap;
 
 use function array_merge;
+use function count;
 use function is_string;
 use function spl_object_id;
 
@@ -275,11 +279,21 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
                 : FilterResult::False;
         }
 
+        // A first test against one value compares it as given: preparing the assertion would cost as much.
+        if (!$prepared instanceof PreparedAssertionInterface) {
+            $prepared = $prepared === true && count($values) === 1
+                ? $comparator
+                : $comparator->prepare($filter->getValue());
+            $evaluation->plan->equalities[spl_object_id($filter)] = $prepared;
+        }
+
         foreach ($values as $value) {
-            $matches = $comparator->equals(
-                $value,
-                $filter->getValue(),
-            );
+            $matches = $prepared instanceof PreparedAssertionInterface
+                ? $prepared->matches($value)
+                : $prepared->equals(
+                    $value,
+                    $filter->getValue(),
+                );
 
             if ($matches) {
                 return FilterResult::True;
@@ -432,18 +446,22 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
             return FilterResult::False;
         }
 
-        if (is_string($prepared)) {
-            $prepared = $plan->substrings[$id] = $this->planner->substringAssertion(
-                $filter,
-                $prepared,
-            );
+        if (!$prepared instanceof PreparedSubstringInterface) {
+            $rule = $prepared instanceof MatchingRuleComparatorInterface
+                ? $prepared
+                : $this->planner->substringRule($prepared);
+            $prepared = $plan->substrings[$id] = is_string($prepared) && count($values) === 1
+                ? $rule
+                : $rule->prepareSubstring($this->planner->substringAssertion($filter));
         }
 
         foreach ($values as $value) {
-            $matches = $prepared->comparator->substringMatches(
-                $value,
-                $prepared->assertion,
-            );
+            $matches = $prepared instanceof PreparedSubstringInterface
+                ? $prepared->matches($value)
+                : $prepared->substringMatches(
+                    $value,
+                    $this->planner->substringAssertion($filter),
+                );
 
             if ($matches) {
                 return FilterResult::True;
@@ -462,10 +480,10 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
     ): FilterResult {
         $id = spl_object_id($filter);
         $plan = $evaluation->plan;
-        /** @var MatchingRuleComparatorInterface|bool $comparator */
-        $comparator = $plan->orderings[$id] ??= $this->planner->ordering($filter);
+        /** @var PreparedAssertionInterface|MatchingRuleComparatorInterface|bool $assertion */
+        $assertion = $plan->orderings[$id] ??= $this->planner->ordering($filter);
 
-        if ($comparator === false) {
+        if ($assertion === false) {
             return FilterResult::Undefined;
         }
 
@@ -479,15 +497,24 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
             return FilterResult::False;
         }
 
-        if (!$comparator instanceof MatchingRuleComparatorInterface) {
-            $comparator = $plan->orderings[$id] = $this->planner->orderingComparator($filter);
+        if (!$assertion instanceof PreparedAssertionInterface) {
+            $comparator = $assertion instanceof MatchingRuleComparatorInterface
+                ? $assertion
+                : $this->planner->orderingComparator($filter);
+            $assertion = $plan->orderings[$id] = $assertion === true && count($values) === 1
+                ? $comparator
+                : $comparator->prepare($filter->getValue());
         }
 
-        $filterValue = $filter->getValue();
         $atLeast = $filter instanceof GreaterThanOrEqualFilter;
 
         foreach ($values as $value) {
-            $cmp = $comparator->compare($value, $filterValue);
+            $cmp = $assertion instanceof PreparedAssertionInterface
+                ? $assertion->compare($value)
+                : $assertion->compare(
+                    $value,
+                    $filter->getValue(),
+                );
 
             if ($atLeast ? $cmp >= 0 : $cmp <= 0) {
                 return FilterResult::True;
@@ -501,13 +528,14 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
         FilterEvaluation $evaluation,
         MatchingRuleFilter $filter,
     ): FilterResult {
-        $matcher = $evaluation->plan->matchers[spl_object_id($filter)] ??= $this->planner->matcher($filter);
+        $id = spl_object_id($filter);
+        $plan = $evaluation->plan;
+        $matcher = $plan->matchers[$id] ??= $this->planner->matcher($filter);
 
         if ($matcher === false) {
             return FilterResult::Undefined;
         }
 
-        $filterValue = $filter->getValue();
         $values = $this->collectValuesToTest(
             $evaluation,
             $filter,
@@ -517,8 +545,27 @@ readonly class FilterEvaluator implements FilterEvaluatorInterface
             return FilterResult::False;
         }
 
+        if ($matcher instanceof ExtensibleRule) {
+            $matcher = $plan->matchers[$id] = $matcher->isTested || count($values) > 1
+                ? $matcher->prepare($filter->getValue())
+                : $matcher->tested;
+        }
+
         foreach ($values as $value) {
-            if ($matcher($value, $filterValue)) {
+            $matches = match (true) {
+                $matcher instanceof PreparedAssertionInterface => $matcher->matches($value),
+                // RFC 4517: an ordering rule is TRUE when the attribute value is less than the assertion value.
+                $matcher->isOrdering => $matcher->comparator->compare(
+                    $value,
+                    $filter->getValue(),
+                ) < 0,
+                default => $matcher->comparator->equals(
+                    $value,
+                    $filter->getValue(),
+                ),
+            };
+
+            if ($matches) {
                 return FilterResult::True;
             }
         }

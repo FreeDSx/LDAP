@@ -17,7 +17,9 @@ use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
 use FreeDSx\Ldap\Schema\Schema;
 
 /**
@@ -27,7 +29,13 @@ use FreeDSx\Ldap\Schema\Schema;
  */
 final class SortKeyComparator
 {
-    public function __construct(private readonly ?Schema $schema = null) {}
+    /**
+     * @param MatchingRuleComparatorInterface $unordered The order of a key whose rule resolves to nothing.
+     */
+    public function __construct(
+        private readonly ?Schema $schema = null,
+        private readonly MatchingRuleComparatorInterface $unordered = new CaseIgnoreComparator(),
+    ) {}
 
     /**
      * Returns a new sorted array.
@@ -53,6 +61,16 @@ final class SortKeyComparator
     }
 
     /**
+     * A typedown's assertion prepared once under the key's ordering rule, for testing against every entry it passes.
+     */
+    public function prepare(
+        SortKey $sortKey,
+        string $assertion,
+    ): PreparedAssertionInterface {
+        return $this->orderingFor($sortKey)->prepare($assertion);
+    }
+
+    /**
      * Whether an entry holding these values sits at or past the assertion in the key's order (VLV typedown).
      *
      * @param list<string> $values
@@ -60,17 +78,17 @@ final class SortKeyComparator
     public function reaches(
         array $values,
         SortKey $sortKey,
-        string $assertion,
+        PreparedAssertionInterface $assertion,
     ): bool {
-        $ordering = $this->orderingFor($sortKey);
-        $cmp = $this->rawCompare(
-            $this->minValue(
-                $values,
-                $ordering,
-            ),
-            $assertion,
-            $ordering,
+        $least = $this->minValue(
+            $values,
+            $this->orderingFor($sortKey),
         );
+
+        // RFC 2891 §2.2: a missing value sorts after every other.
+        $cmp = $least === null
+            ? 1
+            : $assertion->compare($least);
 
         return $sortKey->getUseReverseOrder()
             ? $cmp <= 0
@@ -152,9 +170,14 @@ final class SortKeyComparator
     }
 
     /**
-     * The rule the key asks for, else the one its attribute declares; null when neither resolves.
+     * The rule the key asks for, else the one its attribute declares, else the order of a key with no rule.
      */
-    private function orderingFor(SortKey $sortKey): ?MatchingRuleComparatorInterface
+    private function orderingFor(SortKey $sortKey): MatchingRuleComparatorInterface
+    {
+        return $this->resolvedOrderingFor($sortKey) ?? $this->unordered;
+    }
+
+    private function resolvedOrderingFor(SortKey $sortKey): ?MatchingRuleComparatorInterface
     {
         $schema = $this->schema;
 
@@ -186,7 +209,7 @@ final class SortKeyComparator
     private function rawCompare(
         ?string $aValue,
         ?string $bValue,
-        ?MatchingRuleComparatorInterface $ordering,
+        MatchingRuleComparatorInterface $ordering,
     ): int {
         if ($aValue === null && $bValue === null) {
             return 0;
@@ -200,14 +223,7 @@ final class SortKeyComparator
             return -1;
         }
 
-        if ($ordering !== null) {
-            return $ordering->compare(
-                $aValue,
-                $bValue,
-            );
-        }
-
-        return strcasecmp(
+        return $ordering->compare(
             $aValue,
             $bValue,
         );
@@ -222,7 +238,7 @@ final class SortKeyComparator
      */
     private function minValue(
         array $values,
-        ?MatchingRuleComparatorInterface $ordering,
+        MatchingRuleComparatorInterface $ordering,
     ): ?string {
         $min = null;
         foreach ($values as $value) {

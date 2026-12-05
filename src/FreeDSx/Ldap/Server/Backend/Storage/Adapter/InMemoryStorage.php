@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -368,12 +369,12 @@ final class InMemoryStorage implements
     }
 
     /**
-     * Which of the named values the entry holds, matched by the entry each names and the uid it carries.
+     * Which of the asked values the entry holds, matched by the entry each names and the uid it carries.
      */
     public function heldLinkValues(
         Dn $owner,
         string $attribute,
-        array $values,
+        AskedLinks $asked,
     ): array {
         $held = $this->linkedValuesOf(
             $owner,
@@ -385,12 +386,7 @@ final class InMemoryStorage implements
         }
         $found = [];
 
-        foreach ($values as $value) {
-            $identity = $this->linkIdentity(
-                $attribute,
-                $value,
-            );
-
+        foreach ($asked->values as $identity => $value) {
             if (isset($held[$identity])) {
                 $found[] = $value;
             }

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Capability;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 
 /**
  * Stands in for storage that keeps values on the entry itself.
@@ -28,7 +29,7 @@ final readonly class NoLinkedValues implements LinkedValueLookupInterface
     public function heldLinkValues(
         Dn $owner,
         string $attribute,
-        array $values,
+        AskedLinks $asked,
     ): array {
         return [];
     }

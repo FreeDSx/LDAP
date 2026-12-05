@@ -19,6 +19,8 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -36,11 +38,14 @@ final class EntryLinkWriterTest extends TestCase
 
     private WriteEntryInterface $storage;
 
+    private LinkedAttributes $linked;
+
     protected function setUp(): void
     {
         $container = Container::forServer(TestServerOptions::sqlite());
         $this->subject = $container->get(EntryLinkWriter::class);
         $this->storage = $container->get(WriteEntryInterface::class);
+        $this->linked = $container->get(LinkedAttributes::class);
 
         $container->get(LdapImporter::class)->importEntries([
             Entry::fromArray(
@@ -89,7 +94,7 @@ final class EntryLinkWriterTest extends TestCase
             $this->subject->heldLinkValues(
                 new Dn(self::ADMINS),
                 'member',
-                $asked,
+                $this->askedMembers($asked),
             ),
         );
     }
@@ -107,12 +112,12 @@ final class EntryLinkWriterTest extends TestCase
                 $this->subject->heldLinkValues(
                     new Dn(self::ADMINS),
                     'member',
-                    ['cn=Robert,' . self::BASE],
+                    $this->askedMembers(['cn=Robert,' . self::BASE]),
                 ),
                 $this->subject->heldLinkValues(
                     new Dn(self::ADMINS),
                     'member',
-                    [self::BOB],
+                    $this->askedMembers([self::BOB]),
                 ),
             ],
         );
@@ -125,8 +130,19 @@ final class EntryLinkWriterTest extends TestCase
             $this->subject->heldLinkValues(
                 new Dn(self::ADMINS),
                 'member',
-                ['cn=Carol,' . self::BASE],
+                $this->askedMembers(['cn=Carol,' . self::BASE]),
             ),
+        );
+    }
+
+    /**
+     * @param list<string> $values
+     */
+    private function askedMembers(array $values): AskedLinks
+    {
+        return $this->linked->askedLinks(
+            'member',
+            $values,
         );
     }
 }

@@ -428,6 +428,10 @@ final class ListCountsTest extends TestCase
         string $assertion,
     ): int {
         $comparator = $this->container->get(SortKeyComparator::class);
+        $prepared = $comparator->prepare(
+            $sortKey,
+            $assertion,
+        );
         $ahead = 0;
 
         foreach ($this->container->get(EntryLister::class)->list($options)->entries() as $entry) {
@@ -435,7 +439,7 @@ final class ListCountsTest extends TestCase
                 $entry,
                 $sortKey->getAttribute(),
             );
-            if ($comparator->reaches($values, $sortKey, $assertion)) {
+            if ($comparator->reaches($values, $sortKey, $prepared)) {
                 return $ahead;
             }
             $ahead++;

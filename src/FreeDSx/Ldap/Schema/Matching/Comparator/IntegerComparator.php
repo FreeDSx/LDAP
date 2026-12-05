@@ -13,7 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\IntegerAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\UnpreparedSubstring;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
 /**
@@ -53,12 +57,28 @@ final class IntegerComparator implements MatchingRuleComparatorInterface
         return false;
     }
 
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return new IntegerAssertion(
+            $assertion,
+            self::canonical($assertion),
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return new UnpreparedSubstring(
+            $this,
+            $assertion,
+        );
+    }
+
     /**
      * An integer reduced to one spelling, or null when the value is not one.
      *
      * Values can exceed the platform integer, so they stay as digits rather than being cast.
      */
-    private static function canonical(string $value): ?string
+    public static function canonical(string $value): ?string
     {
         if (preg_match('/^[+-]?\d+$/', $value) !== 1) {
             return null;
@@ -74,7 +94,10 @@ final class IntegerComparator implements MatchingRuleComparatorInterface
         return ($isNegative ? '-' : '') . $digits;
     }
 
-    private static function compareCanonical(
+    /**
+     * Orders two canonical integers by sign, then by magnitude.
+     */
+    public static function compareCanonical(
         string $a,
         string $b,
     ): int {

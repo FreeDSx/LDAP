@@ -13,9 +13,14 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\KeyedNameAndOptionalUidAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\NameAndOptionalUidAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\UnpreparedSubstring;
 use FreeDSx\Ldap\Schema\Matching\IndexableComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\NameAndOptionalUid;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
 /**
@@ -79,6 +84,38 @@ final readonly class NameAndOptionalUidComparator implements MatchingRuleCompara
         return false;
     }
 
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        $parsed = NameAndOptionalUid::parse($assertion);
+        $name = $this->name;
+        $uid = $this->uid;
+
+        if ($name instanceof DistinguishedNameComparator && $uid instanceof BitStringComparator) {
+            return $this->keyed(
+                $name,
+                $uid,
+                $parsed,
+            );
+        }
+
+        return new NameAndOptionalUidAssertion(
+            $this,
+            $this->indexKey($assertion),
+            $this->name->prepare($parsed->name),
+            $parsed->uid === null
+                ? null
+                : $this->uid->prepare($parsed->uid),
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return new UnpreparedSubstring(
+            $this,
+            $assertion,
+        );
+    }
+
     /**
      * The identifier is appended after a '#' only when it is present.
      */
@@ -109,6 +146,27 @@ final readonly class NameAndOptionalUidComparator implements MatchingRuleCompara
     public function indexFragment(string $fragment): ?string
     {
         return null;
+    }
+
+    private function keyed(
+        DistinguishedNameComparator $name,
+        BitStringComparator $uid,
+        NameAndOptionalUid $parsed,
+    ): KeyedNameAndOptionalUidAssertion {
+        $nameKey = $name->indexKey($parsed->name);
+        $uidKey = $parsed->uid === null
+            ? null
+            : $uid->indexKey($parsed->uid);
+
+        return new KeyedNameAndOptionalUidAssertion(
+            $name,
+            $uid,
+            $nameKey,
+            $uidKey,
+            $uidKey === null
+                ? $nameKey
+                : $nameKey . '#' . $uidKey,
+        );
     }
 
     /**

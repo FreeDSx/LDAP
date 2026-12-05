@@ -13,8 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\UnpreparedAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\UnpreparedSubstring;
 use FreeDSx\Ldap\Schema\Matching\IndexableComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
 /**
@@ -46,17 +50,52 @@ final class OctetStringComparator implements MatchingRuleComparatorInterface, In
         return strcmp($a, $b);
     }
 
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return new UnpreparedAssertion(
+            $this,
+            $assertion,
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return new UnpreparedSubstring(
+            $this,
+            $assertion,
+        );
+    }
+
     public function substringMatches(
         string $value,
         SubstringAssertion $assertion,
     ): bool {
-        if ($assertion->initial !== null && !str_starts_with($value, $assertion->initial)) {
+        return self::fragmentsMatch(
+            $value,
+            $assertion->initial,
+            $assertion->any,
+            $assertion->final,
+        );
+    }
+
+    /**
+     * Whether the value holds the fragments byte-exact, in order and without overlapping.
+     *
+     * @param list<string> $any
+     */
+    public static function fragmentsMatch(
+        string $value,
+        ?string $initial,
+        array $any,
+        ?string $final,
+    ): bool {
+        if ($initial !== null && !str_starts_with($value, $initial)) {
             return false;
         }
 
-        $pos = $assertion->initial !== null ? strlen($assertion->initial) : 0;
+        $pos = $initial !== null ? strlen($initial) : 0;
 
-        foreach ($assertion->any as $substr) {
+        foreach ($any as $substr) {
             $found = strpos($value, $substr, $pos);
             if ($found === false) {
                 return false;
@@ -64,13 +103,16 @@ final class OctetStringComparator implements MatchingRuleComparatorInterface, In
             $pos = $found + strlen($substr);
         }
 
-        if ($assertion->final === null) {
+        if ($final === null) {
             return true;
         }
 
-        $finalStart = strlen($value) - strlen($assertion->final);
+        $finalStart = strlen($value) - strlen($final);
 
         return $finalStart >= $pos
-            && str_ends_with($value, $assertion->final);
+            && str_ends_with(
+                $value,
+                $final,
+            );
     }
 }

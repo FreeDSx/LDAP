@@ -111,9 +111,14 @@ final class EquivalentValues
             ? $this->unkeyed
             : $this->keyed[$key] ?? [];
 
+        if ($candidates === []) {
+            return [];
+        }
+        $prepared = $this->comparator->prepare($candidate);
+
         return array_filter(
             $candidates,
-            fn(string $held): bool => $this->comparator->equals($held, $candidate),
+            fn(string $held): bool => $prepared->matches($held),
         );
     }
 }

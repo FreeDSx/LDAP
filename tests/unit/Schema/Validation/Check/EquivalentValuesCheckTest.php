@@ -241,8 +241,8 @@ final class EquivalentValuesCheckTest extends TestCase
             IndexableComparatorInterface::class,
         ]);
         $comparator->expects($equalityCalls)
-            ->method('equals')
-            ->willReturnCallback($inner->equals(...));
+            ->method('prepare')
+            ->willReturnCallback($inner->prepare(...));
         $comparator->method('indexKey')
             ->willReturnCallback($inner->indexKey(...));
 

@@ -14,7 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
-use Closure;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 
 /**
  * What a filter's items need for every entry it is evaluated against.
@@ -35,9 +36,9 @@ class FilterPlan
     public array $recognized = [];
 
     /**
-     * Each equality item's canonical key by object id, true when its rule has no key, or false when it is Undefined.
+     * Each equality item's key by object id, else true, its rule once tested, its prepared form; false if Undefined.
      *
-     * @var array<int, string|bool>
+     * @var array<int, string|bool|MatchingRuleComparatorInterface|PreparedAssertionInterface>
      */
     public array $equalities = [];
 
@@ -49,23 +50,23 @@ class FilterPlan
     public array $equalityRules = [];
 
     /**
-     * Each substring item's rule and assertion by object id, its rule OID until first needed, or false when it is Undefined.
+     * Each substring item by object id: rule OID, its rule once tested, then its prepared form; false if Undefined.
      *
-     * @var array<int, PreparedSubstring|string|false>
+     * @var array<int, PreparedSubstringInterface|MatchingRuleComparatorInterface|string|false>
      */
     public array $substrings = [];
 
     /**
-     * Each ordered item's comparator by object id, true until first needed, or false when it is Undefined.
+     * Each ordered item by object id: true, then its rule once tested, then its prepared form; false when Undefined.
      *
-     * @var array<int, MatchingRuleComparatorInterface|bool>
+     * @var array<int, PreparedAssertionInterface|MatchingRuleComparatorInterface|bool>
      */
     public array $orderings = [];
 
     /**
-     * Each extensible match item's matcher by object id, or false when it is Undefined.
+     * Each extensible item by object id: its rule, the rule marked tested, then its prepared form; false if Undefined.
      *
-     * @var array<int, (Closure(string, string): bool)|false>
+     * @var array<int, PreparedAssertionInterface|ExtensibleRule|false>
      */
     public array $matchers = [];
 

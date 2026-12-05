@@ -13,15 +13,23 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 
+use FreeDSx\Ldap\Schema\Matching\Assertion\KeyedAssertion;
+use FreeDSx\Ldap\Schema\Matching\Assertion\NormalizedSubstring;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\NormalizingComparatorInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\StringPrep;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 
 /**
  * Telephone number comparator (telephoneNumberMatch): strips spaces and hyphens before comparing case-insensitively.
  */
-final class TelephoneNumberComparator implements MatchingRuleComparatorInterface, CanonicalIndexKeyInterface
+final class TelephoneNumberComparator implements
+    MatchingRuleComparatorInterface,
+    CanonicalIndexKeyInterface,
+    NormalizingComparatorInterface
 {
     use NormalizedIndexFormsTrait;
 
@@ -39,9 +47,13 @@ final class TelephoneNumberComparator implements MatchingRuleComparatorInterface
         "\u{FF0D}",
     ];
 
+    private readonly CaseIgnoreComparator $caseIgnore;
+
     public function __construct(
         private readonly StringPrep $prep = new StringPrep(),
-    ) {}
+    ) {
+        $this->caseIgnore = new CaseIgnoreComparator();
+    }
 
     public function equals(
         string $a,
@@ -64,28 +76,50 @@ final class TelephoneNumberComparator implements MatchingRuleComparatorInterface
         string $value,
         SubstringAssertion $assertion,
     ): bool {
-        $normalized = $this->normalize($value);
-        $normalizedAssertion = new SubstringAssertion(
-            initial: $assertion->initial !== null ? $this->normalize($assertion->initial) : null,
-            any: array_map($this->normalize(...), $assertion->any),
-            final: $assertion->final !== null ? $this->normalize($assertion->final) : null,
+        return $this->caseIgnore->substringMatches(
+            $this->normalize($value),
+            $this->normalizeAssertion($assertion),
         );
+    }
 
-        return (new CaseIgnoreComparator())->substringMatches(
-            $normalized,
-            $normalizedAssertion,
+    public function prepare(string $assertion): PreparedAssertionInterface
+    {
+        return new KeyedAssertion(
+            $this,
+            $assertion,
+            $this->normalize($assertion),
+        );
+    }
+
+    public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
+    {
+        return new NormalizedSubstring(
+            $this,
+            $this->caseIgnore->prepareSubstring($this->normalizeAssertion($assertion)),
         );
     }
 
     /**
      * The preparation profile only rearranges spaces, which are removed here along with the hyphens.
      */
-    private function normalize(string $value): string
+    public function normalize(string $value): string
     {
         return str_replace(
             self::INSIGNIFICANT,
             '',
             $this->prep->prepareForEquality($value),
+        );
+    }
+
+    private function normalizeAssertion(SubstringAssertion $assertion): SubstringAssertion
+    {
+        return new SubstringAssertion(
+            initial: $assertion->initial !== null ? $this->normalize($assertion->initial) : null,
+            any: array_map(
+                $this->normalize(...),
+                $assertion->any,
+            ),
+            final: $assertion->final !== null ? $this->normalize($assertion->final) : null,
         );
     }
 }

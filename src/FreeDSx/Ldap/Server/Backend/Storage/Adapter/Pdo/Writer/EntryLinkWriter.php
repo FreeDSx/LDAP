@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoLinkReadDial
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\HeldLinkLookupInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
@@ -201,18 +202,15 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
     public function heldLinkValues(
         Dn $owner,
         string $attribute,
-        array $values,
+        AskedLinks $asked,
     ): array {
-        $asked = [];
         $targets = [];
 
-        foreach ($values as $value) {
-            $target = $this->linked->targetOf(
+        foreach ($asked->values as $identity => $value) {
+            $targets[$identity] = $this->linked->targetOf(
                 $attribute,
                 $value,
             );
-            $asked[$target->identity()] = $value;
-            $targets[$target->identity()] = $target;
         }
         // Compared by target id rather than by DN, which a rename committing in between could change.
         $resolved = $this->resolve(array_values($targets));
@@ -229,7 +227,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
 
         foreach ($targets as $identity => $target) {
             if (isset($held[self::linkOf($resolved[$target->lcDn] ?? 0, $target->uid)])) {
-                $found[] = $asked[$identity];
+                $found[] = $asked->values[$identity];
             }
         }
 

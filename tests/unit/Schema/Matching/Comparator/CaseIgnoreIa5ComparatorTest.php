@@ -16,14 +16,34 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreIa5Comparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class CaseIgnoreIa5ComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private CaseIgnoreIa5Comparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new CaseIgnoreIa5Comparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            'User@Example.com',
+            'user@example.com',
+            'USER@EXAMPLE.COM ',
+            'user@example.org',
+        );
+        self::assertPreparedSubstringAgrees(
+            $this->subject,
+            new SubstringAssertion(final: '@EXAMPLE.COM'),
+            'user@example.com',
+            'user@example.org',
+        );
     }
 
     public function test_equals_case_insensitive(): void

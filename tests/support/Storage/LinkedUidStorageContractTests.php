@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkWindow;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChangeReplay;
@@ -151,12 +152,15 @@ trait LinkedUidStorageContractTests
             $container->get(LinkedValueLookupInterface::class)->heldLinkValues(
                 new Dn('cn=team,dc=example,dc=com'),
                 UidLinkSchema::ATTRIBUTE,
-                [
-                    "CN=Bob, DC=example, DC=com#'0101'b",
-                    'cn=Bob,dc=example,dc=com',
-                    "cn=Alice,dc=example,dc=com#''B",
-                    'cn=Alice,dc=example,dc=com',
-                ],
+                $container->get(LinkedAttributes::class)->askedLinks(
+                    UidLinkSchema::ATTRIBUTE,
+                    [
+                        "CN=Bob, DC=example, DC=com#'0101'b",
+                        'cn=Bob,dc=example,dc=com',
+                        "cn=Alice,dc=example,dc=com#''B",
+                        'cn=Alice,dc=example,dc=com',
+                    ],
+                ),
             ),
         );
     }

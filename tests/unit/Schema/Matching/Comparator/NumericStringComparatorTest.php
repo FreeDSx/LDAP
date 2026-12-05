@@ -16,14 +16,39 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\NumericStringComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class NumericStringComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private NumericStringComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new NumericStringComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            '1 234',
+            '1234',
+            '12 34',
+            '1235',
+            '123',
+        );
+        self::assertPreparedSubstringAgrees(
+            $this->subject,
+            new SubstringAssertion(
+                initial: '1 2',
+                final: '4',
+            ),
+            '1234',
+            '1 2 3 4',
+            '2134',
+        );
     }
 
     public function test_equals_treats_spaces_as_insignificant(): void

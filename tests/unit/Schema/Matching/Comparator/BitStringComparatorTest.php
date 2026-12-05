@@ -16,14 +16,35 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitStringComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class BitStringComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private BitStringComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new BitStringComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            "'0101'B",
+            "'0101'b",
+            " '0101'B ",
+            "'0100'B",
+            "'01011'B",
+        );
+        self::assertPreparedSubstringAgrees(
+            $this->subject,
+            new SubstringAssertion(initial: '01'),
+            "'0101'B",
+            "'1101'B",
+        );
     }
 
     public function test_equals_matches_identical_bit_strings(): void

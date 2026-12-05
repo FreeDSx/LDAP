@@ -48,9 +48,9 @@ class HeldRequests
     private const DECODED_BYTES_PER_BYTE = 1.15;
 
     /**
-     * What a decoded request holds for each of its elements on top of its bytes, covering the costliest shape measured.
+     * What a decoded request and its filter plan hold per element beyond its bytes, in the costliest shape measured.
      */
-    private const DECODED_BYTES_PER_ELEMENT = 160;
+    private const DECODED_BYTES_PER_ELEMENT = 240;
 
     /**
      * What the request arriving now will hold for its declared bytes, reserved from its admission until it has arrived.

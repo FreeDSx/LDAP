@@ -16,14 +16,41 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class CaseIgnoreComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private CaseIgnoreComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new CaseIgnoreComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            'Alice  Smith',
+            'alice smith',
+            ' ALICE SMITH ',
+            'Alice',
+            'Bob',
+        );
+        self::assertPreparedSubstringAgrees(
+            $this->subject,
+            new SubstringAssertion(
+                initial: 'AL',
+                any: ['ce  sm'],
+                final: 'TH',
+            ),
+            'Alice Smith',
+            'alice   smith',
+            'Alice Smyth',
+            'Bob',
+        );
     }
 
     public function test_equals_same_case(): void

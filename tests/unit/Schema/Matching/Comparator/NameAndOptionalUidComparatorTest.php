@@ -19,14 +19,56 @@ use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class NameAndOptionalUidComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private NameAndOptionalUidComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new NameAndOptionalUidComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            "cn=a#'0101'B",
+            "CN=A#'0101'b",
+            'cn=a',
+            'cn=a\#0101',
+            "cn=a#'0100'B",
+            'cn=b',
+        );
+    }
+
+    public function test_a_prepared_name_ending_in_an_escaped_hash_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            'cn=a\#0101',
+            "cn=a#'0101'B",
+            'CN=A\#0101',
+            'cn=a',
+        );
+    }
+
+    public function test_a_prepared_assertion_by_parts_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            new NameAndOptionalUidComparator(
+                name: new IntegerComparator(),
+                uid: new IntegerComparator(),
+            ),
+            "010#'1'B",
+            "10#'1'B",
+            '10',
+            "9#'1'B",
+            "10#'0'B",
+        );
     }
 
     public function test_equals_ignores_dn_spacing_and_case(): void

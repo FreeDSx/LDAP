@@ -13,13 +13,16 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter;
 
+use ArrayObject;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
@@ -98,6 +101,44 @@ final class LinkedLeafWitnessTest extends TestCase
                 )->get('member')?->getValues(),
             );
         }
+    }
+
+    public function test_a_filter_resolves_the_links_it_asserts_once_for_every_entry_it_witnesses(): void
+    {
+        /** @var ArrayObject<int, AskedLinks> $asked */
+        $asked = new ArrayObject();
+        $links = $this->createMock(LinkedValueLookupInterface::class);
+        $links->method('heldLinkValues')
+            ->willReturnCallback(static function (
+                Dn $owner,
+                string $attribute,
+                AskedLinks $links,
+            ) use ($asked): array {
+                $asked->append($links);
+
+                return [];
+            });
+        $witness = new LinkedLeafWitness(
+            $links,
+            $this->fromContainer(LinkedAttributes::class),
+            $this->fromContainer(ServerOptions::class)->getSchema(),
+        );
+        $filter = Filters::equal(
+            'member',
+            self::ALICE,
+        );
+
+        foreach (['a', 'b', 'c'] as $name) {
+            $witness->witness(
+                $this->group($name),
+                $filter,
+            );
+        }
+
+        self::assertSame(
+            [$asked[0], $asked[0], $asked[0]],
+            $asked->getArrayCopy(),
+        );
     }
 
     public function test_a_filter_naming_no_linked_attribute_leaves_the_entry_untouched(): void

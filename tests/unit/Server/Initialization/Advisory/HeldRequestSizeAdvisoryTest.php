@@ -25,7 +25,7 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
     /**
      * What the largest request allowed by default holds once decoded: 2,621,440 bytes carrying 100,000 elements.
      */
-    private const LARGEST_HELD_BY_DEFAULT = 19_014_656;
+    private const LARGEST_HELD_BY_DEFAULT = 27_014_656;
 
     private NetworkConfig $network;
 
@@ -88,8 +88,8 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
         self::assertSame(
             [1, 0],
             [
-                count($this->advisoryFor(212_729_855)->warnings()),
-                count($this->advisoryFor(212_729_856)->warnings()),
+                count($this->advisoryFor(317_587_455)->warnings()),
+                count($this->advisoryFor(317_587_456)->warnings()),
             ],
         );
     }

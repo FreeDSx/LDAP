@@ -16,14 +16,27 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\UuidComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class UuidComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private UuidComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new UuidComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            '597AE2F6-16A6-1027-98F4-ABCDEFABCDEF',
+            '597ae2f6-16a6-1027-98f4-abcdefabcdef',
+            '597ae2f6-16a6-1027-98f4-abcdefabcde0',
+        );
     }
 
     public function test_equals_identical_values(): void

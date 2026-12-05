@@ -16,14 +16,27 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BooleanComparator;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\PreparedParityTrait;
 
 final class BooleanComparatorTest extends TestCase
 {
+    use PreparedParityTrait;
+
     private BooleanComparator $subject;
 
     protected function setUp(): void
     {
         $this->subject = new BooleanComparator();
+    }
+
+    public function test_a_prepared_assertion_answers_as_comparing_each_value_would(): void
+    {
+        self::assertPreparedAgrees(
+            $this->subject,
+            'true',
+            'TRUE',
+            'False',
+        );
     }
 
     public function test_equals_true_literal(): void

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Capability;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 
 /**
  * Answers which of some values an entry links.
@@ -23,15 +24,13 @@ use FreeDSx\Ldap\Entry\Dn;
 interface HeldLinkLookupInterface
 {
     /**
-     * Which of the named values the entry holds, given back as they were asked for.
-     *
-     * @param list<string> $values
+     * Which of the asked values the entry holds, given back as they were asked for.
      *
      * @return list<string>
      */
     public function heldLinkValues(
         Dn $owner,
         string $attribute,
-        array $values,
+        AskedLinks $asked,
     ): array;
 }

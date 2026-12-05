@@ -130,10 +130,7 @@ readonly class LinkedChangeReplay
             $name = Attribute::normalizeName($change->getAttribute()->getName());
 
             foreach ($change->getAttribute()->getValues() as $value) {
-                $named[$name][$this->keyOf(
-                    $name,
-                    $value,
-                )] = $value;
+                $named[$name][] = $value;
             }
         }
         $held = [];
@@ -142,7 +139,10 @@ readonly class LinkedChangeReplay
             $heldValues = $this->lookup->heldLinkValues(
                 $owner,
                 $name,
-                array_values($values),
+                $this->linked->askedLinks(
+                    $name,
+                    $values,
+                ),
             );
 
             foreach ($heldValues as $value) {
