@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Rollup;
 
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
@@ -210,6 +211,21 @@ final class MetricsRollupCoordinatorTest extends TestCase
         self::assertSame(
             [],
             $channel->receive(),
+        );
+    }
+
+    public function test_a_childs_journal_prunes_roll_up_when_it_finishes(): void
+    {
+        $channel = $this->child->openChannel();
+        $this->child->enterChild($channel);
+
+        $this->childRecorder->journalObserved(JournalObservation::PruneSucceeded);
+        $this->child->finish();
+        $this->parent->collect($channel);
+
+        self::assertSame(
+            1,
+            $this->parentRecorder->snapshot()->journal->pruneSuccesses,
         );
     }
 

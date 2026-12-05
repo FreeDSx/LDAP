@@ -16,10 +16,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Recorder;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use PHPUnit\Framework\TestCase;
@@ -271,6 +273,59 @@ final class InMemoryMetricsRecorderTest extends TestCase
         self::assertSame(
             [],
             $this->subject->takeDelta()->operations->counts,
+        );
+    }
+
+    public function test_taking_the_delta_returns_the_journal_prunes_and_resets_them(): void
+    {
+        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
+        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
+        $this->subject->journalObserved(JournalObservation::PruneFailed);
+
+        $journal = $this->subject->takeDelta()->journal;
+
+        self::assertSame(
+            2,
+            $journal->pruneSuccesses,
+        );
+        self::assertSame(
+            1,
+            $journal->pruneFailures,
+        );
+        self::assertSame(
+            0,
+            $this->subject->takeDelta()->journal->pruneSuccesses,
+        );
+    }
+
+    public function test_resetting_the_delta_clears_the_journal_prunes_a_child_inherited(): void
+    {
+        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
+        $this->subject->journalObserved(JournalObservation::PruneFailed);
+
+        $this->subject->resetDelta();
+
+        self::assertEquals(
+            new JournalMetrics(),
+            $this->subject->snapshot()->journal,
+        );
+    }
+
+    public function test_merging_a_delta_adds_its_journal_prunes_to_the_totals(): void
+    {
+        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
+
+        $this->subject->mergeDelta(new MetricsDelta(journal: new JournalMetrics(
+            pruneSuccesses: 2,
+            pruneFailures: 1,
+        )));
+
+        self::assertEquals(
+            new JournalMetrics(
+                pruneSuccesses: 3,
+                pruneFailures: 1,
+            ),
+            $this->subject->snapshot()->journal,
         );
     }
 

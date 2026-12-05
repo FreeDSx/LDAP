@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
+use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 
@@ -26,5 +27,6 @@ final readonly class MetricsDelta
     public function __construct(
         public OperationMetrics $operations = new OperationMetrics(),
         public TrafficMetrics $traffic = new TrafficMetrics(),
+        public JournalMetrics $journal = new JournalMetrics(),
     ) {}
 }
