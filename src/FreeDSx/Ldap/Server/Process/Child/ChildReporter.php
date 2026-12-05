@@ -11,13 +11,13 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\ServerRunner\Pcntl;
+namespace FreeDSx\Ldap\Server\Process\Child;
 
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 
 /**
- * How one connection child reports its operations to the parent.
+ * How one forked child reports its metrics to the parent.
  *
  * @internal
  *
@@ -29,11 +29,6 @@ readonly class ChildReporter
         private ChildChannel $channel,
         private MetricsRollupCoordinator $metricsRollup,
     ) {}
-
-    public function channel(): ChildChannel
-    {
-        return $this->channel;
-    }
 
     /**
      * In the parent after the fork: keep only the end it reads.
@@ -61,7 +56,24 @@ readonly class ChildReporter
     }
 
     /**
-     * When the fork failed and no child will report.
+     * In the parent: fold in what the child has reported so far.
+     */
+    public function collect(): void
+    {
+        $this->metricsRollup->collect($this->channel);
+    }
+
+    /**
+     * In the parent once the child has exited: fold in its last report, then close the channel.
+     */
+    public function release(): void
+    {
+        $this->collect();
+        $this->channel->close();
+    }
+
+    /**
+     * When the fork failed and no child will report, or in a child holding the parent's copy.
      */
     public function close(): void
     {

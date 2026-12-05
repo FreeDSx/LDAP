@@ -25,8 +25,8 @@ use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcesses;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\Process\Child\ReapedChild;
-use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ChildReporter;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ConnectionChild;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -459,7 +459,7 @@ class PcntlServerRunner implements ServerRunnerInterface
         $reporter?->inParent();
         $this->childProcesses->add(new ChildProcess(
             $pid,
-            $reporter?->channel(),
+            $reporter,
         ));
 
         // The child owns the connection now and the parent keeps no descriptor for it.
