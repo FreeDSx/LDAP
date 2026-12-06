@@ -16,9 +16,10 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Logging\ExceptionLogging;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Process\Signals\ShutdownSignalsInterface;
-use Psr\Log\LoggerInterface;
 
 /**
  * Runs the password-policy forwarder on a loop, sleeping the poll interval and backing off when the primary is down.
@@ -40,7 +41,7 @@ class PasswordPolicyForwardWorker
         private readonly BackoffSleeper $backoff,
         private readonly float $interval = self::DEFAULT_INTERVAL_SECONDS,
         private readonly ?ShutdownSignalsInterface $signals = null,
-        private readonly ?LoggerInterface $logger = null,
+        private readonly EventLogger $events = new EventLogger(null),
     ) {}
 
     /**
@@ -56,9 +57,10 @@ class PasswordPolicyForwardWorker
                 $this->backoff->reset();
                 $this->sleeper->sleep($this->interval);
             } catch (ForwardStateException $e) {
-                $this->logger?->warning(
-                    'Password-policy forwarding failed; retrying after backoff.',
-                    ExceptionLogging::makeLogContext($e) + ['backoff_seconds' => $this->backoff->delay()],
+                $this->events->record(
+                    ServerEvent::ReplicaForwardFailed,
+                    [EventContext::BACKOFF_SECONDS => $this->backoff->delay()],
+                    cause: $e,
                 );
                 $this->backoff->wait();
             }

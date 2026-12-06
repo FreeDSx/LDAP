@@ -127,6 +127,24 @@ final class ServerEventTest extends TestCase
         );
     }
 
+    public function test_a_replica_failure_is_a_warning_and_its_start_and_stop_are_informational(): void
+    {
+        self::assertSame(
+            [
+                LogLevel::INFO,
+                LogLevel::INFO,
+                LogLevel::WARNING,
+                LogLevel::WARNING,
+            ],
+            [
+                ServerEvent::ReplicaSyncStarted->level(),
+                ServerEvent::ReplicaSyncStopped->level(),
+                ServerEvent::ReplicaSyncFailed->level(),
+                ServerEvent::ReplicaForwardFailed->level(),
+            ],
+        );
+    }
+
     #[DataProvider('provideExceptionDiscriminationCases')]
     public function test_from_operation_exception_with_fallback_maps_codes_to_events(
         int $resultCode,

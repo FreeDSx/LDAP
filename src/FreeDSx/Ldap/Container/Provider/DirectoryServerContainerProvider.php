@@ -154,6 +154,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
@@ -1042,7 +1043,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The replica password-policy forward worker when replica mode + password policy are configured, else null.
+     * The replica's password-policy forward worker when replica mode is configured, else null.
      */
     private function makeForwardWorker(
         Container $container,
@@ -1055,9 +1056,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             return null;
         }
 
+        $primary = new PrimaryConnectionFactory($config);
         $forwarder = new PasswordPolicyForwarder(
             $container->get(ReplicaPasswordStateStoreInterface::class),
-            new LdapClientForwardStateSender(new PrimaryConnectionFactory($config)),
+            new LdapClientForwardStateSender($primary),
             $options->getLogger(),
         );
 
@@ -1069,7 +1071,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             signals: $useCoroutineSleeper
                 ? null
                 : new PcntlShutdownSignals(),
-            logger: $options->getLogger(),
+            events: $this->makeReplicaEventLogger(
+                $options,
+                $primary,
+            ),
         );
     }
 
@@ -1114,8 +1119,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
         );
 
+        $primary = new PrimaryConnectionFactory($config);
+
         return new LdapReplica(
-            connectionFactory: new PrimaryConnectionFactory($config),
+            connectionFactory: $primary,
             consumer: new ReplicaConsumer(
                 // Pair reconciliation with forwarding: the store drops forwarded state once the primary's entry replicates back.
                 new ReconcilingChangeApplier(
@@ -1136,8 +1143,24 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             signals: $hostManagedShutdown
                 ? null
                 : new PcntlShutdownSignals(),
-            logger: $options->getLogger(),
+            events: $this->makeReplicaEventLogger(
+                $options,
+                $primary,
+            ),
         );
+    }
+
+    /**
+     * Every event a replica daemon records names the primary it works against.
+     */
+    private function makeReplicaEventLogger(
+        ServerOptions $options,
+        PrimaryConnectionFactory $primary,
+    ): EventLogger {
+        return (new EventLogger(
+            $options->getLogger(),
+            $options->getEventLogPolicy(),
+        ))->withContext([EventContext::PRIMARY => $primary->address()]);
     }
 
     /**

@@ -96,6 +96,10 @@ enum ServerEvent: string
     case MetricsSnapshotRecovered       = 'server.metrics.snapshot_recovered';
     case MetricsChannelUnavailable      = 'server.metrics.channel_unavailable';
     case TaskFailed                     = 'server.task.failed';
+    case ReplicaSyncStarted             = 'server.replica.sync_started';
+    case ReplicaSyncStopped             = 'server.replica.sync_stopped';
+    case ReplicaSyncFailed              = 'server.replica.sync_failed';
+    case ReplicaForwardFailed           = 'server.replica.forward_failed';
     case SocketUnusable                 = 'server.socket.unusable';
     case ConcurrencyLimited             = 'server.concurrency_limited';
 
@@ -118,6 +122,8 @@ enum ServerEvent: string
             self::ClientTlsFailed,
             self::ClientNotifyFailed,
             self::MetricsSnapshotFailed,
+            self::ReplicaSyncFailed,
+            self::ReplicaForwardFailed,
             self::PasswordHashOverLimits,
             self::CleartextPasswordStorage,
             self::CleartextBindsAllowed,
@@ -226,6 +232,10 @@ enum ServerEvent: string
             self::MetricsSnapshotRecovered => 'Publishing the metrics snapshot recovered.',
             self::MetricsChannelUnavailable => 'A forked process got no metrics channel; its metrics will not reach cn=monitor.',
             self::TaskFailed => 'A background task failed.',
+            self::ReplicaSyncStarted => 'The replica started syncing with its primary.',
+            self::ReplicaSyncStopped => 'The replica stopped syncing with its primary.',
+            self::ReplicaSyncFailed => 'The replica\'s sync with its primary failed and will be retried.',
+            self::ReplicaForwardFailed => 'Forwarding password policy state to the primary failed and will be retried.',
             self::SocketUnusable => 'The existing socket cannot be used. To run the LDAP server, you must remove the existing socket.',
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
         };

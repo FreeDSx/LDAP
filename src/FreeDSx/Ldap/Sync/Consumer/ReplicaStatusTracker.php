@@ -28,6 +28,8 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
  */
 class ReplicaStatusTracker
 {
+    private ReplicaState $state = ReplicaState::Connecting;
+
     private int $lastSuccessAt = 0;
 
     private int $lastFailureAt = 0;
@@ -79,11 +81,17 @@ class ReplicaStatusTracker
         $this->moveTo(ReplicaState::Stopped);
     }
 
+    public function state(): ReplicaState
+    {
+        return $this->state;
+    }
+
     /**
      * Records only a change, so a busy persist stage sends at most one update a second.
      */
     private function moveTo(ReplicaState $state): void
     {
+        $this->state = $state;
         $metrics = new ReplicaMetrics(
             $state,
             $this->lastSuccessAt,

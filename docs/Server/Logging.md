@@ -124,6 +124,10 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.metrics.snapshot_recovered`  | on      | info    | Publishing the cn=monitor snapshot works again (PCNTL)    |
 | `server.metrics.channel_unavailable` | on      | info    | A forked process (a client connection or a background task) could not report its metrics to cn=monitor (PCNTL) |
 | `server.task.failed`                 | on      | error   | A background task, such as the replica sync daemon or journal retention, threw an error, could not be started, or ended before shutdown |
+| `server.replica.sync_started`        | on      | info    | A replica's sync daemon started                           |
+| `server.replica.sync_stopped`        | on      | info    | A replica's sync daemon stopped                           |
+| `server.replica.sync_failed`         | on      | warning | A replica's sync attempt failed; it is retried, after a backoff unless it is reloading the content |
+| `server.replica.forward_failed`      | on      | warning | A replica could not forward password policy state to its primary; it is retried after a backoff |
 | `server.socket.unusable`             | on      | error   | A file already at the unix socket path could not be removed, so the server did not start |
 | `server.concurrency_limited`         | on      | warning | At startup, the configuration limits how many clients the server can serve at once, with the cause in `reason` |
 
@@ -152,6 +156,10 @@ Every event carries a structured `context` array with a stable shape:
 | `reason`                                                   | `ldap.authz.denied.control`                                        | `ignored` when the control was not critical and the request went ahead without it, or `refused` when it was critical and the request was answered `unavailableCriticalExtension`. |
 | `reason`                                                   | `ldap.password_policy.account_locked`, `ldap.password_policy.account_unlocked` | `failures` for a lockout. For an unlock, `expired` when the lockout had lapsed, `success` when a successful bind, here or on a replica, ended one still in force, `administrative` when a client's Modify removed it, or `password_change` when a password change did. |
 | `task`                                                     | `server.task.failed`                                               | The background task's name.                                                                        |
+| `primary`                                                  | `server.replica.*` events                                          | The primary the replica syncs from: each configured server with its port, or the socket path for a unix socket. |
+| `reason`, `dns`                                            | `server.replica.sync_failed`                                       | `error` when the attempt threw, with the exception context, or `unplaced_entries` when replicated entries could not be placed and the content is reloaded, with their DNs in `dns`. |
+| `state`, `consecutive_failures`                            | `server.replica.sync_failed`                                       | The state the sync failed in (`connecting`, `refreshing` or `persisting`), and the failures since it last made progress, this one included. |
+| `backoff_seconds`                                          | `server.replica.sync_failed`, `server.replica.forward_failed`      | How long the daemon waits before trying again.                                                     |
 | `socket`, `requested_workers`                              | `server.socket.unusable`, `server.concurrency_limited`             | The unix socket path, and the worker count that was configured.                                    |
 | `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Swoole worker, the PCNTL client process, and the signal that caused the event.                 |
 | `max_connections`, `active_connections`                    | `server.client.rejected`, `server.shutdown.forced`                 | The connection limit reached, and the connections force closed.                                    |

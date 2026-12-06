@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 
@@ -40,6 +41,16 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
 
         self::assertNotNull($monitor->get('replicaLastFailureTime'));
         self::assertNull($monitor->get('replicaLastSuccessTime'));
+    }
+
+    public function test_each_failed_attempt_to_reach_the_provider_is_logged(): void
+    {
+        $marker = '[warning] ' . ServerEvent::ReplicaSyncFailed->messageTemplate();
+
+        self::assertStringContainsString(
+            $marker,
+            $this->waitForServerOutput($marker),
+        );
     }
 
     /**
