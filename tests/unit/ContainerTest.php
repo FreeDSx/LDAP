@@ -132,6 +132,9 @@ use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
@@ -1191,6 +1194,40 @@ class ContainerTest extends TestCase
         self::assertSame(
             $container->get(MetricsRecorderInterface::class),
             $container->get(MetricsSnapshotProvider::class),
+        );
+    }
+
+    public function test_a_forked_task_flushes_its_metrics_through_the_rollup_when_monitor_is_enabled(): void
+    {
+        $container = $this->containerFor((TestServerOptions::defaults())->setMonitorEnabled(true));
+
+        self::assertSame(
+            $container->get(MetricsRollupCoordinator::class),
+            $container->get(MetricsFlushInterface::class),
+        );
+    }
+
+    public function test_metrics_are_not_flushed_when_monitor_is_disabled(): void
+    {
+        self::assertInstanceOf(
+            NoMetricsFlush::class,
+            $this->subject->get(MetricsFlushInterface::class),
+        );
+    }
+
+    public function test_metrics_are_not_flushed_under_swoole(): void
+    {
+        $this->requireSwoole();
+
+        $container = $this->containerFor(
+            (TestServerOptions::defaults())
+                ->setMonitorEnabled(true)
+                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+        );
+
+        self::assertInstanceOf(
+            NoMetricsFlush::class,
+            $container->get(MetricsFlushInterface::class),
         );
     }
 

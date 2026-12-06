@@ -44,7 +44,9 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\SwooleTableMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
@@ -95,6 +97,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             MetricsSnapshotProvider::class => $this->makeMetricsSnapshotProvider(...),
             SnapshotFile::class => $this->makeSnapshotFile(...),
             MetricsRollupCoordinator::class => $this->makeMetricsRollupCoordinator(...),
+            MetricsFlushInterface::class => $this->makeMetricsFlush(...),
             MetricsRelay::class => $this->makeMetricsRelay(...),
             ChildReporterFactoryInterface::class => static fn(Container $c): ChildReporterFactoryInterface => $c->get(
                 MetricsRelay::class,
@@ -324,6 +327,18 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeMetricsRollupCoordinator(Container $container): MetricsRollupCoordinator
     {
         return new MetricsRollupCoordinator($container->get(InMemoryMetricsRecorder::class));
+    }
+
+    /**
+     * Only a forked task's metrics need sending on, since a Swoole worker records into the table cn=monitor reads.
+     */
+    private function makeMetricsFlush(Container $container): MetricsFlushInterface
+    {
+        if ($container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)) {
+            return new NoMetricsFlush();
+        }
+
+        return $this->makeMetricsRollup($container) ?? new NoMetricsFlush();
     }
 
     /**

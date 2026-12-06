@@ -132,22 +132,25 @@ class ReplicaConsumer
     /**
      * Entries moved aside are checked before the checkpoint moves past them.
      *
+     * @return bool Whether the checkpoint was written, rather than held back for the refresh.
      * @throws UnresolvedReplicaMovesException
      */
-    public function persistCookie(?string $cookie): void
+    public function persistCookie(?string $cookie): bool
     {
         if ($cookie === null) {
-            return;
+            return false;
         }
 
         if ($this->refreshing) {
             $this->pendingCookie = $cookie;
 
-            return;
+            return false;
         }
 
         $this->applier->settle();
         $this->checkpoint->write($cookie);
+
+        return true;
     }
 
     /**

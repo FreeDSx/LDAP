@@ -24,7 +24,7 @@ use WeakMap;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class MetricsRollupCoordinator
+final class MetricsRollupCoordinator implements MetricsFlushInterface
 {
     /**
      * Batch sends by op count and elapsed time to keep the frame rate low.

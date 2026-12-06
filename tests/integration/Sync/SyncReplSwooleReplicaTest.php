@@ -27,7 +27,10 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
         static::initSharedServer(
             'ldap-replica',
             'tcp',
-            static::runnerArgs(),
+            [
+                ...static::runnerArgs(),
+                '--monitor',
+            ],
         );
     }
 

@@ -25,6 +25,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Process\Process;
+use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
 
 /**
  * Runs a read-only replica of a provider it spawns locally, mirroring it over RFC 4533.
@@ -85,6 +86,24 @@ final class LdapReplicaCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'An LDIF changelog the provider replays before it starts listening.',
                 '',
+            )
+            ->addOption(
+                'provider-down',
+                null,
+                InputOption::VALUE_NONE,
+                'Point the replica at a provider that is not running.',
+            )
+            ->addOption(
+                'monitor',
+                null,
+                InputOption::VALUE_NONE,
+                'Serve the cn=monitor entry to the manager.',
+            )
+            ->addOption(
+                'log',
+                null,
+                InputOption::VALUE_NONE,
+                'Write the server log to stdout.',
             );
     }
 
@@ -104,12 +123,14 @@ final class LdapReplicaCommand extends Command
             return Command::FAILURE;
         }
 
-        $provider = $this->startProvider(
-            $providerPort,
-            $runner,
-            $this->providerArgs($input),
-        );
-        register_shutdown_function(static fn() => $provider->stop());
+        if ($input->getOption('provider-down') !== true) {
+            $provider = $this->startProvider(
+                $providerPort,
+                $runner,
+                $this->providerArgs($input),
+            );
+            register_shutdown_function(static fn() => $provider->stop());
+        }
 
         $consumerConfig = new ConsumerConfig(
             (new ClientOptions())
@@ -138,28 +159,31 @@ final class LdapReplicaCommand extends Command
             ),
         );
 
-        $server = new LdapServer(
-            (new ServerOptions(
-                storageConfig: $this->createReplicaStorageConfig($input->getOption('keep-replica-db') === true),
-                networkConfig: $network,
-                runnerConfig: new RunnerConfig($runner === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl),
-                replicationConfig: ReplicationConfig::forReplica($consumerConfig),
-                passwordConfig: (new PasswordConfig())
-                    ->setPolicy($policy)
-                    ->setReportAccountLock($input->getOption('report-account-lock') === true),
+        $options = (new ServerOptions(
+            storageConfig: $this->createReplicaStorageConfig($input->getOption('keep-replica-db') === true),
+            networkConfig: $network,
+            runnerConfig: new RunnerConfig($runner === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl),
+            replicationConfig: ReplicationConfig::forReplica($consumerConfig),
+            passwordConfig: (new PasswordConfig())
+                ->setPolicy($policy)
+                ->setReportAccountLock($input->getOption('report-account-lock') === true),
+        ))
+            // The only identity here allowed to read the replicated policy state.
+            ->setManager(new ManagerIdentity(
+                new Dn(LdapServerCommand::MANAGER_DN),
+                '{SHA}' . base64_encode(sha1(
+                    LdapServerCommand::MANAGER_PASSWORD,
+                    true,
+                )),
             ))
-                // The only identity here allowed to read the replicated policy state.
-                ->setManager(new ManagerIdentity(
-                    new Dn(LdapServerCommand::MANAGER_DN),
-                    '{SHA}' . base64_encode(sha1(
-                        LdapServerCommand::MANAGER_PASSWORD,
-                        true,
-                    )),
-                ))
-                ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL)),
-        );
+            ->setMonitorEnabled($input->getOption('monitor') === true)
+            ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
+            ->setOnServerReady(fn() => fwrite(
+                STDOUT,
+                'server starting...' . PHP_EOL,
+            ));
 
-        $server->run();
+        (new LdapServer($options))->run();
 
         return Command::SUCCESS;
     }

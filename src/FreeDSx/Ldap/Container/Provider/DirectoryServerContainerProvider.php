@@ -158,6 +158,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
@@ -191,6 +192,7 @@ use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Ldap\Sync\Consumer\ReconcilingChangeApplier;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
+use FreeDSx\Ldap\Sync\Consumer\ReplicaStatusTracker;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 use Psr\Log\NullLogger;
 
@@ -1126,6 +1128,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $options->getLogger(),
             ),
             backoff: $this->makeBackoffSleeper($container, $config),
+            status: new ReplicaStatusTracker(
+                $container->get(MetricsRecorderInterface::class),
+                $container->get(MetricsFlushInterface::class),
+                $container->get(ClockInterface::class),
+            ),
             signals: $hostManagedShutdown
                 ? null
                 : new PcntlShutdownSignals(),
