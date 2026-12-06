@@ -17,10 +17,15 @@ use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
 final class PasswordPolicyForwardWorkerTest extends TestCase
 {
@@ -33,10 +38,13 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
 
     private PasswordPolicyForwardWorker $subject;
 
+    private RecordingLogger $eventLog;
+
     protected function setUp(): void
     {
         $this->forwarder = $this->createMock(PasswordPolicyForwarder::class);
         $this->slept = [];
+        $this->eventLog = new RecordingLogger();
 
         // Stop after each sleep so run() executes exactly one loop iteration per test.
         $sleeper = $this->createMock(SleeperInterface::class);
@@ -52,6 +60,10 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
             new BackoffSleeper(
                 new ReconnectBackoff(),
                 $sleeper,
+            ),
+            events: new EventLogger(
+                $this->eventLog,
+                EventLogPolicy::default(),
             ),
         );
     }
@@ -82,6 +94,30 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
         self::assertSame(
             [1.0],
             $this->slept,
+        );
+    }
+
+    public function test_a_delivery_failure_is_recorded_with_its_cause_and_backoff(): void
+    {
+        $this->forwarder
+            ->method('forwardOnce')
+            ->willThrowException(new ForwardStateException('primary is unreachable'));
+
+        $this->subject->run();
+
+        self::assertSame(
+            [1.0],
+            $this->eventLog->valuesOf(
+                ServerEvent::ReplicaForwardFailed,
+                EventContext::BACKOFF_SECONDS,
+            ),
+        );
+        self::assertSame(
+            [ForwardStateException::class],
+            $this->eventLog->valuesOf(
+                ServerEvent::ReplicaForwardFailed,
+                EventContext::EXCEPTION_CLASS,
+            ),
         );
     }
 }

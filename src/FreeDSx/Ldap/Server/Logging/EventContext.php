@@ -96,6 +96,16 @@ final class EventContext
 
     public const POLICY_DN = 'policy_dn';
 
+    public const PRIMARY = 'primary';
+
+    public const STATE = 'state';
+
+    public const CONSECUTIVE_FAILURES = 'consecutive_failures';
+
+    public const BACKOFF_SECONDS = 'backoff_seconds';
+
+    public const DNS = 'dns';
+
     // Set when an event was triggered by a Throwable
     public const EXCEPTION_CLASS = 'exception_class';
 

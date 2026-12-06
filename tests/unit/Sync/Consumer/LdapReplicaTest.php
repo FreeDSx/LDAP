@@ -18,6 +18,10 @@ use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
@@ -38,6 +42,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
 final class LdapReplicaTest extends TestCase
 {
@@ -73,8 +78,11 @@ final class LdapReplicaTest extends TestCase
 
     private ?ReplicaState $stateAtConnect = null;
 
+    private RecordingLogger $eventLog;
+
     protected function setUp(): void
     {
+        $this->eventLog = new RecordingLogger();
         $this->recorder = new InMemoryMetricsRecorder();
         $this->clock = FrozenClock::fromString('@1700000000');
 
@@ -1041,6 +1049,96 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
+    public function test_a_sync_records_that_it_started_and_stopped(): void
+    {
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                ServerEvent::ReplicaSyncStarted->value,
+                ServerEvent::ReplicaSyncStopped->value,
+            ],
+            $this->eventLog->events(),
+        );
+    }
+
+    public function test_a_failed_sync_records_the_state_it_failed_in_its_failure_count_and_backoff(): void
+    {
+        $this->syncRepl->method('listen')
+            ->willThrowException(new RuntimeException('connection lost'));
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+
+        $failure = $this->failureContexts()[0] ?? [];
+        self::assertSame(
+            [
+                ServerEvent::ReplicaSyncFailed->value,
+                'error',
+                'refreshing',
+                1,
+                1.0,
+                RuntimeException::class,
+            ],
+            [
+                $failure[EventContext::EVENT] ?? null,
+                $failure[EventContext::REASON] ?? null,
+                $failure[EventContext::STATE] ?? null,
+                $failure[EventContext::CONSECUTIVE_FAILURES] ?? null,
+                $failure[EventContext::BACKOFF_SECONDS] ?? null,
+                $failure[EventContext::EXCEPTION_CLASS] ?? null,
+            ],
+        );
+    }
+
+    public function test_entries_that_cannot_be_placed_record_a_failure_that_reloads_without_a_backoff(): void
+    {
+        $entry = $this->createMock(SyncEntryResult::class);
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $syncs = 0;
+
+        $this->checkpoint->write('resume-me');
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (Closure $entryHandler) use ($entry, $session, &$syncs): void {
+                if (++$syncs === 1) {
+                    $entryHandler(
+                        $entry,
+                        $session,
+                    );
+                }
+                ($this->shutdown)();
+            });
+        $this->applier->method('apply')
+            ->willThrowException(new UnresolvedReplicaMovesException(['cn=b,dc=example,dc=com']));
+
+        $this->subject->run();
+
+        $failure = $this->failureContexts()[0] ?? [];
+        self::assertSame(
+            [
+                'unplaced_entries',
+                ['cn=b,dc=example,dc=com'],
+                0,
+            ],
+            [
+                $failure[EventContext::REASON] ?? null,
+                $failure[EventContext::DNS] ?? null,
+                $failure[EventContext::BACKOFF_SECONDS] ?? null,
+            ],
+        );
+    }
+
     private function replica(?LoggerInterface $logger = null): LdapReplica
     {
         return new LdapReplica(
@@ -1060,12 +1158,31 @@ final class LdapReplicaTest extends TestCase
                 $this->clock,
             ),
             signals: $this->signals,
-            logger: $logger,
+            events: new EventLogger(
+                $this->eventLog,
+                EventLogPolicy::default(),
+            ),
         );
     }
 
     private function replicaMetrics(): ?ReplicaMetrics
     {
         return $this->recorder->snapshot()->replica;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function failureContexts(): array
+    {
+        $contexts = [];
+
+        foreach ($this->eventLog->records as $record) {
+            if (($record['context'][EventContext::EVENT] ?? null) === ServerEvent::ReplicaSyncFailed->value) {
+                $contexts[] = $record['context'];
+            }
+        }
+
+        return $contexts;
     }
 }

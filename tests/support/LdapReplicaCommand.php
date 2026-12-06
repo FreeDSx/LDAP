@@ -13,6 +13,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -43,6 +44,8 @@ final class LdapReplicaCommand extends Command
      * Tests assert on forwarded bind state, so they should not wait a production drain for it.
      */
     private const FORWARD_INTERVAL = 0.05;
+
+    private const DOWN_PROVIDER_BACKOFF = 0.5;
 
     private const SEED = __DIR__ . '/../resources/seed/sync-seed.ldif';
 
@@ -123,7 +126,8 @@ final class LdapReplicaCommand extends Command
             return Command::FAILURE;
         }
 
-        if ($input->getOption('provider-down') !== true) {
+        $providerDown = $input->getOption('provider-down') === true;
+        if (!$providerDown) {
             $provider = $this->startProvider(
                 $providerPort,
                 $runner,
@@ -145,6 +149,13 @@ final class LdapReplicaCommand extends Command
         $consumerConfig->setForwardInterval(self::FORWARD_INTERVAL);
         // The test primary is plaintext loopback, so the secure-by-default upstream requirement is relaxed here.
         $consumerConfig->setRequireUpstreamConfidentiality(false);
+        if ($providerDown) {
+            // Tests wait on each failed attempt, so they should not wait a production backoff between them.
+            $consumerConfig->setReconnectBackoff(new ReconnectBackoff(
+                self::DOWN_PROVIDER_BACKOFF,
+                self::DOWN_PROVIDER_BACKOFF,
+            ));
+        }
 
         $network = (new NetworkConfig())
             ->setPort($port)

@@ -16,13 +16,14 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\Logging\ExceptionLogging;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Process\Signals\ShutdownSignalsInterface;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use FreeDSx\Ldap\Sync\SyncRepl;
-use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
@@ -49,7 +50,7 @@ final class LdapReplica
         private readonly BackoffSleeper $backoff,
         private readonly ReplicaStatusTracker $status,
         private readonly ?ShutdownSignalsInterface $signals = null,
-        private readonly ?LoggerInterface $logger = null,
+        private readonly EventLogger $events = new EventLogger(null),
     ) {}
 
     /**
@@ -58,7 +59,7 @@ final class LdapReplica
     public function run(): void
     {
         $this->signals?->onShutdown($this->stop(...));
-        $this->logger?->info('Starting replica synchronization.');
+        $this->events->record(ServerEvent::ReplicaSyncStarted);
 
         try {
             while (!$this->stopping) {
@@ -66,7 +67,7 @@ final class LdapReplica
             }
         } finally {
             $this->status->stopped();
-            $this->logger?->info('Replica synchronization stopped.');
+            $this->events->record(ServerEvent::ReplicaSyncStopped);
         }
     }
 
@@ -86,12 +87,13 @@ final class LdapReplica
         } catch (CancelRequestException) {
             // A shutdown was requested; listen() was cancelled cleanly by the entry handler.
         } catch (UnresolvedReplicaMovesException $e) {
-            $this->status->failed();
+            // The content is reloaded at once, as waiting would not place the entries.
+            $this->recordFailure([
+                EventContext::REASON => 'unplaced_entries',
+                EventContext::DNS => $e->dns,
+                EventContext::BACKOFF_SECONDS => 0,
+            ]);
             $this->consumer->reloadNext();
-            $this->logger?->warning(
-                'Replicated entries could not be placed; reloading the content from the primary.',
-                ['dns' => $e->dns],
-            );
         } catch (Throwable $e) {
             $this->waitAfterFailure($e);
         }
@@ -129,12 +131,35 @@ final class LdapReplica
             return;
         }
 
-        $this->status->failed();
-        $this->logger?->warning(
-            'Replica synchronization failed; reconnecting after backoff.',
-            ExceptionLogging::makeLogContext($e) + ['backoff_seconds' => $this->backoff->delay()],
+        $this->recordFailure(
+            [
+                EventContext::REASON => 'error',
+                EventContext::BACKOFF_SECONDS => $this->backoff->delay(),
+            ],
+            $e,
         );
         $this->backoff->wait();
+    }
+
+    /**
+     * Counts the failure, and logs it with the state the sync was in when it failed.
+     *
+     * @param array<string, mixed> $context
+     */
+    private function recordFailure(
+        array $context,
+        ?Throwable $cause = null,
+    ): void {
+        $state = $this->status->state();
+
+        $this->events->record(
+            ServerEvent::ReplicaSyncFailed,
+            $context + [
+                EventContext::STATE => $state->value,
+                EventContext::CONSECUTIVE_FAILURES => $this->status->failed(),
+            ],
+            cause: $cause,
+        );
     }
 
     /**
