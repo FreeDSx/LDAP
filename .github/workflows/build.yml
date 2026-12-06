@@ -22,7 +22,7 @@ jobs:
       - name: Setup extension cache environment
         if: runner.os == 'Linux'
         id: extcache
-        uses: shivammathur/cache-extensions@v1
+        uses: shivammathur/cache-extensions@1.15.12
         with:
           php-version: ${{ matrix.php-versions }}
           extensions: swoole, pdo_mysql

@@ -10,7 +10,7 @@ jobs:
 
       - name: Setup extension cache environment
         id: extcache
-        uses: shivammathur/cache-extensions@v1
+        uses: shivammathur/cache-extensions@1.15.12
         with:
           php-version: '8.5'
           extensions: openssl,mbstring,swoole
