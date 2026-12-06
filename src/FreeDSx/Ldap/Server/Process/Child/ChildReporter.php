@@ -68,7 +68,7 @@ readonly class ChildReporter
      */
     public function release(): void
     {
-        $this->collect();
+        $this->metricsRollup->release($this->channel);
         $this->channel->close();
     }
 

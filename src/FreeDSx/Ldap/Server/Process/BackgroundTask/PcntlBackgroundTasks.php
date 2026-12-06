@@ -103,7 +103,7 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
             return;
         }
 
-        $this->reapLongLived();
+        $this->maintainLongLived();
         $this->maintainPeriodic();
     }
 
@@ -249,11 +249,19 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
             && ($now - $state->lastRunAt) >= $task->intervalSeconds;
     }
 
-    private function reapLongLived(): void
+    /**
+     * Folds in what each running task has reported, and reaps any that exited.
+     */
+    private function maintainLongLived(): void
     {
         foreach ($this->longLivedTasks as $index => $task) {
             $child = $this->longLivedChildren[$index] ?? null;
-            if ($child === null || !$this->pidExited($child->getPid())) {
+            if ($child === null) {
+                continue;
+            }
+            if (!$this->pidExited($child->getPid())) {
+                $child->getReporter()?->collect();
+
                 continue;
             }
 

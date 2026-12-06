@@ -14,11 +14,13 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Rollup;
 
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessageFactory;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use PHPUnit\Framework\TestCase;
 
@@ -43,6 +45,12 @@ final class MetricsDeltaMessageTest extends TestCase
             new JournalMetrics(
                 pruneSuccesses: 2,
                 pruneFailures: 1,
+            ),
+            new ReplicaMetrics(
+                ReplicaState::Retrying,
+                1_000,
+                2_000,
+                3,
             ),
         );
 
@@ -80,6 +88,10 @@ final class MetricsDeltaMessageTest extends TestCase
         self::assertEquals(
             $delta->journal,
             $rebuilt->delta()->journal,
+        );
+        self::assertEquals(
+            $delta->replica,
+            $rebuilt->delta()->replica,
         );
     }
 }

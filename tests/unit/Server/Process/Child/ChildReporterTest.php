@@ -16,10 +16,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Process\Child;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
 use PHPUnit\Framework\TestCase;
@@ -87,6 +89,20 @@ final class ChildReporterTest extends TestCase
             $this->recorder->snapshot()->operations->counts,
         );
         self::assertFalse($this->channel->send(new MetricsDeltaMessage(new MetricsDelta())));
+    }
+
+    public function test_releasing_an_exited_child_shows_a_replica_it_left_running_as_stopped(): void
+    {
+        $childRecorder = new InMemoryMetricsRecorder();
+        $childRecorder->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
+
+        $this->subject->release();
+
+        self::assertSame(
+            ReplicaState::Stopped,
+            $this->recorder->snapshot()->replica?->state,
+        );
     }
 
     private function reportOneSearch(): void
