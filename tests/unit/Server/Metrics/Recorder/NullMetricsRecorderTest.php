@@ -17,7 +17,9 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use PHPUnit\Framework\TestCase;
 
 final class NullMetricsRecorderTest extends TestCase
@@ -36,5 +38,6 @@ final class NullMetricsRecorderTest extends TestCase
             0.1,
             ResultCode::SUCCESS,
         ));
+        $subject->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
     }
 }

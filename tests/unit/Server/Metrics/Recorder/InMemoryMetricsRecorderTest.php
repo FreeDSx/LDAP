@@ -18,11 +18,13 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use PHPUnit\Framework\TestCase;
 
@@ -420,6 +422,28 @@ final class InMemoryMetricsRecorderTest extends TestCase
         self::assertSame(
             4,
             $snapshot->traffic->entriesReturned,
+        );
+    }
+
+    public function test_it_reports_no_replica_until_one_records_its_state(): void
+    {
+        self::assertNull($this->subject->snapshot()->replica);
+    }
+
+    public function test_the_latest_replica_state_replaces_the_one_before_it(): void
+    {
+        $latest = new ReplicaMetrics(
+            ReplicaState::Retrying,
+            1_000,
+            2_000,
+            2,
+        );
+        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
+        $this->subject->replicaObserved($latest);
+
+        self::assertSame(
+            $latest,
+            $this->subject->snapshot()->replica,
         );
     }
 

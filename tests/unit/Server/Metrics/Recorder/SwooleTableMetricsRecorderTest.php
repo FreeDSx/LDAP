@@ -16,8 +16,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Recorder;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\SwooleTableMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 
@@ -402,6 +405,110 @@ final class SwooleTableMetricsRecorderTest extends TestCase
             2000,
             $lifecycle->lastReloadAt,
         );
+    }
+
+    public function test_it_reports_no_replica_until_one_records_its_state(): void
+    {
+        self::assertNull($this->subject->snapshot()->replica);
+    }
+
+    #[DataProvider('replicaStates')]
+    public function test_it_reports_the_latest_replica_state(ReplicaState $state): void
+    {
+        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
+        $this->subject->replicaObserved(new ReplicaMetrics(
+            $state,
+            1_000,
+            2_000,
+            3,
+        ));
+
+        self::assertEquals(
+            new ReplicaMetrics(
+                $state,
+                1_000,
+                2_000,
+                3,
+            ),
+            $this->subject->snapshot()->replica,
+        );
+    }
+
+    public function test_a_restarted_worker_keeps_the_replica_times_its_predecessor_recorded(): void
+    {
+        $table = SwooleTableMetricsRecorder::createTable(1024);
+
+        $killed = new SwooleTableMetricsRecorder($table);
+        $killed->beginWorker(0);
+        $killed->replicaObserved(new ReplicaMetrics(
+            ReplicaState::Retrying,
+            1_000,
+            2_000,
+            3,
+        ));
+
+        $restarted = new SwooleTableMetricsRecorder($table);
+        $restarted->beginWorker(0);
+        $restarted->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
+
+        self::assertEquals(
+            new ReplicaMetrics(
+                ReplicaState::Connecting,
+                1_000,
+                2_000,
+                0,
+            ),
+            $restarted->snapshot()->replica,
+        );
+    }
+
+    public function test_a_restarted_worker_shows_the_replica_its_predecessor_ran_as_stopped(): void
+    {
+        $table = SwooleTableMetricsRecorder::createTable(1024);
+
+        $killed = new SwooleTableMetricsRecorder($table);
+        $killed->beginWorker(0);
+        $killed->replicaObserved(new ReplicaMetrics(
+            ReplicaState::Persisting,
+            1_000,
+        ));
+
+        $restarted = new SwooleTableMetricsRecorder($table);
+        $restarted->beginWorker(0);
+
+        self::assertEquals(
+            new ReplicaMetrics(
+                ReplicaState::Stopped,
+                1_000,
+            ),
+            $restarted->snapshot()->replica,
+        );
+    }
+
+    public function test_another_worker_starting_leaves_the_replica_state_alone(): void
+    {
+        $table = SwooleTableMetricsRecorder::createTable(1024);
+
+        $replicaWorker = new SwooleTableMetricsRecorder($table);
+        $replicaWorker->beginWorker(1);
+        $replicaWorker->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+
+        (new SwooleTableMetricsRecorder($table))->beginWorker(0);
+
+        self::assertSame(
+            ReplicaState::Persisting,
+            $replicaWorker->snapshot()->replica?->state,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{ReplicaState}>
+     */
+    public static function replicaStates(): iterable
+    {
+        foreach (ReplicaState::cases() as $state) {
+            yield $state->value => [$state];
+        }
     }
 
     public function test_two_recorders_on_one_table_report_combined_totals(): void

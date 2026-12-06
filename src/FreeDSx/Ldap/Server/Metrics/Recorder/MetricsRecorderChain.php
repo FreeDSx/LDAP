@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
 
 use function array_values;
@@ -83,6 +84,13 @@ final readonly class MetricsRecorderChain implements MetricsRecorderInterface, W
     {
         foreach ($this->recorders as $recorder) {
             $recorder->journalObserved($observation);
+        }
+    }
+
+    public function replicaObserved(ReplicaMetrics $replica): void
+    {
+        foreach ($this->recorders as $recorder) {
+            $recorder->replicaObserved($replica);
         }
     }
 

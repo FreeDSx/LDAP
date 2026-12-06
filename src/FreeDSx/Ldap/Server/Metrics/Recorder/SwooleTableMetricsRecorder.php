@@ -19,16 +19,19 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\LifecycleMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
 use Swoole\Table;
 
+use function array_search;
 use function is_int;
 use function max;
 use function str_starts_with;
@@ -89,6 +92,22 @@ final class SwooleTableMetricsRecorder implements
 
     private const JOURNAL_PRUNE_FAILURES = 'journal.pruneFailures';
 
+    /**
+     * The state's position among the cases plus one, as 0 means no replica has reported.
+     */
+    private const REPLICA_STATE = 'replica.state';
+
+    private const REPLICA_LAST_SUCCESS = 'replica.lastSuccessAt';
+
+    private const REPLICA_LAST_FAILURE = 'replica.lastFailureAt';
+
+    private const REPLICA_FAILURES = 'replica.consecutiveFailures';
+
+    /**
+     * The worker whose sync recorded the replica's state.
+     */
+    private const REPLICA_WORKER = 'replica.worker';
+
     private const TRAFFIC_SENT = 'traffic.sent';
 
     private const TRAFFIC_RECEIVED = 'traffic.received';
@@ -129,6 +148,8 @@ final class SwooleTableMetricsRecorder implements
 
             $this->table->del($key);
         }
+
+        $this->stopReplicaOf($workerId);
 
         // Reporting for duty is what makes the worker count an observation rather than a prediction.
         $this->set(
@@ -246,6 +267,34 @@ final class SwooleTableMetricsRecorder implements
             JournalObservation::PruneSucceeded => $this->add(self::JOURNAL_PRUNE_SUCCESSES, 1),
             JournalObservation::PruneFailed => $this->add(self::JOURNAL_PRUNE_FAILURES, 1),
         };
+    }
+
+    /**
+     * The times keep the later value, so a restarted worker does not erase what its predecessor recorded.
+     */
+    public function replicaObserved(ReplicaMetrics $replica): void
+    {
+        $this->setLater(
+            self::REPLICA_LAST_SUCCESS,
+            $replica->lastSuccessAt,
+        );
+        $this->setLater(
+            self::REPLICA_LAST_FAILURE,
+            $replica->lastFailureAt,
+        );
+        $this->set(
+            self::REPLICA_FAILURES,
+            $replica->consecutiveFailures,
+        );
+        $this->set(
+            self::REPLICA_WORKER,
+            $this->workerId,
+        );
+        // Written last, since the state is what puts the other rows in a snapshot.
+        $this->set(
+            self::REPLICA_STATE,
+            $this->replicaStateCode($replica->state),
+        );
     }
 
     /**
@@ -369,6 +418,64 @@ final class SwooleTableMetricsRecorder implements
             journal: new JournalMetrics(
                 pruneSuccesses: $this->get(self::JOURNAL_PRUNE_SUCCESSES),
                 pruneFailures: $this->get(self::JOURNAL_PRUNE_FAILURES),
+            ),
+            replica: $this->replicaMetrics(),
+        );
+    }
+
+    private function replicaMetrics(): ?ReplicaMetrics
+    {
+        $state = ReplicaState::cases()[$this->get(self::REPLICA_STATE) - 1] ?? null;
+
+        if ($state === null) {
+            return null;
+        }
+
+        return new ReplicaMetrics(
+            state: $state,
+            lastSuccessAt: $this->get(self::REPLICA_LAST_SUCCESS),
+            lastFailureAt: $this->get(self::REPLICA_LAST_FAILURE),
+            consecutiveFailures: $this->get(self::REPLICA_FAILURES),
+        );
+    }
+
+    /**
+     * A restarted worker has not resumed its predecessor's sync, so the replica reads as stopped until it does.
+     */
+    private function stopReplicaOf(int $workerId): void
+    {
+        if ($this->get(self::REPLICA_STATE) === 0 || $this->get(self::REPLICA_WORKER) !== $workerId) {
+            return;
+        }
+
+        $this->set(
+            self::REPLICA_STATE,
+            $this->replicaStateCode(ReplicaState::Stopped),
+        );
+    }
+
+    private function replicaStateCode(ReplicaState $state): int
+    {
+        $position = array_search(
+            $state,
+            ReplicaState::cases(),
+            true,
+        );
+
+        return $position === false
+            ? 0
+            : $position + 1;
+    }
+
+    private function setLater(
+        string $key,
+        int $value,
+    ): void {
+        $this->set(
+            $key,
+            max(
+                $this->get($key),
+                $value,
             ),
         );
     }

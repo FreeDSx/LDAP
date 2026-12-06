@@ -30,6 +30,7 @@ final readonly class MetricsSnapshot
         public array $operationsInProgress = [],
         public TrafficMetrics $traffic = new TrafficMetrics(),
         public JournalMetrics $journal = new JournalMetrics(),
+        public ?ReplicaMetrics $replica = null,
     ) {}
 
     /**
@@ -44,6 +45,7 @@ final readonly class MetricsSnapshot
             'operations_in_progress' => $this->operationsInProgress,
             'traffic' => $this->traffic->toArray(),
             'journal' => $this->journal->toArray(),
+            'replica' => $this->replica?->toArray(),
         ];
     }
 
@@ -73,6 +75,10 @@ final readonly class MetricsSnapshot
             journal: JournalMetrics::fromArray(self::section(
                 $data,
                 'journal',
+            )),
+            replica: ReplicaMetrics::fromArray(self::section(
+                $data,
+                'replica',
             )),
         );
     }

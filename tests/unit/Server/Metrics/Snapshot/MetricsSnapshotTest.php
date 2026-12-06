@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Snapshot;
 
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\LifecycleMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use PHPUnit\Framework\TestCase;
 
@@ -53,6 +56,16 @@ final class MetricsSnapshotTest extends TestCase
                 4096,
                 512,
                 9,
+            ),
+            new JournalMetrics(
+                8,
+                1,
+            ),
+            new ReplicaMetrics(
+                ReplicaState::Retrying,
+                1_000,
+                2_000,
+                3,
             ),
         );
     }
@@ -91,5 +104,10 @@ final class MetricsSnapshotTest extends TestCase
             new MetricsSnapshot(),
             MetricsSnapshot::fromArray([]),
         );
+    }
+
+    public function test_a_replica_section_naming_an_unknown_state_reads_as_no_replica(): void
+    {
+        self::assertNull(MetricsSnapshot::fromArray(['replica' => ['state' => 'syncing']])->replica);
     }
 }
