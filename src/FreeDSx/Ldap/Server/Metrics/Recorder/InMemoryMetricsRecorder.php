@@ -106,6 +106,11 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
     private ?ReplicaMetrics $replica = null;
 
     /**
+     * The state recorded since the last delta was taken, which a delta carries only when it changed.
+     */
+    private ?ReplicaMetrics $replicaChange = null;
+
+    /**
      * @var array<string, int<0, max>>
      */
     private array $operationCounts = [];
@@ -227,6 +232,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
     public function replicaObserved(ReplicaMetrics $replica): void
     {
         $this->replica = $replica;
+        $this->replicaChange = $replica;
     }
 
     public function serverStarted(int $startedAt): void
@@ -273,6 +279,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
             $this->operationMetrics(),
             $this->trafficMetrics(),
             $this->journalMetrics(),
+            $this->replicaChange,
         );
 
         $this->resetDelta();
@@ -293,6 +300,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->entriesReturned = 0;
         $this->journalPruneSuccesses = 0;
         $this->journalPruneFailures = 0;
+        $this->replicaChange = null;
     }
 
     public function mergeDelta(MetricsDelta $delta): void
@@ -300,6 +308,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->mergeOperations($delta->operations);
         $this->mergeTraffic($delta->traffic);
         $this->mergeJournal($delta->journal);
+        $this->replica = $delta->replica ?? $this->replica;
     }
 
     private function operationMetrics(): OperationMetrics

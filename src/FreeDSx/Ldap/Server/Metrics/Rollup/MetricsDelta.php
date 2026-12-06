@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 
 /**
@@ -24,9 +25,13 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
  */
 final readonly class MetricsDelta
 {
+    /**
+     * @param ?ReplicaMetrics $replica The replica's state when it changed since the last delta, replacing the parent's.
+     */
     public function __construct(
         public OperationMetrics $operations = new OperationMetrics(),
         public TrafficMetrics $traffic = new TrafficMetrics(),
         public JournalMetrics $journal = new JournalMetrics(),
+        public ?ReplicaMetrics $replica = null,
     ) {}
 }

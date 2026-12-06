@@ -447,6 +447,41 @@ final class InMemoryMetricsRecorderTest extends TestCase
         );
     }
 
+    public function test_a_delta_carries_the_replica_state_only_when_it_changed(): void
+    {
+        $state = new ReplicaMetrics(ReplicaState::Persisting);
+        $this->subject->replicaObserved($state);
+
+        self::assertSame(
+            $state,
+            $this->subject->takeDelta()->replica,
+        );
+        self::assertNull($this->subject->takeDelta()->replica);
+    }
+
+    public function test_resetting_the_delta_drops_a_replica_state_a_child_inherited(): void
+    {
+        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+
+        $this->subject->resetDelta();
+
+        self::assertNull($this->subject->takeDelta()->replica);
+    }
+
+    public function test_merging_a_delta_replaces_the_replica_state_unless_it_carries_none(): void
+    {
+        $reported = new ReplicaMetrics(ReplicaState::Retrying);
+        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+
+        $this->subject->mergeDelta(new MetricsDelta(replica: $reported));
+        $this->subject->mergeDelta(new MetricsDelta());
+
+        self::assertSame(
+            $reported,
+            $this->subject->snapshot()->replica,
+        );
+    }
+
     public function test_it_records_the_start_time_and_counts_reloads(): void
     {
         $this->subject->serverStarted(1_000);

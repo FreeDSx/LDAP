@@ -13,8 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Process\Channel\ChannelMessageFactory;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
+use WeakMap;
 
 /**
  * Moves a child's metrics to the parent over a ChildChannel.
@@ -41,10 +44,19 @@ final class MetricsRollupCoordinator
 
     private float $lastSendAt = 0.0;
 
+    /**
+     * In the parent: the last replica state each child reported.
+     *
+     * @var WeakMap<ChildChannel, ReplicaMetrics>
+     */
+    private WeakMap $replicaStates;
+
     public function __construct(
         private readonly MetricsRollupInterface $recorder,
         private readonly ChannelMessageFactory $messageFactory = new MetricsDeltaMessageFactory(),
-    ) {}
+    ) {
+        $this->replicaStates = new WeakMap();
+    }
 
     public function openChannel(): ChildChannel
     {
@@ -75,6 +87,14 @@ final class MetricsRollupCoordinator
     }
 
     /**
+     * In the child: report what has accumulated now, for a process with no operations to fill a batch.
+     */
+    public function flushNow(): void
+    {
+        $this->sendDelta();
+    }
+
+    /**
      * In the child: send the final accumulated delta, then close the write end so the parent reads EOF.
      */
     public function finish(): void
@@ -94,10 +114,38 @@ final class MetricsRollupCoordinator
     public function collect(ChildChannel $channel): void
     {
         foreach ($channel->receive() as $message) {
-            if ($message instanceof MetricsDeltaMessage) {
-                $this->recorder->mergeDelta($message->delta());
+            if (!$message instanceof MetricsDeltaMessage) {
+                continue;
+            }
+
+            $delta = $message->delta();
+            $this->recorder->mergeDelta($delta);
+
+            if ($delta->replica !== null) {
+                $this->replicaStates[$channel] = $delta->replica;
             }
         }
+    }
+
+    /**
+     * In the parent once the child has exited: fold in its last report, and show a replica it left running as stopped.
+     */
+    public function release(ChildChannel $channel): void
+    {
+        $this->collect($channel);
+        $replica = $this->replicaStates[$channel] ?? null;
+        unset($this->replicaStates[$channel]);
+
+        if ($replica === null) {
+            return;
+        }
+
+        $this->recorder->mergeDelta(new MetricsDelta(replica: new ReplicaMetrics(
+            ReplicaState::Stopped,
+            $replica->lastSuccessAt,
+            $replica->lastFailureAt,
+            $replica->consecutiveFailures,
+        )));
     }
 
     /**

@@ -17,10 +17,12 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
@@ -226,6 +228,62 @@ final class MetricsRollupCoordinatorTest extends TestCase
         self::assertSame(
             1,
             $this->parentRecorder->snapshot()->journal->pruneSuccesses,
+        );
+    }
+
+    public function test_flushing_now_sends_without_waiting_for_a_batch(): void
+    {
+        $channel = $this->child->openChannel();
+        $this->child->enterChild($channel);
+
+        $this->childRecorder->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->child->flushNow();
+        $this->parent->collect($channel);
+
+        self::assertSame(
+            ReplicaState::Persisting,
+            $this->parentRecorder->snapshot()->replica?->state,
+        );
+    }
+
+    public function test_releasing_a_child_that_left_its_replica_running_shows_the_replica_stopped(): void
+    {
+        $channel = $this->child->openChannel();
+        $this->child->enterChild($channel);
+
+        $this->childRecorder->replicaObserved(new ReplicaMetrics(
+            ReplicaState::Retrying,
+            1_000,
+            2_000,
+            3,
+        ));
+        $this->child->flushNow();
+        $this->parent->release($channel);
+
+        self::assertEquals(
+            new ReplicaMetrics(
+                ReplicaState::Stopped,
+                1_000,
+                2_000,
+                3,
+            ),
+            $this->parentRecorder->snapshot()->replica,
+        );
+    }
+
+    public function test_releasing_another_child_leaves_the_replica_state_alone(): void
+    {
+        $replicaChannel = $this->child->openChannel();
+        $this->child->enterChild($replicaChannel);
+        $this->childRecorder->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->child->flushNow();
+        $this->parent->collect($replicaChannel);
+
+        $this->parent->release($this->child->openChannel());
+
+        self::assertSame(
+            ReplicaState::Persisting,
+            $this->parentRecorder->snapshot()->replica?->state,
         );
     }
 
