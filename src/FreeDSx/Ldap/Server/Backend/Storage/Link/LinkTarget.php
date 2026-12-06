@@ -106,10 +106,7 @@ final readonly class LinkTarget
         string $lcDn,
         string $uid,
     ): string {
-        // A link without a uid is its DN alone: the canonical form escapes NUL, the separator before a uid.
-        return $uid === ''
-            ? $lcDn
-            : $lcDn . "\0" . $uid;
+        return $lcDn . "\0" . $uid;
     }
 
     /**

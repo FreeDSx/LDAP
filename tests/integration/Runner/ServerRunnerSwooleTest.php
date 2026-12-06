@@ -74,7 +74,7 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
                 '--max-held-request-size=200000',
             ],
         );
-        $stalled = $this->stalledClient(120_000);
+        $stalled = $this->stalledClient(60_000);
         $queue = null;
 
         try {

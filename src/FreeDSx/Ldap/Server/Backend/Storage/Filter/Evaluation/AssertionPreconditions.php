@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
-use FreeDSx\Ldap\Schema\Matching\AssertionDomainInterface;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Schema\Validation\Syntax\OidSyntaxValidator;
@@ -167,11 +166,6 @@ readonly class AssertionPreconditions
         string $rule,
         string $value,
     ): bool {
-        $comparator = $this->schema->getComparator($rule);
-
-        if ($comparator instanceof AssertionDomainInterface && !$comparator->accepts($value)) {
-            return false;
-        }
         $syntaxOid = $this->schema->getMatchingRule($rule)?->syntaxOid;
 
         return $syntaxOid === null || $this->syntaxResolver->conformsToSyntax(

@@ -48,7 +48,7 @@ trait SharedRequestBudgetTestsTrait
             'tcp',
             ['--max-held-request-size=200000'],
         );
-        $stalled = $this->stalledClient(120_000);
+        $stalled = $this->stalledClient(60_000);
         $queue = $this->boundRawQueue();
 
         try {
@@ -94,9 +94,9 @@ trait SharedRequestBudgetTestsTrait
             ],
         );
         $stalled = [
-            $this->stalledClient(45_000),
-            $this->stalledClient(45_000),
-            $this->stalledClient(45_000),
+            $this->stalledClient(30_000),
+            $this->stalledClient(30_000),
+            $this->stalledClient(30_000),
         ];
         $anonymous = $this->rawQueue();
         $bound = $this->boundRawQueue();
@@ -148,7 +148,7 @@ trait SharedRequestBudgetTestsTrait
         );
         $stalled = array_map(
             fn(int $ignored) => $this->boundStalledClient(
-                45_000,
+                30_000,
                 'cn=user,dc=foo,dc=bar',
             ),
             range(
@@ -210,7 +210,7 @@ trait SharedRequestBudgetTestsTrait
             'tcp',
             ['--max-held-request-size=200000'],
         );
-        $stalled = $this->stalledClient(150_000);
+        $stalled = $this->stalledClient(65_000);
         $queue = $this->boundRawQueue();
 
         try {
@@ -252,7 +252,7 @@ trait SharedRequestBudgetTestsTrait
         $this->createServerProcess(
             'tcp',
             [
-                '--max-held-request-size=200000',
+                '--max-held-request-size=400000',
                 '--request-read-timeout=3',
             ],
         );
@@ -312,7 +312,7 @@ trait SharedRequestBudgetTestsTrait
                 'cn',
                 str_repeat(
                     'x',
-                    60_000,
+                    30_000,
                 ),
             ))->base('dc=foo,dc=bar'),
         ));
@@ -329,7 +329,7 @@ trait SharedRequestBudgetTestsTrait
                     substr(
                         $requests,
                         0,
-                        30_000,
+                        15_000,
                     ),
                 );
             }
@@ -340,7 +340,7 @@ trait SharedRequestBudgetTestsTrait
                     $client,
                     substr(
                         $requests,
-                        30_000,
+                        15_000,
                     ),
                 );
             }

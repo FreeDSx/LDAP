@@ -78,6 +78,14 @@ final class LinkTargetTest extends TestCase
         );
     }
 
+    public function test_a_uid_is_not_mistaken_for_an_unparsable_dn_ending_in_a_nul_and_its_bits(): void
+    {
+        self::assertNotSame(
+            self::carrying("cn=a,dc=x#'01'B")->identity(),
+            self::carrying("cn=a,dc=x\0#01")->identity(),
+        );
+    }
+
     #[DataProvider('valueProvider')]
     public function test_a_stored_link_is_given_back_with_the_uid_it_keeps(
         string $uid,

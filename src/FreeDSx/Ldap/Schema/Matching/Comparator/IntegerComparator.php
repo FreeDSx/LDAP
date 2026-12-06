@@ -77,6 +77,8 @@ final class IntegerComparator implements MatchingRuleComparatorInterface
      * An integer reduced to one spelling, or null when the value is not one.
      *
      * Values can exceed the platform integer, so they stay as digits rather than being cast.
+     *
+     * @internal
      */
     public static function canonical(string $value): ?string
     {
@@ -96,6 +98,8 @@ final class IntegerComparator implements MatchingRuleComparatorInterface
 
     /**
      * Orders two canonical integers by sign, then by magnitude.
+     *
+     * @internal
      */
     public static function compareCanonical(
         string $a,

@@ -13,7 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Queue\Budget;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Exception\RequestRefusedException;
+use FreeDSx\Ldap\Operation\Request\CompareRequest;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Socket\Exception\ConnectionException;
@@ -93,7 +96,25 @@ class HeldRequests
     }
 
     /**
-     * What the largest request allowed holds once decoded, without bound when requests have no size limit.
+     * What a decoded request holds, its bytes counted twice when it carries assertions it prepares a copy of.
+     */
+    public static function heldBy(
+        LdapMessageRequest $request,
+        int $bytes,
+        int $elements,
+    ): int {
+        $copies = self::carriesAssertions($request)
+            ? 2
+            : 1;
+
+        return self::estimate(
+            $copies * $bytes,
+            $elements,
+        );
+    }
+
+    /**
+     * What the largest request allowed holds once decoded and prepared, without bound when requests have no size limit.
      */
     public static function largestHeld(
         int $maxRequestSize,
@@ -104,7 +125,7 @@ class HeldRequests
         }
 
         return self::estimate(
-            $maxRequestSize,
+            2 * $maxRequestSize,
             self::mostElements(
                 $maxRequestSize,
                 $maxRequestElements,
@@ -212,7 +233,8 @@ class HeldRequests
         }
 
         $share = $this->share->current();
-        $estimate = self::estimate(
+        $estimate = self::heldBy(
+            $request,
             $bytes,
             $elements,
         );
@@ -251,17 +273,12 @@ class HeldRequests
     public function refuse(
         int $messageId,
         int $operationTag,
-        int $bytes,
-        int $elements,
+        int $heldSize,
     ): never {
         $share = $this->share->current();
-        $estimate = self::estimate(
-            $bytes,
-            $elements,
-        );
 
         // The share is never less than the largest request allowed, unless the whole limit is.
-        if ($estimate > $share->limit) {
+        if ($heldSize > $share->limit) {
             throw new RequestRefusedException(
                 $messageId,
                 $operationTag,
@@ -269,7 +286,7 @@ class HeldRequests
                 resultCode: ResultCode::ADMIN_LIMIT_EXCEEDED,
             );
         }
-        if ($this->budget->heldBy($share) + $estimate > $share->limit) {
+        if ($this->budget->heldBy($share) + $heldSize > $share->limit) {
             throw new RequestRefusedException(
                 $messageId,
                 $operationTag,
@@ -287,12 +304,25 @@ class HeldRequests
     }
 
     /**
-     * What a request declaring the bytes will hold once decoded, counting only the elements every request has.
+     * A filter or compared value is prepared once it meets a value and is kept for as long as the request is alive.
+     */
+    private static function carriesAssertions(LdapMessageRequest $request): bool
+    {
+        $operation = $request->getRequest();
+
+        return $operation instanceof SearchRequest
+            || $operation instanceof CompareRequest
+            || $request->controls()->has(Control::OID_ASSERTION);
+    }
+
+    /**
+     * What a request declaring the bytes may hold decoded and prepared, counting only the elements every request has.
      */
     private static function admissionCost(int $pduLength): int
     {
+        // Its kind is not yet known, so its bytes are counted twice in case it carries assertions to prepare.
         return self::estimate(
-            $pduLength,
+            2 * $pduLength,
             self::MIN_ELEMENTS,
         );
     }

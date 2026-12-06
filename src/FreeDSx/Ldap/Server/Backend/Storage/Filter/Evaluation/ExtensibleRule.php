@@ -26,17 +26,17 @@ use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
 readonly class ExtensibleRule
 {
     /**
-     * The same rule marked as tested against one value, shared by every item applying it.
+     * The same rule marked as tested against one value and shared by every item applying it, or null on that twin.
      */
-    public ExtensibleRule $tested;
+    public ?ExtensibleRule $tested;
 
     public function __construct(
         public MatchingRuleComparatorInterface $comparator,
         public bool $isOrdering,
-        public bool $isTested = false,
+        bool $isTested = false,
     ) {
         $this->tested = $isTested
-            ? $this
+            ? null
             : new self(
                 $comparator,
                 $isOrdering,
@@ -46,6 +46,24 @@ readonly class ExtensibleRule
 
     /**
      * RFC 4517: an ordering rule is TRUE when the attribute value is less than the assertion value.
+     */
+    public function matches(
+        string $value,
+        string $assertion,
+    ): bool {
+        return $this->isOrdering
+            ? $this->comparator->compare(
+                $value,
+                $assertion,
+            ) < 0
+            : $this->comparator->equals(
+                $value,
+                $assertion,
+            );
+    }
+
+    /**
+     * The assertion prepared once, answering every value it meets as testing that value directly would.
      */
     public function prepare(string $assertion): PreparedAssertionInterface
     {

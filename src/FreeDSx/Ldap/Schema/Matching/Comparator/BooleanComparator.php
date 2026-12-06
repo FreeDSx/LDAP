@@ -52,7 +52,7 @@ final class BooleanComparator implements MatchingRuleComparatorInterface, Indexa
         return new KeyedAssertion(
             $this,
             $assertion,
-            strtoupper($assertion),
+            $this->indexKey($assertion),
         );
     }
 

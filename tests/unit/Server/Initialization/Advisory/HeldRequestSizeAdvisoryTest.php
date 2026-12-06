@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
@@ -22,11 +23,6 @@ use PHPUnit\Framework\TestCase;
 
 final class HeldRequestSizeAdvisoryTest extends TestCase
 {
-    /**
-     * What the largest request allowed by default holds once decoded: 2,621,440 bytes carrying 100,000 elements.
-     */
-    private const LARGEST_HELD_BY_DEFAULT = 27_014_656;
-
     private NetworkConfig $network;
 
     protected function setUp(): void
@@ -42,7 +38,7 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
         return [
             'smaller than its bytes' => [1_000_000],
             'smaller than its bytes and elements' => [10_000_000],
-            'one byte short' => [self::LARGEST_HELD_BY_DEFAULT - 1],
+            'one byte short' => [self::largestHeldByDefault() - 1],
         ];
     }
 
@@ -67,7 +63,7 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
     {
         self::assertSame(
             [],
-            $this->advisoryFor(self::LARGEST_HELD_BY_DEFAULT)->warnings(),
+            $this->advisoryFor(self::largestHeldByDefault())->warnings(),
         );
     }
 
@@ -84,12 +80,16 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
     public function test_it_counts_one_element_for_every_two_bytes_when_elements_have_no_limit(): void
     {
         $this->network->setMaxRequestElements(0);
+        $largestHeld = HeldRequests::largestHeld(
+            $this->network->getMaxRequestSize(),
+            0,
+        );
 
         self::assertSame(
             [1, 0],
             [
-                count($this->advisoryFor(317_587_455)->warnings()),
-                count($this->advisoryFor(317_587_456)->warnings()),
+                count($this->advisoryFor($largestHeld - 1)->warnings()),
+                count($this->advisoryFor($largestHeld)->warnings()),
             ],
         );
     }
@@ -101,6 +101,16 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
         self::assertSame(
             [],
             $this->advisoryFor(0)->warnings(),
+        );
+    }
+
+    private static function largestHeldByDefault(): int
+    {
+        $network = new NetworkConfig();
+
+        return HeldRequests::largestHeld(
+            $network->getMaxRequestSize(),
+            $network->getMaxRequestElements(),
         );
     }
 

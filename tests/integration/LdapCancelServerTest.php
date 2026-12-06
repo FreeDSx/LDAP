@@ -380,11 +380,9 @@ final class LdapCancelServerTest extends ServerTestCase
                     90,
                     Operations::bind(
                         'cn=user,dc=foo,dc=bar',
-                        str_repeat(
-                            'p',
-                            3_000,
-                        ),
+                        '12345',
                     ),
+                    ...$this->controlsTooManyForTheRoomLeft(),
                 ),
             ]);
 
@@ -459,17 +457,7 @@ final class LdapCancelServerTest extends ServerTestCase
                 new LdapMessageRequest(
                     90,
                     Operations::cancel(2),
-                    ...array_map(
-                        static fn(int $arc): Control => new Control(
-                            '1.3.6.1.4.1.99999.' . $arc,
-                            false,
-                            'v',
-                        ),
-                        range(
-                            1,
-                            30,
-                        ),
-                    ),
+                    ...$this->controlsTooManyForTheRoomLeft(),
                 ),
             ]);
 
@@ -517,13 +505,33 @@ final class LdapCancelServerTest extends ServerTestCase
                     'description',
                     str_repeat(
                         'b',
-                        6_250,
+                        3_500,
                     ),
                 ),
             ),
             range(
                 10,
                 16,
+            ),
+        );
+    }
+
+    /**
+     * Controls small enough to always arrive but holding more elements than the compares leave room for.
+     *
+     * @return list<Control>
+     */
+    private function controlsTooManyForTheRoomLeft(): array
+    {
+        return array_map(
+            static fn(int $arc): Control => new Control(
+                '1.3.6.1.4.1.99999.' . $arc,
+                false,
+                'v',
+            ),
+            range(
+                1,
+                30,
             ),
         );
     }

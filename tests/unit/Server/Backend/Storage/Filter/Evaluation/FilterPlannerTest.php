@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\SchemaResource;
@@ -32,6 +33,7 @@ use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -256,7 +258,24 @@ final class FilterPlannerTest extends TestCase
     public function test_an_extensible_match_item_with_no_usable_rule_or_value_is_undefined(
         MatchingRuleFilter $filter,
     ): void {
-        self::assertFalse($this->subject->matcher($filter));
+        self::assertFalse($this->subject->extensibleRule($filter));
+    }
+
+    public function test_a_bit_mask_past_the_64_bit_range_is_undefined_under_a_schema_not_defining_the_rule(): void
+    {
+        $planner = $this->fromContainer(
+            FilterPlanner::class,
+            options: TestServerOptions::unvalidated(FixedSchemaSource::withAttributeTypes(new AttributeType(
+                '1.3.6.1.4.1.32473.9.1',
+                ['flags'],
+            ))),
+        );
+
+        self::assertFalse($planner->extensibleRule(Filters::extensible(
+            'flags',
+            '9223372036854775808',
+            MatchingRuleOid::OID_BIT_AND_MATCH,
+        )));
     }
 
     public static function undefinedMatcherProvider(): Generator
@@ -282,11 +301,18 @@ final class FilterPlannerTest extends TestCase
                 MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
             ),
         ];
+        yield 'a bit mask past the 64-bit range' => [
+            Filters::extensible(
+                'uidNumber',
+                '9223372036854775808',
+                MatchingRuleOid::OID_BIT_AND_MATCH,
+            ),
+        ];
     }
 
     public function test_an_extensible_match_item_is_planned_as_the_matcher_of_its_rule(): void
     {
-        $rule = $this->subject->matcher(Filters::extensible(
+        $rule = $this->subject->extensibleRule(Filters::extensible(
             'cn',
             'Alice',
             MatchingRuleOid::OID_CASE_IGNORE_MATCH,

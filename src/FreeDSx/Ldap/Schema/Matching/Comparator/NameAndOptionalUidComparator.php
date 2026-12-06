@@ -154,18 +154,14 @@ final readonly class NameAndOptionalUidComparator implements MatchingRuleCompara
         NameAndOptionalUid $parsed,
     ): KeyedNameAndOptionalUidAssertion {
         $nameKey = $name->indexKey($parsed->name);
-        $uidKey = $parsed->uid === null
-            ? null
-            : $uid->indexKey($parsed->uid);
 
         return new KeyedNameAndOptionalUidAssertion(
             $name,
             $uid,
-            $nameKey,
-            $uidKey,
-            $uidKey === null
+            $parsed->uid === null
                 ? $nameKey
-                : $nameKey . '#' . $uidKey,
+                : $nameKey . '#' . $uid->indexKey($parsed->uid),
+            strlen($nameKey),
         );
     }
 

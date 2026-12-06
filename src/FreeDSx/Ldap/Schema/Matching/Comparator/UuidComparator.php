@@ -58,7 +58,7 @@ final class UuidComparator implements MatchingRuleComparatorInterface, Indexable
         return new KeyedAssertion(
             $this,
             $assertion,
-            strtolower($assertion),
+            $this->indexKey($assertion),
         );
     }
 

@@ -66,7 +66,7 @@ final readonly class ObjectIdentifierComparator implements MatchingRuleComparato
     }
 
     /**
-     * Only an unresolved spelling is worth preparing: a name the schema defines is no longer than the schema's own.
+     * A name the schema defines is held with its OID, and any other spelling is prepared as the fallback rule would.
      */
     public function prepare(string $assertion): PreparedAssertionInterface
     {

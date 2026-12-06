@@ -160,12 +160,12 @@ final class RequestArrivalTest extends TestCase
     public function test_a_request_is_admitted_at_what_its_declared_bytes_will_hold(): void
     {
         $subject = $this->arrivalWith(heldSize: 100_000);
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
 
         $subject->admit();
 
         self::assertSame(
-            57_980,
+            self::admittedAt(25_000),
             $this->budget->held(),
         );
     }
@@ -173,12 +173,12 @@ final class RequestArrivalTest extends TestCase
     public function test_a_request_is_admitted_at_once_when_the_process_has_room(): void
     {
         $subject = $this->arrivalWith(heldSize: 100_000);
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
 
         $subject->admitAtOnce();
 
         self::assertSame(
-            57_980,
+            self::admittedAt(25_000),
             $this->budget->held(),
         );
     }
@@ -194,7 +194,7 @@ final class RequestArrivalTest extends TestCase
             $this->otherIdentity,
         );
         $subject->readTimeout(true);
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
         $this->resources
             ->expects(self::never())
             ->method('reclaimMemory');
@@ -223,7 +223,7 @@ final class RequestArrivalTest extends TestCase
             100_000,
             $this->otherIdentity,
         );
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
         $this->resources
             ->expects(self::once())
             ->method('reclaimMemory')
@@ -236,7 +236,7 @@ final class RequestArrivalTest extends TestCase
         $subject->admit();
 
         self::assertSame(
-            57_980,
+            self::admittedAt(25_000),
             $this->budget->held(),
         );
     }
@@ -251,7 +251,7 @@ final class RequestArrivalTest extends TestCase
             100_000,
             $this->otherIdentity,
         );
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
 
         self::expectException(ReadTimeoutException::class);
         self::expectExceptionMessage('The server had no room to read the rest of the request within 1 seconds.');
@@ -269,7 +269,7 @@ final class RequestArrivalTest extends TestCase
             100_000,
             $this->otherIdentity,
         );
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
 
         self::expectException(IdleTimeoutException::class);
         self::expectExceptionMessage(
@@ -290,7 +290,7 @@ final class RequestArrivalTest extends TestCase
     public function test_what_a_request_reserved_while_arriving_is_released_once_it_arrived(): void
     {
         $subject = $this->arrivalWith(heldSize: 100_000);
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
         $subject->admit();
 
         $subject->arrived();
@@ -304,7 +304,7 @@ final class RequestArrivalTest extends TestCase
     public function test_a_request_that_arrived_leaves_no_declared_length_for_the_next_read_to_admit(): void
     {
         $subject = $this->arrivalWith(heldSize: 100_000);
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
         $subject->admit();
         $subject->arrived();
 
@@ -326,7 +326,7 @@ final class RequestArrivalTest extends TestCase
             100_000,
             $this->otherIdentity,
         );
-        $subject->arriving(50_000);
+        $subject->arriving(25_000);
         $this->resources
             ->method('reclaimMemory')
             ->willReturnCallback(static function () use ($subject): int {
@@ -392,7 +392,6 @@ final class RequestArrivalTest extends TestCase
             7,
             10,
             10_000,
-            0,
         );
     }
 
@@ -405,6 +404,17 @@ final class RequestArrivalTest extends TestCase
         );
 
         self::assertFalse($subject->hasRoomToReadAhead());
+    }
+
+    /**
+     * What a request declaring the bytes reserves while it arrives, counting its bytes twice.
+     */
+    private static function admittedAt(int $bytes): int
+    {
+        return HeldRequests::estimate(
+            2 * $bytes,
+            2,
+        );
     }
 
     private function arrivalWith(

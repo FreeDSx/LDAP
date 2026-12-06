@@ -27,7 +27,7 @@ class FilterEvaluation
     /**
      * The values each asserted description selects from the entry.
      *
-     * @var array<string, array<string>>
+     * @var array<string, list<string>>
      */
     public array $values = [];
 

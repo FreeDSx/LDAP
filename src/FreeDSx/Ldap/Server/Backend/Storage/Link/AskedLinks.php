@@ -25,7 +25,7 @@ final readonly class AskedLinks
      * @param array<string, true> $names The canonical DN of every entry the values name.
      */
     public function __construct(
-        public array $values = [],
-        public array $names = [],
+        public array $values,
+        public array $names,
     ) {}
 }
