@@ -28,7 +28,7 @@ final readonly class ReconnectBackoff
     ) {}
 
     /**
-     * The delay to start from (and reset to after a successful connection).
+     * The delay to start from, and to return to once the work it paces makes progress.
      */
     public function initial(): float
     {

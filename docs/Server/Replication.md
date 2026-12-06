@@ -250,8 +250,8 @@ provider gives the replica's bind identity.
 The replica serves client reads and runs the sync daemon as a managed background task. The daemon connects to the
 provider, performs an initial refresh, then listens for changes and applies them verbatim to the replica's storage,
 preserving the provider's UUIDs and timestamps. It checkpoints its cookie so it resumes where it left off, reconciles
-deletions on a full refresh, and reconnects with bounded backoff if the connection drops. Changes are applied as a leaf;
-the replica does not re-journal them.
+deletions on a full refresh, and reconnects with bounded backoff if the connection drops. The backoff starts over from
+its shortest delay once a refresh completes. Changes are applied as a leaf; the replica does not re-journal them.
 
 When restoring a provider from a backup, keep its entryUUIDs, as `dump()` and `seed()` do. Replicas match entries by
 entryUUID: a provider with new ones looks like a new directory to them, and their next full refresh replaces every entry.

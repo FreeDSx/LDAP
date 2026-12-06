@@ -747,6 +747,80 @@ final class LdapReplicaTest extends TestCase
         $this->subject->run();
     }
 
+    public function test_a_sync_broken_off_by_a_shutdown_stops_without_waiting(): void
+    {
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+
+                throw new RuntimeException('connection closed');
+            });
+        $this->sleeper->expects(self::never())
+            ->method('sleep');
+
+        $this->subject->run();
+    }
+
+    public function test_a_sync_that_completed_its_refresh_before_failing_reconnects_after_the_initial_delay(): void
+    {
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $syncs = 0;
+        $delays = [];
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session, &$syncs): void {
+                if (++$syncs === 3) {
+                    ($this->refreshDoneHandler)($session);
+                }
+
+                throw new RuntimeException('connection lost');
+            });
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (float $seconds) use (&$delays): void {
+                $delays[] = $seconds;
+                if (count($delays) === 3) {
+                    ($this->shutdown)();
+                }
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [1.0, 2.0, 1.0],
+            $delays,
+        );
+    }
+
+    public function test_a_sync_that_ends_before_completing_its_refresh_keeps_the_backoff(): void
+    {
+        $syncs = 0;
+        $delays = [];
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use (&$syncs): void {
+                if (++$syncs !== 2) {
+                    throw new RuntimeException('connection lost');
+                }
+            });
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (float $seconds) use (&$delays): void {
+                $delays[] = $seconds;
+                if (count($delays) === 2) {
+                    ($this->shutdown)();
+                }
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [1.0, 2.0],
+            $delays,
+        );
+    }
+
     private function replica(?LoggerInterface $logger = null): LdapReplica
     {
         return new LdapReplica(
