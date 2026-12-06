@@ -32,10 +32,12 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -358,6 +360,57 @@ final class ServerMonitorHandlerTest extends TestCase
             ['2'],
             $entry->get('journalPruneFailures')?->getValues(),
         );
+    }
+
+    public function test_it_reports_the_replicas_sync_state(): void
+    {
+        $this->metrics->replicaObserved(new ReplicaMetrics(
+            ReplicaState::Retrying,
+            1_700_000_000,
+            1_700_000_060,
+            3,
+        ));
+
+        $entry = $this->handleAndCaptureEntry();
+
+        self::assertSame(
+            ['retrying'],
+            $entry->get('replicaState')?->getValues(),
+        );
+        self::assertSame(
+            ['20231114221320Z'],
+            $entry->get('replicaLastSuccessTime')?->getValues(),
+        );
+        self::assertSame(
+            ['20231114221420Z'],
+            $entry->get('replicaLastFailureTime')?->getValues(),
+        );
+        self::assertSame(
+            ['3'],
+            $entry->get('replicaConsecutiveFailures')?->getValues(),
+        );
+    }
+
+    public function test_it_omits_the_times_a_replica_has_not_reached_yet(): void
+    {
+        $this->metrics->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
+
+        $entry = $this->handleAndCaptureEntry();
+
+        self::assertNull($entry->get('replicaLastSuccessTime'));
+        self::assertNull($entry->get('replicaLastFailureTime'));
+        self::assertSame(
+            ['0'],
+            $entry->get('replicaConsecutiveFailures')?->getValues(),
+        );
+    }
+
+    public function test_it_omits_the_replica_attributes_when_the_server_is_not_a_replica(): void
+    {
+        $entry = $this->handleAndCaptureEntry();
+
+        self::assertNull($entry->get('replicaState'));
+        self::assertNull($entry->get('replicaConsecutiveFailures'));
     }
 
     public function test_it_reports_connections_closed_by_a_lost_dependency(): void

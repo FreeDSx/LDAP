@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\ServerRunner\CoroutineServerRunnerInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -138,6 +139,25 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
             'trafficBytesSent' => [(string) $traffic->bytesSent],
             'trafficBytesReceived' => [(string) $traffic->bytesReceived],
             'trafficEntriesReturned' => [(string) $traffic->entriesReturned],
+        ] + $this->replicaAttributes($snapshot->replica);
+    }
+
+    /**
+     * Left out when the server is not a replica.
+     *
+     * @return array<string, list<string>>
+     */
+    private function replicaAttributes(?ReplicaMetrics $replica): array
+    {
+        if ($replica === null) {
+            return [];
+        }
+
+        return [
+            'replicaState' => [$replica->state->value],
+            'replicaLastSuccessTime' => $this->generalizedTime($replica->lastSuccessAt),
+            'replicaLastFailureTime' => $this->generalizedTime($replica->lastFailureAt),
+            'replicaConsecutiveFailures' => [(string) $replica->consecutiveFailures],
         ];
     }
 

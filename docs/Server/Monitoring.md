@@ -2,7 +2,7 @@
 
 The server can report aggregate metrics two ways:
 
-* **`cn=monitor`**: an in-band entry any LDAP client can read with a base-scope search. Good for a quick health check.
+* **`cn=monitor`**: an in-band entry read over LDAP with a base-scope search. Good for a quick health check.
 * **A metrics recorder**: an out-of-band sink (Prometheus, StatsD, logs) that receives every operation and connection
   event. Good for dashboards, and it keeps reporting when the server is too busy to answer a `cn=monitor` query.
 
@@ -26,10 +26,10 @@ $server = new LdapServer(
 );
 ```
 
-Then read it (authenticated; see [Access Control](#access-control)):
+Then read it (as the administrator; see [Access Control](#access-control)):
 
 ```php
-$client->bind('cn=user,dc=example,dc=com', 'secret');
+$client->bind('cn=admin,dc=example,dc=com', 'secret');
 
 $entry = $client->read('cn=monitor');
 ```
@@ -39,8 +39,8 @@ The monitor DN is the fixed, well-known `cn=monitor`. When the feature is off th
 
 ## The cn=monitor Entry
 
-`objectClass: top, extensibleObject`. The attributes are operational, and any value that cannot be determined is left
-off rather than returned empty.
+`objectClass: top, extensibleObject`. The attributes are user attributes, returned for `*`, and any value that cannot be
+determined is left off rather than returned empty.
 
 | Attribute | Meaning |
 | --- | --- |
@@ -68,14 +68,19 @@ off rather than returned empty.
 | `operationsInProgressByType` | Operations currently executing, per type. Coroutine runner only (see [Runner Differences](#runner-differences)). |
 | `trafficBytesSent`, `trafficBytesReceived` | LDAP protocol bytes written to and read from clients. |
 | `trafficEntriesReturned` | Search-result entries returned to clients. |
+| `replicaState` | Where a replica's sync with its provider stands: `connecting`, `refreshing`, `persisting`, `retrying` or `stopped`. This and the three below appear only on a [replica](Replication.md#read-only-replica). |
+| `replicaLastSuccessTime` | The last time the sync made progress. |
+| `replicaLastFailureTime` | The last time the sync failed. |
+| `replicaConsecutiveFailures` | Failures since the sync last made progress. |
 
-Counters are monotonic since start and are never reset, so sample and diff them to get rates. A restart starts them over.
+Apart from `replicaConsecutiveFailures`, counters are monotonic since start and never reset; sample and diff them to get
+rates. A restart starts them over.
 
 ## Access Control
 
-`cn=monitor` is authorized like any other base-scope search. With the default deny-anonymous access control it is
-authenticated-only. To restrict it further, add `RuleBasedAccessControl` rules targeting the monitor DN. See
-[Access Control](Access-Control.md).
+By default only the configured administrator can read `cn=monitor`, and nobody can when no administrator is configured.
+Open it to others with `withMonitorAccess()`, as shown in
+[Server-Generated Entries](Access-Control.md#server-generated-entries).
 
 ## Runner Differences
 
@@ -83,12 +88,16 @@ authenticated-only. To restrict it further, add `RuleBasedAccessControl` rules t
 
 * `cn=monitor` is fully live.
 * `operationsInProgressByType` is reported.
+* When the worker running the replica restarts, `replicaState` shows `stopped` until it syncs again and
+  `replicaConsecutiveFailures` starts over; the times are kept.
 
 **PCNTL** (forks per connection):
 
 * Connection gauges are authoritative.
 * Operation counts, traffic totals, and breakdowns are best-effort and current to within about one accept cycle.
 * `operationsInProgressByType` is omitted: it is a per-child gauge the parent serving `cn=monitor` cannot aggregate.
+* The replica reports its state from its own process. If that process dies after it starts syncing, `replicaState`
+  shows `stopped`, as the runner does not restart it.
 * Monitor data is published to a JSON file, by default a uniquely named file the parent creates in the system temp directory for each run; set `setMonitorSnapshotPath()` to relocate it.
 
 For per-operation aggregation that survives saturation or spans instances, prefer a push exporter.
@@ -102,8 +111,9 @@ $options->setMetricsRecorder($myRecorder);
 ```
 
 It is notified of each operation start (`operationStarted`) and completion (`operationObserved`), transport traffic
-(`trafficObserved`), connection lifecycle event (`connectionObserved`), server start, and config reload. The recorder and
-`cn=monitor` are independent, so the two options compose:
+(`trafficObserved`), connection lifecycle event (`connectionObserved`), journal prune (`journalObserved`), change in a
+replica's sync state (`replicaObserved`), server start, and config reload. The recorder and `cn=monitor` are
+independent, so the two options compose:
 
 | `setMonitorEnabled` | `setMetricsRecorder` | Result |
 | --- | --- | --- |
