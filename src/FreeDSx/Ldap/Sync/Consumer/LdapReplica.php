@@ -62,7 +62,6 @@ final class LdapReplica
         while (!$this->stopping) {
             try {
                 $this->sync();
-                $this->backoff->reset();
             } catch (CancelRequestException) {
                 // A shutdown was requested; listen() was cancelled cleanly by the entry handler.
             } catch (UnresolvedReplicaMovesException $e) {
@@ -72,15 +71,7 @@ final class LdapReplica
                     ['dns' => $e->dns],
                 );
             } catch (Throwable $e) {
-                if ($this->stopping) {
-                    break;
-                }
-
-                $this->logger?->warning(
-                    'Replica synchronization failed; reconnecting after backoff.',
-                    ExceptionLogging::makeLogContext($e) + ['backoff_seconds' => $this->backoff->delay()],
-                );
-                $this->backoff->wait();
+                $this->waitAfterFailure($e);
             }
         }
 
@@ -105,7 +96,7 @@ final class LdapReplica
             ->useCookie($cookie)
             ->useCookieHandler($this->consumer->persistCookie(...))
             ->useIdSetHandler($this->applyIdSet(...))
-            ->useRefreshDoneHandler($this->consumer->reconcileRefresh(...))
+            ->useRefreshDoneHandler($this->reconcileRefresh(...))
             ->useRefreshRequiredHandler($this->consumer->startRefresh(...));
 
         $this->activeSync = $syncRepl;
@@ -116,6 +107,31 @@ final class LdapReplica
         } finally {
             $this->activeSync = null;
         }
+    }
+
+    /**
+     * A failure caused by a shutdown ends the loop without waiting out the backoff.
+     */
+    private function waitAfterFailure(Throwable $e): void
+    {
+        if ($this->stopping) {
+            return;
+        }
+
+        $this->logger?->warning(
+            'Replica synchronization failed; reconnecting after backoff.',
+            ExceptionLogging::makeLogContext($e) + ['backoff_seconds' => $this->backoff->delay()],
+        );
+        $this->backoff->wait();
+    }
+
+    /**
+     * A completed refresh restarts the backoff, since the session has caught up with the primary.
+     */
+    private function reconcileRefresh(Session $session): void
+    {
+        $this->consumer->reconcileRefresh($session);
+        $this->backoff->reset();
     }
 
     private function applyEntry(
