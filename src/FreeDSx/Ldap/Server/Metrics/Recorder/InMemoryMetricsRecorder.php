@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\LifecycleMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 
 use function max;
@@ -101,6 +102,8 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
      * @var int<0, max>
      */
     private int $journalPruneFailures = 0;
+
+    private ?ReplicaMetrics $replica = null;
 
     /**
      * @var array<string, int<0, max>>
@@ -221,6 +224,11 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         };
     }
 
+    public function replicaObserved(ReplicaMetrics $replica): void
+    {
+        $this->replica = $replica;
+    }
+
     public function serverStarted(int $startedAt): void
     {
         $this->startedAt = $startedAt;
@@ -255,6 +263,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
             $this->operationsInProgress,
             $this->trafficMetrics(),
             $this->journalMetrics(),
+            $this->replica,
         );
     }
 

@@ -17,8 +17,10 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use PHPUnit\Framework\TestCase;
 
 final class MetricsRecorderChainTest extends TestCase
@@ -49,6 +51,7 @@ final class MetricsRecorderChainTest extends TestCase
             0.1,
             ResultCode::SUCCESS,
         ));
+        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
 
         foreach ([$this->first, $this->second] as $recorder) {
             $snapshot = $recorder->snapshot();
@@ -63,6 +66,10 @@ final class MetricsRecorderChainTest extends TestCase
             self::assertSame(
                 ['bind' => 1],
                 $snapshot->operations->counts,
+            );
+            self::assertSame(
+                ReplicaState::Persisting,
+                $snapshot->replica?->state,
             );
         }
     }
