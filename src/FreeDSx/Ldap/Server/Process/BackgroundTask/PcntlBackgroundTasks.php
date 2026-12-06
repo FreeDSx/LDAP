@@ -19,8 +19,13 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
+use FreeDSx\Ldap\Server\Process\Child\NoChildReporters;
 use Throwable;
 
+use function array_map;
 use function microtime;
 use function pcntl_waitpid;
 use function posix_getpid;
@@ -43,9 +48,9 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
     private array $periodicState = [];
 
     /**
-     * @var array<int, ?int>
+     * @var array<int, ?ChildProcess>
      */
-    private array $longLivedPids = [];
+    private array $longLivedChildren = [];
 
     private Closure $childStart;
 
@@ -64,6 +69,7 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
         private readonly array $longLivedTasks,
         private readonly EventLogger $eventLogger = new EventLogger(null),
         private readonly int $gracefulStopSeconds = 0,
+        private readonly ChildReporterFactoryInterface $reporters = new NoChildReporters(),
     ) {
         $this->childStart = static function (): void {};
         $this->ownerPid = posix_getpid();
@@ -84,8 +90,8 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
             $this->startTask(
                 $task->name,
                 $task->run,
-                function (int $pid) use ($index): void {
-                    $this->longLivedPids[$index] = $pid;
+                function (ChildProcess $child) use ($index): void {
+                    $this->longLivedChildren[$index] = $child;
                 },
             );
         }
@@ -106,27 +112,43 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
         if (!$this->ownsTasks()) {
             return;
         }
-        $pids = [];
+        $children = [];
 
         foreach ($this->longLivedTasks as $index => $task) {
-            $pid = $this->longLivedPids[$index] ?? null;
+            $child = $this->longLivedChildren[$index] ?? null;
 
-            if ($pid !== null) {
-                $pids[] = $pid;
+            if ($child !== null) {
+                $children[] = $child;
             }
 
-            $this->longLivedPids[$index] = null;
+            $this->longLivedChildren[$index] = null;
         }
 
         foreach ($this->periodicState as $state) {
-            if ($state->pid !== null) {
-                $pids[] = $state->pid;
+            if ($state->child !== null) {
+                $children[] = $state->child;
             }
 
-            $state->pid = null;
+            $state->child = null;
         }
 
-        $this->endChildren($pids);
+        $this->endChildren(array_map(
+            static fn(ChildProcess $child): int => $child->getPid(),
+            $children,
+        ));
+    }
+
+    public function releaseInherited(): void
+    {
+        foreach ($this->longLivedChildren as $child) {
+            $child?->getReporter()?->close();
+        }
+        $this->longLivedChildren = [];
+
+        foreach ($this->periodicState as $state) {
+            $state->child?->getReporter()?->close();
+            $state->child = null;
+        }
     }
 
     /**
@@ -194,10 +216,13 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
         foreach ($this->periodicTasks as $index => $task) {
             $state = $this->periodicState[$index] ??= new PeriodicTaskState($now);
 
-            if ($state->pid !== null && $this->pidExited($state->pid)) {
-                $state->pid = null;
+            // A shutdown signal handled mid-check can clear the state's child.
+            $child = $state->child;
+            if ($child !== null && $this->pidExited($child->getPid())) {
+                $state->child = null;
+                $child->getReporter()?->release();
             }
-            if ($state->pid !== null || ($now - $state->lastRunAt) < $task->intervalSeconds) {
+            if (!$this->isDue($task, $state, $now)) {
                 continue;
             }
 
@@ -205,22 +230,35 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
             $this->startTask(
                 $task->name,
                 $task->run,
-                static function (int $pid) use ($state): void {
-                    $state->pid = $pid;
+                static function (ChildProcess $child) use ($state): void {
+                    $state->child = $child;
                 },
             );
         }
     }
 
+    /**
+     * A periodic task is due once its interval has passed and its last run has ended.
+     */
+    private function isDue(
+        PeriodicTask $task,
+        PeriodicTaskState $state,
+        float $now,
+    ): bool {
+        return $state->child === null
+            && ($now - $state->lastRunAt) >= $task->intervalSeconds;
+    }
+
     private function reapLongLived(): void
     {
         foreach ($this->longLivedTasks as $index => $task) {
-            $pid = $this->longLivedPids[$index] ?? null;
-            if ($pid === null || !$this->pidExited($pid)) {
+            $child = $this->longLivedChildren[$index] ?? null;
+            if ($child === null || !$this->pidExited($child->getPid())) {
                 continue;
             }
 
-            $this->longLivedPids[$index] = null;
+            $this->longLivedChildren[$index] = null;
+            $child->getReporter()?->release();
             $this->recordTaskFailed(
                 $task->name,
                 'exited',
@@ -229,25 +267,35 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
     }
 
     /**
-     * Starts a task in its own process, recording its PID before any signal is handled.
+     * Starts a task in its own process, recording it before any signal is handled.
      *
      * @param Closure(): void $run
-     * @param Closure(int): void $onStarted
+     * @param Closure(ChildProcess): void $onStarted
      */
     private function startTask(
         string $name,
         Closure $run,
         Closure $onStarted,
     ): void {
+        $reporter = $this->reporters->openChildReporter();
+
         try {
             $this->childForker->start(
                 fn(): never => $this->runTask(
                     $name,
                     $run,
+                    $reporter,
                 ),
-                $onStarted,
+                static function (int $pid) use ($reporter, $onStarted): void {
+                    $reporter?->inParent();
+                    $onStarted(new ChildProcess(
+                        $pid,
+                        $reporter,
+                    ));
+                },
             );
         } catch (ForkFailedException $e) {
+            $reporter?->close();
             $this->recordTaskFailed(
                 $name,
                 'not_started',
@@ -262,9 +310,13 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
     private function runTask(
         string $name,
         Closure $run,
+        ?ChildReporter $reporter,
     ): never {
+        $exitCode = 0;
+
         try {
             ($this->childStart)();
+            $reporter?->inChild();
             $this->childForker->unblockSignals();
             $run();
         } catch (Throwable $e) {
@@ -273,11 +325,12 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
                 'error',
                 $e,
             );
-
-            exit(1);
+            $exitCode = 1;
         }
 
-        exit(0);
+        $reporter?->finish();
+
+        exit($exitCode);
     }
 
     private function recordTaskFailed(

@@ -21,8 +21,10 @@ use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\Process\Child\ReapedChild;
 
 use function getmypid;
@@ -36,18 +38,18 @@ use function time;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class MetricsRelay
+class MetricsRelay implements ChildReporterFactoryInterface
 {
     private bool $isSnapshotFailing = false;
 
     /**
      * @param ?SnapshotPublisher $snapshotPublisher Null when cn=monitor is off.
-     * @param ?OperationRollupCoordinator $operationRollup Null when cn=monitor is off.
+     * @param ?MetricsRollupCoordinator $metricsRollup Null when cn=monitor is off.
      */
     public function __construct(
         private readonly MetricsRecorderInterface $recorder = new NullMetricsRecorder(),
         private readonly ?SnapshotPublisher $snapshotPublisher = null,
-        private readonly ?OperationRollupCoordinator $operationRollup = null,
+        private readonly ?MetricsRollupCoordinator $metricsRollup = null,
         private readonly EventLogger $eventLogger = new EventLogger(null),
     ) {}
 
@@ -82,19 +84,16 @@ class MetricsRelay
         $this->publish();
     }
 
-    /**
-     * Null when nothing collects a child's operations, or its channel cannot be made.
-     */
     public function openChildReporter(): ?ChildReporter
     {
-        if ($this->operationRollup === null) {
+        if ($this->metricsRollup === null) {
             return null;
         }
 
         try {
             return new ChildReporter(
-                $this->operationRollup->openChannel(),
-                $this->operationRollup,
+                $this->metricsRollup->openChannel(),
+                $this->metricsRollup,
             );
         } catch (RuntimeException $e) {
             $this->eventLogger->record(
@@ -123,27 +122,15 @@ class MetricsRelay
         array $running,
     ): void {
         foreach ($reaped as $child) {
-            $this->collect($child->process);
-            $child->process->getChannel()?->close();
+            $child->process->getReporter()?->release();
             $this->recordClose($child);
         }
 
         foreach ($running as $child) {
-            $this->collect($child);
+            $child->getReporter()?->collect();
         }
 
         $this->publish();
-    }
-
-    private function collect(ChildProcess $child): void
-    {
-        $channel = $child->getChannel();
-
-        if ($channel === null || $this->operationRollup === null) {
-            return;
-        }
-
-        $this->operationRollup->collect($channel);
     }
 
     private function recordClose(ReapedChild $child): void

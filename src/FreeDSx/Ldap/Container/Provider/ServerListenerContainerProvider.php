@@ -44,9 +44,10 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\SwooleTableMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
@@ -93,7 +94,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             MetricsRecorderInterface::class => $this->makeMetricsRecorder(...),
             MetricsSnapshotProvider::class => $this->makeMetricsSnapshotProvider(...),
             SnapshotFile::class => $this->makeSnapshotFile(...),
-            OperationRollupCoordinator::class => $this->makeOperationRollupCoordinator(...),
+            MetricsRollupCoordinator::class => $this->makeMetricsRollupCoordinator(...),
+            MetricsRelay::class => $this->makeMetricsRelay(...),
+            ChildReporterFactoryInterface::class => static fn(Container $c): ChildReporterFactoryInterface => $c->get(
+                MetricsRelay::class,
+            ),
         ];
     }
 
@@ -156,12 +161,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             configuration: $this->makeRunnerConfiguration($container),
             socketServerFactory: $container->get(SocketServerFactory::class),
             childForker: $container->get(ChildForker::class),
-            metrics: new MetricsRelay(
-                $metricsRecorder,
-                $this->makeSnapshotPublisher($container),
-                $this->makeOperationRollup($container),
-                $this->makeEventLogger($options),
-            ),
+            metrics: $container->get(MetricsRelay::class),
             resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
             backgroundTasks: $container->get(BackgroundTasksInterface::class),
         );
@@ -301,29 +301,42 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $shared[SwooleTableMetricsRecorder::class] = $container->get(SwooleTableMetricsRecorder::class);
         }
 
-        $operationRollup = $this->makeOperationRollup($container);
-        if ($operationRollup !== null) {
-            $shared[OperationRollupCoordinator::class] = $operationRollup;
+        $metricsRollup = $this->makeMetricsRollup($container);
+        if ($metricsRollup !== null) {
+            $shared[MetricsRollupCoordinator::class] = $metricsRollup;
         }
 
         return $shared + $container->get(ListenerContributorInterface::class)->reloadInstances();
     }
 
     /**
-     * The child-to-parent operation rollup for the forking runner; built only when cn=monitor is enabled.
+     * The child-to-parent metrics rollup for the forking runner; built only when cn=monitor is enabled.
      */
-    private function makeOperationRollup(Container $container): ?OperationRollupCoordinator
+    private function makeMetricsRollup(Container $container): ?MetricsRollupCoordinator
     {
         if (!$container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()) {
             return null;
         }
 
-        return $container->get(OperationRollupCoordinator::class);
+        return $container->get(MetricsRollupCoordinator::class);
     }
 
-    private function makeOperationRollupCoordinator(Container $container): OperationRollupCoordinator
+    private function makeMetricsRollupCoordinator(Container $container): MetricsRollupCoordinator
     {
-        return new OperationRollupCoordinator($container->get(InMemoryMetricsRecorder::class));
+        return new MetricsRollupCoordinator($container->get(InMemoryMetricsRecorder::class));
+    }
+
+    /**
+     * The forking runner's metrics in the parent, which its connection and background-task children report to.
+     */
+    private function makeMetricsRelay(Container $container): MetricsRelay
+    {
+        return new MetricsRelay(
+            $container->get(MetricsRecorderInterface::class),
+            $this->makeSnapshotPublisher($container),
+            $this->makeMetricsRollup($container),
+            $this->makeEventLogger($container->get(ServerListenerOptionsInterface::class)),
+        );
     }
 
     /**

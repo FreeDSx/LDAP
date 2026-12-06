@@ -25,9 +25,10 @@ use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
-use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
+use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\Process\Child\ReapedChild;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -49,6 +50,8 @@ final class MetricsRelayTest extends TestCase
 
     private SnapshotFile $snapshotFile;
 
+    private MetricsRollupCoordinator $rollup;
+
     private MetricsRelay $subject;
 
     protected function setUp(): void
@@ -58,6 +61,7 @@ final class MetricsRelayTest extends TestCase
         $this->recorder = new InMemoryMetricsRecorder();
         $this->logger = $this->createMock(LoggerInterface::class);
         $this->snapshotFile = SnapshotFile::inTempDirectory();
+        $this->rollup = new MetricsRollupCoordinator($this->recorder);
 
         $this->subject = new MetricsRelay(
             $this->recorder,
@@ -65,7 +69,7 @@ final class MetricsRelayTest extends TestCase
                 $this->recorder,
                 new FileSnapshotWriter($this->snapshotFile),
             ),
-            new OperationRollupCoordinator($this->recorder),
+            $this->rollup,
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
@@ -75,13 +79,11 @@ final class MetricsRelayTest extends TestCase
 
     public function test_a_reaped_child_has_its_last_operations_and_close_reason_counted(): void
     {
-        $channel = $this->channelReportingOneSearch();
-
         $this->subject->sweep(
             [new ReapedChild(
                 new ChildProcess(
                     1,
-                    $channel,
+                    $this->reporterOfOneSearch(),
                 ),
                 ConnectionObservation::IdleTimeout,
             )],
@@ -100,13 +102,11 @@ final class MetricsRelayTest extends TestCase
 
     public function test_a_running_child_has_the_operations_it_reported_so_far_counted(): void
     {
-        $channel = $this->channelReportingOneSearch();
-
         $this->subject->sweep(
             [],
             [new ChildProcess(
                 1,
-                $channel,
+                $this->reporterOfOneSearch(),
             )],
         );
 
@@ -155,22 +155,29 @@ final class MetricsRelayTest extends TestCase
         self::assertNull((new MetricsRelay())->openChildReporter());
     }
 
-    private function channelReportingOneSearch(): ChildChannel
+    public function test_a_child_reporter_is_opened_when_cn_monitor_collects_operations(): void
     {
-        $channel = $this->subject->openChildReporter()?->channel();
-        self::assertNotNull($channel);
+        self::assertInstanceOf(
+            ChildReporter::class,
+            $this->subject->openChildReporter(),
+        );
+    }
 
+    private function reporterOfOneSearch(): ChildReporter
+    {
+        $channel = $this->rollup->openChannel();
         $childRecorder = new InMemoryMetricsRecorder();
-        $child = new OperationRollupCoordinator($childRecorder);
-        $child->enterChild($channel);
         $childRecorder->operationObserved(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
-        $child->finish();
+        $channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
 
-        return $channel;
+        return new ChildReporter(
+            $channel,
+            $this->rollup,
+        );
     }
 }

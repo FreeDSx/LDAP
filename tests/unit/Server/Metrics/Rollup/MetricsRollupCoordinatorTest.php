@@ -15,16 +15,17 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Rollup;
 
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
-use FreeDSx\Ldap\Server\Metrics\Rollup\OperationRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 
-final class OperationRollupCoordinatorTest extends TestCase
+final class MetricsRollupCoordinatorTest extends TestCase
 {
     use RequiresOperatingSystemTrait;
 
@@ -32,9 +33,9 @@ final class OperationRollupCoordinatorTest extends TestCase
 
     private InMemoryMetricsRecorder $parentRecorder;
 
-    private OperationRollupCoordinator $child;
+    private MetricsRollupCoordinator $child;
 
-    private OperationRollupCoordinator $parent;
+    private MetricsRollupCoordinator $parent;
 
     protected function setUp(): void
     {
@@ -42,8 +43,8 @@ final class OperationRollupCoordinatorTest extends TestCase
 
         $this->childRecorder = new InMemoryMetricsRecorder();
         $this->parentRecorder = new InMemoryMetricsRecorder();
-        $this->child = new OperationRollupCoordinator($this->childRecorder);
-        $this->parent = new OperationRollupCoordinator($this->parentRecorder);
+        $this->child = new MetricsRollupCoordinator($this->childRecorder);
+        $this->parent = new MetricsRollupCoordinator($this->parentRecorder);
     }
 
     public function test_a_sub_threshold_flush_defers_the_send_until_finish(): void
@@ -210,6 +211,21 @@ final class OperationRollupCoordinatorTest extends TestCase
         self::assertSame(
             [],
             $channel->receive(),
+        );
+    }
+
+    public function test_a_childs_journal_prunes_roll_up_when_it_finishes(): void
+    {
+        $channel = $this->child->openChannel();
+        $this->child->enterChild($channel);
+
+        $this->childRecorder->journalObserved(JournalObservation::PruneSucceeded);
+        $this->child->finish();
+        $this->parent->collect($channel);
+
+        self::assertSame(
+            1,
+            $this->parentRecorder->snapshot()->journal->pruneSuccesses,
         );
     }
 

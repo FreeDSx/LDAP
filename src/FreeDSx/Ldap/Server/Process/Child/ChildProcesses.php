@@ -106,7 +106,7 @@ class ChildProcesses implements Countable
     public function releaseInherited(): void
     {
         foreach ($this->children as $child) {
-            $child->getChannel()?->close();
+            $child->getReporter()?->close();
         }
 
         $this->children = [];

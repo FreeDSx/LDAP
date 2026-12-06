@@ -37,6 +37,7 @@ final readonly class MetricsDeltaMessage implements ChannelMessage
         return [
             'operations' => $this->delta->operations->toArray(),
             'traffic' => $this->delta->traffic->toArray(),
+            'journal' => $this->delta->journal->toArray(),
         ];
     }
 }

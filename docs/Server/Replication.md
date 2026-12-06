@@ -198,7 +198,7 @@ with it. Neither side should try to read or build it by hand, so treat it as a t
 * The journal record is written inside the same transaction as the change, so there is no separate flush to coordinate
   and no window where a change is stored without its record.
 * Consuming the feed: a client uses the [SyncRepl](../Client/SyncRepl.md) helper to poll or listen.
-* Sync has no dedicated `cn=monitor` counters yet. Journal prunes appear in the event log rather than in metrics.
+* Sync has no dedicated `cn=monitor` counters yet.
 
 ## Read-Only Replica
 

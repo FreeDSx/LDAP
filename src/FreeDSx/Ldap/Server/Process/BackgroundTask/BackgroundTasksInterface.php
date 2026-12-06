@@ -43,4 +43,9 @@ interface BackgroundTasksInterface
      * Stop and reap all background tasks during shutdown.
      */
     public function stop(): void;
+
+    /**
+     * In a freshly forked process: close its copies of the task children's channels and forget those children.
+     */
+    public function releaseInherited(): void;
 }

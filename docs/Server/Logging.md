@@ -122,7 +122,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.reload.adopt_failed`         | on      | error   | A restarted worker could not adopt the reloaded configuration and accepts nothing until a reload succeeds (Swoole) |
 | `server.metrics.snapshot_failed`     | on      | warning | Publishing the cn=monitor snapshot started failing (PCNTL) |
 | `server.metrics.snapshot_recovered`  | on      | info    | Publishing the cn=monitor snapshot works again (PCNTL)    |
-| `server.metrics.channel_unavailable` | on      | info    | A client's process could not report its operations to cn=monitor (PCNTL) |
+| `server.metrics.channel_unavailable` | on      | info    | A forked process (a client connection or a background task) could not report its metrics to cn=monitor (PCNTL) |
 | `server.task.failed`                 | on      | error   | A background task, such as the replica sync daemon or journal retention, threw an error, could not be started, or ended before shutdown |
 | `server.socket.unusable`             | on      | error   | A file already at the unix socket path could not be removed, so the server did not start |
 | `server.concurrency_limited`         | on      | warning | At startup, the configuration limits how many clients the server can serve at once, with the cause in `reason` |

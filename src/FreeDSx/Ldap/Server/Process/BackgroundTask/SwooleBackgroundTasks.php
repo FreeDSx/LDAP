@@ -65,6 +65,11 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
         // Coroutines are self-managing; there is nothing to reap between accepts.
     }
 
+    public function releaseInherited(): void
+    {
+        // Coroutine tasks hold no channels to a parent; there is nothing to release.
+    }
+
     public function stop(): void
     {
         $this->stopping = true;
