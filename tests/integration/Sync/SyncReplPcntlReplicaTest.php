@@ -29,6 +29,7 @@ final class SyncReplPcntlReplicaTest extends SyncReplReplicaTestCase
         static::initSharedServer(
             'ldap-replica',
             'tcp',
+            ['--monitor'],
         );
     }
 

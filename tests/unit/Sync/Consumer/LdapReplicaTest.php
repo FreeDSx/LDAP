@@ -18,12 +18,17 @@ use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Process\Signals\ShutdownSignalsInterface;
 use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\InMemoryReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\LdapReplica;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
+use FreeDSx\Ldap\Sync\Consumer\ReplicaStatusTracker;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
@@ -32,6 +37,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 
 final class LdapReplicaTest extends TestCase
 {
@@ -61,8 +67,17 @@ final class LdapReplicaTest extends TestCase
 
     private ?string $usedCookie = null;
 
+    private InMemoryMetricsRecorder $recorder;
+
+    private FrozenClock $clock;
+
+    private ?ReplicaState $stateAtConnect = null;
+
     protected function setUp(): void
     {
+        $this->recorder = new InMemoryMetricsRecorder();
+        $this->clock = FrozenClock::fromString('@1700000000');
+
         $noop = static function (): void {};
         $this->shutdown = $noop;
         $this->refreshDoneHandler = $noop;
@@ -113,7 +128,11 @@ final class LdapReplicaTest extends TestCase
 
         $this->connectionFactory = $this->createMock(PrimaryConnectionFactory::class);
         $this->connectionFactory->method('connectSyncRepl')
-            ->willReturn($this->syncRepl);
+            ->willReturnCallback(function (): SyncRepl {
+                $this->stateAtConnect = $this->replicaMetrics()?->state;
+
+                return $this->syncRepl;
+            });
 
         $this->subject = $this->replica();
     }
@@ -821,6 +840,207 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
+    public function test_a_sync_reports_each_state_it_passes_through(): void
+    {
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $states = [];
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session, &$states): void {
+                $states[] = $this->replicaMetrics()?->state;
+                ($this->refreshDoneHandler)($session);
+                $states[] = $this->replicaMetrics()?->state;
+                ($this->refreshRequiredHandler)(null);
+                $states[] = $this->replicaMetrics()?->state;
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+        $states[] = $this->replicaMetrics()?->state;
+
+        self::assertSame(
+            ReplicaState::Connecting,
+            $this->stateAtConnect,
+        );
+        self::assertSame(
+            [
+                ReplicaState::Refreshing,
+                ReplicaState::Persisting,
+                ReplicaState::Refreshing,
+                ReplicaState::Stopped,
+            ],
+            $states,
+        );
+    }
+
+    public function test_a_failed_sync_reports_it_is_retrying_and_counts_the_failure(): void
+    {
+        $retries = [];
+
+        $this->syncRepl->method('listen')
+            ->willThrowException(new RuntimeException('connection lost'));
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function () use (&$retries): void {
+                $retries[] = $this->replicaMetrics();
+                if (count($retries) === 2) {
+                    ($this->shutdown)();
+                }
+            });
+
+        $this->subject->run();
+
+        self::assertEquals(
+            [
+                new ReplicaMetrics(
+                    ReplicaState::Retrying,
+                    0,
+                    1_700_000_000,
+                    1,
+                ),
+                new ReplicaMetrics(
+                    ReplicaState::Retrying,
+                    0,
+                    1_700_000_000,
+                    2,
+                ),
+            ],
+            $retries,
+        );
+    }
+
+    public function test_a_completed_refresh_puts_earlier_failures_behind_it(): void
+    {
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $syncs = 0;
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session, &$syncs): void {
+                if (++$syncs === 1) {
+                    throw new RuntimeException('connection lost');
+                }
+                ($this->refreshDoneHandler)($session);
+                ($this->shutdown)();
+            });
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (): void {
+                $this->clock->setTo($this->clock->now()->modify('+1 second'));
+            });
+
+        $this->subject->run();
+
+        self::assertEquals(
+            new ReplicaMetrics(
+                ReplicaState::Stopped,
+                1_700_000_001,
+                1_700_000_000,
+                0,
+            ),
+            $this->replicaMetrics(),
+        );
+    }
+
+    public function test_a_checkpoint_saved_past_the_refresh_marks_progress(): void
+    {
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session): void {
+                ($this->refreshDoneHandler)($session);
+                $this->clock->setTo($this->clock->now()->modify('+30 seconds'));
+                ($this->cookieHandler)('cookie-persist');
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            1_700_000_030,
+            $this->replicaMetrics()?->lastSuccessAt,
+        );
+    }
+
+    public function test_a_cookie_held_back_during_a_refresh_does_not_mark_progress(): void
+    {
+        $state = null;
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use (&$state): void {
+                ($this->cookieHandler)('cookie-mid-refresh');
+                $state = $this->replicaMetrics()?->state;
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            ReplicaState::Refreshing,
+            $state,
+        );
+        self::assertSame(
+            0,
+            $this->replicaMetrics()?->lastSuccessAt,
+        );
+    }
+
+    public function test_entries_that_cannot_be_placed_count_as_a_failure(): void
+    {
+        $entry = $this->createMock(SyncEntryResult::class);
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $syncs = 0;
+        $failures = null;
+
+        $this->checkpoint->write('resume-me');
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (Closure $entryHandler) use ($entry, $session, &$syncs, &$failures): void {
+                if (++$syncs === 1) {
+                    $entryHandler(
+                        $entry,
+                        $session,
+                    );
+                }
+                $failures = $this->replicaMetrics()?->consecutiveFailures;
+                ($this->shutdown)();
+            });
+        $this->applier->method('apply')
+            ->willThrowException(new UnresolvedReplicaMovesException(['cn=b,dc=example,dc=com']));
+
+        $this->subject->run();
+
+        self::assertSame(
+            1,
+            $failures,
+        );
+    }
+
+    public function test_a_sync_broken_off_by_a_shutdown_is_not_counted_as_a_failure(): void
+    {
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+
+                throw new RuntimeException('connection closed');
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            0,
+            $this->replicaMetrics()?->consecutiveFailures,
+        );
+    }
+
     private function replica(?LoggerInterface $logger = null): LdapReplica
     {
         return new LdapReplica(
@@ -834,8 +1054,18 @@ final class LdapReplicaTest extends TestCase
                 new ReconnectBackoff(),
                 $this->sleeper,
             ),
+            status: new ReplicaStatusTracker(
+                $this->recorder,
+                new NoMetricsFlush(),
+                $this->clock,
+            ),
             signals: $this->signals,
             logger: $logger,
         );
+    }
+
+    private function replicaMetrics(): ?ReplicaMetrics
+    {
+        return $this->recorder->snapshot()->replica;
     }
 }

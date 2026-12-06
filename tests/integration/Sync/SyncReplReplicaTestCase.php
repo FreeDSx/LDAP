@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
@@ -31,6 +32,8 @@ use Throwable;
  */
 abstract class SyncReplReplicaTestCase extends ServerTestCase
 {
+    use ReplicaMonitorTrait;
+
     private const CARRIED_ENTRY_CHANGES = __DIR__ . '/../../resources/changes/replica-carried-entry.ldif';
 
     private const SHIFTED_UNITS_CHANGES = __DIR__ . '/../../resources/changes/replica-shifted-units.ldif';
@@ -51,6 +54,17 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     public function test_seeded_entries_replicate_to_the_replica(): void
     {
         self::assertNotNull($this->waitForReplica('cn=alice,ou=people,dc=foo,dc=bar'));
+    }
+
+    public function test_the_monitor_reports_a_replica_in_step_with_its_provider(): void
+    {
+        $monitor = $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
+
+        self::assertSame(
+            '0',
+            $monitor->get('replicaConsecutiveFailures')?->firstValue(),
+        );
+        self::assertNotNull($monitor->get('replicaLastSuccessTime'));
     }
 
     /**

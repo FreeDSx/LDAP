@@ -56,8 +56,10 @@ final class SyncLoopbackTest extends TestCase
         $this->consumer = $this->createMock(ReplicaConsumer::class);
         $this->consumer
             ->method('persistCookie')
-            ->willReturnCallback(function (?string $cookie): void {
+            ->willReturnCallback(function (?string $cookie): bool {
                 $this->calls[] = 'cookie ' . $cookie;
+
+                return true;
             });
         $this->consumer
             ->method('applyIdSet')

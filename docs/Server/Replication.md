@@ -256,6 +256,16 @@ its shortest delay once a refresh completes. Changes are applied as a leaf; the 
 When restoring a provider from a backup, keep its entryUUIDs, as `dump()` and `seed()` do. Replicas match entries by
 entryUUID: a provider with new ones looks like a new directory to them, and their next full refresh replaces every entry.
 
+### Monitoring a Replica
+
+With [cn=monitor](Monitoring.md) enabled, a replica reports where its sync stands in `replicaState`, alongside
+`replicaLastSuccessTime`, `replicaLastFailureTime` and `replicaConsecutiveFailures`. A healthy replica reads `persisting`
+with 0 consecutive failures. The success time moves only when a refresh completes or a change arrives, and stands still
+while the provider is idle.
+
+A connection to the provider that goes silent without being closed, as in some network partitions, is not detected yet.
+The replica keeps reading `persisting` and receives no changes until it is restarted.
+
 ### Writes Are Refused
 
 Any client write to a replica (add, modify, delete, rename, password modify) is refused. By default it is returned as a
