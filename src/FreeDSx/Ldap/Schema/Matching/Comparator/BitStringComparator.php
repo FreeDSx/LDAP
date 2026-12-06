@@ -30,12 +30,9 @@ final class BitStringComparator implements
     CanonicalIndexKeyInterface,
     NormalizingComparatorInterface
 {
-    private readonly CaseExactComparator $exact;
-
-    public function __construct()
-    {
-        $this->exact = new CaseExactComparator();
-    }
+    public function __construct(
+        private readonly CaseExactComparator $exact = new CaseExactComparator(),
+    ) {}
 
     public function equals(
         string $a,

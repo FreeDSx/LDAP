@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\LdapQueue;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseInterceptor;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
@@ -552,8 +553,11 @@ class ServerQueue extends LdapQueue implements ConnectionControl
             $this->arrival->refuse(
                 $message->getMessageId(),
                 $this->lastOperationTag,
-                $this->lastMessageBytes,
-                $this->lastMessageElements,
+                HeldRequests::heldBy(
+                    $message,
+                    $this->lastMessageBytes,
+                    $this->lastMessageElements,
+                ),
             );
         }
 

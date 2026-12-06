@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Budget;
 
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Exception\RequestRefusedException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -26,6 +27,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Socket\Exception\ConnectionException;
@@ -83,7 +85,7 @@ final class HeldRequestsTest extends TestCase
     public function test_the_largest_request_allowed_holds_its_bytes_and_one_element_for_every_two_bytes(): void
     {
         self::assertSame(
-            [121_150, 25_150],
+            [122_300, 26_300],
             [
                 HeldRequests::largestHeld(
                     1_000,
@@ -125,7 +127,7 @@ final class HeldRequestsTest extends TestCase
             [true, 57_980],
             [
                 $this->subject->admit(
-                    50_000,
+                    25_000,
                     null,
                 ),
                 $this->budget->held(),
@@ -136,11 +138,11 @@ final class HeldRequestsTest extends TestCase
     public function test_a_request_admitted_again_is_counted_once(): void
     {
         $this->subject->admit(
-            50_000,
+            25_000,
             null,
         );
         $this->subject->admit(
-            50_000,
+            25_000,
             null,
         );
 
@@ -158,7 +160,7 @@ final class HeldRequestsTest extends TestCase
             [true, self::LIMIT + 4_096],
             [
                 $this->subject->admit(
-                    3_144,
+                    1_572,
                     microtime(true) - 1,
                 ),
                 $this->budget->held(),
@@ -173,7 +175,7 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [false, self::LIMIT],
             [
-                $this->subject->tryAdmit(3_145),
+                $this->subject->tryAdmit(1_573),
                 $this->budget->held(),
             ],
         );
@@ -184,7 +186,7 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [true, 57_980],
             [
-                $this->subject->tryAdmit(50_000),
+                $this->subject->tryAdmit(25_000),
                 $this->budget->held(),
             ],
         );
@@ -200,7 +202,7 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [false, self::LIMIT],
             [
-                $this->subject->tryAdmit(50_000),
+                $this->subject->tryAdmit(25_000),
                 $this->budget->held(),
             ],
         );
@@ -219,7 +221,7 @@ final class HeldRequestsTest extends TestCase
             [true, self::LIMIT],
             [
                 $subject->admit(
-                    50_000,
+                    25_000,
                     microtime(true) - 1,
                 ),
                 $this->budget->held(),
@@ -230,7 +232,7 @@ final class HeldRequestsTest extends TestCase
     public function test_what_a_request_reserved_while_arriving_is_released_once_it_arrived(): void
     {
         $this->subject->admit(
-            50_000,
+            25_000,
             null,
         );
 
@@ -248,7 +250,7 @@ final class HeldRequestsTest extends TestCase
 
         $this->expectException(ConnectionException::class);
 
-        $this->subject->tryAdmit(50_000);
+        $this->subject->tryAdmit(25_000);
     }
 
     public function test_closing_the_connection_ends_its_wait_for_room_without_reserving(): void
@@ -265,7 +267,7 @@ final class HeldRequestsTest extends TestCase
 
         try {
             $this->subject->admit(
-                50_000,
+                25_000,
                 null,
             );
             self::fail('The wait should have ended with the connection.');
@@ -280,7 +282,7 @@ final class HeldRequestsTest extends TestCase
     public function test_what_a_request_reserved_while_arriving_is_released_once_the_connection_is_freed(): void
     {
         $this->subject->admit(
-            50_000,
+            25_000,
             null,
         );
 
@@ -297,8 +299,8 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [true, false],
             [
-                $this->subject->couldEverAdmit(86_539),
-                $this->subject->couldEverAdmit(86_540),
+                $this->subject->couldEverAdmit(43_269),
+                $this->subject->couldEverAdmit(43_270),
             ],
         );
     }
@@ -317,8 +319,8 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [true, false],
             [
-                $subject->couldEverAdmit(3_144),
-                $subject->couldEverAdmit(3_145),
+                $subject->couldEverAdmit(1_572),
+                $subject->couldEverAdmit(1_573),
             ],
         );
     }
@@ -338,6 +340,52 @@ final class HeldRequestsTest extends TestCase
         self::assertSame(
             [true, 13_900, 0],
             [$isHeld, $held, $this->budget->held()],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{LdapMessageRequest}>
+     */
+    public static function assertionCarryingProvider(): iterable
+    {
+        yield 'a search' => [new LdapMessageRequest(
+            7,
+            Operations::search(Filters::equal(
+                'cn',
+                'foo',
+            )),
+        )];
+        yield 'a compare' => [new LdapMessageRequest(
+            7,
+            Operations::compare(
+                'cn=foo,dc=foo,dc=bar',
+                'cn',
+                'foo',
+            ),
+        )];
+        yield 'a delete asserting on its entry' => [new LdapMessageRequest(
+            7,
+            Operations::delete('cn=foo,dc=foo,dc=bar'),
+            Controls::assertion(Filters::equal(
+                'cn',
+                'foo',
+            )),
+        )];
+    }
+
+    #[DataProvider('assertionCarryingProvider')]
+    public function test_a_request_carrying_assertions_is_counted_with_a_copy_of_its_bytes_to_prepare_them(
+        LdapMessageRequest $request,
+    ): void {
+        $this->subject->hold(
+            $request,
+            10_000,
+            10,
+        );
+
+        self::assertSame(
+            25_400,
+            $this->budget->held(),
         );
     }
 
@@ -401,7 +449,6 @@ final class HeldRequestsTest extends TestCase
                 7,
                 10,
                 10_000,
-                0,
             );
         } catch (RequestRefusedException $e) {
             self::assertSame(
@@ -417,8 +464,7 @@ final class HeldRequestsTest extends TestCase
             $this->subject->refuse(
                 7,
                 10,
-                self::LIMIT,
-                0,
+                self::LIMIT + 1,
             );
         } catch (RequestRefusedException $e) {
             self::assertSame(
@@ -434,8 +480,7 @@ final class HeldRequestsTest extends TestCase
             $this->subject->refuse(
                 7,
                 10,
-                139,
-                416,
+                self::LIMIT,
             );
         } catch (RequestRefusedException $e) {
             self::assertSame(
@@ -561,7 +606,7 @@ final class HeldRequestsTest extends TestCase
             [true, 57_980],
             [
                 $this->subject->admit(
-                    50_000,
+                    25_000,
                     null,
                 ),
                 $this->budget->held(),
@@ -577,7 +622,7 @@ final class HeldRequestsTest extends TestCase
             [false, self::LIMIT],
             [
                 $this->subject->admit(
-                    50_000,
+                    25_000,
                     microtime(true) - 1,
                 ),
                 $this->budget->held(),
@@ -602,7 +647,7 @@ final class HeldRequestsTest extends TestCase
     {
         $identityConnections = $this->fillTheShare();
 
-        self::assertTrue($this->shareLimited->tryAdmit(3_144));
+        self::assertTrue($this->shareLimited->tryAdmit(1_572));
     }
 
     public function test_a_request_is_admitted_while_another_identity_holds_as_much_as_a_share(): void
@@ -639,7 +684,6 @@ final class HeldRequestsTest extends TestCase
                 7,
                 10,
                 10_000,
-                0,
             );
         } catch (RequestRefusedException $e) {
             self::assertSame(
@@ -655,8 +699,7 @@ final class HeldRequestsTest extends TestCase
             $this->shareLimited->refuse(
                 7,
                 10,
-                self::SHARE_LIMIT,
-                0,
+                self::SHARE_LIMIT + 1,
             );
         } catch (RequestRefusedException $e) {
             self::assertSame(
@@ -670,7 +713,7 @@ final class HeldRequestsTest extends TestCase
     {
         $anonymous = $this->share->current();
         $this->subject->admit(
-            50_000,
+            25_000,
             null,
         );
         $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));

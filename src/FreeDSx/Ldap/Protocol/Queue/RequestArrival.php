@@ -189,14 +189,12 @@ class RequestArrival
     public function refuse(
         int $messageId,
         int $operationTag,
-        int $bytes,
-        int $elements,
+        int $heldSize,
     ): never {
         $this->held->refuse(
             $messageId,
             $operationTag,
-            $bytes,
-            $elements,
+            $heldSize,
         );
     }
 

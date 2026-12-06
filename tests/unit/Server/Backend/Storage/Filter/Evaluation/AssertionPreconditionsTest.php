@@ -219,14 +219,6 @@ final class AssertionPreconditionsTest extends TestCase
             ),
             true,
         ];
-        yield 'a bit mask past the 64-bit range' => [
-            Filters::extensible(
-                'uidNumber',
-                '9223372036854775808',
-                MatchingRuleOid::OID_BIT_AND_MATCH,
-            ),
-            false,
-        ];
     }
 
     #[DataProvider('undefinedCauseProvider')]

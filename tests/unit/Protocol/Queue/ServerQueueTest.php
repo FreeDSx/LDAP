@@ -54,6 +54,7 @@ use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
@@ -525,7 +526,8 @@ final class ServerQueueTest extends TestCase
         $message = $queue->getMessage();
 
         self::assertSame(
-            HeldRequests::estimate(
+            HeldRequests::heldBy(
+                $message,
                 strlen($request),
                 18,
             ),
@@ -552,10 +554,10 @@ final class ServerQueueTest extends TestCase
             ->willReturn(new SocketOptions());
         $queue = $this->queueFor(
             $socket,
-            heldSize: 100_000,
+            heldSize: 200_000,
         );
         $otherConnections = $this->budget->reserveAnyway(
-            100_000,
+            200_000,
             $this->otherIdentity,
         );
         $this->resources
@@ -612,11 +614,11 @@ final class ServerQueueTest extends TestCase
                     5_000,
                 ),
             ],
-            heldSize: 100_000,
+            heldSize: 200_000,
         );
         $this->readAheadAndBuffer($queue);
         $otherConnections = $this->budget->reserveAnyway(
-            100_000,
+            200_000,
             $this->otherIdentity,
         );
         $this->resources
@@ -639,6 +641,39 @@ final class ServerQueueTest extends TestCase
         $queue = $this->queueReading(
             [self::encodedRequestPastTheReadAheadBytes()],
             heldSize: 50_000,
+        );
+
+        try {
+            $queue->getMessage();
+            self::fail('The request should have been refused.');
+        } catch (RequestRefusedException $e) {
+            self::assertSame(
+                [5, ResultCode::ADMIN_LIMIT_EXCEEDED],
+                [$e->getMessageId(), $e->getResultCode()],
+            );
+        }
+    }
+
+    public function test_a_search_the_process_could_hold_only_unprepared_is_refused_as_past_the_admin_limit(): void
+    {
+        $queue = $this->queueReading(
+            [self::encoded(new LdapMessageRequest(
+                5,
+                Operations::search(Filters::or(...array_map(
+                    static fn(int $ignored): FilterInterface => Filters::equal(
+                        'description',
+                        str_repeat(
+                            'x',
+                            200,
+                        ),
+                    ),
+                    range(
+                        1,
+                        100,
+                    ),
+                )))->base('dc=foo,dc=bar'),
+            ))],
+            heldSize: 110_000,
         );
 
         try {
@@ -742,7 +777,7 @@ final class ServerQueueTest extends TestCase
                 self::encodedRequestPastTheReadAheadBytes(),
                 5_000,
             ),
-            heldSize: 100_000,
+            heldSize: 200_000,
             timeouts: $reads,
         );
         $otherConnections = $this->budget->reserveAnyway(
@@ -1641,12 +1676,12 @@ final class ServerQueueTest extends TestCase
     }
 
     /**
-     * What a delete request's declared bytes reserve on arrival, before its elements are known.
+     * What a delete request's declared bytes reserve on arrival, counted twice before its kind and elements are known.
      */
     private static function admissionOfEncodedDelete(): int
     {
         return HeldRequests::estimate(
-            strlen(self::encodedDelete(2)),
+            2 * strlen(self::encodedDelete(2)),
             2,
         );
     }

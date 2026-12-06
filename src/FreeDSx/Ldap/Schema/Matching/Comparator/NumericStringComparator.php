@@ -33,13 +33,10 @@ final class NumericStringComparator implements
 {
     use NormalizedIndexFormsTrait;
 
-    private readonly CaseExactComparator $exact;
-
     public function __construct(
         private readonly StringPrep $prep = new StringPrep(),
-    ) {
-        $this->exact = new CaseExactComparator();
-    }
+        private readonly CaseExactComparator $exact = new CaseExactComparator(),
+    ) {}
 
     public function equals(
         string $a,

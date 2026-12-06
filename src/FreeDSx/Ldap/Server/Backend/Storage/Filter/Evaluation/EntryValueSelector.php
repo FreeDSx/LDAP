@@ -67,7 +67,7 @@ readonly class EntryValueSelector
      * RFC 4512 2.5.2.1 makes an assertion cover every description whose type descends from the asserted one and
      * whose options include the asserted ones.
      *
-     * @return array<string>
+     * @return list<string>
      */
     public function select(
         FilterEvaluation $evaluation,
@@ -119,7 +119,7 @@ readonly class EntryValueSelector
     /**
      * Every value the entry stores, for an extensible match that names no type.
      *
-     * @return array<string>
+     * @return list<string>
      */
     public function allValues(FilterEvaluation $evaluation): array
     {
@@ -138,7 +138,7 @@ readonly class EntryValueSelector
     /**
      * Collects attribute values from all RDN components of the entry's DN.
      *
-     * @return array<string>
+     * @return array<int, string>
      */
     public function dnValues(
         FilterEvaluation $evaluation,

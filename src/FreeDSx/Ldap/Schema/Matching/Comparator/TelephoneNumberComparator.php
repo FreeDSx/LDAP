@@ -47,13 +47,10 @@ final class TelephoneNumberComparator implements
         "\u{FF0D}",
     ];
 
-    private readonly CaseIgnoreComparator $caseIgnore;
-
     public function __construct(
         private readonly StringPrep $prep = new StringPrep(),
-    ) {
-        $this->caseIgnore = new CaseIgnoreComparator();
-    }
+        private readonly CaseIgnoreComparator $caseIgnore = new CaseIgnoreComparator(),
+    ) {}
 
     public function equals(
         string $a,

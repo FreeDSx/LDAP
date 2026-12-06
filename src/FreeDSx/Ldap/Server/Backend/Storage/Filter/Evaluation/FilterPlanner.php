@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
+use FreeDSx\Ldap\Schema\Matching\AssertionDomainInterface;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
@@ -120,7 +121,7 @@ readonly class FilterPlanner
     /**
      * The rule the item applies, or false when it is Undefined because the rule cannot apply or the value is invalid.
      */
-    public function matcher(MatchingRuleFilter $filter): ExtensibleRule|false
+    public function extensibleRule(MatchingRuleFilter $filter): ExtensibleRule|false
     {
         if (!$this->preconditions->attributeIsRecognized($filter)) {
             return false;
@@ -133,6 +134,12 @@ readonly class FilterPlanner
         );
 
         if ($rule === null || !$this->preconditions->ruleAssertionIsValid($filter)) {
+            return false;
+        }
+        $comparator = $rule->comparator;
+
+        // A value outside what the applied rule can compare is Undefined, as one outside the rule's syntax is.
+        if ($comparator instanceof AssertionDomainInterface && !$comparator->accepts($filter->getValue())) {
             return false;
         }
 

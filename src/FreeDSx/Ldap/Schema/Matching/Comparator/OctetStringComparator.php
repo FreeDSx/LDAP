@@ -81,6 +81,7 @@ final class OctetStringComparator implements MatchingRuleComparatorInterface, In
     /**
      * Whether the value holds the fragments byte-exact, in order and without overlapping.
      *
+     * @internal
      * @param list<string> $any
      */
     public static function fragmentsMatch(

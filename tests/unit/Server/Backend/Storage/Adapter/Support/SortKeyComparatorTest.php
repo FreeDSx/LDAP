@@ -80,6 +80,28 @@ final class SortKeyComparatorTest extends TestCase
         );
     }
 
+    public function test_a_key_without_an_ordering_rule_sorts_ignoring_insignificant_spaces(): void
+    {
+        $zed = $this->entry(
+            'cn=Zed,dc=example,dc=com',
+            'Alice  Zed',
+        );
+        $bee = $this->entry(
+            'cn=Bee,dc=example,dc=com',
+            'Alice B',
+        );
+
+        $sorted = $this->subject->sort(
+            [$zed, $bee],
+            [SortKey::ascending('cn')],
+        );
+
+        self::assertSame(
+            ['Alice B', 'Alice  Zed'],
+            $this->cnValues($sorted),
+        );
+    }
+
     public function test_multi_valued_attribute_sorts_by_minimum_value(): void
     {
         $aEntry = new Entry(
@@ -274,6 +296,11 @@ final class SortKeyComparatorTest extends TestCase
             ['Apple'],
             SortKey::ascending('cn'),
             false,
+        ];
+        yield 'an equal value but for a leading space' => [
+            [' Mango'],
+            SortKey::ascending('cn'),
+            true,
         ];
         yield 'a multi-valued key by its least value' => [
             [

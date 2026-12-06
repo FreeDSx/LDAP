@@ -81,6 +81,8 @@ final readonly class BitMaskComparator implements MatchingRuleComparatorInterfac
 
     /**
      * The value as an integer, or null when it is not one or lies outside the 64-bit range.
+     *
+     * @internal
      */
     public function integerOf(string $value): ?int
     {
