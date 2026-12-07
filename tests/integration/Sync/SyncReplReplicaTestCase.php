@@ -24,6 +24,9 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -792,6 +795,27 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_present_phase_then_a_delete_phase_removes_what_the_present_phase_left_out(): void
+    {
+        $this->resumeFromScriptedProvider(PresentThenDeletePhasesScenario::class);
+
+        self::assertNull($this->tryReadFromReplica(ResumedRefreshScenario::LEFT_OUT_DN));
+        self::assertNull($this->tryReadFromReplica(ResumedRefreshScenario::DELETED_DN));
+        self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::KEPT_DN));
+        self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::ADDED_DN));
+        self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::DELETE_PHASE_ADDED_DN));
+    }
+
+    public function test_a_refresh_with_only_a_delete_phase_keeps_what_it_did_not_mention(): void
+    {
+        $this->resumeFromScriptedProvider(DeletePhaseOnlyScenario::class);
+
+        self::assertNull($this->tryReadFromReplica(ResumedRefreshScenario::DELETED_DN));
+        self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::KEPT_DN));
+        self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::LEFT_OUT_DN));
+        self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::ADDED_DN));
+    }
+
     public function test_a_full_refresh_moves_back_an_entry_its_stale_parent_carried_away(): void
     {
         $carried = 'cn=carried,ou=people,dc=foo,dc=bar';
@@ -1039,6 +1063,24 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 '--provider-changes=' . $changes,
             ],
         );
+    }
+
+    /**
+     * The change persisted after the resumed refresh shows the replica has handled all of it.
+     *
+     * @param class-string<ResumedRefreshScenario> $scenario
+     */
+    private function resumeFromScriptedProvider(string $scenario): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . $scenario,
+            ],
+        );
+
+        self::assertNotNull($this->waitForReplica(ResumedRefreshScenario::PERSISTED_DN));
     }
 
     private function assertBind(

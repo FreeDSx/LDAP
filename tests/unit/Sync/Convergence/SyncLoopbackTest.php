@@ -56,10 +56,8 @@ final class SyncLoopbackTest extends TestCase
         $this->consumer = $this->createMock(ReplicaConsumer::class);
         $this->consumer
             ->method('persistCookie')
-            ->willReturnCallback(function (?string $cookie): bool {
+            ->willReturnCallback(function (string $cookie): void {
                 $this->calls[] = 'cookie ' . $cookie;
-
-                return true;
             });
         $this->consumer
             ->method('applyIdSet')
@@ -134,9 +132,10 @@ final class SyncLoopbackTest extends TestCase
         ])->drain();
     }
 
-    public function test_an_id_set_cookie_is_persisted_before_the_set_is_applied(): void
+    public function test_an_id_set_cookie_is_persisted_after_the_set_is_applied(): void
     {
         $this->loopback([
+            new SyncRefreshDelete(),
             new SyncIdSet(
                 [self::UUID],
                 false,
@@ -146,7 +145,34 @@ final class SyncLoopbackTest extends TestCase
         ])->drain();
 
         self::assertSame(
-            ['start none', 'cookie c1', 'idSet'],
+            ['start none', 'idSet', 'cookie c1'],
+            $this->calls,
+        );
+    }
+
+    public function test_a_cookie_sent_before_the_refresh_completes_is_persisted_once_it_is_reconciled(): void
+    {
+        $this->consumer
+            ->method('reconcileRefresh')
+            ->willReturnCallback(function (): void {
+                $this->calls[] = 'reconcile';
+            });
+
+        $subject = $this->loopback([
+            new SyncNewCookie('c1'),
+            new SyncRefreshPresent(),
+            new SyncNewCookie('c2'),
+        ]);
+
+        $subject->drain();
+        self::assertSame(
+            ['start none'],
+            $this->calls,
+        );
+
+        $subject->drain();
+        self::assertSame(
+            ['start none', 'reconcile', 'cookie c1', 'cookie c2'],
             $this->calls,
         );
     }
@@ -159,7 +185,10 @@ final class SyncLoopbackTest extends TestCase
                 new SearchResultDone(ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED),
                 new SyncDoneControl('c3'),
             )],
-            [new SyncNewCookie('c4')],
+            [
+                new SyncRefreshDelete(),
+                new SyncNewCookie('c4'),
+            ],
         );
 
         $subject->drain();
@@ -169,7 +198,7 @@ final class SyncLoopbackTest extends TestCase
             $this->opened,
         );
         self::assertSame(
-            ['start none', 'start c3', 'cookie c4'],
+            ['start none', 'start c3', 'cookie c3', 'cookie c4'],
             $this->calls,
         );
     }
@@ -177,6 +206,7 @@ final class SyncLoopbackTest extends TestCase
     public function test_draining_stops_at_the_cookie_that_ends_a_poll(): void
     {
         $subject = $this->loopback([
+            new SyncRefreshDelete(),
             new SyncNewCookie('c1'),
             new SyncNewCookie('c2'),
         ]);

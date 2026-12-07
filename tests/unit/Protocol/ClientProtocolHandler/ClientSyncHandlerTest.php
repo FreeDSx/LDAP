@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\LdapUrl;
 use FreeDSx\Ldap\Operation\LdapResult;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SyncRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
@@ -31,6 +32,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\Response\SearchResultReference;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
+use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshDelete;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshPresent;
 use FreeDSx\Ldap\Protocol\ClientProtocolHandler\ClientSyncHandler;
@@ -286,6 +288,718 @@ final class ClientSyncHandlerTest extends TestCase
         );
     }
 
+    public function test_an_id_set_cookie_is_saved_after_the_id_set_handler_runs(): void
+    {
+        $events = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useIdSetHandler(function () use (&$events): void {
+                    $events[] = 'id-set';
+                })
+                ->useCookieHandler(function (string $cookie) use (&$events): void {
+                    $events[] = 'cookie:' . $cookie;
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                $this->deletedIdSet(),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->refreshDone(),
+        );
+
+        self::assertSame(
+            [
+                'id-set',
+                'cookie:after-deletes',
+            ],
+            $events,
+        );
+    }
+
+    public function test_an_id_set_handler_that_throws_leaves_the_set_cookie_unsaved(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useIdSetHandler(function (): void {
+                    throw new RuntimeException('The deletes could not be applied.');
+                })
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn($this->deletedIdSet());
+
+        $this->expectException(RuntimeException::class);
+
+        try {
+            $this->subject->handleResponse(
+                $messageTo,
+                $this->refreshDone(),
+            );
+        } finally {
+            self::assertSame(
+                [],
+                $cookies,
+            );
+        }
+    }
+
+    public function test_an_entry_state_cookie_is_saved_after_the_entry_handler_runs(): void
+    {
+        $events = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$events): void {
+                    $events[] = 'cookie:' . $cookie;
+                })
+                ->useEntryHandler(function () use (&$events): void {
+                    $events[] = 'entry';
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                $this->persistedEntry('after-foo'),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->refreshDone(),
+        );
+
+        self::assertSame(
+            [
+                'entry',
+                'cookie:after-foo',
+            ],
+            $events,
+        );
+    }
+
+    public function test_an_entry_handler_that_throws_leaves_the_state_cookie_unsaved(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                })
+                ->useEntryHandler(function (): void {
+                    throw new RuntimeException('The entry could not be applied.');
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn($this->persistedEntry('after-foo'));
+
+        $this->expectException(RuntimeException::class);
+
+        try {
+            $this->subject->handleResponse(
+                $messageTo,
+                $this->refreshDone(),
+            );
+        } finally {
+            self::assertSame(
+                [],
+                $cookies,
+            );
+        }
+    }
+
+    public function test_a_referral_state_cookie_is_saved_after_the_referral_handler_runs(): void
+    {
+        $events = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$events): void {
+                    $events[] = 'cookie:' . $cookie;
+                })
+                ->useReferralHandler(function () use (&$events): void {
+                    $events[] = 'referral';
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                new LdapMessageResponse(
+                    1,
+                    new SearchResultReference(new LdapUrl('ldap://foo')),
+                    new SyncStateControl(
+                        SyncStateControl::STATE_ADD,
+                        'foo',
+                        'after-referral',
+                    ),
+                ),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->refreshDone(),
+        );
+
+        self::assertSame(
+            [
+                'referral',
+                'cookie:after-referral',
+            ],
+            $events,
+        );
+    }
+
+    public function test_an_empty_cookie_does_not_replace_the_saved_cookie(): void
+    {
+        $cookies = [];
+        $requestControl = new SyncRequestControl(
+            SyncRequestControl::MODE_REFRESH_ONLY,
+            'saved',
+        );
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                }),
+            $requestControl,
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn($this->syncDone(''));
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->persistedEntry(''),
+        );
+
+        self::assertSame(
+            [],
+            $cookies,
+        );
+        self::assertSame(
+            'saved',
+            $requestControl->getCookie(),
+        );
+    }
+
+    public function test_an_empty_refresh_required_cookie_reissues_the_sync_without_a_cookie(): void
+    {
+        $refreshCookies = [];
+        $requestControl = new SyncRequestControl(
+            SyncRequestControl::MODE_REFRESH_ONLY,
+            'stale',
+        );
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshRequiredHandler(function (?string $cookie) use (&$refreshCookies): void {
+                    $refreshCookies[] = $cookie;
+                }),
+            $requestControl,
+        );
+        $sentCookies = [];
+
+        $this->mockQueue
+            ->method('generateId')
+            ->willReturn(2);
+        $this->mockQueue
+            ->method('sendMessage')
+            ->willReturnCallback(function () use (&$sentCookies, $requestControl): ClientQueue {
+                $sentCookies[] = $requestControl->getCookie();
+
+                return $this->mockQueue;
+            });
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                new LdapMessageResponse(
+                    1,
+                    new SearchResultDone(ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED),
+                    new SyncDoneControl(''),
+                ),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->persistedEntry(null),
+        );
+
+        self::assertSame(
+            [null],
+            $refreshCookies,
+        );
+        self::assertSame(
+            [null],
+            $sentCookies,
+        );
+    }
+
+    public function test_a_present_phase_followed_by_a_delete_phase_is_reported_as_having_a_present_phase(): void
+    {
+        $capturedSession = null;
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshDoneHandler(function (Session $session) use (&$capturedSession): void {
+                    $capturedSession = $session;
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                new LdapMessageResponse(
+                    1,
+                    new SyncRefreshDelete(refreshDone: true),
+                ),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            new LdapMessageResponse(
+                1,
+                new SyncRefreshPresent(refreshDone: false),
+            ),
+        );
+
+        self::assertTrue($capturedSession?->hasRefreshDeletes());
+        self::assertTrue($capturedSession->hasPresentPhase());
+    }
+
+    public function test_a_refresh_cookie_is_saved_after_the_refresh_done_handler_runs(): void
+    {
+        $events = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshDoneHandler(function () use (&$events): void {
+                    $events[] = 'refresh-done';
+                })
+                ->useCookieHandler(function (string $cookie) use (&$events): void {
+                    $events[] = 'cookie:' . $cookie;
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                new LdapMessageResponse(
+                    1,
+                    new SyncRefreshDelete(
+                        true,
+                        'refreshed',
+                    ),
+                ),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            new LdapMessageResponse(
+                1,
+                new SyncRefreshPresent(
+                    false,
+                    'delimiter',
+                ),
+            ),
+        );
+
+        self::assertSame(
+            [
+                'refresh-done',
+                'cookie:refreshed',
+            ],
+            $events,
+        );
+    }
+
+    public function test_a_refresh_done_handler_that_throws_leaves_the_refresh_cookie_unsaved(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshDoneHandler(function (): void {
+                    throw new RuntimeException('The refresh could not be reconciled.');
+                })
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+
+        $this->expectException(RuntimeException::class);
+
+        try {
+            $this->subject->handleResponse(
+                $messageTo,
+                new LdapMessageResponse(
+                    1,
+                    new SyncRefreshPresent(
+                        true,
+                        'refreshed',
+                    ),
+                ),
+            );
+        } finally {
+            self::assertSame(
+                [],
+                $cookies,
+            );
+        }
+    }
+
+    public function test_a_listen_that_ends_before_its_refresh_completes_saves_no_cookie(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn($this->syncDone('ended'));
+
+        $this->subject->handleResponse(
+            $messageTo,
+            new LdapMessageResponse(
+                1,
+                new SyncNewCookie('mid-refresh'),
+            ),
+        );
+
+        self::assertSame(
+            [],
+            $cookies,
+        );
+    }
+
+    public function test_a_poll_completes_its_refresh_at_the_sync_done(): void
+    {
+        $events = [];
+        $capturedSession = null;
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshDoneHandler(function (Session $session) use (&$events, &$capturedSession): void {
+                    $capturedSession = $session;
+                    $events[] = 'refresh-done';
+                })
+                ->useCookieHandler(function (string $cookie) use (&$events): void {
+                    $events[] = 'cookie:' . $cookie;
+                }),
+            new SyncRequestControl(),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn(new LdapMessageResponse(
+                1,
+                new SearchResultDone(ResultCode::SUCCESS),
+                new SyncDoneControl(
+                    'polled',
+                    true,
+                ),
+            ));
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->persistedEntry(null),
+        );
+
+        self::assertSame(
+            [
+                'refresh-done',
+                'cookie:polled',
+            ],
+            $events,
+        );
+        self::assertTrue($capturedSession?->hasRefreshDeletes());
+    }
+
+    public function test_a_canceled_sync_saves_no_cookie_from_its_sync_done(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                })
+                ->useEntryHandler(function (): void {
+                    throw new CancelRequestException();
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('generateId')
+            ->willReturn(2);
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                $this->persistedEntry('after-entry'),
+                new LdapMessageResponse(
+                    1,
+                    new SearchResultDone(ResultCode::CANCELED),
+                    new SyncDoneControl('after-cancel'),
+                ),
+                new LdapMessageResponse(
+                    2,
+                    new ExtendedResponse(new LdapResult(ResultCode::SUCCESS)),
+                ),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            new LdapMessageResponse(
+                1,
+                new SyncRefreshPresent(
+                    true,
+                    'refreshed',
+                ),
+            ),
+        );
+
+        self::assertSame(
+            ['refreshed'],
+            $cookies,
+        );
+    }
+
+    public function test_no_cookie_is_saved_after_a_cancel_that_lets_messages_continue(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                })
+                ->useEntryHandler(function (): void {
+                    throw new CancelRequestException();
+                })
+                ->useCancelStrategy(SearchRequest::CANCEL_CONTINUE),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('generateId')
+            ->willReturn(2);
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                $this->persistedEntry(null),
+                new LdapMessageResponse(
+                    1,
+                    new SyncNewCookie('covers-the-entry'),
+                ),
+                $this->canceledDone(),
+                $this->cancelResponse(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->refreshDone(),
+        );
+
+        self::assertSame(
+            [],
+            $cookies,
+        );
+    }
+
+    public function test_a_refresh_that_completes_after_a_cancel_fires_no_refresh_done_handler(): void
+    {
+        $events = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshDoneHandler(function () use (&$events): void {
+                    $events[] = 'refresh-done';
+                })
+                ->useCookieHandler(function (string $cookie) use (&$events): void {
+                    $events[] = 'cookie:' . $cookie;
+                })
+                ->useEntryHandler(function (): void {
+                    throw new CancelRequestException();
+                })
+                ->useCancelStrategy(SearchRequest::CANCEL_CONTINUE),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('generateId')
+            ->willReturn(2);
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                new LdapMessageResponse(
+                    1,
+                    new SyncRefreshPresent(
+                        true,
+                        'refreshed',
+                    ),
+                ),
+                $this->canceledDone(),
+                $this->cancelResponse(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->persistedEntry(null),
+        );
+
+        self::assertSame(
+            [],
+            $events,
+        );
+    }
+
+    public function test_a_refresh_required_cookie_is_held_until_the_reissued_refresh_completes(): void
+    {
+        $events = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshRequiredHandler(function (?string $cookie) use (&$events): void {
+                    $events[] = 'refresh-required:' . $cookie;
+                })
+                ->useCookieHandler(function (string $cookie) use (&$events): void {
+                    $events[] = 'cookie:' . $cookie;
+                }),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        );
+        $this->mockQueue
+            ->method('generateId')
+            ->willReturn(2);
+        $this->mockQueue
+            ->method('sendMessage')
+            ->willReturnSelf();
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                $this->persistedEntry(null),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            new LdapMessageResponse(
+                1,
+                new SearchResultDone(ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED),
+                new SyncDoneControl('retry'),
+            ),
+        );
+
+        self::assertSame(
+            ['refresh-required:retry'],
+            $events,
+        );
+    }
+
+    public function test_a_cancel_from_a_polls_refresh_done_handler_ends_the_poll_without_its_cookie(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshDoneHandler(function (): void {
+                    throw new CancelRequestException();
+                })
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                }),
+            new SyncRequestControl(),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn($this->syncDone('polled'));
+
+        $this->subject->handleResponse(
+            $messageTo,
+            $this->persistedEntry(null),
+        );
+
+        self::assertSame(
+            [],
+            $cookies,
+        );
+    }
+
+    public function test_a_sync_that_fails_with_a_sync_done_raises_an_operation_exception_and_saves_no_cookie(): void
+    {
+        $cookies = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useCookieHandler(function (string $cookie) use (&$cookies): void {
+                    $cookies[] = $cookie;
+                }),
+            new SyncRequestControl(),
+        );
+
+        $this->expectException(OperationException::class);
+
+        try {
+            $this->subject->handleResponse(
+                $messageTo,
+                new LdapMessageResponse(
+                    1,
+                    new SearchResultDone(ResultCode::BUSY),
+                    new SyncDoneControl('busy'),
+                ),
+            );
+        } finally {
+            self::assertSame(
+                [],
+                $cookies,
+            );
+        }
+    }
+
+    public function test_a_sync_restores_the_handlers_its_request_had(): void
+    {
+        $syncRequest = new SyncRequest();
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturn($this->syncDone());
+
+        $this->subject->handleResponse(
+            new LdapMessageRequest(
+                1,
+                $syncRequest,
+                new SyncRequestControl(),
+            ),
+            $this->persistedEntry(null),
+        );
+
+        self::assertNull($syncRequest->getEntryHandler());
+        self::assertNull($syncRequest->getReferralHandler());
+        self::assertNull($syncRequest->getIntermediateResponseHandler());
+    }
+
     public function test_a_refresh_delete_in_progress_sets_phase_delete_and_refresh_is_not_complete(): void
     {
         $capturedSession = null;
@@ -295,7 +1009,7 @@ final class ClientSyncHandlerTest extends TestCase
                 ->useEntryHandler(function (SyncEntryResult $_result, Session $session) use (&$capturedSession): void {
                     $capturedSession = $session;
                 }),
-            new SyncRequestControl(),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
         );
 
         $this->mockQueue
@@ -541,7 +1255,7 @@ final class ClientSyncHandlerTest extends TestCase
                 ->useEntryHandler(function (SyncEntryResult $_result, Session $session) use (&$capturedSession): void {
                     $capturedSession = $session;
                 }),
-            new SyncRequestControl(),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
         );
 
         $this->mockQueue
@@ -791,6 +1505,65 @@ final class ClientSyncHandlerTest extends TestCase
         self::assertSame(
             'final-cookie',
             $result?->controls()->getByClass(SyncDoneControl::class)?->getCookie(),
+        );
+    }
+
+    private function syncDone(?string $cookie = null): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            1,
+            new SearchResultDone(0),
+            new SyncDoneControl($cookie),
+        );
+    }
+
+    private function canceledDone(): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            1,
+            new SearchResultDone(ResultCode::CANCELED),
+            new SyncDoneControl('after-cancel'),
+        );
+    }
+
+    private function cancelResponse(): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            2,
+            new ExtendedResponse(new LdapResult(ResultCode::SUCCESS)),
+        );
+    }
+
+    private function refreshDone(): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            1,
+            new SyncRefreshDelete(true),
+        );
+    }
+
+    private function deletedIdSet(): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            1,
+            new SyncIdSet(
+                ['bar'],
+                true,
+                'after-deletes',
+            ),
+        );
+    }
+
+    private function persistedEntry(?string $cookie): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            1,
+            new SearchResultEntry(new Entry('cn=foo')),
+            new SyncStateControl(
+                SyncStateControl::STATE_MODIFY,
+                'foo',
+                $cookie,
+            ),
         );
     }
 }

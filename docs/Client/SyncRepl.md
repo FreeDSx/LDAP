@@ -174,6 +174,9 @@ as the first argument. This handler is different from the others as it does not 
 the sync session cookie. If you wish to restart this sync session at some later point, you should be defining this to save
 the changed cookie somewhere and reload it before starting the sync again.
 
+A cookie is only passed to this handler once the changes it covers have gone through your other handlers. If one of them
+throws, the saved cookie still comes before those changes, and the next sync started from it receives them again.
+
 For more details, see [useCookieHandler](#usecookiehandler) and [useCookie](#usecookie).
 
 

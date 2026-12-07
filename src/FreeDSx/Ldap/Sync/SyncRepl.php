@@ -163,9 +163,7 @@ class SyncRepl
     }
 
     /**
-     * The most recent cookie seen during the sync.
-     *
-     * After a poll or listen this is the resume point to persist and pass to a later {@see self::useCookie()}.
+     * The most recent cookie passed to the cookie handler, which is the point a later sync resumes from.
      */
     public function getCookie(): ?string
     {

@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Sync\Session;
 use Psr\Log\LoggerInterface;
 
 /**
- * Applies what a sync sends in the order it arrives, holding each refresh's cookie back until the refresh is reconciled.
+ * Applies what a sync sends in the order it arrives, and checkpoints each cookie once what it covers is settled.
  *
  * @internal
  *
@@ -32,9 +32,9 @@ class ReplicaConsumer
     private bool $refreshing = false;
 
     /**
-     * The cookie held back until the refresh it belongs to has been reconciled.
+     * Set once a refresh is reconciled, which settled for the cookie released with it but not for later changes.
      */
-    private ?string $pendingCookie = null;
+    private bool $refreshSettled = false;
 
     /**
      * Set when replicated entries could not be placed, making the next sync reload the content.
@@ -72,12 +72,12 @@ class ReplicaConsumer
     }
 
     /**
-     * Holds the cookie back until the refresh is reconciled (RFC 4533 §3.8).
+     * Starts a refresh from the given cookie, or a full refresh without one (RFC 4533 §3.8).
      */
     public function startRefresh(?string $cookie): void
     {
         $this->refreshing = true;
-        $this->pendingCookie = null;
+        $this->refreshSettled = false;
         $this->fullRefresh = $cookie === null;
         $this->applier->beginRefresh();
     }
@@ -89,6 +89,8 @@ class ReplicaConsumer
         SyncEntryResult $result,
         Session $session,
     ): void {
+        $this->refreshSettled = false;
+
         try {
             $this->applier->apply(
                 $result,
@@ -106,6 +108,7 @@ class ReplicaConsumer
         SyncIdSetResult $result,
         Session $session,
     ): void {
+        $this->refreshSettled = false;
         $this->applier->applyIdSet(
             $result,
             $session,
@@ -119,38 +122,30 @@ class ReplicaConsumer
      */
     public function reconcileRefresh(Session $session): void
     {
-        if (!$session->hasRefreshDeletes()) {
+        // RFC 4533 §3.3.2: a delete phase may follow a present phase, whose unmentioned entries are still deleted.
+        if ($session->hasPresentPhase()) {
             $this->reconcile();
         }
 
         $this->applier->completeRefresh();
         $this->settleRefresh();
-        $this->flushCookie();
         $this->refreshing = false;
+        $this->refreshSettled = true;
     }
 
     /**
      * Entries moved aside are checked before the checkpoint moves past them.
      *
-     * @return bool Whether the checkpoint was written, rather than held back for the refresh.
      * @throws UnresolvedReplicaMovesException
      */
-    public function persistCookie(?string $cookie): bool
+    public function persistCookie(string $cookie): void
     {
-        if ($cookie === null) {
-            return false;
+        // A second settle right after the refresh's would spend the sync point an entry moved aside is allowed.
+        if (!$this->refreshSettled) {
+            $this->applier->settle();
         }
-
-        if ($this->refreshing) {
-            $this->pendingCookie = $cookie;
-
-            return false;
-        }
-
-        $this->applier->settle();
+        $this->refreshSettled = false;
         $this->checkpoint->write($cookie);
-
-        return true;
     }
 
     /**
@@ -200,15 +195,5 @@ class ReplicaConsumer
             $message,
             ['dns' => $e->dns],
         );
-    }
-
-    private function flushCookie(): void
-    {
-        if ($this->pendingCookie === null) {
-            return;
-        }
-
-        $this->checkpoint->write($this->pendingCookie);
-        $this->pendingCookie = null;
     }
 }

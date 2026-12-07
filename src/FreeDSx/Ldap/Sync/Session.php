@@ -30,6 +30,8 @@ final class Session
 
     private bool $refreshDeletes = false;
 
+    private bool $presentPhase = false;
+
     public function __construct(
         private readonly int $mode,
         private ?string $cookie,
@@ -79,14 +81,19 @@ final class Session
     }
 
     /**
-     * Whether the completed refresh conveyed deletes explicitly (a delete-phase incremental refresh).
-     *
-     * When false, the refresh was a present phase whose deletes are implied by absence, so a consumer maintaining a
-     * replica must delete local entries not seen during it. Only meaningful once {@see self::isRefreshComplete()}.
+     * Whether the refresh ended with a delete phase, which sends its deletes explicitly, once it is complete.
      */
     public function hasRefreshDeletes(): bool
     {
         return $this->refreshDeletes;
+    }
+
+    /**
+     * Whether the refresh had a present phase, implying a delete for each entry it did not mention, once complete.
+     */
+    public function hasPresentPhase(): bool
+    {
+        return $this->presentPhase || !$this->refreshDeletes;
     }
 
     /**
@@ -95,6 +102,16 @@ final class Session
     public function updatePhase(?int $phase): self
     {
         $this->phase = $phase;
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     */
+    public function markPresentPhase(): self
+    {
+        $this->presentPhase = true;
 
         return $this;
     }
@@ -118,6 +135,7 @@ final class Session
         $this->phase = null;
         $this->refreshComplete = false;
         $this->refreshDeletes = false;
+        $this->presentPhase = false;
 
         return $this;
     }
