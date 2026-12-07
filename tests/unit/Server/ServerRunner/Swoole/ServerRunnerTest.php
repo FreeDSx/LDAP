@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
@@ -55,6 +56,7 @@ final class ServerRunnerTest extends TestCase
         new PooledServerRunner(
             $this->workers,
             1,
+            $this->createMock(WorkerProcesses::class),
         );
     }
 }

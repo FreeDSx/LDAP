@@ -286,6 +286,142 @@ final class ConnectionAcceptorTest extends TestCase
         );
     }
 
+    public function test_retiring_ends_each_session_as_unavailable_without_a_shutdown_notice(): void
+    {
+        $ended = new CallLog();
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilEnded($ended));
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: $this->subject->retire(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['unavailable'],
+            $ended->entries,
+        );
+    }
+
+    public function test_retiring_stops_accepting_without_draining_for_a_shutdown(): void
+    {
+        $server = new ScriptedSocketServer(
+            [],
+            onDrained: $this->subject->retire(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertTrue($this->subject->isRetired());
+        self::assertNotContains(
+            ServerEvent::ShutdownDraining->value,
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_retire_whose_sessions_outlast_the_shutdown_timeout_records_no_forced_shutdown(): void
+    {
+        $this->options->getNetworkConfig()->setShutdownTimeout(1);
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilEnded(
+                new CallLog(),
+                1.5,
+            ));
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: $this->subject->retire(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertNotContains(
+            ServerEvent::ShutdownForced->value,
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_shutdown_after_retiring_sends_no_shutdown_notice(): void
+    {
+        $ended = new CallLog();
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilEnded($ended));
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: function (): void {
+                $this->subject->retire();
+                $this->subject->shutdown();
+            },
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['unavailable'],
+            $ended->entries,
+        );
+    }
+
+    public function test_an_acceptor_shut_down_is_not_retired(): void
+    {
+        $server = new ScriptedSocketServer(
+            [],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertFalse($this->subject->isRetired());
+    }
+
+    /**
+     * A connection held open until its session is ended, recording whether it was told of a shutdown or ended unavailable.
+     */
+    private function connectionHeldUntilEnded(
+        CallLog $ended,
+        float $endSeconds = 0.0,
+    ): ServerProtocolHandler {
+        $handler = $this->createMock(ServerProtocolHandler::class);
+        $handler
+            ->method('handle')
+            ->willReturnCallback(static function () use ($ended): ?ConnectionObservation {
+                $deadline = microtime(true) + self::CONNECTION_HOLD_SECONDS;
+                while ($ended->entries === [] && microtime(true) < $deadline) {
+                    Coroutine::sleep(0.01);
+                }
+
+                return null;
+            });
+        $handler
+            ->method('shutdown')
+            ->willReturnCallback(static function () use ($ended): void {
+                $ended->record('notice');
+            });
+        $handler
+            ->method('endAsUnavailable')
+            ->willReturnCallback(static function () use ($ended, $endSeconds): void {
+                if ($endSeconds > 0) {
+                    Coroutine::sleep($endSeconds);
+                }
+                $ended->record('unavailable');
+            });
+
+        return $handler;
+    }
+
     /**
      * A connection held open until its shutdown notice goes out after the given seconds.
      */

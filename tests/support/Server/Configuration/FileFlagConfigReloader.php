@@ -27,9 +27,12 @@ use RuntimeException;
  *
  * "deny-sn-parent-only" withholds sn in the process that built the reloader and fails in any process forked from it.
  * "unstartable" enables anonymous bind alongside a manager password no bind could verify.
+ * "allow-anonymous-except:<pid>" enables anonymous bind in every process but the one with that pid, where it fails.
  */
 final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
 {
+    private const EXCEPT_PREFIX = 'allow-anonymous-except:';
+
     private int $ownerPid;
 
     public function __construct(private string $flagFile)
@@ -42,6 +45,14 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
         $flag = is_file($this->flagFile)
             ? trim((string) file_get_contents($this->flagFile))
             : '';
+        if (str_starts_with($flag, self::EXCEPT_PREFIX)) {
+            $flag = (int) substr(
+                $flag,
+                strlen(self::EXCEPT_PREFIX),
+            ) === getmypid()
+                ? 'invalid'
+                : 'allow-anonymous';
+        }
 
         if ($flag === 'invalid' || ($flag === 'deny-sn-parent-only' && getmypid() !== $this->ownerPid)) {
             throw new RuntimeException('The configuration flag file is invalid.');

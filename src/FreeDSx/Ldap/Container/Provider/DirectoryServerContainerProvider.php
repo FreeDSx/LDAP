@@ -125,7 +125,10 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
+use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingStoppableSleeper;
+use FreeDSx\Ldap\Server\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -975,7 +978,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $daemon->stop(...),
             );
         }
-        $forwardWorker = $this->makeForwardWorker($container, useCoroutineSleeper: true);
+        $forwardWorker = $this->makeForwardWorker(
+            $container,
+            hostManagedShutdown: true,
+        );
         if ($forwardWorker !== null) {
             $longLivedTasks[] = new LongLivedTask(
                 PasswordPolicyForwardWorker::TASK_NAME,
@@ -1020,11 +1026,14 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 },
             );
         }
-        if ($this->makeForwardWorker($container, useCoroutineSleeper: false) !== null) {
+        if ($this->makeForwardWorker($container, hostManagedShutdown: false) !== null) {
             $longLivedTasks[] = new LongLivedTask(
                 PasswordPolicyForwardWorker::TASK_NAME,
                 function () use ($container): void {
-                    $this->makeForwardWorker($container, useCoroutineSleeper: false)?->run();
+                    $this->makeForwardWorker(
+                        $container,
+                        hostManagedShutdown: false,
+                    )?->run();
                 },
             );
         }
@@ -1044,10 +1053,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
     /**
      * The replica's password-policy forward worker when replica mode is configured, else null.
+     *
+     * @param bool $hostManagedShutdown true under Swoole (the runner calls stop()), false under PCNTL (the forked child owns its signals)
      */
     private function makeForwardWorker(
         Container $container,
-        bool $useCoroutineSleeper,
+        bool $hostManagedShutdown,
     ): ?PasswordPolicyForwardWorker {
         $options = $container->get(ServerOptions::class);
         $config = $options->getConsumerConfig();
@@ -1063,12 +1074,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $options->getLogger(),
         );
 
+        $sleeper = $this->makeTaskSleeper($options);
+
         return new PasswordPolicyForwardWorker(
             $forwarder,
-            $container->get(SleeperInterface::class),
-            $this->makeBackoffSleeper($container, $config),
+            $sleeper,
+            $this->makeBackoffSleeper(
+                $config,
+                $sleeper,
+            ),
             interval: $config->getForwardInterval(),
-            signals: $useCoroutineSleeper
+            signals: $hostManagedShutdown
                 ? null
                 : new PcntlShutdownSignals(),
             events: $this->makeReplicaEventLogger(
@@ -1134,7 +1150,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $config->getCheckpoint(),
                 $options->getLogger(),
             ),
-            backoff: $this->makeBackoffSleeper($container, $config),
+            backoff: $this->makeBackoffSleeper(
+                $config,
+                $this->makeTaskSleeper($options),
+            ),
             status: new ReplicaStatusTracker(
                 $container->get(MetricsRecorderInterface::class),
                 $container->get(MetricsFlushInterface::class),
@@ -1167,12 +1186,22 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      * A fresh backoff sleeper over the configured policy, since each daemon tracks its own delay.
      */
     private function makeBackoffSleeper(
-        Container $container,
         ConsumerConfig $config,
+        StoppableSleeperInterface $sleeper,
     ): BackoffSleeper {
         return new BackoffSleeper(
             $config->getReconnectBackoff(),
-            $container->get(SleeperInterface::class),
+            $sleeper,
         );
+    }
+
+    /**
+     * A sleeper of the task's own, since stopping the task must wake only its sleeps and not a request's.
+     */
+    private function makeTaskSleeper(ServerOptions $options): StoppableSleeperInterface
+    {
+        return $options->isRunnerMode(RunnerMode::Swoole)
+            ? new CoroutineStoppableSleeper()
+            : new BlockingStoppableSleeper();
     }
 }

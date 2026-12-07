@@ -17,8 +17,10 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\ServerRunner\CoroutineServerRunnerInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
+use Swoole\Coroutine;
 use Swoole\Process;
 use Swoole\Process\Pool;
 
@@ -46,6 +48,7 @@ class PooledServerRunner implements CoroutineServerRunnerInterface
     public function __construct(
         private readonly WorkerFactory $workerFactory,
         private readonly int $workers,
+        private readonly WorkerProcesses $workerProcesses,
         private readonly ResettableInterface $resettable = new NonResettable(),
     ) {
         if ($this->workers < 2) {
@@ -64,30 +67,57 @@ class PooledServerRunner implements CoroutineServerRunnerInterface
             'WorkerStart',
             fn(Pool $pool, int $workerId): null => $this->runWorker($workerId),
         );
+        // The pool reaps only one worker and kills it after 3 s, so the master stops them all itself first.
+        $pool->on(
+            'Shutdown',
+            fn(Pool $pool): null => $this->stopWorkers(),
+        );
 
         // The pool reloads on SIGUSR1 and leaves SIGHUP unhandled, which would terminate the master and orphan
         // every worker. Registering here only suppresses that default, since the master never dispatches it.
-        Process::signal(
-            SIGHUP,
-            static fn(): null => null,
-        );
+        $this->suppressReloadSignal();
 
         $pool->start();
+        Coroutine\run(function (): void {
+            // A suppressed SIGHUP stays pending on Linux, and this scheduler would deliver it with its default action.
+            $this->suppressReloadSignal();
+            $this->workerProcesses->reap();
+        });
     }
 
     private function runWorker(int $workerId): null
     {
+        $this->workerProcesses->started($workerId);
         $this->resettable->reset();
 
-        $this->workerFactory
-            ->make(
-                $this->connectionSlots,
-                $this->reloadState,
-                $workerId,
-                $workerId === self::OWNER_WORKER_ID,
-            )
-            ->run();
+        try {
+            $this->workerFactory
+                ->make(
+                    $this->connectionSlots,
+                    $this->reloadState,
+                    $workerId,
+                    $workerId === self::OWNER_WORKER_ID,
+                )
+                ->run();
+        } finally {
+            $this->workerProcesses->finished($workerId);
+        }
 
         return null;
+    }
+
+    private function stopWorkers(): null
+    {
+        $this->workerProcesses->stop();
+
+        return null;
+    }
+
+    private function suppressReloadSignal(): void
+    {
+        Process::signal(
+            SIGHUP,
+            static fn(): null => null,
+        );
     }
 }

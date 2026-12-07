@@ -92,6 +92,7 @@ enum ServerEvent: string
     case ReloadFailed                   = 'server.reload.failed';
     case ReloadIgnored                  = 'server.reload.ignored';
     case ReloadAdoptFailed              = 'server.reload.adopt_failed';
+    case ReloadFellBehind               = 'server.reload.fell_behind';
     case MetricsSnapshotFailed          = 'server.metrics.snapshot_failed';
     case MetricsSnapshotRecovered       = 'server.metrics.snapshot_recovered';
     case MetricsChannelUnavailable      = 'server.metrics.channel_unavailable';
@@ -110,6 +111,7 @@ enum ServerEvent: string
             self::ClientError,
             self::ReloadFailed,
             self::ReloadAdoptFailed,
+            self::ReloadFellBehind,
             self::TaskFailed,
             self::SocketUnusable => LogLevel::ERROR,
             self::PasswordPolicyAccountLocked,
@@ -228,6 +230,7 @@ enum ServerEvent: string
             self::ReloadFailed => 'Configuration reload failed. Keeping the current configuration.',
             self::ReloadIgnored => 'Received a reload signal, but there is nothing to reload. Ignoring.',
             self::ReloadAdoptFailed => 'The reloaded configuration could not be adopted on start; accepting no connections until a reload succeeds.',
+            self::ReloadFellBehind => 'Another worker applied a reload this worker could not; ending its sessions and accepting no connections until a reload succeeds.',
             self::MetricsSnapshotFailed => 'Publishing the metrics snapshot failed.',
             self::MetricsSnapshotRecovered => 'Publishing the metrics snapshot recovered.',
             self::MetricsChannelUnavailable => 'A forked process got no metrics channel; its metrics will not reach cn=monitor.',

@@ -105,6 +105,7 @@ final readonly class EventLogPolicy
             ServerEvent::ReloadFailed,
             ServerEvent::ReloadIgnored,
             ServerEvent::ReloadAdoptFailed,
+            ServerEvent::ReloadFellBehind,
             ServerEvent::MetricsSnapshotFailed,
             ServerEvent::MetricsSnapshotRecovered,
             ServerEvent::MetricsChannelUnavailable,

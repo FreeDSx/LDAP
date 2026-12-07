@@ -14,8 +14,9 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Clock\Sleeper;
 
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 final class BackoffSleeperTest extends TestCase
@@ -25,13 +26,15 @@ final class BackoffSleeperTest extends TestCase
      */
     private array $slept;
 
+    private StoppableSleeperInterface&MockObject $sleeper;
+
     private BackoffSleeper $subject;
 
     protected function setUp(): void
     {
         $this->slept = [];
-        $sleeper = $this->createMock(SleeperInterface::class);
-        $sleeper->method('sleep')
+        $this->sleeper = $this->createMock(StoppableSleeperInterface::class);
+        $this->sleeper->method('sleep')
             ->willReturnCallback(function (float $seconds): void {
                 $this->slept[] = $seconds;
             });
@@ -41,7 +44,7 @@ final class BackoffSleeperTest extends TestCase
                 baseSeconds: 1.0,
                 maxSeconds: 4.0,
             ),
-            $sleeper,
+            $this->sleeper,
         );
     }
 
@@ -90,5 +93,13 @@ final class BackoffSleeperTest extends TestCase
             1.0,
             $this->subject->delay(),
         );
+    }
+
+    public function test_stop_wakes_its_sleeper(): void
+    {
+        $this->sleeper->expects(self::once())
+            ->method('stop');
+
+        $this->subject->stop();
     }
 }

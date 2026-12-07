@@ -34,6 +34,8 @@ use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
@@ -347,6 +349,13 @@ final class LdapServerCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'On SIGHUP, re-read this file and enable anonymous bind when it contains "allow-anonymous"',
                 '',
+            )
+            ->addOption(
+                'journal-retention',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Keep at most this many change-journal records, which runs the periodic retention sweep',
+                '',
             );
     }
 
@@ -499,6 +508,16 @@ final class LdapServerCommand extends Command
 
         if ($reloadFlagFile !== '') {
             $options->setConfigReloader(new FileFlagConfigReloader($reloadFlagFile));
+        }
+
+        $journalRetention = $this->getStringOption(
+            $input,
+            'journal-retention',
+        );
+        if ($journalRetention !== '') {
+            $options->setChangeJournalConfig(new ChangeJournalConfig(
+                new RetentionPolicy(maxRecords: (int) $journalRetention),
+            ));
         }
 
         $container = Container::forServer(

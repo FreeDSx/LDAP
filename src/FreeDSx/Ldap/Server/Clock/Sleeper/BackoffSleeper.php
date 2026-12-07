@@ -27,7 +27,7 @@ class BackoffSleeper
 
     public function __construct(
         private readonly ReconnectBackoff $backoff,
-        private readonly SleeperInterface $sleeper,
+        private readonly StoppableSleeperInterface $sleeper,
     ) {
         $this->delay = $backoff->initial();
     }
@@ -55,5 +55,13 @@ class BackoffSleeper
     public function delay(): float
     {
         return $this->delay;
+    }
+
+    /**
+     * Ends the wait in progress, and every later one, for a task that is stopping.
+     */
+    public function stop(): void
+    {
+        $this->sleeper->stop();
     }
 }

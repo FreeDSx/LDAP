@@ -120,6 +120,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.reload.failed`               | on      | error   | A reload failed and the current configuration was kept    |
 | `server.reload.ignored`              | on      | info    | A reload signal arrived with nothing configured to reload |
 | `server.reload.adopt_failed`         | on      | error   | A restarted worker could not adopt the reloaded configuration and accepts nothing until a reload succeeds (Swoole) |
+| `server.reload.fell_behind`          | on      | error   | Another worker applied a reload this worker could not; it ended its sessions and accepts nothing until a reload succeeds (Swoole) |
 | `server.metrics.snapshot_failed`     | on      | warning | Publishing the cn=monitor snapshot started failing (PCNTL) |
 | `server.metrics.snapshot_recovered`  | on      | info    | Publishing the cn=monitor snapshot works again (PCNTL)    |
 | `server.metrics.channel_unavailable` | on      | info    | A forked process (a client connection or a background task) could not report its metrics to cn=monitor (PCNTL) |

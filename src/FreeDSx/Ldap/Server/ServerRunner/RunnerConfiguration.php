@@ -63,6 +63,14 @@ class RunnerConfiguration
     }
 
     /**
+     * Whether a reload could change anything, which needs a config reloader.
+     */
+    public function canReload(): bool
+    {
+        return (new ReloadCoordinator())->canReload($this->options);
+    }
+
+    /**
      * Replaces what new connections are served under, and applies what open ones must follow; a failure keeps both.
      *
      * @param array<string, mixed> $context

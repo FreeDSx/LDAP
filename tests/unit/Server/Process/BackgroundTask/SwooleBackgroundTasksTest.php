@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\LongLivedTask;
+use FreeDSx\Ldap\Server\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\SwooleBackgroundTasks;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
@@ -85,6 +86,42 @@ final class SwooleBackgroundTasksTest extends TestCase
         self::assertSame(
             [],
             $this->logger->records,
+        );
+    }
+
+    public function test_a_stop_ends_a_periodic_wait_without_running_the_task_again(): void
+    {
+        $runs = 0;
+        $subject = new SwooleBackgroundTasks(
+            [
+                new PeriodicTask(
+                    'test-periodic',
+                    2.0,
+                    static function () use (&$runs): void {
+                        $runs++;
+                    },
+                ),
+            ],
+            [],
+            $this->eventLogger,
+        );
+        $started = microtime(true);
+
+        Coroutine\run(static function () use ($subject): void {
+            $subject->start();
+            Coroutine::create(static function () use ($subject): void {
+                Coroutine::sleep(0.01);
+                $subject->stop();
+            });
+        });
+
+        self::assertSame(
+            0,
+            $runs,
+        );
+        self::assertLessThan(
+            1.0,
+            microtime(true) - $started,
         );
     }
 

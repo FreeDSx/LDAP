@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
 use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -37,7 +37,7 @@ class PasswordPolicyForwardWorker
 
     public function __construct(
         private readonly PasswordPolicyForwarder $forwarder,
-        private readonly SleeperInterface $sleeper,
+        private readonly StoppableSleeperInterface $sleeper,
         private readonly BackoffSleeper $backoff,
         private readonly float $interval = self::DEFAULT_INTERVAL_SECONDS,
         private readonly ?ShutdownSignalsInterface $signals = null,
@@ -73,5 +73,7 @@ class PasswordPolicyForwardWorker
     public function stop(): void
     {
         $this->stopping = true;
+        $this->sleeper->stop();
+        $this->backoff->stop();
     }
 }

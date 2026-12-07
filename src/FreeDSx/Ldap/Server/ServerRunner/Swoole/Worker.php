@@ -26,6 +26,9 @@ use Swoole\Coroutine\Channel;
 use Swoole\Process;
 use Swoole\Runtime;
 
+use const SIGHUP;
+use const SWOOLE_CHANNEL_CLOSED;
+
 /**
  * One coroutine process serving its own listening socket.
  *
@@ -37,16 +40,35 @@ use Swoole\Runtime;
  */
 class Worker
 {
-    private const AWAIT_RELOAD_POLL_SECONDS = 1.0;
+    /**
+     * A bounded wait keeps a timer pending, so Swoole never mistakes a waiting worker for a deadlock.
+     */
+    private const POLL_SECONDS = 1.0;
+
+    /**
+     * How long a worker waits before reading for a new round, so signals sent to the whole pool all join it.
+     */
+    private const SETTLE_SECONDS = 0.1;
 
     private ?ConnectionAcceptor $acceptor = null;
 
     private bool $isShuttingDown = false;
 
+    private bool $hasStartedBackgroundTasks = false;
+
     /**
+     * Wakes the coroutine that follows reload rounds.
+     *
      * @var ?Channel<bool>
      */
-    private ?Channel $awaitingReload = null;
+    private ?Channel $reloadWakeup = null;
+
+    /**
+     * Wakes a worker waiting until it may serve again.
+     *
+     * @var ?Channel<bool>
+     */
+    private ?Channel $servable = null;
 
     /**
      * @param ?BackgroundTasksInterface $backgroundTasks Null for a worker that does not run them, since they must run once.
@@ -69,16 +91,22 @@ class Worker
         $context = ['worker_id' => $this->workerId];
 
         Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
-        $isAdopted = $this->configuration->adoptOnStart($context);
+        $this->configuration->adoptOnStart($context);
         $this->claimWorkerMetrics();
         $this->connectionSlots->claimWorker($this->workerId);
 
-        Coroutine\run(function () use ($isAdopted, $context): void {
+        Coroutine\run(function () use ($context): void {
+            $this->reloadWakeup = new Channel(1);
+            $this->servable = new Channel(1);
             $this->registerShutdownSignals($context);
+            Coroutine::create(fn() => $this->followReloads($context));
 
-            if ($isAdopted || $this->awaitReload()) {
-                $this->serve();
+            $isServable = true;
+            while ($isServable && $this->awaitServable()) {
+                $isServable = $this->serve();
             }
+            // Ends the reload follower once the worker serves no longer, or the coroutine scope never closes.
+            $this->reloadWakeup?->close();
         });
 
         $this->events()->record(ServerEvent::ShutdownCompleted);
@@ -86,11 +114,13 @@ class Worker
 
     /**
      * Nothing yields between publishing the acceptor and accepting, so a shutdown signal always finds it listening.
+     *
+     * @return bool whether the worker may serve again, which only an acceptor retired for falling behind allows
      */
-    private function serve(): void
+    private function serve(): bool
     {
         if ($this->isShuttingDown) {
-            return;
+            return false;
         }
 
         $acceptor = new ConnectionAcceptor(
@@ -105,41 +135,96 @@ class Worker
 
         // The socket must be bound inside the coroutine for Swoole to hook stream_socket_accept() as yielding.
         $server = $this->socketServerFactory->makeAndBind();
-        $this->backgroundTasks?->start();
+        $this->startBackgroundTasks();
         $this->acceptor = $acceptor;
         $acceptor->accept($server);
+
+        return $acceptor->isRetired();
     }
 
     /**
-     * Waits unbound, so the pool sends this worker no connections, until a reload succeeds or a shutdown ends the wait.
+     * Waits unbound until this worker has adopted the newest reload another applied, so the pool sends it no connections.
      */
-    private function awaitReload(): bool
+    private function awaitServable(): bool
     {
-        $this->awaitingReload = new Channel(1);
-
-        // A bounded pop keeps a timer pending, so Swoole never mistakes the wait for a deadlock.
-        while (!$this->isShuttingDown) {
-            if ($this->awaitingReload->pop(self::AWAIT_RELOAD_POLL_SECONDS) === true) {
-                $this->awaitingReload = null;
-
-                return true;
-            }
+        while (!$this->isShuttingDown && !$this->configuration->isCurrent()) {
+            // The tasks never reload, so a waiting worker runs what it would run while serving.
+            $this->startBackgroundTasks();
+            $this->servable?->pop(self::POLL_SECONDS);
         }
-        $this->awaitingReload = null;
 
-        return false;
+        return !$this->isShuttingDown;
     }
 
-    private function resumeAwaitingReload(bool $isAdopted): void
+    /**
+     * Applies each reload round the pool asks for, whichever worker received the signal that opened it.
+     *
+     * @param array<string, scalar> $context
+     */
+    private function followReloads(array $context): void
     {
-        $channel = $this->awaitingReload;
-        if ($channel === null) {
+        while ($this->reloadWakeup !== null) {
+            $this->reloadWakeup->pop(self::POLL_SECONDS);
+            if ($this->reloadWakeup->errCode === SWOOLE_CHANNEL_CLOSED) {
+                return;
+            }
+            if ($this->configuration->hasRoundToFollow()) {
+                Coroutine::sleep(self::SETTLE_SECONDS);
+            }
+            if ($this->isShuttingDown) {
+                return;
+            }
+
+            $this->followReload($context + ['signal' => SIGHUP]);
+        }
+    }
+
+    /**
+     * @param array<string, scalar> $context
+     */
+    private function followReload(array $context): void
+    {
+        if ($this->configuration->catchUp($context)) {
+            $this->metricsRecorder->serverReloaded(time());
+            $this->acceptor?->useConfiguration(
+                $this->configuration->options(),
+                $this->configuration->protocolFactory(),
+                $this->events(),
+            );
+            $this->wake($this->servable);
+        }
+
+        $acceptor = $this->acceptor;
+        if ($acceptor === null || !$this->configuration->isBehind()) {
             return;
         }
 
-        Coroutine::create(static function () use ($channel, $isAdopted): void {
-            $channel->push($isAdopted);
-        });
+        $this->acceptor = null;
+        $acceptor->retire();
+        $this->events()->record(
+            ServerEvent::ReloadFellBehind,
+            $context,
+        );
+    }
+
+    private function startBackgroundTasks(): void
+    {
+        if ($this->hasStartedBackgroundTasks) {
+            return;
+        }
+
+        $this->hasStartedBackgroundTasks = true;
+        $this->backgroundTasks?->start();
+    }
+
+    /**
+     * @param ?Channel<bool> $channel
+     */
+    private function wake(?Channel $channel): void
+    {
+        if ($channel !== null && $channel->isEmpty()) {
+            $channel->push(true);
+        }
     }
 
     /**
@@ -178,7 +263,7 @@ class Worker
         );
         Process::signal(
             SIGHUP,
-            fn(int $signal): null => $this->handleReloadSignal($signal, $context),
+            fn(): null => $this->handleReloadSignal(),
         );
         // Unused here, and its default action would end the process.
         Process::signal(
@@ -188,25 +273,16 @@ class Worker
     }
 
     /**
-     * Workers reload independently, so one that fails keeps serving the configuration it already had.
-     *
-     * @param array<string, scalar> $context
+     * Opens a reload round every worker in the pool follows, so a signal to any one of them reloads them all.
      */
-    private function handleReloadSignal(
-        int $signal,
-        array $context,
-    ): null {
-        if (!$this->configuration->reload($context + ['signal' => $signal])) {
-            return null;
-        }
+    private function handleReloadSignal(): null
+    {
+        $this->configuration->requestReload();
 
-        $this->metricsRecorder->serverReloaded(time());
-        $this->acceptor?->useConfiguration(
-            $this->configuration->options(),
-            $this->configuration->protocolFactory(),
-            $this->events(),
-        );
-        $this->resumeAwaitingReload(true);
+        // Pushing needs a coroutine, and a pool worker runs this callback without one.
+        Coroutine::create(function (): void {
+            $this->wake($this->reloadWakeup);
+        });
 
         return null;
     }
@@ -223,15 +299,18 @@ class Worker
         }
 
         $this->isShuttingDown = true;
-        $this->resumeAwaitingReload(false);
-        $this->backgroundTasks?->stop();
+        // Closing wakes both waits from any context, where a push outside a coroutine is a fatal error.
+        $this->reloadWakeup?->close();
+        $this->servable?->close();
         $this->events()->record(
             ServerEvent::ShutdownStarted,
             ['signal' => $signal],
         );
 
-        // Notifying clients writes through hooked I/O, which Swoole refuses outside a coroutine, and a pool
-        // worker runs this callback without one.
+        // Task stops and client notices need a coroutine for hooked I/O; a pool worker runs this callback without one.
+        Coroutine::create(function (): void {
+            $this->backgroundTasks?->stop();
+        });
         Coroutine::create(function (): void {
             $this->acceptor?->shutdown();
         });

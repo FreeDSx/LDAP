@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
+use Closure;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -45,6 +46,8 @@ class ConnectionAcceptor
     private SocketServer $server;
 
     private bool $isShuttingDown = false;
+
+    private bool $isRetired = false;
 
     /**
      * Active client sockets keyed by spl_object_id, to force-close what lingers past the drain timeout.
@@ -140,7 +143,9 @@ class ConnectionAcceptor
             $this->handleInCoroutine($socket);
         } while (!$this->isShuttingDown);
 
-        $this->events->record(ServerEvent::ShutdownDraining);
+        if (!$this->isRetired) {
+            $this->events->record(ServerEvent::ShutdownDraining);
+        }
     }
 
     /**
@@ -152,11 +157,32 @@ class ConnectionAcceptor
             return;
         }
 
-        $this->isShuttingDown = true;
-        $this->server->close();
-        // A client that stopped reading holds up its own notice, never the drain timer or the other notices.
-        $this->startDrainTimeout();
-        $this->notifyClientsOfShutdown();
+        $this->stop(static function (ServerProtocolHandler $handler): void {
+            $handler->shutdown();
+        });
+    }
+
+    /**
+     * Whether accepting stopped because the worker fell behind a reload, rather than for a shutdown.
+     */
+    public function isRetired(): bool
+    {
+        return $this->isRetired;
+    }
+
+    /**
+     * Stops accepting for a worker left on an older configuration, ending each session as unavailable to reconnect.
+     */
+    public function retire(): void
+    {
+        if ($this->isShuttingDown) {
+            return;
+        }
+
+        $this->isRetired = true;
+        $this->stop(static function (ServerProtocolHandler $handler): void {
+            $handler->endAsUnavailable();
+        });
     }
 
     /**
@@ -284,12 +310,27 @@ class ConnectionAcceptor
         return true;
     }
 
-    private function notifyClientsOfShutdown(): void
+    /**
+     * @param Closure(ServerProtocolHandler): void $endSession
+     */
+    private function stop(Closure $endSession): void
+    {
+        $this->isShuttingDown = true;
+        $this->server->close();
+        // A client that stopped reading holds up its own session's end, never the drain timer or the other sessions.
+        $this->startDrainTimeout();
+        $this->endSessions($endSession);
+    }
+
+    /**
+     * @param Closure(ServerProtocolHandler): void $endSession
+     */
+    private function endSessions(Closure $endSession): void
     {
         foreach ($this->activeHandlers as $handler) {
-            Coroutine::create(function () use ($handler): void {
+            Coroutine::create(function () use ($handler, $endSession): void {
                 try {
-                    $handler->shutdown();
+                    $endSession($handler);
                 } catch (Throwable $e) {
                     $this->events->record(
                         ServerEvent::ClientNotifyFailed,
@@ -311,11 +352,13 @@ class ConnectionAcceptor
             if ($allClosed) {
                 return;
             }
-
-            $this->events->record(
-                ServerEvent::ShutdownForced,
-                ['active_connections' => count($this->activeSockets)],
-            );
+            // A retire is no shutdown, and the event that retired the worker already reports its sessions ending.
+            if (!$this->isRetired) {
+                $this->events->record(
+                    ServerEvent::ShutdownForced,
+                    ['active_connections' => count($this->activeSockets)],
+                );
+            }
             foreach ($this->activeSockets as $socket) {
                 $socket->close();
             }

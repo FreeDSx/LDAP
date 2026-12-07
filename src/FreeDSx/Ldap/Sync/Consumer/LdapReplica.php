@@ -77,6 +77,7 @@ final class LdapReplica
     public function stop(): void
     {
         $this->stopping = true;
+        $this->backoff->stop();
         $this->activeSync?->disconnect();
     }
 
