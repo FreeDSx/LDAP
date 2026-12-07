@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Queue\Budget;
 
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+
 use function intdiv;
 
 /**
@@ -31,17 +33,30 @@ readonly class HeldResponses
         private RequestBudget $budget,
         private int $limit,
         private IdentityShare $share,
+        private HeldRequests $requests,
     ) {}
 
     /**
      * What a response about to be collected holds, counted under the identity the connection is bound as now.
+     *
+     * @param ?BudgetReservation $kept what the operation keeps between its requests, held while it is answered.
      */
-    public function start(): HeldResponse
-    {
+    public function start(
+        LdapMessageRequest $answering,
+        ?BudgetReservation $kept = null,
+    ): HeldResponse {
+        $share = $this->share->current();
+
+        // Kept before a rebind, it is held under another identity's share.
+        $keptBytes = $kept !== null && $kept->isUnder($share)
+            ? $kept->bytes()
+            : 0;
+
         return new HeldResponse(
             $this->budget,
             $this->limit,
-            $this->share->current(),
+            $share,
+            $this->requests->heldBy($answering) + $keptBytes,
         );
     }
 

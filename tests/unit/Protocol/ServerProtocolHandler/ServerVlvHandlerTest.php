@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerFactoryMap;
 use FreeDSx\Ldap\Protocol\LdapMessage;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
@@ -93,6 +94,8 @@ final class ServerVlvHandlerTest extends TestCase
     private Schema $schema;
 
     private RequestBudget $budget;
+
+    private HeldRequests $heldRequests;
 
     private ServerVlvHandler $subject;
 
@@ -1022,6 +1025,41 @@ final class ServerVlvHandlerTest extends TestCase
         )));
     }
 
+    public function testAWindowReadFromStorageThatItsOwnRequestLeavesNoRoomForIsPastTheAdminLimit(): void
+    {
+        $this->storing(
+            [Entry::create(
+                'cn=big,dc=foo,dc=bar',
+                [
+                    'cn' => 'big',
+                    'description' => str_repeat(
+                        'x',
+                        8_000,
+                    ),
+                ],
+            )],
+            self::any(),
+        );
+        $this->subject = $this->makeHandler(20_000);
+        $message = $this->vlvMessage(new VlvControl(
+            before: 0,
+            after: 0,
+            offset: 1,
+            count: 0,
+        ));
+        $this->heldRequests->hold(
+            $message,
+            10_000,
+            10,
+            0,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->responsesTo($message);
+    }
+
     public function testWhatAWindowHoldsIsCountedUntilTheWindowIsWritten(): void
     {
         $this->listing($this->entries);
@@ -1413,13 +1451,21 @@ final class ServerVlvHandlerTest extends TestCase
         $filterEvaluator
             ->method('evaluate')
             ->willReturn(true);
+        $limit = $shareLimit > 0 ? 100_000 : 0;
+        $share = new IdentityShare(
+            new ServerAuthorization(TestServerOptions::defaults()),
+            $shareLimit,
+        );
+        $this->heldRequests = new HeldRequests(
+            $this->budget,
+            $limit,
+            $share,
+        );
         $heldResponses = new HeldResponses(
             $this->budget,
-            $shareLimit > 0 ? 100_000 : 0,
-            new IdentityShare(
-                new ServerAuthorization(TestServerOptions::defaults()),
-                $shareLimit,
-            ),
+            $limit,
+            $share,
+            $this->heldRequests,
         );
 
         return new ServerVlvHandler(
@@ -1462,6 +1508,11 @@ final class ServerVlvHandlerTest extends TestCase
 
     private function handlerContext(): HandlerContext
     {
+        $share = new IdentityShare(
+            new ServerAuthorization(TestServerOptions::defaults()),
+            0,
+        );
+
         return new HandlerContext(
             connection: $this->createMock(ConnectionControl::class),
             eventLogger: new EventLogger(null),
@@ -1469,9 +1520,11 @@ final class ServerVlvHandlerTest extends TestCase
             heldResponses: new HeldResponses(
                 $this->budget,
                 0,
-                new IdentityShare(
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                $share,
+                new HeldRequests(
+                    $this->budget,
                     0,
+                    $share,
                 ),
             ),
             writeHandler: $this->createMock(WriteHandlerInterface::class),

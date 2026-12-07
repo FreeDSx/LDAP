@@ -43,11 +43,13 @@ class HeldResponse
 
     /**
      * @param int $limit the bytes the process may hold, or 0 for no limit.
+     * @param int $ownBytes the bytes its own request already holds, which no retry of it gives back.
      */
     public function __construct(
         private readonly RequestBudget $budget,
         private readonly int $limit,
         private readonly BudgetShare $share,
+        private readonly int $ownBytes = 0,
     ) {}
 
     public function __destruct()
@@ -114,7 +116,7 @@ class HeldResponse
                 ResultCode::ADMIN_LIMIT_EXCEEDED,
             );
         }
-        if ($this->bytes + $estimate > $this->share->limit) {
+        if ($this->ownBytes + $this->bytes + $estimate > $this->share->limit) {
             throw new OperationException(
                 'The response is larger than the server can hold.',
                 ResultCode::ADMIN_LIMIT_EXCEEDED,

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Entry\Entries;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
@@ -61,6 +62,7 @@ readonly class VlvStorageReader
         VlvRequest $vlv,
         SearchResultGate $gate,
         ReadDeadline $deadline,
+        LdapMessageRequest $answering,
     ): ?VlvWindow {
         $placement = $this->placementOf(
             $controls,
@@ -107,6 +109,7 @@ readonly class VlvStorageReader
             $vlv,
             $gate,
             $deadline,
+            $answering,
         );
     }
 
@@ -122,6 +125,7 @@ readonly class VlvStorageReader
         VlvRequest $vlv,
         SearchResultGate $gate,
         ReadDeadline $deadline,
+        LdapMessageRequest $answering,
     ): ?VlvWindow {
         $span = $vlv->spanAround(
             $placed->position,
@@ -131,7 +135,7 @@ readonly class VlvStorageReader
                 $this->limits->maxSearchSize(),
             ),
         );
-        $held = $this->heldResponses->start();
+        $held = $this->heldResponses->start($answering);
         $entries = $this->entriesIn(
             $request,
             $controls,

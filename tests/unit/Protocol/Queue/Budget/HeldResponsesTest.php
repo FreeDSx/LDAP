@@ -14,7 +14,12 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Budget;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
@@ -36,6 +41,10 @@ final class HeldResponsesTest extends TestCase
 
     private ServerAuthorization $authorization;
 
+    private IdentityShare $share;
+
+    private HeldRequests $requests;
+
     private HeldResponses $subject;
 
     protected function setUp(): void
@@ -45,13 +54,20 @@ final class HeldResponsesTest extends TestCase
             $this->createMock(SystemResources::class),
         );
         $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->share = new IdentityShare(
+            $this->authorization,
+            self::SHARE,
+        );
+        $this->requests = new HeldRequests(
+            $this->budget,
+            self::LIMIT,
+            $this->share,
+        );
         $this->subject = new HeldResponses(
             $this->budget,
             self::LIMIT,
-            new IdentityShare(
-                $this->authorization,
-                self::SHARE,
-            ),
+            $this->share,
+            $this->requests,
         );
     }
 
@@ -60,7 +76,7 @@ final class HeldResponsesTest extends TestCase
         $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
         $entry = Entry::create('cn=user,dc=foo,dc=bar');
 
-        $held = $this->subject->start();
+        $held = $this->subject->start(self::request());
         $held->hold($entry);
 
         self::assertSame(
@@ -70,6 +86,57 @@ final class HeldResponsesTest extends TestCase
                 self::SHARE,
             )),
         );
+    }
+
+    public function test_a_response_counts_what_its_request_and_its_kept_bytes_hold_as_its_own(): void
+    {
+        $request = self::request();
+        $this->requests->hold(
+            $request,
+            10_000,
+            10,
+            0,
+        );
+        $entry = Entry::create('cn=user,dc=foo,dc=bar');
+        $kept = $this->budget->reserveAnyway(
+            self::SHARE - 13_900 - HeldResponse::estimate($entry) + 1,
+            $this->share->current(),
+        );
+
+        $held = $this->subject->start(
+            $request,
+            $kept,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $held->refuse($entry);
+    }
+
+    public function test_bytes_kept_under_the_identity_bound_before_a_rebind_are_not_its_own(): void
+    {
+        $this->authorization->setToken(BindToken::fromDn('cn=before,dc=foo,dc=bar'));
+        $entry = Entry::create('cn=user,dc=foo,dc=bar');
+        $kept = $this->budget->reserveAnyway(
+            self::SHARE - HeldResponse::estimate($entry) + 1,
+            $this->share->current(),
+        );
+        $this->authorization->setToken(BindToken::fromDn('cn=after,dc=foo,dc=bar'));
+        $othersOfTheIdentity = $this->budget->reserveAnyway(
+            self::SHARE,
+            $this->share->current(),
+        );
+
+        $held = $this->subject->start(
+            self::request(),
+            $kept,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::BUSY);
+
+        $held->refuse($entry);
     }
 
     public function test_bytes_kept_between_requests_are_reserved_within_half_the_identitys_share(): void
@@ -103,5 +170,13 @@ final class HeldResponsesTest extends TestCase
 
         self::assertNull($this->subject->reserveKept(1));
         unset($others);
+    }
+
+    private static function request(): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            7,
+            Operations::delete('cn=foo,dc=foo,dc=bar'),
+        );
     }
 }

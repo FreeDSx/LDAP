@@ -61,11 +61,9 @@ class HeldRequests
     private bool $isClosed = false;
 
     /**
-     * Intentionally never read (thus the phpstan ignore, which normally should *not* be done), as it only keeps each
-     * decoded request's reservation for as long as the request is alive.
+     * Each decoded request's reservation, kept for as long as the request is alive.
      *
      * @var WeakMap<LdapMessageRequest, BudgetReservation>
-     * @phpstan-ignore shipmonk.deadProperty.neverRead
      */
     private WeakMap $decoded;
 
@@ -231,6 +229,16 @@ class HeldRequests
         $this->decoded[$request] = $reservation;
 
         return true;
+    }
+
+    /**
+     * The bytes counted for a decoded request, or 0 when it is not counted.
+     */
+    public function heldBy(LdapMessageRequest $request): int
+    {
+        return isset($this->decoded[$request])
+            ? $this->decoded[$request]->bytes()
+            : 0;
     }
 
     /**

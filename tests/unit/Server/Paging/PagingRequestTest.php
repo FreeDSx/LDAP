@@ -118,6 +118,23 @@ final class PagingRequestTest extends TestCase
         self::assertTrue($subject->isAbandonRequest());
     }
 
+    public function test_a_size_of_zero_without_a_cookie_is_an_abandon_request(): void
+    {
+        $subject = new PagingRequest(
+            new PagingControl(
+                0,
+                '',
+            ),
+            new SearchRequest(new EqualityFilter(
+                'foo',
+                'bar',
+            )),
+            new ControlBag(),
+        );
+
+        self::assertTrue($subject->isAbandonRequest());
+    }
+
     public function test_it_should_get_the_criticality_of_the_control(): void
     {
         self::assertFalse($this->subject->isCritical());

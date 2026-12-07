@@ -57,6 +57,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             ServerAuthorization::class => $this->makeServerAuthorization(...),
             RequestLimits::class => $this->makeRequestLimits(...),
             IdentityShare::class => $this->makeIdentityShare(...),
+            HeldRequests::class => $this->makeHeldRequests(...),
             HeldResponses::class => $this->makeHeldResponses(...),
             RequestArrival::class => $this->makeRequestArrival(...),
             EventLogger::class => $this->makeEventLogger(...),
@@ -106,12 +107,23 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    private function makeHeldRequests(Container $container): HeldRequests
+    {
+        return new HeldRequests(
+            $container->get(RequestBudget::class),
+            $this->heldRequestLimit($container),
+            $container->get(IdentityShare::class),
+            $container->get(HeldRequestSize::class),
+        );
+    }
+
     private function makeHeldResponses(Container $container): HeldResponses
     {
         return new HeldResponses(
             $container->get(RequestBudget::class),
             $this->heldRequestLimit($container),
             $container->get(IdentityShare::class),
+            $container->get(HeldRequests::class),
         );
     }
 
@@ -119,12 +131,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     {
         return new RequestArrival(
             $container->get(RequestLimits::class),
-            new HeldRequests(
-                $container->get(RequestBudget::class),
-                $this->heldRequestLimit($container),
-                $container->get(IdentityShare::class),
-                $container->get(HeldRequestSize::class),
-            ),
+            $container->get(HeldRequests::class),
         );
     }
 

@@ -408,6 +408,25 @@ final class HeldRequestsTest extends TestCase
         );
     }
 
+    public function test_it_reports_the_bytes_counted_for_a_request_it_held_and_none_for_another(): void
+    {
+        $held = self::request(7);
+        $this->subject->hold(
+            $held,
+            10_000,
+            10,
+            0,
+        );
+
+        self::assertSame(
+            [13_900, 0],
+            [
+                $this->subject->heldBy($held),
+                $this->subject->heldBy(self::request(8)),
+            ],
+        );
+    }
+
     public function test_every_request_is_known_as_held_without_a_limit(): void
     {
         $subject = new HeldRequests(

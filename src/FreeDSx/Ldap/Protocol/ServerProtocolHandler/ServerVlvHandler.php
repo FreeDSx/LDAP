@@ -89,6 +89,7 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
                 ),
                 $vlv,
                 $token,
+                $message,
             ),
             $sortResponse,
         );

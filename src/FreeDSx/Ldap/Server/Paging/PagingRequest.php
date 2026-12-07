@@ -67,12 +67,11 @@ readonly class PagingRequest
     }
 
     /**
-     * Whether this represents a request to abandon the paging request.
+     * Whether this gives up the paged search, which a size of 0 does with or without a cookie.
      */
     public function isAbandonRequest(): bool
     {
-        return $this->control->getSize() === 0
-            && $this->control->getCookie() !== '';
+        return $this->control->getSize() === 0;
     }
 
     /**

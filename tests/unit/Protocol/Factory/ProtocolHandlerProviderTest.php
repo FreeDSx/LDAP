@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
@@ -275,16 +276,24 @@ final class ProtocolHandlerProviderTest extends TestCase
 
     private function handlerContext(?PasswordPolicyContext $passwordPolicyContext = null): HandlerContext
     {
+        $budget = new RequestBudget();
+        $share = new IdentityShare(
+            new ServerAuthorization(TestServerOptions::defaults()),
+            0,
+        );
+
         return new HandlerContext(
             connection: $this->createMock(ConnectionControl::class),
             eventLogger: new EventLogger(null),
             pagingSessions: new PagingSessions(),
             heldResponses: new HeldResponses(
-                new RequestBudget(),
+                $budget,
                 0,
-                new IdentityShare(
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                $share,
+                new HeldRequests(
+                    $budget,
                     0,
+                    $share,
                 ),
             ),
             writeHandler: $this->createMock(WriteHandlerInterface::class),

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 
 use FreeDSx\Ldap\Control\PagingControl;
+use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Control\Sorting\SortingResponseControl;
 use FreeDSx\Ldap\Entry\Entries;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -89,6 +90,7 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
 
             $collected = $this->collectPage(
                 $pagingRequest,
+                $message,
                 $session,
                 $token,
             );
@@ -132,8 +134,13 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
             );
         }
 
-        if ($sortResponse !== null) {
-            $controls[] = $sortResponse;
+        $sortResult = $this->sortResponseAfter(
+            $sortControl,
+            $sortResponse,
+            $failure,
+        );
+        if ($sortResult !== null) {
+            $controls[] = $sortResult;
         }
 
         /**
@@ -180,6 +187,27 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
     }
 
     /**
+     * RFC 2891 §2: a failed search omits the sort response, unless it failed on a critical sort it cannot honor.
+     */
+    private function sortResponseAfter(
+        ?SortingControl $sortControl,
+        ?SortingResponseControl $sortResponse,
+        ?OperationException $failure,
+    ): ?SortingResponseControl {
+        if ($failure === null) {
+            return $sortResponse;
+        }
+        if ($failure->getCode() !== ResultCode::UNAVAILABLE_CRITICAL_EXTENSION) {
+            return null;
+        }
+
+        return $this->unsatisfiedCriticalSort(
+            $sortControl,
+            $sortResponse,
+        );
+    }
+
+    /**
      * The cookie a failed page returns, which is its kept session's own when the page was only refused as busy.
      */
     private function cookieAfterFailure(
@@ -201,21 +229,17 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
      */
     private function collectPage(
         PagingRequest $pagingRequest,
+        LdapMessageRequest $message,
         ?PagingSession $session,
         TokenInterface $token,
     ): ?CollectedPage {
-        if ($session === null) {
-            return $this->pageFiller->fill(
+        if ($session !== null) {
+            $this->sessions->assertSameSearch(
                 $pagingRequest,
-                $token,
-                null,
+                $session,
             );
         }
-        $this->sessions->assertSameSearch(
-            $pagingRequest,
-            $session,
-        );
-
+        // A search started with a size of 0 is answered as an abandon, the only meaning RFC 2696 gives that size.
         if ($pagingRequest->isAbandonRequest()) {
             return null;
         }
@@ -223,9 +247,9 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
         // The page is filled from the request just received, which a matching fingerprint vouches for.
         return $this->pageFiller->fill(
             $pagingRequest,
+            $message,
             $token,
-            $session->cursor(),
-            $session->keepsWindows(),
+            $session,
         );
     }
 
