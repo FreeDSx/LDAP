@@ -22,7 +22,32 @@ final readonly class RunSettings
 {
     use AssertsSettingsTrait;
 
-    public const DEFAULT_MIX = 'bind=5,search-read=50,search-eq=25,search-sub=10,search-list=5,search-sort=3,add=2,modify=2,delete=1';
+    /**
+     * Every op that needs no seeded group, weighted toward the reads a directory mostly serves.
+     *
+     * @var list<string>
+     */
+    public const DEFAULT_MIX = [
+        'bind=5',
+        'auth=5',
+        'connect=2',
+        'search-read=35',
+        'search-eq=20',
+        'search-sub=8',
+        'search-list=4',
+        'search-sort=3',
+        'search-paged=2',
+        'search-vlv=2',
+        'search-and=2',
+        'search-or=2',
+        'search-substr=1',
+        'search-suffix=1',
+        'search-range=1',
+        'compare=2',
+        'add=2',
+        'modify=2',
+        'delete=1',
+    ];
 
     public const DEFAULT_CLIENTS = 16;
 
@@ -30,9 +55,12 @@ final readonly class RunSettings
 
     public const DEFAULT_WARMUP = 2;
 
+    public string $mix;
+
     /**
      * @param ?int $duration Seconds to sample for, or null when the run ends on its ops instead.
      * @param ?int $ops Operations per client, or null when the run ends on its duration instead.
+     * @param ?string $mix The comma-separated op weights, or null for the default mix.
      * @param int $workerIdOffset Where this driver's worker ids start, keeping drivers that share a server apart.
      * @param bool $jit Whether the PHP processes the run spawns enable the function JIT.
      */
@@ -41,11 +69,12 @@ final readonly class RunSettings
         public ?int $duration = self::DEFAULT_DURATION,
         public ?int $ops = null,
         public int $warmup = self::DEFAULT_WARMUP,
-        public string $mix = self::DEFAULT_MIX,
+        ?string $mix = null,
         public ?int $rngSeed = null,
         public int $workerIdOffset = 0,
         public bool $jit = true,
     ) {
+        $this->mix = $mix ?? self::defaultMix();
         self::assertPositive(
             'clients',
             $clients,
@@ -74,6 +103,17 @@ final readonly class RunSettings
                 $ops,
             );
         }
+    }
+
+    /**
+     * The default mix as the comma-separated weights a --mix option takes.
+     */
+    public static function defaultMix(): string
+    {
+        return implode(
+            ',',
+            self::DEFAULT_MIX,
+        );
     }
 
     /**

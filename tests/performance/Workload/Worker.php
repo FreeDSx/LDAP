@@ -15,6 +15,7 @@ namespace Tests\Performance\FreeDSx\Ldap\Workload;
 
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
@@ -27,9 +28,12 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Search\Paging;
+use FreeDSx\Ldap\Search\Vlv;
 use LogicException;
+use RuntimeException;
 use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsCollector;
+use Tests\Support\FreeDSx\Ldap\Seed\PersonSeedEntries;
 use Throwable;
 
 /**
@@ -82,6 +86,21 @@ final class Worker
      * @var ?Paging The same, over the entries a group names.
      */
     private ?Paging $membership = null;
+
+    /**
+     * @var ?Vlv Active VLV view; each search-vlv op reads one window, opening a new view past the end.
+     */
+    private ?Vlv $vlv = null;
+
+    /**
+     * The connection the active VLV view was opened on, closed along with it.
+     */
+    private ?LdapClient $vlvClient = null;
+
+    /**
+     * The connection seeded people bind on, kept apart so the worker's own identity never changes.
+     */
+    private ?LdapClient $authClient = null;
 
     /**
      * Where the next membership slice starts, so an op reads one slice rather than the whole group.
@@ -150,6 +169,13 @@ final class Worker
 
     public function disconnect(LdapClient $client): void
     {
+        $this->closeVlv();
+        $this->closeAuth();
+        $this->unbind($client);
+    }
+
+    private function unbind(LdapClient $client): void
+    {
         try {
             $client->unbind();
         } catch (Throwable) {
@@ -183,6 +209,20 @@ final class Worker
         $op = $this->mix->pick();
         $effective = $this->resolveEffectiveOp($op);
 
+        try {
+            $this->prepare(
+                $client,
+                $effective,
+            );
+        } catch (Throwable $e) {
+            $this->stats->recordError(
+                $op,
+                $e::class,
+            );
+
+            return;
+        }
+
         $start = hrtime(true);
 
         try {
@@ -198,6 +238,22 @@ final class Worker
             $this->stats->recordError($op, $e::class);
         } catch (Throwable $e) {
             $this->stats->recordError($op, $e::class);
+        }
+    }
+
+    /**
+     * Sets up what an op needs before its timing starts, keeping each sample to the op's own requests.
+     */
+    private function prepare(
+        LdapClient $client,
+        string $op,
+    ): void {
+        if ($op === 'search-vlv') {
+            $this->prepareVlv($client);
+        }
+
+        if ($op === 'auth') {
+            $this->authClient ??= $this->connect();
         }
     }
 
@@ -244,6 +300,8 @@ final class Worker
     {
         return match ($op) {
             'bind' => $this->doBind($client),
+            'connect' => $this->doConnect(),
+            'auth' => $this->doAuth($client),
             'search-read' => $this->doSearchRead($client),
             'search-eq' => $this->doSearchEq($client),
             'search-sub' => $this->doSearchSub($client),
@@ -255,6 +313,7 @@ final class Worker
             'search-or' => $this->doSearchOr($client),
             'search-sort' => $this->doSearchSort($client),
             'search-paged' => $this->doSearchPaged($client),
+            'search-vlv' => $this->doSearchVlv(),
             'compare' => $this->doCompare($client),
             'add' => $this->doAdd($client),
             'modify' => $this->doModify($client),
@@ -276,6 +335,67 @@ final class Worker
         );
 
         return 0;
+    }
+
+    /**
+     * Opens, binds and closes a new connection, timing how long a client waits to be served while the server is busy.
+     */
+    private function doConnect(): int
+    {
+        $this->unbind($this->connect());
+
+        return 0;
+    }
+
+    /**
+     * Finds a seeded person by mail and binds as them, the lookup and bind an application makes to authenticate a user.
+     */
+    private function doAuth(LdapClient $client): int
+    {
+        if ($this->authClient === null) {
+            throw new LogicException('An auth op runs only on a prepared connection.');
+        }
+
+        $idx = $this->randomSeedIdx();
+        $person = $client->search(
+            Operations::search(
+                Filters::equal(
+                    'mail',
+                    "seed-{$idx}@{$this->mailDomain}",
+                ),
+                SearchRequest::ATTRIBUTES_NONE,
+            )
+                ->base($this->config->directory->baseDn)
+                ->useSubtreeScope(),
+        )->first();
+
+        if ($person === null) {
+            throw new RuntimeException('An auth op found no seeded person to bind as.');
+        }
+
+        try {
+            $this->authClient->bind(
+                $person->getDn()->toString(),
+                PersonSeedEntries::cleartextPassword($idx),
+            );
+        } catch (Throwable $e) {
+            // Close the connection so the next op opens a fresh one; re-throw so the outer handler records the outcome.
+            $this->closeAuth();
+
+            throw $e;
+        }
+
+        return 0;
+    }
+
+    private function closeAuth(): void
+    {
+        $client = $this->authClient;
+        $this->authClient = null;
+
+        if ($client !== null) {
+            $this->unbind($client);
+        }
     }
 
     private function doSearchRead(LdapClient $client): int
@@ -466,7 +586,15 @@ final class Worker
         return $this->countEntries(
             $client,
             $request,
-            Controls::sort('sn'),
+            Controls::sort($this->surnameSortKey()),
+        );
+    }
+
+    private function surnameSortKey(): SortKey
+    {
+        return new SortKey(
+            'sn',
+            orderingRule: $this->config->search->sortOrderingRule,
         );
     }
 
@@ -494,6 +622,75 @@ final class Worker
             $this->paging = null;
 
             throw $e;
+        }
+    }
+
+    /**
+     * Fetches ONE window of a VLV (draft-ietf-ldapext-ldapv3-vlv) view of the paged search per op, sorted by sn and
+     * sized like a page.
+     */
+    private function doSearchVlv(): int
+    {
+        if ($this->vlv === null) {
+            throw new LogicException('A search-vlv op runs only on a prepared view.');
+        }
+
+        try {
+            return count($this->vlv->getEntries());
+        } catch (Throwable $e) {
+            // Close the view so the next op opens a fresh one; re-throw so the outer handler records the outcome.
+            $this->closeVlv();
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Moves the view to its next window, opening a new view past the end of the list.
+     */
+    private function prepareVlv(LdapClient $client): void
+    {
+        $window = $this->config->search->sizeLimit > 0
+            ? $this->config->search->sizeLimit
+            : $client->getOptions()->getPageSize();
+
+        if ($this->vlv !== null && $this->vlv->isAtEndOfList()) {
+            $this->closeVlv();
+        }
+
+        if ($this->vlv === null) {
+            $this->vlv = $this->openVlv($window);
+
+            return;
+        }
+
+        $this->vlv->moveForward($window);
+    }
+
+    /**
+     * Opens a view on a connection of its own, since a server may hold a view's sort until that connection closes.
+     */
+    private function openVlv(int $window): Vlv
+    {
+        $this->vlvClient = $this->connect();
+
+        return $this->vlvClient->vlv(
+            $this->newSearch($this->searchValueFilter())
+                ->base($this->config->directory->baseDn)
+                ->useSubtreeScope(),
+            $this->surnameSortKey(),
+            $window - 1,
+        );
+    }
+
+    private function closeVlv(): void
+    {
+        $client = $this->vlvClient;
+        $this->vlv = null;
+        $this->vlvClient = null;
+
+        if ($client !== null) {
+            $this->unbind($client);
         }
     }
 

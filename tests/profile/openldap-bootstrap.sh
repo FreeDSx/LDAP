@@ -24,6 +24,7 @@ argsfile        /var/run/slapd/slapd.args
 
 modulepath      /usr/local/libexec/openldap
 moduleload      memberof
+moduleload      sssvlv
 
 loglevel        none
 
@@ -56,6 +57,11 @@ memberof-member-ad   member
 memberof-memberof-ad memberOf
 memberof-dangling    ignore
 memberof-refint      TRUE
+
+# Answers server-side sort and VLV, as the other servers do without an overlay.
+overlay              sssvlv
+# Each bench connection holds its view open, and the default cap is half the server's threads.
+sssvlv-max           256
 
 # The bench runs as a member of bench-admins rather than the rootdn and is held to these rules like the other sides.
 access to attrs=userPassword

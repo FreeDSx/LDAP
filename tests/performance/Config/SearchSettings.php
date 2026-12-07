@@ -30,9 +30,10 @@ final readonly class SearchSettings
     public const DEFAULT_SORT_SIZE_LIMIT = 50;
 
     /**
-     * @param int $sizeLimit Applied to the list, subtree and paged searches, with 0 meaning unlimited.
+     * @param int $sizeLimit Limits the list and subtree searches, 0 for none, and sizes each page and VLV window.
      * @param string $value The cn prefix the subtree searches filter on.
      * @param ?string $attributes A CSV list, ALL or 1.1, or null to request every attribute.
+     * @param ?string $sortOrderingRule The rule the sorted searches name for sn, or null to name none.
      */
     public function __construct(
         public int $sizeLimit = self::DEFAULT_SIZE_LIMIT,
@@ -40,6 +41,7 @@ final readonly class SearchSettings
         public int $sortSizeLimit = self::DEFAULT_SORT_SIZE_LIMIT,
         public ?string $attributes = null,
         public bool $attributesOnly = false,
+        public ?string $sortOrderingRule = null,
     ) {
         self::assertNonNegative(
             'search-size-limit',

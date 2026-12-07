@@ -101,7 +101,7 @@ final class BenchCompareCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Op mix, comma-separated weights',
-                'search-eq=100',
+                RunSettings::defaultMix(),
             )
             ->addOption(
                 'seed-entries',
@@ -171,6 +171,12 @@ final class BenchCompareCommand extends Command
                 'Password paired with --source-run-bind-dn',
             )
             ->addOption(
+                'source-sort-ordering-rule',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Ordering rule the source\'s sorted searches name for sn, for a schema that declares none',
+            )
+            ->addOption(
                 'source-base-dn',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -223,6 +229,12 @@ final class BenchCompareCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Password paired with --target-run-bind-dn',
+            )
+            ->addOption(
+                'target-sort-ordering-rule',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Ordering rule the target\'s sorted searches name for sn, for a schema that declares none',
             )
             ->addOption(
                 'target-base-dn',
@@ -564,6 +576,7 @@ final class BenchCompareCommand extends Command
             search: new SearchSettings(
                 sizeLimit: $params['searchSizeLimit'],
                 value: $params['searchValue'],
+                sortOrderingRule: $side->sortOrderingRule,
             ),
         );
     }
@@ -598,10 +611,10 @@ final class BenchCompareCommand extends Command
     ): BenchSide {
         $bindDn = $this->requireString($input, "{$prefix}-bind-dn");
         $bindPassword = $this->requireString($input, "{$prefix}-bind-password");
-        $runBindDn = $input->getOption("{$prefix}-run-bind-dn");
-        $runBindDn = is_string($runBindDn) && $runBindDn !== ''
-            ? $runBindDn
-            : null;
+        $runBindDn = $this->optionalString(
+            $input,
+            "{$prefix}-run-bind-dn",
+        );
 
         return new BenchSide(
             label: $this->requireString($input, "{$prefix}-label"),
@@ -614,6 +627,10 @@ final class BenchCompareCommand extends Command
             runBindPassword: $runBindDn === null
                 ? $bindPassword
                 : $this->requireString($input, "{$prefix}-run-bind-password"),
+            sortOrderingRule: $this->optionalString(
+                $input,
+                "{$prefix}-sort-ordering-rule",
+            ),
         );
     }
 
@@ -695,6 +712,17 @@ final class BenchCompareCommand extends Command
         }
 
         return $value;
+    }
+
+    private function optionalString(
+        InputInterface $input,
+        string $name,
+    ): ?string {
+        $value = $input->getOption($name);
+
+        return is_string($value) && $value !== ''
+            ? $value
+            : null;
     }
 
     private function requireInt(

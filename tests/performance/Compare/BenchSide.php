@@ -27,5 +27,6 @@ final readonly class BenchSide
         public string $baseDn,
         public string $runBindDn,
         public string $runBindPassword,
+        public ?string $sortOrderingRule = null,
     ) {}
 }

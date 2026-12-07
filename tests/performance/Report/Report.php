@@ -72,6 +72,14 @@ final class Report
         $output->writeln('');
         $output->writeln($this->renderTotals());
 
+        if ($this->snapshot->hasThinTails()) {
+            $output->writeln(sprintf(
+                'p95 and p99 show "-" below %d and %d samples; run a focused --mix to measure a rare op\'s tail.',
+                StatsSnapshot::samplesFor(95),
+                StatsSnapshot::samplesFor(99),
+            ));
+        }
+
         $substitutions = $this->renderSubstitutions();
         if ($substitutions !== '') {
             $output->writeln($substitutions);
@@ -263,9 +271,9 @@ final class Report
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 
-    private static function formatNanos(int $nanos): string
+    private static function formatNanos(?int $nanos): string
     {
-        if ($nanos === 0) {
+        if ($nanos === null || $nanos === 0) {
             return '-';
         }
 

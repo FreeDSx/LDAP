@@ -19,6 +19,11 @@ namespace Tests\Performance\FreeDSx\Ldap\Stats;
 final class StatsSnapshot
 {
     /**
+     * Samples a tail percentile needs beyond it before it is reported, keeping one slow sample from standing in for it.
+     */
+    public const MIN_TAIL_SAMPLES = 10;
+
+    /**
      * @param array<string, array<int, int>> $samples op -> nanosecond latencies
      * @param array<string, int> $counts op -> total successes
      * @param array<string, int> $entries op -> entries returned
@@ -144,14 +149,14 @@ final class StatsSnapshot
     }
 
     /**
-     * @return array{min: int, max: int, mean: int, p50: int, p95: int, p99: int}
+     * @return array{min: int, max: int, mean: int, p50: int, p95: ?int, p99: ?int}
      */
     public function latencyStats(string $op): array
     {
         $sorted = $this->samples[$op] ?? [];
 
         if ($sorted === []) {
-            return ['min' => 0, 'max' => 0, 'mean' => 0, 'p50' => 0, 'p95' => 0, 'p99' => 0];
+            return ['min' => 0, 'max' => 0, 'mean' => 0, 'p50' => 0, 'p95' => null, 'p99' => null];
         }
 
         sort($sorted);
@@ -162,9 +167,40 @@ final class StatsSnapshot
             'max' => $sorted[$n - 1],
             'mean' => (int) (array_sum($sorted) / $n),
             'p50' => self::percentile($sorted, 0.50),
-            'p95' => self::percentile($sorted, 0.95),
-            'p99' => self::percentile($sorted, 0.99),
+            'p95' => self::tailPercentile(
+                $sorted,
+                95,
+            ),
+            'p99' => self::tailPercentile(
+                $sorted,
+                99,
+            ),
         ];
+    }
+
+    /**
+     * Whether any op ran too few times for its p99 to be reported.
+     */
+    public function hasThinTails(): bool
+    {
+        foreach ($this->operations() as $op) {
+            if ($this->latencyStats($op)['p99'] === null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Samples an op needs for the percentile to be reported.
+     */
+    public static function samplesFor(int $percent): int
+    {
+        return intdiv(
+            self::MIN_TAIL_SAMPLES * 100,
+            100 - $percent,
+        );
     }
 
     public function totalSuccess(): int
@@ -208,6 +244,23 @@ final class StatsSnapshot
     private function activity(string $op): int
     {
         return ($this->counts[$op] ?? 0) + ($this->errors[$op] ?? 0);
+    }
+
+    /**
+     * @param array<int, int> $sorted values in ascending order, keyed 0..n-1
+     */
+    private static function tailPercentile(
+        array $sorted,
+        int $percent,
+    ): ?int {
+        if (count($sorted) < self::samplesFor($percent)) {
+            return null;
+        }
+
+        return self::percentile(
+            $sorted,
+            $percent / 100,
+        );
     }
 
     /**
