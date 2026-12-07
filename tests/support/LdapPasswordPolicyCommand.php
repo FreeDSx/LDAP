@@ -88,6 +88,12 @@ final class LdapPasswordPolicyCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'Failed binds that lock an account under the in-PHP policy (0 = no lockout)',
                 '0',
+            )
+            ->addOption(
+                'safe-modify',
+                null,
+                InputOption::VALUE_NONE,
+                'Require a self change under the in-PHP policy to supply the existing password (pwdSafeModify)',
             );
     }
 
@@ -160,7 +166,10 @@ final class LdapPasswordPolicyCommand extends Command
             $options->getPasswordConfig()
                 // pwdMustChange is what makes the seeded pwdReset binding, per draft-behera-11 7.2.
                 ->setPolicy(new PasswordPolicy(
-                    change: new PasswordChangeRules(mustChange: true),
+                    change: new PasswordChangeRules(
+                        mustChange: true,
+                        safeModify: $input->getOption('safe-modify') === true ? true : null,
+                    ),
                     lockout: new PasswordLockoutRules(
                         enabled: $maxFailure > 0,
                         maxFailure: $maxFailure,

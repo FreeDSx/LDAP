@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\PasswordPolicyServerTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -43,6 +44,8 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
     private const PASSWORD = '12345';
 
     private const WRONG_PASSWORD = 'nope';
+
+    private const NEW_PASSWORD = 'a-new-password';
 
     private const UNUSABLE_POLICY_DN = 'cn=unusable-policy-user,dc=foo,dc=bar';
 
@@ -1028,6 +1031,121 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         }
     }
 
+    /**
+     * @return array<string, array{bool, ?string, int, string, string}>
+     */
+    public static function selfChangeProvider(): array
+    {
+        return [
+            'the right old password' => [
+                false,
+                self::PASSWORD,
+                ResultCode::SUCCESS,
+                self::NEW_PASSWORD,
+                self::PASSWORD,
+            ],
+            'a wrong old password' => [
+                false,
+                self::WRONG_PASSWORD,
+                ResultCode::NO_SUCH_ATTRIBUTE,
+                self::PASSWORD,
+                self::NEW_PASSWORD,
+            ],
+            'no old password' => [
+                false,
+                null,
+                ResultCode::SUCCESS,
+                self::NEW_PASSWORD,
+                self::PASSWORD,
+            ],
+            'the right old password under safe modify' => [
+                true,
+                self::PASSWORD,
+                ResultCode::SUCCESS,
+                self::NEW_PASSWORD,
+                self::PASSWORD,
+            ],
+            'a wrong old password under safe modify' => [
+                true,
+                self::WRONG_PASSWORD,
+                ResultCode::INVALID_CREDENTIALS,
+                self::PASSWORD,
+                self::NEW_PASSWORD,
+            ],
+            'no old password under safe modify' => [
+                true,
+                null,
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                self::PASSWORD,
+                self::NEW_PASSWORD,
+            ],
+        ];
+    }
+
+    #[DataProvider('selfChangeProvider')]
+    public function testASelfChangeIsAnsweredByTheOldPasswordItNames(
+        bool $safeModify,
+        ?string $oldPassword,
+        int $resultCode,
+        string $bindingPassword,
+        string $refusedPassword,
+    ): void {
+        if ($safeModify) {
+            $this->useSafeModifyServer();
+        }
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            $resultCode,
+            $this->passwordChangeCode(
+                $client,
+                $oldPassword,
+            ),
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                $bindingPassword,
+            )[0],
+        );
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                self::USER_DN,
+                $refusedPassword,
+            )[0],
+        );
+    }
+
+    public function testAnotherIdentityDeletingAPasswordByItsRightCleartextIsRefusedAndChangesNothing(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::WRITER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            $this->passwordChangeCode(
+                $client,
+                self::PASSWORD,
+            ),
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
     public function testAnAccountHoldingAnUndecodableHistoryValueBinds(): void
     {
         self::assertSame(
@@ -1298,6 +1416,52 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
             'tcp',
             ['--max-failure=' . self::LOCKING_FAILURES],
         );
+    }
+
+    private function useSafeModifyServer(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--safe-modify'],
+        );
+    }
+
+    /**
+     * The result of changing cn=user's password, naming the old one by a delete unless it is null.
+     */
+    private function passwordChangeCode(
+        LdapClient $client,
+        ?string $oldPassword,
+    ): int {
+        $changes = $oldPassword === null
+            ? [
+                Change::replace(
+                    'userPassword',
+                    self::NEW_PASSWORD,
+                ),
+            ]
+            : [
+                Change::delete(
+                    'userPassword',
+                    $oldPassword,
+                ),
+                Change::add(
+                    'userPassword',
+                    self::NEW_PASSWORD,
+                ),
+            ];
+
+        try {
+            $client->send(Operations::modify(
+                self::USER_DN,
+                ...$changes,
+            ));
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return ResultCode::SUCCESS;
     }
 
     private function lockUser(): void

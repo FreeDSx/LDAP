@@ -18,10 +18,12 @@ use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
@@ -553,6 +555,58 @@ trait DefaultAclTestsTrait
         self::assertSame(
             ResultCode::NO_SUCH_ATTRIBUTE,
             $code,
+        );
+    }
+
+    public function testSelfChangesItsPasswordByDeletingTheOldOneAndAddingANewOne(): void
+    {
+        $dn = 'cn=pw-changer,ou=people,dc=foo,dc=bar';
+        $this->asAdmin(fn(LdapClient $client): LdapMessageResponse => $client->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => ['inetOrgPerson'],
+                'cn' => ['pw-changer'],
+                'sn' => ['PasswordChange'],
+                'userPassword' => ['old-secret'],
+            ],
+        )));
+
+        $oldPasswordCode = null;
+        try {
+            $this->ldapClient()->bind(
+                $dn,
+                'old-secret',
+            );
+            $this->ldapClient()->send(Operations::modify(
+                $dn,
+                Change::delete(
+                    'userPassword',
+                    'old-secret',
+                ),
+                Change::add(
+                    'userPassword',
+                    'new-secret',
+                ),
+            ));
+            $this->ldapClient()->bind(
+                $dn,
+                'new-secret',
+            );
+            try {
+                $this->ldapClient()->bind(
+                    $dn,
+                    'old-secret',
+                );
+            } catch (BindException $e) {
+                $oldPasswordCode = $e->getCode();
+            }
+        } finally {
+            $this->asAdmin(fn(LdapClient $client): LdapMessageResponse => $client->delete($dn));
+        }
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $oldPasswordCode,
         );
     }
 

@@ -207,12 +207,11 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
             );
         }
 
-        $entry = $this->backend->get(new Dn(self::USER_DN));
-        self::assertSame(
-            'original-pass',
-            $entry?->get('userPassword')?->firstValue(),
+        self::assertTrue(
+            $this->storedPasswordVerifies('original-pass'),
             'A rejected safe-modify must not alter the stored password.',
         );
+        self::assertFalse($this->storedPasswordVerifies('a-fresh-password'));
     }
 
     public function test_safe_modify_with_correct_old_password_succeeds(): void
@@ -236,6 +235,8 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
             ResultCode::SUCCESS,
             $response->getResultCode(),
         );
+        self::assertTrue($this->storedPasswordVerifies('a-fresh-password'));
+        self::assertFalse($this->storedPasswordVerifies('original-pass'));
     }
 
     public function test_self_password_modify_lifts_the_session_must_change_restriction(): void
@@ -399,7 +400,8 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
                     'objectClass' => ['inetOrgPerson'],
                     'cn' => ['user'],
                     'sn' => ['User'],
-                    'userPassword' => ['original-pass'],
+                    // Encoded as the write path stores it, for a change proving the old password to verify against.
+                    'userPassword' => [$this->fromContainer(PasswordStorageService::class)->encode('original-pass')],
                 ] + $userAttrs,
             ),
         ));
@@ -492,6 +494,19 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
         return BindToken::fromDn(
             self::USER_DN,
         );
+    }
+
+    private function storedPasswordVerifies(string $password): bool
+    {
+        $stored = $this->backend->get(new Dn(self::USER_DN))?->get('userPassword')?->getValues() ?? [];
+
+        foreach ($stored as $value) {
+            if ($this->fromContainer(PasswordStorageService::class)->verify($password, $value)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function historyValue(string $plaintext): string
