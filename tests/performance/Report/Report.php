@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Performance\FreeDSx\Ldap\Report;
 
+use FreeDSx\Ldap\Server\Resources\SystemResources;
+use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Config\OutputFormat;
+use Tests\Performance\FreeDSx\Ldap\Config\ServerMode;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsSnapshot;
 use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
 
@@ -154,7 +157,19 @@ final class Report
             $this->config->search->value,
         );
 
+        if ($this->runsOnOneSwooleWorker()) {
+            $lines[] = 'Note: this platform gives every connection to one Swoole worker, whatever the worker count.';
+        }
+
         return implode(PHP_EOL, $lines);
+    }
+
+    private function runsOnOneSwooleWorker(): bool
+    {
+        return !$this->external
+            && $this->config->server->mode === ServerMode::Spawn
+            && $this->config->server->runner === RunnerMode::Swoole
+            && !(new SystemResources())->spreadsSharedPortConnections();
     }
 
     private function describeSeed(): string

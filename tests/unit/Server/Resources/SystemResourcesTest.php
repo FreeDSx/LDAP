@@ -101,6 +101,21 @@ final class SystemResourcesTest extends TestCase
         );
     }
 
+    public function test_macos_does_not_spread_connections_across_the_processes_sharing_a_port(): void
+    {
+        self::assertFalse((new SystemResources(osFamily: 'Darwin'))->spreadsSharedPortConnections());
+    }
+
+    public function test_freebsd_does_not_spread_connections_across_the_processes_sharing_a_port(): void
+    {
+        self::assertFalse((new SystemResources(osFamily: 'BSD'))->spreadsSharedPortConnections());
+    }
+
+    public function test_linux_spreads_connections_across_the_processes_sharing_a_port(): void
+    {
+        self::assertTrue((new SystemResources(osFamily: 'Linux'))->spreadsSharedPortConnections());
+    }
+
     public function test_it_reclaims_memory_held_only_by_reference_cycles(): void
     {
         $cycle = new stdClass();

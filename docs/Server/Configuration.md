@@ -209,6 +209,9 @@ its own coroutine and requires the Swoole extension.
 Worker processes the Swoole runner accepts on. `1` runs a single process. `0` auto-detects, honouring container CPU
 limits rather than the host total. The forking runner ignores this, since it already spans cores by forking.
 
+**Note**: Only Linux spreads new connections across several workers; elsewhere, such as on macOS, one worker receives
+them all.
+
 **Default**: `1`
 
 ### Which backends can use more than one worker
@@ -232,6 +235,7 @@ The server logs `server.concurrency_limited` at startup when one of these limits
 
 * `storage_not_shareable`: the storage cannot be shared between processes.
 * `unix_socket`: only one worker can bind the unix socket the server listens on.
+* `connections_not_spread`: several workers run outside Linux, where one of them receives every new connection.
 * `storage_blocks_worker`: a SQLite lock wait blocks a worker that serves many clients in one process.
 * `open_file_limit`: `ulimit -n` is below the open files a worker that serves many clients in one process needs at the
   connection limit.
