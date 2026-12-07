@@ -17,6 +17,7 @@ use Closure;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
+use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
@@ -57,6 +58,11 @@ final class SyncLoopback
     private Session $session;
 
     private bool $startedWithoutCookie = false;
+
+    /**
+     * The newest cookie of a refresh in progress, saved once the refresh is reconciled as the sync client does.
+     */
+    private ?string $heldCookie = null;
 
     /**
      * @var list<string>
@@ -145,6 +151,7 @@ final class SyncLoopback
             Session::MODE_LISTEN,
             $cookie,
         );
+        $this->heldCookie = null;
         $this->consumer->startRefresh($cookie);
         $this->open($cookie);
     }
@@ -186,6 +193,9 @@ final class SyncLoopback
             $result,
             $this->session,
         );
+        $this->updateCookie($message->controls()
+            ->getByClass(SyncStateControl::class)
+            ?->getCookie());
 
         return false;
     }
@@ -194,11 +204,11 @@ final class SyncLoopback
     {
         $result = new SyncIdSetResult($message);
 
-        $this->updateCookie($result->getCookie());
         $this->consumer->applyIdSet(
             $result,
             $this->session,
         );
+        $this->updateCookie($result->getCookie());
 
         return false;
     }
@@ -210,6 +220,9 @@ final class SyncLoopback
 
         if (!$response->getRefreshDone()) {
             $this->session->updatePhase($deletes ? Session::PHASE_DELETE : Session::PHASE_PRESENT);
+            if (!$deletes) {
+                $this->session->markPresentPhase();
+            }
 
             return false;
         }
@@ -218,6 +231,12 @@ final class SyncLoopback
             ->updatePhase(null)
             ->markRefreshComplete($deletes);
         $this->consumer->reconcileRefresh($this->session);
+
+        $cookie = $this->heldCookie;
+        $this->heldCookie = null;
+        if ($cookie !== null) {
+            $this->saveCookie($cookie);
+        }
 
         return false;
     }
@@ -244,8 +263,12 @@ final class SyncLoopback
         $cookie = $message->controls()
             ->getByClass(SyncDoneControl::class)
             ?->getCookie();
+        $cookie = $cookie === ''
+            ? null
+            : $cookie;
 
         $this->session->resetRefreshState();
+        $this->heldCookie = $cookie;
         $this->consumer->startRefresh($cookie);
         $this->open($cookie);
 
@@ -254,7 +277,21 @@ final class SyncLoopback
 
     private function updateCookie(?string $cookie): void
     {
-        if ($cookie === null || $this->session->getCookie() === $cookie) {
+        if ($cookie === null || $cookie === '') {
+            return;
+        }
+        if (!$this->session->isRefreshComplete()) {
+            $this->heldCookie = $cookie;
+
+            return;
+        }
+
+        $this->saveCookie($cookie);
+    }
+
+    private function saveCookie(string $cookie): void
+    {
+        if ($this->session->getCookie() === $cookie) {
             return;
         }
 

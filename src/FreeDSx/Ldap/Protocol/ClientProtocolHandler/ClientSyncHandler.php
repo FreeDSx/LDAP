@@ -17,6 +17,8 @@ use Closure;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
+use FreeDSx\Ldap\Control\Sync\SyncStateControl;
+use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Socket\Exception\ConnectionException;
@@ -59,6 +61,13 @@ class ClientSyncHandler extends ClientBasicHandler
 
     private ?Closure $refreshRequiredHandler = null;
 
+    private ?Closure $syncIntermediateHandler = null;
+
+    /**
+     * The newest cookie of a refresh in progress, saved once the refresh-done handler has run.
+     */
+    private ?string $heldCookie = null;
+
     public function __construct(
         private readonly ClientQueue $queue,
         private readonly ClientOptions $options,
@@ -91,33 +100,24 @@ class ClientSyncHandler extends ClientBasicHandler
 
         try {
             do {
-                $this->syncRequestControl->setCookie($this->session->getCookie());
                 $searchDone = self::search(
                     $messageFrom,
                     $messageTo,
                     $this->queue,
                 );
-                // @todo This should be a configurable option or a specific exception...
-                if ($this->isRefreshRequired($searchDone)) {
-                    // We need to regenerate a search request / response with a new cookie...
-                    $cookie = $searchDone
-                        ->controls()
-                        ->getByClass(SyncDoneControl::class)
-                        ?->getCookie();
-                    $this->syncRequestControl->setCookie($cookie);
-                    $this->session->resetRefreshState();
-                    $this->notifyRefreshRequired($cookie);
-                    $messageTo = new LdapMessageRequest(
-                        $this->queue->generateId(),
-                        $this->syncRequest,
-                        ...$messageTo->controls()->toArray(),
+                $refreshRequired = $this->isRefreshRequired($searchDone);
+                if ($refreshRequired) {
+                    $messageTo = $this->reissue(
+                        $messageTo,
+                        $searchDone,
                     );
                     $messageFrom = $this->queue->sendMessage($messageTo)
                         ->getMessage($messageTo->getMessageId());
                 }
-            } while (!$this->isSyncComplete($searchDone));
+            } while ($refreshRequired);
+            $this->finishSync($searchDone);
 
-            // The loop only recognises the codes that continue or end a sync, so anything else is still an error.
+            // Only a refresh required continues a sync, and any result other than success or a cancel is an error.
             return parent::handleResponse(
                 $messageTo,
                 $searchDone,
@@ -165,6 +165,7 @@ class ClientSyncHandler extends ClientBasicHandler
         $this->cookieHandler = $this->syncRequest->getCookieHandler();
         $this->refreshDoneHandler = $this->syncRequest->getRefreshDoneHandler();
         $this->refreshRequiredHandler = $this->syncRequest->getRefreshRequiredHandler();
+        $this->syncIntermediateHandler = $this->syncRequest->getIntermediateResponseHandler();
 
         $this->syncRequest->useEntryHandler($this->processSyncEntry(...));
         $this->syncRequest->useReferralHandler($this->processSyncReferral(...));
@@ -177,40 +178,100 @@ class ClientSyncHandler extends ClientBasicHandler
      */
     private function resetRequestHandlers(): void
     {
-        if ($this->syncEntryHandler !== null) {
-            $this->syncRequest->useEntryHandler($this->syncEntryHandler);
+        $this->syncRequest->useEntryHandler($this->syncEntryHandler);
+        $this->syncRequest->useReferralHandler($this->syncReferralHandler);
+        $this->syncRequest->useIntermediateResponseHandler($this->syncIntermediateHandler);
+    }
+
+    /**
+     * RFC 4533 §3.8: the sync is sent again from the cookie the provider returned, or from none for a full refresh.
+     */
+    private function reissue(
+        LdapMessageRequest $messageTo,
+        LdapMessageResponse $searchDone,
+    ): LdapMessageRequest {
+        $cookie = $searchDone
+            ->controls()
+            ->getByClass(SyncDoneControl::class)
+            ?->getCookie();
+        // An empty cookie carries no state, and the reissued sync starts without one.
+        $cookie = $cookie === ''
+            ? null
+            : $cookie;
+        $this->syncRequestControl->setCookie($cookie);
+        $this->session->resetRefreshState();
+        $this->heldCookie = $cookie;
+        $this->notifyRefreshRequired($cookie);
+
+        return new LdapMessageRequest(
+            $this->queue->generateId(),
+            $this->syncRequest,
+            ...$messageTo->controls()->toArray(),
+        );
+    }
+
+    /**
+     * RFC 4533 §3.3: a poll's refresh ends with its Sync Done, and a sync that failed saves no cookie.
+     */
+    private function finishSync(LdapMessageResponse $searchDone): void
+    {
+        /**
+         * @var SearchResultDone $result
+         */
+        $result = $searchDone->getResponse();
+        $syncDone = $searchDone->controls()
+            ->getByClass(SyncDoneControl::class);
+        if ($syncDone === null || $result->getResultCode() !== ResultCode::SUCCESS) {
+            return;
         }
-        if ($this->syncReferralHandler !== null) {
-            $this->syncRequest->useReferralHandler($this->syncReferralHandler);
+
+        $this->updateCookie($syncDone->getCookie());
+        if ($this->session->getMode() !== Session::MODE_POLL || $this->session->isRefreshComplete()) {
+            return;
         }
-        if ($this->syncIdSetHandler !== null) {
-            $this->syncRequest->useIdSetHandler($this->syncIdSetHandler);
+
+        try {
+            $this->completeRefresh($syncDone->getRefreshDeletes());
+        } catch (CancelRequestException) {
+            // The poll has already ended, and a cancel from its refresh-done handler only keeps the cookie unsaved.
         }
     }
 
     private function processSyncEntry(EntryResult $entryResult): void
     {
-        if ($this->syncEntryHandler === null) {
-            return;
+        if ($this->syncEntryHandler !== null) {
+            call_user_func(
+                $this->syncEntryHandler,
+                new SyncEntryResult($entryResult),
+                $this->session,
+            );
         }
 
-        call_user_func(
-            $this->syncEntryHandler,
-            new SyncEntryResult($entryResult),
-            $this->session,
-        );
+        $this->updateStateCookie($entryResult->getMessage());
     }
 
     private function processSyncReferral(ReferralResult $referralResult): void
     {
-        if ($this->syncReferralHandler === null) {
-            return;
+        if ($this->syncReferralHandler !== null) {
+            call_user_func(
+                $this->syncReferralHandler,
+                new SyncReferralResult($referralResult),
+                $this->session,
+            );
         }
 
-        call_user_func(
-            $this->syncReferralHandler,
-            new SyncReferralResult($referralResult),
-            $this->session,
+        $this->updateStateCookie($referralResult->getMessage());
+    }
+
+    /**
+     * A cookie in a result's state control covers that result, and is saved only once the result is handled.
+     */
+    private function updateStateCookie(LdapMessageResponse $message): void
+    {
+        $this->updateCookie(
+            $message->controls()
+                ->getByClass(SyncStateControl::class)
+                ?->getCookie(),
         );
     }
 
@@ -230,13 +291,12 @@ class ClientSyncHandler extends ClientBasicHandler
             if ($response->getRefreshDone()) {
                 $this->completeRefresh(refreshDeletes: false);
             } else {
-                $this->session->updatePhase(Session::PHASE_PRESENT);
+                $this->session->updatePhase(Session::PHASE_PRESENT)
+                    ->markPresentPhase();
             }
         } elseif ($response instanceof SyncNewCookie) {
             $this->updateCookie($response->getCookie());
         } elseif ($response instanceof SyncIdSet) {
-            $this->updateCookie($response->getCookie());
-
             if ($this->syncIdSetHandler instanceof Closure) {
                 call_user_func(
                     $this->syncIdSetHandler,
@@ -244,23 +304,9 @@ class ClientSyncHandler extends ClientBasicHandler
                     $this->session,
                 );
             }
+            // RFC 4533 §3.3.2: the set's cookie is the state after its entries are synchronized.
+            $this->updateCookie($response->getCookie());
         }
-    }
-
-    private function isSyncComplete(LdapMessageResponse $response): bool
-    {
-        /** @var SearchResultDone $result */
-        $result = $response->getResponse();
-        $syncDone = $response->controls()
-            ->getByClass(SyncDoneControl::class);
-
-        if ($syncDone === null) {
-            return true;
-        }
-        $this->updateCookie($syncDone->getCookie());
-
-        return $result->getResultCode() === ResultCode::SUCCESS
-            || $result->getResultCode() === ResultCode::CANCELED;
     }
 
     private function isRefreshRequired(LdapMessageResponse $response): bool
@@ -272,13 +318,14 @@ class ClientSyncHandler extends ClientBasicHandler
     }
 
     /**
-     * Mark the refresh phase complete and fire the refresh-done handler.
-     *
-     * The refresh-done handler is the deterministic boundary a consumer uses to reconcile a present-phase refresh
-     * before persist notifications begin.
+     * Mark the refresh complete, fire the refresh-done handler a consumer reconciles in, then save the held cookie.
      */
     private function completeRefresh(bool $refreshDeletes): void
     {
+        // A refresh the client canceled part way has not applied everything it covers.
+        if ($this->wasCancelHandled) {
+            return;
+        }
         $this->session->updatePhase(null)->markRefreshComplete($refreshDeletes);
 
         if ($this->refreshDoneHandler !== null) {
@@ -286,6 +333,12 @@ class ClientSyncHandler extends ClientBasicHandler
                 $this->refreshDoneHandler,
                 $this->session,
             );
+        }
+
+        $cookie = $this->heldCookie;
+        $this->heldCookie = null;
+        if ($cookie !== null) {
+            $this->saveCookie($cookie);
         }
     }
 
@@ -305,12 +358,28 @@ class ClientSyncHandler extends ClientBasicHandler
     }
 
     /**
-     * Update the cookie in all the spots if it was actually returned and different from what we already have saved.
-     * Some controls / requests will return the cookie, but they are not required to actually provide a value.
+     * Hold a cookie that arrives before the refresh completes, and save any other right away.
      */
     private function updateCookie(?string $cookie): void
     {
-        if ($cookie === null || $this->session->getCookie() === $cookie) {
+        // An empty cookie carries no state, as when OpenLDAP ends a poll that found no changes.
+        if ($cookie === null || $cookie === '') {
+            return;
+        }
+        // RFC 4533 §3.3.2: a refresh's cookie covers the deletes its present phase implies, applied once it is done.
+        if (!$this->session->isRefreshComplete()) {
+            $this->heldCookie = $cookie;
+
+            return;
+        }
+
+        $this->saveCookie($cookie);
+    }
+
+    private function saveCookie(string $cookie): void
+    {
+        // After a cancel the client asked for, a cookie also covers the change whose handler stopped the sync.
+        if ($this->wasCancelHandled || $this->session->getCookie() === $cookie) {
             return;
         }
 

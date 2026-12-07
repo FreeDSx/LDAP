@@ -180,13 +180,12 @@ final class LdapReplica
     }
 
     /**
-     * A checkpoint saved past the refresh marks progress, as it follows a change from the primary.
+     * A saved checkpoint marks progress, as the client only passes on a cookie once the changes it covers are applied.
      */
-    private function persistCookie(?string $cookie): void
+    private function persistCookie(string $cookie): void
     {
-        if ($this->consumer->persistCookie($cookie)) {
-            $this->status->succeeded();
-        }
+        $this->consumer->persistCookie($cookie);
+        $this->status->succeeded();
     }
 
     private function applyEntry(

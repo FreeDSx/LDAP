@@ -98,6 +98,13 @@ final class LdapReplicaCommand extends Command
                 'Point the replica at a provider that is not running.',
             )
             ->addOption(
+                'scripted-provider',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Sync from a scripted provider playing this scenario class instead of a seeded server.',
+                '',
+            )
+            ->addOption(
                 'reconnect-backoff',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -157,11 +164,11 @@ final class LdapReplicaCommand extends Command
 
         $providerDown = $input->getOption('provider-down') === true;
         if (!$providerDown) {
-            $provider = $this->startProvider(
+            $provider = $this->startProvider($this->providerCommand(
+                $input,
                 $providerPort,
                 $runner,
-                $this->providerArgs($input),
-            );
+            ));
             register_shutdown_function(static fn() => $provider->stop());
         }
 
@@ -278,14 +285,28 @@ final class LdapReplicaCommand extends Command
     }
 
     /**
-     * @param list<string> $extraArgs
+     * @return list<string>
      */
-    private function startProvider(
+    private function providerCommand(
+        InputInterface $input,
         int $providerPort,
         string $runner,
-        array $extraArgs,
-    ): Process {
-        $provider = new Process([
+    ): array {
+        $scenario = $this->getStringOption(
+            $input,
+            'scripted-provider',
+        );
+        if ($scenario !== '') {
+            return [
+                'php',
+                '-dpcov.enabled=0',
+                __DIR__ . '/../bin/ldap-sync-provider.php',
+                '--port=' . $providerPort,
+                '--scenario=' . $scenario,
+            ];
+        }
+
+        return [
             'php',
             '-dpcov.enabled=0',
             __DIR__ . '/../bin/ldap-server.php',
@@ -295,8 +316,16 @@ final class LdapReplicaCommand extends Command
             '--storage=sqlite',
             '--allow-sync',
             '--hide-from-sync=' . self::HIDDEN_FROM_SYNC,
-            ...$extraArgs,
-        ]);
+            ...$this->providerArgs($input),
+        ];
+    }
+
+    /**
+     * @param list<string> $command
+     */
+    private function startProvider(array $command): Process
+    {
+        $provider = new Process($command);
         $provider->start();
 
         $deadline = microtime(true) + 10.0;

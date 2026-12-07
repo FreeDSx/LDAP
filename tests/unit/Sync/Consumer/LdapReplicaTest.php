@@ -145,7 +145,7 @@ final class LdapReplicaTest extends TestCase
         $this->subject = $this->replica();
     }
 
-    public function test_a_refresh_the_primary_requires_again_holds_its_cookie_until_it_is_reconciled(): void
+    public function test_a_refresh_the_primary_requires_again_is_checkpointed_once_it_is_reconciled(): void
     {
         $session = new Session(
             Session::MODE_LISTEN,
@@ -155,11 +155,11 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
+                ($this->refreshDoneHandler)($session);
                 ($this->cookieHandler)('cookie-1');
-                ($this->refreshDoneHandler)($session);
                 ($this->refreshRequiredHandler)(null);
-                ($this->cookieHandler)('cookie-2');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-2');
                 ($this->shutdown)();
             });
         $this->applier->expects(self::exactly(2))
@@ -191,11 +191,11 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
+                ($this->refreshDoneHandler)($session);
                 ($this->cookieHandler)('cookie-1');
-                ($this->refreshDoneHandler)($session);
                 ($this->refreshRequiredHandler)(null);
-                ($this->cookieHandler)('cookie-2');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-2');
             });
         $this->applier->method('reconcile')
             ->willReturnCallback(function () use (&$reconciles): void {
@@ -226,8 +226,8 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
-                ($this->cookieHandler)('cookie-refresh');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-refresh');
                 ($this->cookieHandler)('cookie-persist');
                 ($this->shutdown)();
             });
@@ -244,6 +244,70 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
+    public function test_a_change_applied_after_a_refresh_without_a_cookie_is_settled_before_its_checkpoint(): void
+    {
+        $entry = $this->createMock(SyncEntryResult::class);
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $settles = 0;
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (Closure $entryHandler) use ($entry, $session): void {
+                ($this->refreshDoneHandler)($session);
+                $entryHandler(
+                    $entry,
+                    $session,
+                );
+                ($this->cookieHandler)('cookie-persist');
+                ($this->shutdown)();
+            });
+        $this->applier->method('settle')
+            ->willReturnCallback(function () use (&$settles): void {
+                ++$settles;
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            2,
+            $settles,
+        );
+    }
+
+    public function test_an_id_set_applied_after_a_refresh_without_a_cookie_is_settled_before_its_checkpoint(): void
+    {
+        $idSet = $this->createMock(SyncIdSetResult::class);
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $settles = 0;
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($idSet, $session): void {
+                ($this->refreshDoneHandler)($session);
+                ($this->idSetHandler)(
+                    $idSet,
+                    $session,
+                );
+                ($this->cookieHandler)('cookie-persist');
+                ($this->shutdown)();
+            });
+        $this->applier->method('settle')
+            ->willReturnCallback(function () use (&$settles): void {
+                ++$settles;
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            2,
+            $settles,
+        );
+    }
+
     public function test_held_back_moves_are_settled_after_reconciling_and_before_the_refresh_checkpoint(): void
     {
         $session = new Session(
@@ -254,8 +318,8 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 ($this->shutdown)();
             });
         $this->applier->method('reconcile')
@@ -285,8 +349,8 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 ($this->shutdown)();
             });
         $this->applier->method('reconcile')
@@ -335,8 +399,8 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 ($this->shutdown)();
             });
         $this->applier->method('completeRefresh')
@@ -372,6 +436,7 @@ final class LdapReplicaTest extends TestCase
                     return;
                 }
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-refresh');
                 ($this->cookieHandler)('cookie-persist');
             });
         $this->applier->method('settle')
@@ -398,8 +463,8 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 ($this->shutdown)();
             });
         $this->applier->method('settle')
@@ -434,8 +499,8 @@ final class LdapReplicaTest extends TestCase
                     return;
                 }
                 $entryHandler($entry, $session);
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 ($this->shutdown)();
             });
         $this->applier->method('apply')
@@ -469,8 +534,8 @@ final class LdapReplicaTest extends TestCase
 
                     return;
                 }
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 $entryHandler($entry, $session);
             });
         $this->applier->method('apply')
@@ -528,8 +593,8 @@ final class LdapReplicaTest extends TestCase
 
                     return;
                 }
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 ($this->shutdown)();
             });
         $this->applier->method('reconcile')
@@ -563,8 +628,8 @@ final class LdapReplicaTest extends TestCase
 
                     return;
                 }
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
             });
         $this->applier->method('reconcile')
             ->willThrowException(new UnresolvedReplicaMovesException(['cn=b,dc=example,dc=com']));
@@ -615,12 +680,11 @@ final class LdapReplicaTest extends TestCase
             'from-primary',
         );
 
-        // The primary carries the cookie and refreshDone on one message, and the handler fires them in this order.
         $this->syncRepl->method('listen')
             ->willReturnCallback(function (Closure $entryHandler) use ($entry, $session): void {
                 $entryHandler($entry, $session);
-                ($this->cookieHandler)('cookie-after');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-after');
                 ($this->shutdown)();
             });
 
@@ -661,8 +725,8 @@ final class LdapReplicaTest extends TestCase
 
         $this->syncRepl->method('listen')
             ->willReturnCallback(function () use ($session): void {
-                ($this->cookieHandler)('cookie-refresh');
                 ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('cookie-refresh');
                 ($this->cookieHandler)('cookie-persist');
                 ($this->shutdown)();
             });
@@ -672,26 +736,6 @@ final class LdapReplicaTest extends TestCase
         self::assertSame(
             'cookie-persist',
             $this->checkpoint->read(),
-            'Past the refresh there is nothing left to hold the cookie back for.',
-        );
-    }
-
-    public function test_a_refresh_that_never_completes_leaves_the_checkpoint_untouched(): void
-    {
-        $this->syncRepl->method('listen')
-            ->willReturnCallback(function (): void {
-                ($this->cookieHandler)('cookie-mid-refresh');
-                ($this->shutdown)();
-            });
-
-        $this->applier->expects(self::never())
-            ->method('reconcile');
-
-        $this->subject->run();
-
-        self::assertNull(
-            $this->checkpoint->read(),
-            'Losing the progress is the correct outcome for a refresh whose deletes were never applied.',
         );
     }
 
@@ -737,6 +781,26 @@ final class LdapReplicaTest extends TestCase
         $this->applier->expects(self::once())
             ->method('apply');
         $this->applier->expects(self::never())
+            ->method('reconcile');
+
+        $this->subject->run();
+    }
+
+    public function test_a_refresh_with_a_present_phase_followed_by_a_delete_phase_reconciles(): void
+    {
+        $session = (new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        ))->markPresentPhase()
+            ->markRefreshComplete(true);
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session): void {
+                ($this->refreshDoneHandler)($session);
+                ($this->shutdown)();
+            });
+
+        $this->applier->expects(self::once())
             ->method('reconcile');
 
         $this->subject->run();
@@ -980,29 +1044,6 @@ final class LdapReplicaTest extends TestCase
 
         self::assertSame(
             1_700_000_030,
-            $this->replicaMetrics()?->lastSuccessAt,
-        );
-    }
-
-    public function test_a_cookie_held_back_during_a_refresh_does_not_mark_progress(): void
-    {
-        $state = null;
-
-        $this->syncRepl->method('listen')
-            ->willReturnCallback(function () use (&$state): void {
-                ($this->cookieHandler)('cookie-mid-refresh');
-                $state = $this->replicaMetrics()?->state;
-                ($this->shutdown)();
-            });
-
-        $this->subject->run();
-
-        self::assertSame(
-            ReplicaState::Refreshing,
-            $state,
-        );
-        self::assertSame(
-            0,
             $this->replicaMetrics()?->lastSuccessAt,
         );
     }
