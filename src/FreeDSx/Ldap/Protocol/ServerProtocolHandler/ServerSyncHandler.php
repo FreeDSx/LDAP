@@ -330,6 +330,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $throughSeq,
             $request,
             $token,
+            refresh: true,
         );
 
         $responses = $this->batcher->batch(

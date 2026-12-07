@@ -119,6 +119,13 @@ final class LdapReplicaCommand extends Command
                 (string) self::FORWARD_INTERVAL,
             )
             ->addOption(
+                'idle-timeout',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The seconds the replica waits to hear from the provider before it reconnects.',
+                (string) ConsumerConfig::DEFAULT_IDLE_TIMEOUT,
+            )
+            ->addOption(
                 'monitor',
                 null,
                 InputOption::VALUE_NONE,
@@ -185,6 +192,10 @@ final class LdapReplicaCommand extends Command
         $consumerConfig->setForwardInterval((float) $this->getStringOption(
             $input,
             'forward-interval',
+        ));
+        $consumerConfig->setIdleTimeout((int) $this->getStringOption(
+            $input,
+            'idle-timeout',
         ));
         // The test primary is plaintext loopback, so the secure-by-default upstream requirement is relaxed here.
         $consumerConfig->setRequireUpstreamConfidentiality(false);

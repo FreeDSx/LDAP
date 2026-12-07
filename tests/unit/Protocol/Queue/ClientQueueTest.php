@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Protocol\LdapMessage;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
+use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketPool;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -173,6 +174,45 @@ final class ClientQueueTest extends TestCase
             2,
             $connects,
         );
+    }
+
+    public function test_a_read_after_the_connection_is_closed_fails_instead_of_reconnecting(): void
+    {
+        $connects = 0;
+        $queue = $this->queueCountingConnects($connects);
+        $queue->close();
+
+        $this->expectException(ConnectionException::class);
+
+        try {
+            $queue->getMessage();
+        } finally {
+            self::assertSame(
+                1,
+                $connects,
+            );
+        }
+    }
+
+    public function test_a_request_after_the_connection_is_closed_for_good_fails_instead_of_reconnecting(): void
+    {
+        $connects = 0;
+        $queue = $this->queueCountingConnects($connects);
+        $queue->closeForGood();
+
+        $this->expectException(ConnectionException::class);
+
+        try {
+            $queue->sendMessage(new LdapMessageRequest(
+                1,
+                Operations::whoami(),
+            ));
+        } finally {
+            self::assertSame(
+                1,
+                $connects,
+            );
+        }
     }
 
     public function test_it_should_decode_a_search_result_entry_identically_to_the_type_graph(): void

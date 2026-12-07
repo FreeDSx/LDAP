@@ -260,11 +260,12 @@ entryUUID: a provider with new ones looks like a new directory to them, and thei
 
 With [cn=monitor](Monitoring.md) enabled, a replica reports where its sync stands in `replicaState`, alongside
 `replicaLastSuccessTime`, `replicaLastFailureTime` and `replicaConsecutiveFailures`. A healthy replica reads `persisting`
-with 0 consecutive failures. The success time moves only when a refresh completes or a change arrives, and stands still
-while the provider is idle.
+with 0 consecutive failures. The success time moves when a refresh completes or a change arrives.
 
-A connection to the provider that goes silent without being closed, as in some network partitions, is not detected yet.
-The replica keeps reading `persisting` and receives no changes until it is restarted.
+A replica that hears nothing from its provider for the [idle timeout](Configuration.md#setidletimeout-1) reconnects,
+which catches a connection that went silent without being closed. A provider that sends nothing while idle is
+reconnected to once per timeout without counting a failure. A provider that cannot be reached fails the reconnect,
+which counts.
 
 ### Writes Are Refused
 

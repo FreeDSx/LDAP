@@ -127,6 +127,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.replica.sync_started`        | on      | info    | A replica's sync daemon started                           |
 | `server.replica.sync_stopped`        | on      | info    | A replica's sync daemon stopped                           |
 | `server.replica.sync_failed`         | on      | warning | A replica's sync attempt failed; it is retried, after a backoff unless it is reloading the content |
+| `server.replica.idle_reconnect`      | on      | info    | A persisting replica heard nothing from its primary for the idle timeout and is reconnecting; not counted as a failure |
 | `server.replica.forward_failed`      | on      | warning | A replica could not forward password policy state to its primary; it is retried after a backoff |
 | `server.socket.unusable`             | on      | error   | A file already at the unix socket path could not be removed, so the server did not start |
 | `server.concurrency_limited`         | on      | warning | At startup, the configuration limits how many clients the server can serve at once, with the cause in `reason` |

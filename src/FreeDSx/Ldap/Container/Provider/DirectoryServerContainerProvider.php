@@ -1128,9 +1128,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             return null;
         }
 
-        // listen() must not time out its blocking read, or the persist phase would abort each interval.
+        // A listen blocks in its read, which the idle timeout bounds so a primary that goes silent is noticed.
+        $idleTimeout = $config->getIdleTimeout();
         $config->getPrimary()
-            ->setTimeoutRead(-1);
+            ->setTimeoutRead($idleTimeout > 0 ? $idleTimeout : -1);
 
         $applier = new VerbatimStorageApplier(
             $container->get(ListEntryInterface::class),

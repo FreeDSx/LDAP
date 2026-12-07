@@ -14,16 +14,19 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Exception\CancelRequestException;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Process\Signals\ShutdownSignalsInterface;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use FreeDSx\Ldap\Sync\SyncRepl;
+use FreeDSx\Socket\Exception\IdleTimeoutException;
 use Throwable;
 
 /**
@@ -78,7 +81,8 @@ final class LdapReplica
     {
         $this->stopping = true;
         $this->backoff->stop();
-        $this->activeSync?->disconnect();
+        // A merely disconnected client reopens on its next request, unbound and in the clear.
+        $this->activeSync?->close();
     }
 
     private function attemptSync(): void
@@ -95,9 +99,28 @@ final class LdapReplica
                 EventContext::BACKOFF_SECONDS => 0,
             ]);
             $this->consumer->reloadNext();
+        } catch (ConnectionException $e) {
+            $this->afterConnectionLost($e);
         } catch (Throwable $e) {
             $this->waitAfterFailure($e);
         }
+    }
+
+    /**
+     * A persisting sync that times out reconnects at once, as a primary that sends no keepalives goes quiet while idle.
+     */
+    private function afterConnectionLost(ConnectionException $e): void
+    {
+        if ($this->stopping) {
+            return;
+        }
+        if (!$e->getPrevious() instanceof IdleTimeoutException || $this->status->state() !== ReplicaState::Persisting) {
+            $this->waitAfterFailure($e);
+
+            return;
+        }
+
+        $this->events->record(ServerEvent::ReplicaIdleReconnect);
     }
 
     private function sync(): void
@@ -116,10 +139,16 @@ final class LdapReplica
         $this->activeSync = $syncRepl;
 
         try {
+            // A stop that came while connecting had no sync to disconnect.
+            if ($this->stopping) {
+                return;
+            }
             $this->startRefresh($cookie);
             $syncRepl->listen($this->applyEntry(...));
         } finally {
             $this->activeSync = null;
+            // A read that timed out leaves the connection open, and the next sync opens its own.
+            $syncRepl->close();
         }
     }
 

@@ -62,6 +62,7 @@ final class SyncReplSwoolePersistTest extends SyncReplPersistTestCase
         );
         $refreshed = false;
 
+        $this->armListenDeadline();
         $this->boundSync()
             ->useRefreshDoneHandler(static function () use (&$refreshed): void {
                 $refreshed = true;

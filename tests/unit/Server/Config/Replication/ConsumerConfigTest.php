@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config\Replication;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\InMemoryReplicationCheckpoint;
@@ -123,5 +124,30 @@ final class ConsumerConfigTest extends TestCase
             $checkpoint,
             $config->getCheckpoint(),
         );
+    }
+
+    public function test_the_idle_timeout_defaults_to_sixty_seconds(): void
+    {
+        self::assertSame(
+            60,
+            $this->subject->getIdleTimeout(),
+        );
+    }
+
+    public function test_an_idle_timeout_of_zero_is_allowed(): void
+    {
+        $this->subject->setIdleTimeout(0);
+
+        self::assertSame(
+            0,
+            $this->subject->getIdleTimeout(),
+        );
+    }
+
+    public function test_a_negative_idle_timeout_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->setIdleTimeout(-1);
     }
 }
