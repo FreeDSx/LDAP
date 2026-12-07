@@ -142,8 +142,11 @@ $passwordHash = '{BCRYPT}' . password_hash(
 );
 
 $server = new LdapServer(new ServerOptions(
-    # Entries are persisted to a SQLite file
-    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+    # Entries under dc=example,dc=com are persisted to a SQLite file
+    DatabaseConfig::forSqlite(
+        '/var/lib/myapp/ldap.sqlite',
+        ['dc=example,dc=com'],
+    ),
     # Listen on a custom port (defaults to 389)
     NetworkConfig::withPort(3389),
 ));

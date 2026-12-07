@@ -34,8 +34,7 @@ $client->bind('cn=admin,dc=example,dc=com', 'secret');
 $entry = $client->read('cn=monitor');
 ```
 
-The monitor DN is the fixed, well-known `cn=monitor`. When the feature is off the route is not registered, so a real
-`cn=monitor` entry in your backend is never shadowed.
+The monitor DN is the fixed, well-known `cn=monitor`. The server reserves the name whether or not the feature is on.
 
 ## The cn=monitor Entry
 

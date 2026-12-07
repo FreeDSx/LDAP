@@ -37,7 +37,7 @@ final class ReservedContextAccessControlTest extends TestCase
         $this->inner = $this->createMock(AccessControlInterface::class);
         $this->subject = new ReservedContextAccessControl(
             $this->inner,
-            NamingContextRegistry::forServerDefaults(),
+            NamingContextRegistry::forServer(),
         );
     }
 
@@ -92,7 +92,7 @@ final class ReservedContextAccessControlTest extends TestCase
 
         $subject = new ReservedContextAccessControl(
             $inner,
-            NamingContextRegistry::forServerDefaults(),
+            NamingContextRegistry::forServer(),
         );
         $subject->setBackend($backend);
     }

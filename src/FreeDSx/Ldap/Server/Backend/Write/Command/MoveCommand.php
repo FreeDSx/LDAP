@@ -30,4 +30,15 @@ final readonly class MoveCommand implements WriteRequestInterface
         public bool $deleteOldRdn,
         public ?Dn $newParent,
     ) {}
+
+    /**
+     * The DN the command leaves an entry stored at the given one.
+     */
+    public function newDnOf(Dn $storedDn): Dn
+    {
+        return Dn::fromRdn(
+            $this->newRdn,
+            $this->newParent ?? $storedDn->getParent(),
+        );
+    }
 }

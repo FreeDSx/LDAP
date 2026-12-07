@@ -445,10 +445,13 @@ final class LdapBackendStorageCommand extends Command
             ->setSocketAcceptTimeout(0.1);
 
         $serverOptions = (new ServerOptions(
-            new DatabaseConfig($this->createStorageConfig(
-                $storage,
-                $keepStorage,
-            )),
+            new DatabaseConfig(
+                $this->createStorageConfig(
+                    $storage,
+                    $keepStorage,
+                ),
+                [self::ROOT_DN],
+            ),
             networkConfig: $network,
             schemaConfig: $this->buildSchemaConfig(
                 $validationMode,

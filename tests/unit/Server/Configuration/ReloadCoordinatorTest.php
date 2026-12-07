@@ -13,9 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration;
 
+use Closure;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -23,6 +27,7 @@ use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
@@ -124,6 +129,127 @@ final class ReloadCoordinatorTest extends TestCase
         );
 
         self::assertNull($result);
+    }
+
+    public function test_a_reload_changing_the_naming_contexts_is_refused_and_logged(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger
+            ->expects(self::once())
+            ->method('log')
+            ->with(
+                LogLevel::ERROR,
+                self::anything(),
+                self::callback(
+                    static fn(array $context): bool
+                        => $context[EventContext::EVENT] === ServerEvent::ReloadFailed->value
+                        && $context[EventContext::EXCEPTION_CLASS] === LdapRuntimeException::class,
+                ),
+            );
+
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturn(new ServerOptions(DatabaseConfig::inMemory(['o=elsewhere'])));
+
+        $result = $this->subject->reload(
+            (TestServerOptions::defaults())
+                ->setLogger($logger)
+                ->setConfigReloader($reloader),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        );
+
+        self::assertNull($result);
+    }
+
+    /**
+     * @param Closure(ServerOptions): ServerOptions $reload
+     */
+    #[DataProvider('inPlaceNamingContextChangeProvider')]
+    public function test_a_reload_changing_the_running_naming_contexts_in_place_is_refused_and_undone(
+        Closure $reload,
+    ): void {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturnCallback($reload);
+        $running = TestServerOptions::defaults()->setConfigReloader($reloader);
+        $database = $running->getDatabaseConfig();
+
+        $result = $this->subject->reload(
+            $running,
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        );
+
+        self::assertNull($result);
+        self::assertSame(
+            $database,
+            $running->getDatabaseConfig(),
+        );
+        self::assertSame(
+            TestServerOptions::NAMING_CONTEXTS,
+            array_map(
+                static fn(Dn $suffix): string => $suffix->toString(),
+                $database->getNamingContexts(),
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ServerOptions): ServerOptions}>
+     */
+    public static function inPlaceNamingContextChangeProvider(): iterable
+    {
+        yield 'changing the database config' => [
+            static function (ServerOptions $current): ServerOptions {
+                $current->getDatabaseConfig()->setNamingContexts(['o=elsewhere']);
+
+                return $current;
+            },
+        ];
+        yield 'replacing the database config' => [
+            static fn(ServerOptions $current): ServerOptions => $current->setDatabaseConfig(
+                DatabaseConfig::inMemory(['o=elsewhere']),
+            ),
+        ];
+        yield 'changing the running contexts while returning other options' => [
+            static function (ServerOptions $current): ServerOptions {
+                $current->getDatabaseConfig()->setNamingContexts(['o=elsewhere']);
+
+                return TestServerOptions::defaults();
+            },
+        ];
+    }
+
+    public function test_a_reload_respelling_the_naming_contexts_with_type_aliases_is_applied(): void
+    {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturn(new ServerOptions(DatabaseConfig::inMemory([
+                'domainComponent=example,0.9.2342.19200300.100.1.25=com',
+            ])));
+
+        self::assertNotNull($this->subject->reload(
+            (new ServerOptions(DatabaseConfig::inMemory(['dc=example,dc=com'])))->setConfigReloader($reloader),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        ));
+    }
+
+    public function test_a_reload_keeping_the_naming_contexts_in_another_order_and_spelling_is_applied(): void
+    {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturn(new ServerOptions(DatabaseConfig::inMemory(array_map(
+                strtoupper(...),
+                array_reverse(TestServerOptions::NAMING_CONTEXTS),
+            ))));
+
+        self::assertNotNull($this->subject->reload(
+            (TestServerOptions::defaults())->setConfigReloader($reloader),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        ));
     }
 
     public function test_options_with_a_config_reloader_can_reload(): void

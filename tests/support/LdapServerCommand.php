@@ -476,10 +476,17 @@ final class LdapServerCommand extends Command
         }
 
         $options = (new ServerOptions(
-            new DatabaseConfig($this->createStorageConfig(
-                $storageType,
-                $keepDb,
-            )),
+            new DatabaseConfig(
+                $this->createStorageConfig(
+                    $storageType,
+                    $keepDb,
+                ),
+                [
+                    'dc=foo,dc=bar',
+                    'dc=other,dc=test',
+                    'o=added',
+                ],
+            ),
             $network,
         ))
             ->setRunnerConfig(new RunnerConfig(

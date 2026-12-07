@@ -231,6 +231,7 @@ final class LdapReplicaCommand extends Command
         $options = (new ServerOptions(
             databaseConfig: new DatabaseConfig(
                 $this->createReplicaStorageConfig($input->getOption('keep-replica-db') === true),
+                ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
             runnerConfig: new RunnerConfig(

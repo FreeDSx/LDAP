@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Write\Routing;
 
-use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -24,9 +23,7 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\GeneratedEntryGuard;
-use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\GeneratedEntry;
-use FreeDSx\Ldap\Server\Token\AnonToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -46,10 +43,7 @@ final class GeneratedEntryGuardTest extends TestCase
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
-        $this->subject->assertWritable(
-            $request,
-            $this->context(),
-        );
+        $this->subject->assertWritable($request);
     }
 
     /**
@@ -89,10 +83,7 @@ final class GeneratedEntryGuardTest extends TestCase
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
-        $this->subject->assertWritable(
-            $request,
-            $this->context(),
-        );
+        $this->subject->assertWritable($request);
     }
 
     /**
@@ -101,64 +92,48 @@ final class GeneratedEntryGuardTest extends TestCase
     public static function generatedParentProvider(): iterable
     {
         foreach (GeneratedEntry::cases() as $entry) {
-            yield "move beneath the {$entry->name} entry" => [
-                new ModifyDnRequest('cn=foo,dc=foo,dc=bar', 'cn=foo', true, $entry->value),
-            ];
-
-            // A top level add names no parent at all, so the RootDSE can never be one.
+            // Beneath the RootDSE lies only a naming context's root: the placement rules settle it.
             if ($entry === GeneratedEntry::RootDse) {
                 continue;
             }
 
+            yield "move beneath the {$entry->name} entry" => [
+                new ModifyDnRequest(
+                    'cn=foo,dc=foo,dc=bar',
+                    'cn=foo',
+                    true,
+                    $entry->value,
+                ),
+            ];
             yield "add beneath the {$entry->name} entry" => [
                 new AddRequest(Entry::create("cn=child,{$entry->value}")),
             ];
         }
     }
 
-    public function test_a_system_write_may_create_a_naming_context_beneath_the_root_dse(): void
+    public function test_a_move_beneath_the_root_dse_is_left_to_the_placement_guard(): void
     {
         $this->expectNotToPerformAssertions();
 
-        $this->subject->assertWritable(
-            new ModifyDnRequest('cn=foo,dc=foo,dc=bar', 'cn=foo', true, ''),
-            $this->systemContext(),
-        );
+        $this->subject->assertWritable(new ModifyDnRequest(
+            'cn=foo,dc=foo,dc=bar',
+            'cn=foo',
+            true,
+            '',
+        ));
     }
 
     public function test_an_add_at_the_top_level_is_left_to_the_placement_guard(): void
     {
         $this->expectNotToPerformAssertions();
 
-        $this->subject->assertWritable(
-            new AddRequest(Entry::create('dc=new')),
-            $this->context(),
-        );
+        $this->subject->assertWritable(new AddRequest(Entry::create('dc=new')));
     }
 
     public function test_a_write_below_a_naming_context_is_not_refused(): void
     {
         $this->expectNotToPerformAssertions();
 
-        $this->subject->assertWritable(
-            new DeleteRequest('cn=monitor,dc=foo,dc=bar'),
-            $this->context(),
-        );
-    }
-
-    private function context(): WriteContext
-    {
-        return new WriteContext(
-            new AnonToken(),
-            new ControlBag(),
-        );
-    }
-
-    private function systemContext(): WriteContext
-    {
-        return WriteContext::system(
-            new AnonToken(),
-            new ControlBag(),
-        );
+        $this->subject->assertWritable(new DeleteRequest('cn=monitor,dc=foo,dc=bar'));
     }
 }

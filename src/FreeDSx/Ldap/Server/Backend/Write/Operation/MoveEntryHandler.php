@@ -58,6 +58,12 @@ readonly class MoveEntryHandler
             $normOld,
             $context,
             function (Entry $current) use ($command, $context, $normOld): void {
+                // Answered ahead of the schema: a schema error is no answer for a move the server could never make.
+                $this->placement->assertMoveContext(
+                    $command,
+                    $normOld,
+                    $command->newDnOf($current->getDn())->normalize(),
+                );
                 $newEntry = $this->mutation->forMove(
                     $current,
                     $command,

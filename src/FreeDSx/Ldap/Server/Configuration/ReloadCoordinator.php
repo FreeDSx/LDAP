@@ -14,6 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration;
 
 use Closure;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -21,6 +24,9 @@ use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use Throwable;
+
+use function array_map;
+use function sort;
 
 /**
  * Drives the config reload process.
@@ -102,7 +108,10 @@ final class ReloadCoordinator
         }
 
         try {
-            return $reloader->reload($current);
+            return self::reloadKeepingNamingContexts(
+                $current,
+                $reloader,
+            );
         } catch (Throwable $e) {
             self::events($current)->record(
                 ServerEvent::ReloadFailed,
@@ -121,6 +130,74 @@ final class ReloadCoordinator
     {
         return $current instanceof ServerOptions
             && $current->getConfigReloader() !== null;
+    }
+
+    /**
+     * Refuses a reload that changes the naming contexts, of the new options or of the running ones.
+     *
+     * @throws Throwable
+     */
+    private static function reloadKeepingNamingContexts(
+        ServerOptions $current,
+        ConfigReloaderInterface $reloader,
+    ): ServerOptions {
+        // Taken first, since a reloader may change the running options in place.
+        $database = $current->getDatabaseConfig();
+        $declared = $database->getNamingContexts();
+        $namingContexts = self::namingContextsOf($current);
+
+        try {
+            $reloaded = $reloader->reload($current);
+            self::assertSameNamingContexts(
+                $namingContexts,
+                $reloaded,
+            );
+            self::assertSameNamingContexts(
+                $namingContexts,
+                $current,
+            );
+        } catch (Throwable $e) {
+            // The running options keep the database config and naming contexts they started with.
+            $current->setDatabaseConfig($database->setNamingContexts($declared));
+
+            throw $e;
+        }
+
+        return $reloaded;
+    }
+
+    /**
+     * The stored entries were placed in the contexts the server started with.
+     *
+     * @param list<string> $namingContexts
+     * @throws RuntimeException
+     */
+    private static function assertSameNamingContexts(
+        array $namingContexts,
+        ServerOptions $options,
+    ): void {
+        if ($namingContexts === self::namingContextsOf($options)) {
+            return;
+        }
+
+        throw new RuntimeException('The naming contexts cannot change on a reload; restart the server to change them.');
+    }
+
+    /**
+     * Spelled in the schema's primary type names, as the server holds them.
+     *
+     * @return list<string>
+     */
+    private static function namingContextsOf(ServerOptions $options): array
+    {
+        $spelling = new AttributeTypeSpelling($options->getSchema());
+        $suffixes = array_map(
+            static fn(Dn $suffix): string => $spelling->dn($suffix)->normalizedString(),
+            $options->getDatabaseConfig()->getNamingContexts(),
+        );
+        sort($suffixes);
+
+        return $suffixes;
     }
 
     private static function events(ServerListenerOptionsInterface $current): EventLogger

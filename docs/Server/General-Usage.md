@@ -73,9 +73,10 @@ use FreeDSx\Ldap\ServerOptions;
 
 $passwordHash = '{SHA}' . base64_encode(sha1('secret', true));
 
-$server = new LdapServer(new ServerOptions(
-    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
-));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)));
 
 $server->seed(new StringLdifLoader(<<<LDIF
     dn: dc=example,dc=com
@@ -109,7 +110,10 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$options = (new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
+$options = (new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)))
     ->setSaslMechanisms(ServerOptions::SASL_PLAIN);
 
 $server = new LdapServer($options);
@@ -164,7 +168,10 @@ class MyAuthenticator implements PasswordAuthenticatableInterface
     }
 }
 
-$options = (new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
+$options = (new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)))
     ->setSaslMechanisms(
         ServerOptions::SASL_PLAIN,
         ServerOptions::SASL_SCRAM_SHA_256,
@@ -189,9 +196,10 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(
-    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
-));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)));
 $server->run();
 ```
 
@@ -252,11 +260,12 @@ and everything else already configured while you change only the settings you ca
 * **Limits and logging:** search limits, logger, and event-log policy
 * **Session and capabilities:** SASL mechanisms, RootDSE settings, and the authentication flags (require-authentication, allow-anonymous)
 
-**What does not reload.** The listening socket is fixed once the server is running:
+**What does not reload.** The listening socket and the naming contexts are fixed once the server is running:
 
 * Bind IP, port, transport, and unix socket path
 * The choice of runner (PCNTL vs Swoole)
 * A StartTLS certificate change applies to new connections only
+* The declared naming contexts; a reload that changes them is refused
 
 **On failure:** if the reloader throws, the error is logged and the server keeps its current configuration. The bad
 reload is discarded rather than taking the server down. A reloaded configuration the server would refuse to start with
@@ -319,16 +328,18 @@ uses LDAPS or StartTLS.
 ## Providing a Backend
 
 Storage is set by the `DatabaseConfig` given to `ServerOptions`: `DatabaseConfig::forSqlite()`, `forMysql()` or
-`inMemory()`, or `new DatabaseConfig()` with a tuned storage config.
+`inMemory()`, or `new DatabaseConfig()` with a tuned storage config. Each also takes the naming contexts the database
+holds.
 
 ```php
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(
-    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
-));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)));
 $server->run();
 ```
 
@@ -372,7 +383,7 @@ use FreeDSx\Ldap\ServerOptions;
 $passwordHash = '{SHA}' . base64_encode(sha1('secret', true));
 
 $server = new LdapServer(
-    (new ServerOptions(DatabaseConfig::inMemory()))->setRunnerConfig(RunnerConfig::forSwoole()),
+    (new ServerOptions(DatabaseConfig::inMemory(['dc=example,dc=com'])))->setRunnerConfig(RunnerConfig::forSwoole()),
 );
 
 $server->seedEntries([
@@ -407,14 +418,20 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)));
 $server->run();
 ```
 
 Use `:memory:` as the path to run a non-persistent, in-process SQLite database (useful for testing):
 
 ```php
-$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(':memory:')));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
+    ':memory:',
+    ['dc=example,dc=com'],
+)));
 ```
 
 #### MySQL
@@ -433,6 +450,7 @@ $server = new LdapServer(new ServerOptions(DatabaseConfig::forMysql(
     'mysql:host=localhost;dbname=ldap',
     'user',
     'secret',
+    ['dc=example,dc=com'],
 )));
 $server->run();
 ```
@@ -442,9 +460,9 @@ and the time zone to UTC on each connection.
 
 #### Tuning a PDO config
 
-`DatabaseConfig::forSqlite($path)` is the same as `new DatabaseConfig(PdoConfig::forSqlite($path))`, and likewise for
-`forMysql()`. To tune it, override the driver defaults on a `PdoConfig` with the setters below and pass it to the
-`DatabaseConfig` constructor:
+`DatabaseConfig::forSqlite($path, $contexts)` is the same as
+`new DatabaseConfig(PdoConfig::forSqlite($path), $contexts)`, and likewise for `forMysql()`. To tune it, override the
+driver defaults on a `PdoConfig` with the setters below and pass it to the `DatabaseConfig` constructor:
 
 ```php
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
@@ -462,6 +480,7 @@ $databaseConfig = new DatabaseConfig(
             "SET SESSION sql_mode = 'STRICT_ALL_TABLES'",
         ])
         ->setSerializeSwooleWrites(true),
+    ['dc=example,dc=com'],
 );
 ```
 
@@ -536,6 +555,7 @@ use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 $databaseConfig = new DatabaseConfig(
     PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')
         ->setSubstringIndexMode(SubstringIndexMode::None),
+    ['dc=example,dc=com'],
 );
 ```
 
@@ -570,7 +590,10 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $server = new LdapServer(
-    new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')),
+    new ServerOptions(DatabaseConfig::forSqlite(
+        '/var/lib/myapp/ldap.sqlite',
+        ['dc=example,dc=com'],
+    )),
 );
 $server->seed(
     new FileLdifLoader('/etc/myapp/initial-data.ldif'),
@@ -597,7 +620,8 @@ Supplied operational attributes such as `entryUUID` are kept, as the
 `hasSubordinates` or a back-link like `memberOf`, are refused with `constraintViolation` even when validation is ignored.
 
 `seed()` accepts only content records (entries without `changetype:`) and requires depth-first input (parents first,
-then children entries). LDIF produced by `dump()` is already in this order.
+then children entries). LDIF produced by `dump()` is already in this order. Every entry must fall within a naming
+context declared on the [DatabaseConfig](Configuration.md#setnamingcontexts); one outside them all is refused.
 
 When using the Swoole runner (`setRunnerConfig(RunnerConfig::forSwoole())`), call `seed()` inside
 `Swoole\Coroutine\run()` so the storage adapter's per-coroutine connection is available during import.
@@ -671,7 +695,10 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $server = new LdapServer(
-    new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')),
+    new ServerOptions(DatabaseConfig::forSqlite(
+        '/var/lib/myapp/ldap.sqlite',
+        ['dc=example,dc=com'],
+    )),
 );
 $server->dump(new FileLdifOutput('/var/backups/ldap-snapshot.ldif'));
 ```
@@ -830,9 +857,9 @@ $server = new LdapServer(
 
 ## Handling the RootDSE
 
-The server generates the RootDSE. `namingContexts` is derived from the backend storage contents; other attributes such
-as `vendorName` come from `ServerOptions`. Every RootDSE attribute is operational. A client must request `+` or name
-the attributes it wants. The entry always advertises:
+The server generates the RootDSE. `namingContexts` lists the contexts declared on the `DatabaseConfig`; other
+attributes such as `vendorName` come from `ServerOptions`. Every RootDSE attribute is operational. A client must request
+`+` or name the attributes it wants. The entry always advertises:
 
 - `supportedControl`:
     - paged results (RFC 2696)

@@ -37,6 +37,7 @@ LDAP Server Configuration
     * [ServerOptions:setAclRules](#setaclrules)
 * [Storage](#storage)
     * [ServerOptions:setDatabaseConfig](#setdatabaseconfig)
+    * [DatabaseConfig:setNamingContexts](#setnamingcontexts)
 * [Authentication](#authentication)
     * [ServerOptions:setPasswordAuthenticator](#setpasswordauthenticator)
     * [ServerOptions:setIdentityResolver](#setidentityresolver)
@@ -87,7 +88,10 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 
 $options = (new ServerOptions(
-    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+    DatabaseConfig::forSqlite(
+        '/var/lib/myapp/ldap.sqlite',
+        ['dc=example,dc=com'],
+    ),
     NetworkConfig::withPort(33389),
 ))
   ->setDseAltServer('dc2.local');
@@ -639,22 +643,53 @@ control-rule grants for privileged controls (e.g. Relax Rules).
 ------------------
 #### setDatabaseConfig
 
-The directory database and where it is stored, passed as the first `ServerOptions` constructor argument or set with
-`setDatabaseConfig()`. Use `DatabaseConfig::forSqlite()`, `forMysql()` or `inMemory()`, or pass a tuned storage config
-to the constructor.
+The directory database: where it is stored and the naming contexts it holds. It is passed as the first `ServerOptions`
+constructor argument or set with `setDatabaseConfig()`. Use `DatabaseConfig::forSqlite()`, `forMysql()` or `inMemory()`,
+or pass a tuned storage config to the constructor.
 
 ```php
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)));
 ```
 
 For the available storage see [Built-In Storage Implementations](General-Usage.md#built-in-storage-implementations),
 and for its options see [Tuning a PDO config](General-Usage.md#tuning-a-pdo-config).
 
 **Default**: none, a config must be provided.
+
+------------------
+#### setNamingContexts
+
+The naming contexts the database holds: the suffixes every added entry must fall under, such as `dc=example,dc=com`.
+They are the last argument of the `DatabaseConfig` constructor and of each factory, and at least one is required;
+`setNamingContexts()` replaces them. The RootDSE advertises them in `namingContexts`.
+
+```php
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+
+$databaseConfig = DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    [
+        'dc=example,dc=com',
+        'o=acme',
+    ],
+);
+```
+
+* Adds outside every context are refused with `unwillingToPerform`.
+* A suffix's root entry needs no parent.
+* Moves into another context, or outside every one, are refused with `affectsMultipleDSAs`.
+* A suffix's root cannot be deleted or renamed.
+* Suffixes may not overlap each other, `cn=config`, `cn=Subschema`, `cn=monitor` or the root DSE.
+* Changing them requires a restart.
+
+**Default**: none, at least one must be declared.
 
 ## Authentication
 
@@ -917,7 +952,7 @@ Whether a definition referencing something no source provides fails the load. Se
 
 ## RootDSE Options
 
-The `namingContexts` attribute is derived from the backend. No configuration is needed.
+The `namingContexts` attribute lists the contexts declared on the [DatabaseConfig](#setnamingcontexts).
 
 ------------------
 #### setDseAltServer
@@ -1129,10 +1164,10 @@ retention limits, meaning it is not pruned.
 Run the server as a read-only replica that mirrors a provider over RFC 4533. See
 [Read-Only Replica](Replication.md#read-only-replica) for the full guide.
 
-The `ConsumerConfig` is constructed with the provider's `ClientOptions` (servers, TLS, and the base DN of the subtree to
-mirror) and, optionally, a `ReplicationCheckpointInterface` where the sync cookie is persisted. The checkpoint defaults
-to in-memory. Use `FileReplicationCheckpoint` in production so the replica resumes across restarts. The setters below
-configure the rest.
+The `ConsumerConfig` is constructed with the provider's `ClientOptions` (servers, TLS, and the base DN to mirror: the
+root or one of the declared naming contexts) and, optionally, a `ReplicationCheckpointInterface` where the sync cookie
+is persisted. The checkpoint defaults to in-memory. Use `FileReplicationCheckpoint` in production so the replica resumes
+across restarts. The setters below configure the rest.
 
 Pass it as the replication role, which puts the server into read-only replica mode. Client writes are refused and a
 background daemon keeps the local storage in step with the provider. A replica requires PDO storage. See
@@ -1140,7 +1175,10 @@ background daemon keeps the local storage in step with the provider. A replica r
 
 ```php
 $options = new ServerOptions(
-    databaseConfig: DatabaseConfig::forSqlite('/var/lib/freedsx/replica.sqlite'),
+    databaseConfig: DatabaseConfig::forSqlite(
+        '/var/lib/freedsx/replica.sqlite',
+        ['dc=example,dc=com'],
+    ),
     replicationConfig: ReplicationConfig::forReplica($consumerConfig),
 );
 ```

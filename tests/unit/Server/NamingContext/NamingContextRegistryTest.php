@@ -24,47 +24,112 @@ final class NamingContextRegistryTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = NamingContextRegistry::forServerDefaults();
+        $this->subject = NamingContextRegistry::forServer([
+            new Dn('dc=Example,dc=com'),
+            new Dn('o=acme'),
+        ]);
     }
 
-    public function test_the_defaults_reserve_the_configuration_context(): void
+    public function test_the_server_reserves_its_configuration_context_beside_the_declared_ones(): void
     {
         self::assertSame(
-            [NamingContextRegistry::CONFIG_SUFFIX],
+            [
+                [NamingContextRegistry::CONFIG_SUFFIX],
+                NamingContextKind::ServerConfig,
+            ],
+            [
+                array_map(
+                    static fn(Dn $dn): string => $dn->toString(),
+                    $this->subject->serverInternalSuffixes(),
+                ),
+                $this->subject->serverInternal()[0]->kind(),
+            ],
+        );
+    }
+
+    public function test_the_user_suffixes_are_the_declared_ones_as_spelled(): void
+    {
+        self::assertSame(
+            [
+                'dc=Example,dc=com',
+                'o=acme',
+            ],
             array_map(
                 static fn(Dn $dn): string => $dn->toString(),
-                $this->subject->serverInternalSuffixes(),
+                $this->subject->userSuffixes(),
             ),
-        );
-        self::assertSame(
-            NamingContextKind::ServerConfig,
-            $this->subject->serverInternal()[0]->kind(),
         );
     }
 
-    public function test_the_configuration_root_is_recognised_regardless_of_spelling(): void
+    public function test_the_context_of_a_dn_is_the_one_holding_it_whatever_its_spelling(): void
     {
-        self::assertTrue($this->subject->isServerInternalRoot(new Dn('CN=Config')));
-        self::assertFalse($this->subject->isServerInternalRoot(new Dn('cn=server,cn=config')));
-        self::assertFalse($this->subject->isServerInternalRoot(new Dn('dc=foo,dc=bar')));
+        self::assertSame(
+            [
+                'dc=Example,dc=com',
+                NamingContextKind::ServerConfig,
+                null,
+                null,
+            ],
+            [
+                $this->subject->contextOf(new Dn('cn=x,DC=example,DC=com'))?->suffix()->toString(),
+                $this->subject->contextOf(new Dn('cn=server,cn=config'))?->kind(),
+                $this->subject->contextOf(new Dn('dc=other')),
+                $this->subject->contextOf(new Dn('dc=com')),
+            ],
+        );
+    }
+
+    public function test_a_context_root_is_only_the_suffix_itself(): void
+    {
+        self::assertSame(
+            [
+                true,
+                true,
+                false,
+                false,
+            ],
+            [
+                $this->subject->isRoot(new Dn('DC=example,dc=com')),
+                $this->subject->isRoot(new Dn('CN=Config')),
+                $this->subject->isRoot(new Dn('cn=x,dc=example,dc=com')),
+                $this->subject->isRoot(new Dn('dc=com')),
+            ],
+        );
     }
 
     public function test_an_entry_within_a_reserved_context_is_detected(): void
     {
-        self::assertTrue($this->subject->isWithinServerInternal(new Dn('cn=config')));
-        self::assertTrue($this->subject->isWithinServerInternal(new Dn('cn=server,cn=config')));
-        self::assertFalse($this->subject->isWithinServerInternal(new Dn('dc=foo,dc=bar')));
+        self::assertSame(
+            [
+                true,
+                true,
+                false,
+            ],
+            [
+                $this->subject->isWithinServerInternal(new Dn('cn=config')),
+                $this->subject->isWithinServerInternal(new Dn('cn=server,cn=config')),
+                $this->subject->isWithinServerInternal(new Dn('dc=example,dc=com')),
+            ],
+        );
     }
 
-    public function test_an_empty_registry_reserves_nothing(): void
+    public function test_an_empty_registry_holds_nothing(): void
     {
         $registry = new NamingContextRegistry([]);
 
         self::assertSame(
-            [],
-            $registry->serverInternalSuffixes(),
+            [
+                [],
+                [],
+                null,
+                false,
+            ],
+            [
+                $registry->serverInternalSuffixes(),
+                $registry->userSuffixes(),
+                $registry->contextOf(new Dn('cn=config')),
+                $registry->isWithinServerInternal(new Dn('cn=server,cn=config')),
+            ],
         );
-        self::assertFalse($registry->isServerInternalRoot(new Dn('cn=config')));
-        self::assertFalse($registry->isWithinServerInternal(new Dn('cn=server,cn=config')));
     }
 }

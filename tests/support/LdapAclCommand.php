@@ -156,7 +156,10 @@ class LdapAclCommand extends Command
         }
 
         $serverOptions = (new ServerOptions(
-            DatabaseConfig::forSqlite($dbPath),
+            DatabaseConfig::forSqlite(
+                $dbPath,
+                ['dc=foo,dc=bar'],
+            ),
             networkConfig: $network,
             schemaConfig: (new SchemaConfig())->addSource(
                 new LdifSchemaSource(self::SECRET_CODE_SCHEMA),

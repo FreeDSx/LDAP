@@ -441,6 +441,166 @@ final class MoveEntryHandlerTest extends TestCase
         );
     }
 
+    #[DataProvider('anotherNamingContextProvider')]
+    public function test_it_refuses_a_move_into_another_naming_context_before_asking_whether_the_new_superior_exists(
+        string $newSuperior,
+        bool $isSystem,
+    ): void {
+        $options = TestServerOptions::unvalidatedCore();
+        $options->getDatabaseConfig()->setNamingContexts([
+            'dc=example,dc=com',
+            'o=acme',
+        ]);
+        $this->writeGraph(options: $options);
+
+        try {
+            $this->moves()->handle(
+                new MoveCommand(
+                    new Dn(self::ALICE),
+                    Rdn::create('cn=Alice'),
+                    false,
+                    new Dn($newSuperior),
+                ),
+                $isSystem ? $this->systemContext() : $this->context(),
+            );
+            self::fail('A move into another naming context should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::AFFECTS_MULTIPLE_DSAS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNotNull($this->find(self::ALICE));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function anotherNamingContextProvider(): iterable
+    {
+        foreach (['client' => false, 'system' => true] as $writer => $isSystem) {
+            yield "$writer: a declared context whose root is not stored" => [
+                'o=acme',
+                $isSystem,
+            ];
+            yield "$writer: beneath that root" => [
+                'ou=People,o=acme',
+                $isSystem,
+            ];
+            yield "$writer: outside every context" => [
+                'o=nowhere',
+                $isSystem,
+            ];
+            yield "$writer: the root DSE" => [
+                '',
+                $isSystem,
+            ];
+        }
+    }
+
+    public function test_it_refuses_moving_an_entry_from_outside_every_naming_context_into_one(): void
+    {
+        $this->writeGraph(EntryFixture::inMemoryStorage(
+            ...[
+                ...$this->fixture(),
+                new Entry(
+                    new Dn('cn=Old,o=nowhere'),
+                    new Attribute(
+                        'cn',
+                        'Old',
+                    ),
+                ),
+            ],
+        ));
+
+        try {
+            $this->moves()->handle(
+                new MoveCommand(
+                    new Dn('cn=Old,o=nowhere'),
+                    Rdn::create('cn=Old'),
+                    false,
+                    new Dn('dc=example,dc=com'),
+                ),
+                $this->context(),
+            );
+            self::fail('A move from outside every naming context should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::AFFECTS_MULTIPLE_DSAS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNotNull($this->find('cn=Old,o=nowhere'));
+    }
+
+    #[DataProvider('validationModeProvider')]
+    public function test_a_move_into_another_naming_context_is_refused_before_the_schema_is_consulted(
+        SchemaValidationMode $mode,
+    ): void {
+        $this->writeGraph(
+            EntryFixture::inMemoryStorage(...$this->fixture()),
+            TestServerOptions::validatedCore($mode),
+        );
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::AFFECTS_MULTIPLE_DSAS);
+
+        $this->moves()->handle(
+            new MoveCommand(
+                new Dn(self::ALICE),
+                Rdn::create('entryUUID=' . self::UUID),
+                false,
+                new Dn('o=nowhere'),
+            ),
+            $this->context(),
+        );
+    }
+
+    #[DataProvider('namingContextRenameProvider')]
+    public function test_it_refuses_renaming_a_naming_contexts_root(
+        string $newRdn,
+        bool $isSystem,
+    ): void {
+        try {
+            $this->moves()->handle(
+                new MoveCommand(
+                    new Dn('dc=example,dc=com'),
+                    Rdn::create($newRdn),
+                    true,
+                    null,
+                ),
+                $isSystem ? $this->systemContext() : $this->context(),
+            );
+            self::fail('Renaming a naming context root should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::UNWILLING_TO_PERFORM,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNotNull($this->find('dc=example,dc=com'));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function namingContextRenameProvider(): iterable
+    {
+        foreach (['client' => false, 'system' => true] as $writer => $isSystem) {
+            yield "$writer: to another name" => [
+                'dc=sample',
+                $isSystem,
+            ];
+            yield "$writer: to a respelling of its own name" => [
+                'DC=Example',
+                $isSystem,
+            ];
+        }
+    }
+
     public function test_it_refuses_a_target_dn_that_already_exists(): void
     {
         $this->writeGraph(EntryFixture::inMemoryStorage(

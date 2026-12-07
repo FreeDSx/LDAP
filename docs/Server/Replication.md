@@ -47,7 +47,10 @@ $syncGrant = ControlRule::allow(
 $aclRules = $myAclRules->appendControlRules($syncGrant);
 
 // A database whose storage is visible across connections (see Storage and Runner Requirements below).
-$databaseConfig = DatabaseConfig::forSqlite('/var/lib/freedsx/directory.sqlite');
+$databaseConfig = DatabaseConfig::forSqlite(
+    '/var/lib/freedsx/directory.sqlite',
+    ['dc=example,dc=com'],
+);
 
 $options = (new ServerOptions(
     databaseConfig: $databaseConfig,
@@ -235,7 +238,10 @@ $consumerConfig = new ConsumerConfig(
 $consumerConfig->setBind(Operations::bind('cn=replica,dc=example,dc=com', 'secret'));
 
 $options = new ServerOptions(
-    databaseConfig: DatabaseConfig::forSqlite('/var/lib/freedsx/replica.sqlite'),
+    databaseConfig: DatabaseConfig::forSqlite(
+        '/var/lib/freedsx/replica.sqlite',
+        ['dc=example,dc=com'],
+    ),
     replicationConfig: ReplicationConfig::forReplica($consumerConfig),
 );
 
@@ -243,7 +249,9 @@ $options = new ServerOptions(
 ```
 
 The base DN on the primary `ClientOptions` is the subtree the replica mirrors; it must fall within the sync grant the
-provider gives the replica's bind identity.
+provider gives the replica's bind identity. The base must be the root (an empty base) or exactly one of the replica's
+declared naming context suffixes, never a subtree beneath one; the replica refuses to start otherwise. A replica syncing
+from the root stores whatever the provider sends; declare each of the provider's naming contexts on it too.
 
 ### How It Works
 

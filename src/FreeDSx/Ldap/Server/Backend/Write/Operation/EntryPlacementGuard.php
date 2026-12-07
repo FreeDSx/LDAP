@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Subentry\SubentryPlacementGuard;
 
 use function sprintf;
@@ -40,9 +41,59 @@ readonly class EntryPlacementGuard
         private EntryLocator $locator,
         private SubentryPlacementGuard $subentries,
         private AliasResolver $aliases,
+        private NamingContextRegistry $namingContexts,
     ) {}
 
     /**
+     * RFC 4512 5: a name outside every naming context the server holds has nowhere to go.
+     *
+     * @throws OperationException
+     */
+    public function assertAddContext(Dn $dn): void
+    {
+        if ($this->namingContexts->contextOf($dn) !== null) {
+            return;
+        }
+
+        throw new OperationException(
+            sprintf(
+                'No naming context holds "%s".',
+                $dn->toString(),
+            ),
+            ResultCode::UNWILLING_TO_PERFORM,
+        );
+    }
+
+    /**
+     * RFC 4511 4.9 lets a server refuse a rename that would carry an entry between naming contexts.
+     *
+     * @throws OperationException
+     */
+    public function assertMoveContext(
+        MoveCommand $command,
+        Dn $normOld,
+        Dn $normNew,
+    ): void {
+        $this->assertNotNamingContext($command->dn);
+        $from = $this->namingContexts->contextOf($normOld);
+        $to = $this->namingContexts->contextOf($normNew);
+
+        if ($from !== null && $to !== null && $from->isRoot($to->suffix())) {
+            return;
+        }
+
+        throw new OperationException(
+            sprintf(
+                'Entry "%s" and its new name do not share a naming context.',
+                $command->dn->toString(),
+            ),
+            ResultCode::AFFECTS_MULTIPLE_DSAS,
+        );
+    }
+
+    /**
+     * Expects the add to have passed its naming context check.
+     *
      * @throws OperationException
      */
     public function assertAddPlacement(
@@ -50,10 +101,7 @@ readonly class EntryPlacementGuard
         Dn $normDn,
         bool $isSystem,
     ): void {
-        $this->assertParentExists(
-            $normDn,
-            $isSystem,
-        );
+        $this->assertParentExists($normDn);
         $this->assertNotBeneathAlias(
             $normDn->getParent(),
             $isSystem,
@@ -94,7 +142,7 @@ readonly class EntryPlacementGuard
     }
 
     /**
-     * A subtree delete takes the subordinates with it, so it is held only to its base existing and the naming context rule.
+     * A subtree delete takes the subordinates with it: it is held to its base existing and to the naming contexts.
      *
      * @throws OperationException
      */
@@ -109,10 +157,13 @@ readonly class EntryPlacementGuard
             ),
         );
         $this->assertNotNamingContext($dn);
+        $this->assertHoldsNoNamingContext($dn);
     }
 
     /**
-     * @param Entry $moved The entry as the command leaves it, which is the only place the new DN exists.
+     * Expects the move to have passed its naming context check.
+     *
+     * @param Entry $moved The entry as the command leaves it.
      * @throws OperationException
      */
     public function assertMovePlacement(
@@ -121,7 +172,7 @@ readonly class EntryPlacementGuard
         Dn $normOld,
         bool $isSystem,
     ): void {
-        $this->assertNotNamingContext($command->dn);
+        $normNew = $moved->getDn()->normalize();
         $this->assertNewSuperiorExists($command->newParent);
         $this->assertNotBeneathAlias(
             $command->newParent,
@@ -132,7 +183,6 @@ readonly class EntryPlacementGuard
             $command->newParent,
         );
 
-        $normNew = $moved->getDn()->normalize();
         // Respelling the RDN resolves to the entry being renamed, which is not a collision with another one.
         if ($normNew->toString() !== $normOld->toString()) {
             $this->assertTargetIsFree(
@@ -149,19 +199,18 @@ readonly class EntryPlacementGuard
     }
 
     /**
+     * A naming context's root is the one entry stored without a parent.
+     *
      * @throws OperationException
      */
-    private function assertParentExists(
-        Dn $dn,
-        bool $isSystem,
-    ): void {
+    private function assertParentExists(Dn $dn): void
+    {
+        if ($this->namingContexts->isRoot($dn)) {
+            return;
+        }
         $parent = $dn->getParent();
 
         if ($parent !== null && $this->locks->lockForReference($parent)) {
-            return;
-        }
-        // A system write may create a naming-context root, but not a hole partway down an existing tree.
-        if ($isSystem && ($parent === null || $parent->getParent() === null)) {
             return;
         }
 
@@ -237,8 +286,7 @@ readonly class EntryPlacementGuard
      */
     private function assertNotNamingContext(Dn $dn): void
     {
-        $parent = $dn->normalize()->getParent();
-        if ($parent !== null && $parent->toString() !== '' && $this->storage->exists($parent)) {
+        if (!$this->namingContexts->isRoot($dn)) {
             return;
         }
 
@@ -249,6 +297,29 @@ readonly class EntryPlacementGuard
             ),
             ResultCode::UNWILLING_TO_PERFORM,
         );
+    }
+
+    /**
+     * Entries stored before their suffix was declared may sit above a declared root.
+     *
+     * @throws OperationException
+     */
+    private function assertHoldsNoNamingContext(Dn $dn): void
+    {
+        foreach ($this->namingContexts->userSuffixes() as $suffix) {
+            if (!$suffix->isDescendantOf($dn)) {
+                continue;
+            }
+
+            throw new OperationException(
+                sprintf(
+                    'Entry "%s" holds the naming context "%s" and cannot be deleted.',
+                    $dn->toString(),
+                    $suffix->toString(),
+                ),
+                ResultCode::UNWILLING_TO_PERFORM,
+            );
+        }
     }
 
     /**

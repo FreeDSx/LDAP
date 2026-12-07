@@ -293,12 +293,9 @@ final class AddEntryHandlerTest extends TestCase
         );
     }
 
-    public function test_a_client_write_may_not_create_a_naming_context_root(): void
+    public function test_a_client_write_may_create_a_declared_naming_contexts_root(): void
     {
         $this->writeGraph(new InMemoryStorage());
-
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::NO_SUCH_OBJECT);
 
         $this->adds()->handle(
             new AddCommand(new Entry(
@@ -307,19 +304,71 @@ final class AddEntryHandlerTest extends TestCase
             )),
             $this->context(),
         );
+
+        self::assertNotNull($this->find('dc=example,dc=com'));
     }
 
-    public function test_a_client_write_may_not_create_a_single_rdn_root(): void
-    {
+    #[DataProvider('outsideEveryNamingContextProvider')]
+    public function test_no_write_may_create_an_entry_outside_every_naming_context(
+        string $dn,
+        bool $isSystem,
+    ): void {
         $this->writeGraph(new InMemoryStorage());
 
         self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::NO_SUCH_OBJECT);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
         $this->adds()->handle(
             new AddCommand(new Entry(
-                new Dn('dc=com'),
-                new Attribute('dc', 'com'),
+                new Dn($dn),
+                new Attribute(
+                    'cn',
+                    'x',
+                ),
+            )),
+            $isSystem ? $this->systemContext() : $this->context(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function outsideEveryNamingContextProvider(): iterable
+    {
+        foreach (['client' => false, 'system' => true] as $writer => $isSystem) {
+            yield "$writer: a root no context declares" => [
+                'o=nowhere',
+                $isSystem,
+            ];
+            yield "$writer: an entry beneath it" => [
+                'cn=x,o=nowhere',
+                $isSystem,
+            ];
+            yield "$writer: the parent of a declared suffix" => [
+                'dc=com',
+                $isSystem,
+            ];
+        }
+    }
+
+    #[DataProvider('validationModeProvider')]
+    public function test_an_add_outside_every_naming_context_is_refused_before_the_schema_is_consulted(
+        SchemaValidationMode $mode,
+    ): void {
+        $this->validatedGraph($mode);
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->adds()->handle(
+            new AddCommand(Entry::fromArray(
+                'cn=Alice,o=nowhere',
+                [
+                    'objectClass' => ['person'],
+                    'cn' => ['Alice'],
+                    'sn' => ['Smith'],
+                    'hasSubordinates' => ['TRUE'],
+                ],
             )),
             $this->context(),
         );

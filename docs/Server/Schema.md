@@ -33,7 +33,10 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
+    '/var/lib/myapp/ldap.sqlite',
+    ['dc=example,dc=com'],
+)));
 ```
 
 ## What Gets Validated

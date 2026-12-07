@@ -36,7 +36,7 @@ final class ReservedContextWriteGuardTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new ReservedContextWriteGuard(NamingContextRegistry::forServerDefaults());
+        $this->subject = new ReservedContextWriteGuard(NamingContextRegistry::forServer());
     }
 
     #[DataProvider('reservedWriteProvider')]

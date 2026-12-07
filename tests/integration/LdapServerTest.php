@@ -212,6 +212,116 @@ final class LdapServerTest extends ServerTestCase
         );
     }
 
+    public function testAnAddOutsideEveryNamingContextIsRefusedAsUnwillingToPerform(): void
+    {
+        $this->authenticateAdmin();
+
+        try {
+            $this->ldapClient()->create(Entry::fromArray(
+                'cn=stray,o=nowhere',
+                [
+                    'cn' => 'stray',
+                    'sn' => 'Stray',
+                    'objectClass' => 'inetOrgPerson',
+                ],
+            ));
+            $this->fail('An entry outside every naming context should have been refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::UNWILLING_TO_PERFORM,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testAMoveIntoAnotherNamingContextAffectsMultipleDsasAndLeavesTheEntry(): void
+    {
+        $this->asAdmin(static function (LdapClient $admin): void {
+            $admin->create(Entry::fromArray(
+                'cn=staying,dc=foo,dc=bar',
+                [
+                    'cn' => 'staying',
+                    'sn' => 'Stay',
+                    'objectClass' => 'inetOrgPerson',
+                ],
+            ));
+        });
+        $this->authenticateAdmin();
+
+        try {
+            $this->ldapClient()->move(
+                'cn=staying,dc=foo,dc=bar',
+                'dc=other,dc=test',
+            );
+            $this->fail('A move into another naming context should have been refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                [
+                    ResultCode::AFFECTS_MULTIPLE_DSAS,
+                    'cn=staying,dc=foo,dc=bar',
+                    null,
+                ],
+                [
+                    $e->getCode(),
+                    $this->ldapClient()->read('cn=staying,dc=foo,dc=bar')?->getDn()->toString(),
+                    $this->ldapClient()->read('cn=staying,dc=other,dc=test'),
+                ],
+            );
+        }
+    }
+
+    public function testAMoveBeneathTheRootDseAffectsMultipleDsasAndLeavesTheEntry(): void
+    {
+        $this->asAdmin(static function (LdapClient $admin): void {
+            $admin->create(Entry::fromArray(
+                'cn=rooted,dc=foo,dc=bar',
+                [
+                    'cn' => 'rooted',
+                    'sn' => 'Root',
+                    'objectClass' => 'inetOrgPerson',
+                ],
+            ));
+        });
+        $this->authenticateAdmin();
+
+        try {
+            $this->ldapClient()->move(
+                'cn=rooted,dc=foo,dc=bar',
+                '',
+            );
+            $this->fail('A move beneath the root DSE should have been refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                [
+                    ResultCode::AFFECTS_MULTIPLE_DSAS,
+                    'cn=rooted,dc=foo,dc=bar',
+                ],
+                [
+                    $e->getCode(),
+                    $this->ldapClient()->read('cn=rooted,dc=foo,dc=bar')?->getDn()->toString(),
+                ],
+            );
+        }
+    }
+
+    public function testAnAdministratorCanAddTheRootOfADeclaredNamingContext(): void
+    {
+        $this->asAdmin(static function (LdapClient $admin): void {
+            $admin->create(Entry::fromArray(
+                'o=added',
+                [
+                    'o' => 'added',
+                    'objectClass' => 'organization',
+                ],
+            ));
+        });
+
+        $this->assertSame(
+            'o=added',
+            $this->ldapClient()->read('o=added')?->getDn()->toString(),
+        );
+    }
+
     public function testItCanRetrieveTheRootDSE(): void
     {
         $rootDse = $this->ldapClient()->read('', ['*', '+']);
@@ -224,6 +334,8 @@ final class LdapServerTest extends ServerTestCase
                 ],
                 'namingContexts' => [
                     'dc=foo,dc=bar',
+                    'dc=other,dc=test',
+                    'o=added',
                 ],
                 'subschemaSubentry' => [
                     'cn=Subschema',
@@ -1414,6 +1526,11 @@ final class LdapServerTest extends ServerTestCase
     public static function generatedParentProvider(): iterable
     {
         foreach (GeneratedEntry::cases() as $entry) {
+            // Beneath the RootDSE lies only a naming context's root: the placement rules settle it.
+            if ($entry === GeneratedEntry::RootDse) {
+                continue;
+            }
+
             yield "move beneath the {$entry->name} entry" => [
                 new ModifyDnRequest(
                     'cn=user,dc=foo,dc=bar',
@@ -1422,12 +1539,6 @@ final class LdapServerTest extends ServerTestCase
                     $entry->value,
                 ),
             ];
-
-            // A top level add names no parent at all, so the RootDSE can never be one.
-            if ($entry === GeneratedEntry::RootDse) {
-                continue;
-            }
-
             yield "add beneath the {$entry->name} entry" => [
                 Operations::add(Entry::fromArray(
                     "cn=child,{$entry->value}",

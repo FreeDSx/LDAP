@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
@@ -86,6 +87,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Middleware\AuthorizationResolutionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
@@ -812,6 +814,49 @@ class ContainerTest extends TestCase
         $this->expectExceptionMessage('A cleartext password is longer than the configured hash limits allow.');
 
         $container->get(ServerInitialization::class)->start();
+    }
+
+    public function test_a_naming_context_spelling_a_reserved_name_with_a_type_alias_is_refused_at_startup(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $container = $this->containerFor(new ServerOptions(new DatabaseConfig(
+            $this->sharedStorage(),
+            ['commonName=config'],
+        )));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The naming context "commonName=config" overlaps the server\'s own "cn=config".');
+
+        $container->get(ServerInitialization::class)->start();
+    }
+
+    public function test_a_replica_syncing_part_of_a_declared_naming_context_is_refused_at_startup(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $container = $this->containerFor((new ServerOptions(new DatabaseConfig(
+            $this->sharedStorage(),
+            ['dc=example,dc=com'],
+        )))
+            ->setReplicationConfig(ReplicationConfig::forReplica((new ConsumerConfig(
+                (new ClientOptions())->setBaseDn('ou=people,dc=example,dc=com'),
+            ))->setUseStartTls(true))));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The replica syncs from "ou=people,dc=example,dc=com"');
+
+        $container->get(ServerInitialization::class)->start();
+    }
+
+    public function test_a_naming_context_declared_with_a_type_alias_holds_the_entries_beneath_it(): void
+    {
+        $registry = $this->containerFor(new ServerOptions(DatabaseConfig::inMemory([
+            'domainComponent=example,dc=com',
+        ])))->get(NamingContextRegistry::class);
+
+        self::assertTrue($registry->isRoot(new Dn('dc=example,dc=com')));
+        self::assertNotNull($registry->contextOf(new Dn('cn=x,dc=example,dc=com')));
     }
 
     public function test_starting_with_cleartext_password_storage_warns(): void
