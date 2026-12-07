@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
-use FreeDSx\Ldap\Server\ServerRunner\CoroutineServerRunnerInterface;
+use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
 
@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ServerRunner implements CoroutineServerRunnerInterface
+readonly class ServerRunner implements ServerRunnerInterface
 {
     private Worker $worker;
 

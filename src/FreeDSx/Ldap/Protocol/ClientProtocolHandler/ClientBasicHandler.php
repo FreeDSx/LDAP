@@ -84,21 +84,22 @@ class ClientBasicHandler implements RequestHandlerInterface, ResponseHandlerInte
         }
 
         if ($messageTo->getRequest() instanceof BindRequest) {
-            throw new BindException(
+            throw BindException::answered(
                 sprintf('Unable to bind to LDAP. %s', $result->getDiagnosticMessage()),
                 $result->getResultCode(),
+                $result->getDiagnosticMessage(),
             );
         }
         // RFC 4511 §4.1.9 fills matchedDN only when the target could not be named, so an empty one carries nothing.
         $matchedDn = $result->getDn();
 
-        throw new OperationException(
+        throw OperationException::relayed(
             $result->getDiagnosticMessage(),
             $result->getResultCode(),
-            matchedDn: $matchedDn->toString() === ''
+            $matchedDn->toString() === ''
                 ? null
                 : $matchedDn,
-            controls: $messageFrom->controls(),
+            $messageFrom->controls(),
         );
     }
 }

@@ -261,8 +261,7 @@ and everything else already configured while you change only the settings you ca
 
 **On failure:** if the reloader throws, the error is logged and the server keeps its current configuration. The bad
 reload is discarded rather than taking the server down. A reloaded configuration the server would refuse to start with
-is refused the same way. In a Swoole worker pool, a worker whose reload fails while another worker applies it ends its
-sessions and accepts no connections until a reload succeeds, so a revoked grant stops working there too.
+is refused the same way.
 
 ## Creating a Proxy Server
 

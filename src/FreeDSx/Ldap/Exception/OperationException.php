@@ -30,6 +30,11 @@ use Throwable;
  */
 class OperationException extends Exception implements AnswerableExceptionInterface
 {
+    /**
+     * The diagnostic another server returned, which the client is told as received even when empty.
+     */
+    private ?string $relayedDiagnostic = null;
+
     public function __construct(
         string $message = '',
         int $code = ResultCode::OPERATIONS_ERROR,
@@ -46,6 +51,26 @@ class OperationException extends Exception implements AnswerableExceptionInterfa
             $code,
             $previous,
         );
+    }
+
+    /**
+     * A result another server returned, keeping a readable message while its diagnostic is relayed as received.
+     */
+    public static function relayed(
+        string $diagnostic,
+        int $code,
+        ?Dn $matchedDn = null,
+        ControlBag $controls = new ControlBag(),
+    ): self {
+        $exception = new self(
+            $diagnostic,
+            $code,
+            matchedDn: $matchedDn,
+            controls: $controls,
+        );
+        $exception->relayedDiagnostic = $diagnostic;
+
+        return $exception;
     }
 
     /**
@@ -66,7 +91,7 @@ class OperationException extends Exception implements AnswerableExceptionInterfa
 
     public function getDiagnostic(): string
     {
-        return $this->getMessage();
+        return $this->relayedDiagnostic ?? $this->getMessage();
     }
 
     /**

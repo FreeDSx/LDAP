@@ -234,6 +234,12 @@ class PcntlServerRunner implements ServerRunnerInterface
                         $socket,
                         $reporter,
                     ),
+                    function (int $pid) use ($reporter): void {
+                        $this->childProcesses->add(new ChildProcess(
+                            $pid,
+                            $reporter,
+                        ));
+                    },
                     function (int $pid) use ($socket, $reporter): void {
                         $this->runAfterChildStarted(
                             $pid,
@@ -451,7 +457,7 @@ class PcntlServerRunner implements ServerRunnerInterface
     }
 
     /**
-     * Tracks a started child, releases the parent's copy of its connection, and reaps the children that have ended.
+     * Releases the parent's copy of a tracked child's connection, and reaps the children that have ended.
      */
     private function runAfterChildStarted(
         int $pid,
@@ -459,10 +465,6 @@ class PcntlServerRunner implements ServerRunnerInterface
         ?ChildReporter $reporter,
     ): void {
         $reporter?->inParent();
-        $this->childProcesses->add(new ChildProcess(
-            $pid,
-            $reporter,
-        ));
 
         // The child owns the connection now and the parent keeps no descriptor for it.
         $this->server->removeClient($socket);

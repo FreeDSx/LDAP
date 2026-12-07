@@ -117,7 +117,7 @@ final class SaslExchange
                 $this->queue->sendMessage($this->responseFactory->getStandardResponse(
                     $message,
                     $failure->getCode(),
-                    $failure->getMessage(),
+                    $failure->getDiagnostic(),
                 ));
 
                 // Signals the dispatcher that this message is answered, so it does not add one for the initial ID.

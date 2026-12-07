@@ -37,7 +37,6 @@ use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\SearchLimits;
-use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 
 /**
  * @api
@@ -118,8 +117,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
      * Memoized secure default, rebuilt when the administrator subject changes so it never goes stale.
      */
     private ?AclRules $defaultAclRules = null;
-
-    private ?ServerRunnerInterface $serverRunner = null;
 
     private ?ChangeJournalConfig $changeJournalConfig = null;
 
@@ -358,18 +355,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
         $this->saslMechanisms = array_values($mechanisms);
 
         return $this;
-    }
-
-    public function setServerRunner(ServerRunnerInterface $serverRunner): self
-    {
-        $this->serverRunner = $serverRunner;
-
-        return $this;
-    }
-
-    public function getServerRunner(): ?ServerRunnerInterface
-    {
-        return $this->serverRunner;
     }
 
     /**

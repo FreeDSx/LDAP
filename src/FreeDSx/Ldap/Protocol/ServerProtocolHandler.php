@@ -188,7 +188,7 @@ readonly class ServerProtocolHandler
             $this->queue->sendMessage($this->responseFactory->getStandardResponse(
                 $message,
                 $failure->getCode(),
-                $failure->getMessage(),
+                $failure->getDiagnostic(),
                 null,
                 [],
                 ...$failure->controls()->toArray(),

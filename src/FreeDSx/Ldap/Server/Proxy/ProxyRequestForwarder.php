@@ -95,7 +95,7 @@ final readonly class ProxyRequestForwarder implements MiddlewareHandlerInterface
             $this->queue->sendMessage($this->responseFactory->getStandardResponse(
                 $message,
                 $e->getCode(),
-                $e->getMessage(),
+                $e->getDiagnostic(),
                 $e->getMatchedDn(),
                 [],
                 ...$e->controls()->toArray(),

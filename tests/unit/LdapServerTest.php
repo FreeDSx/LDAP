@@ -107,12 +107,18 @@ class LdapServerTest extends TestCase
     {
         $this->mockServerRunner = $this->createMock(ServerRunnerInterface::class);
 
-        $this->options = (new ServerOptions(
+        $this->options = new ServerOptions(
             TestServerOptions::transientStorage(),
             networkConfig: NetworkConfig::withPort(33389),
-        ))->setServerRunner($this->mockServerRunner);
+        );
 
-        $this->container = Container::forServer($this->options);
+        $this->container = Container::forServer(
+            $this->options,
+            [
+                ServerRunnerInterface::class => $this->mockServerRunner,
+                ServerInitialization::class => $this->createStub(ServerInitialization::class),
+            ],
+        );
         $this->subject = new LdapServer(
             $this->options,
             $this->container,
@@ -188,25 +194,6 @@ class LdapServerTest extends TestCase
             ['start', 'run'],
             $calls,
         );
-    }
-
-    public function test_a_custom_runner_runs_without_initializing_the_server(): void
-    {
-        $initialization = $this->createMock(ServerInitialization::class);
-        $initialization
-            ->expects(self::never())
-            ->method('start');
-        $this->mockServerRunner
-            ->expects(self::once())
-            ->method('run');
-
-        (new LdapServer(
-            $this->options,
-            Container::forServer(
-                $this->options,
-                [ServerInitialization::class => $initialization],
-            ),
-        ))->run();
     }
 
     #[DataProvider('nonPdoReplicaStorageDataProvider')]

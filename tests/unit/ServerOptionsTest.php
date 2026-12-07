@@ -34,7 +34,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
-use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
@@ -377,23 +376,6 @@ final class ServerOptionsTest extends TestCase
         self::assertSame(
             $logger,
             $this->subject->getLogger(),
-        );
-    }
-
-    public function test_server_runner_is_null_by_default(): void
-    {
-        self::assertNull($this->subject->getServerRunner());
-    }
-
-    public function test_it_can_set_server_runner(): void
-    {
-        $runner = $this->createMock(ServerRunnerInterface::class);
-
-        $this->subject->setServerRunner($runner);
-
-        self::assertSame(
-            $runner,
-            $this->subject->getServerRunner(),
         );
     }
 

@@ -57,8 +57,16 @@ final readonly class ProxyAuthenticator implements PasswordAuthenticatableInterf
                 ? $this->session->whoAmI()
                 : null;
         } catch (BindException $e) {
-            throw new OperationException(
-                $e->getMessage(),
+            // The client refuses some binds before sending them, which the directory answers as invalid credentials.
+            if (!$e->isAnswered()) {
+                throw new OperationException(
+                    PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+                    ResultCode::INVALID_CREDENTIALS,
+                );
+            }
+
+            throw OperationException::relayed(
+                $e->getDiagnostic(),
                 $e->getCode(),
             );
         } catch (ConnectionException) {

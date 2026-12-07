@@ -212,7 +212,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 $first,
                 SIGHUP,
             );
-            $this->waitForServerOutput(ServerEvent::ReloadFellBehind->messageTemplate());
+            $this->waitForServerOutput(ServerEvent::ReloadNotAdopted->messageTemplate());
             // A retired worker's listener stays open until its accept wait ends, refusing what reaches it meanwhile.
             usleep(500_000);
 
@@ -260,7 +260,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
             );
 
             self::assertStringNotContainsString(
-                ServerEvent::ReloadFellBehind->messageTemplate(),
+                ServerEvent::ReloadNotAdopted->messageTemplate(),
                 $output,
             );
             self::assertTrue($this->bindsUser($this->buildClient('tcp')));
@@ -296,7 +296,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
             );
             $this->signalEachWorker(
                 SIGKILL,
-                'accepting no connections until a reload succeeds',
+                ServerEvent::ReloadNotAdopted->messageTemplate(),
             );
 
             self::assertFalse($this->bindsUser($this->buildClient('tcp')));

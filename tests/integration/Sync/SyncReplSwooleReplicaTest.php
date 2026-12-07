@@ -103,7 +103,7 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
                     $pid,
                     SIGKILL,
                 );
-                $output .= $this->waitForServerOutput('accepting no connections until a reload succeeds');
+                $output .= $this->waitForServerOutput(ServerEvent::ReloadNotAdopted->messageTemplate());
             }
             if (!str_contains($output, ServerEvent::ReplicaSyncStarted->messageTemplate())) {
                 $output .= $this->waitForServerOutput(ServerEvent::ReplicaSyncStarted->messageTemplate());

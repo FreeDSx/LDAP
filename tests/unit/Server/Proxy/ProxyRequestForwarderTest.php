@@ -165,6 +165,50 @@ final class ProxyRequestForwarderTest extends TestCase
         self::assertSame(OperationOutcome::Failed, $result->outcome()->outcome());
     }
 
+    #[DataProvider('upstreamDiagnosticDataProvider')]
+    public function test_it_relays_an_upstream_diagnostic_as_sent(string $diagnostic): void
+    {
+        $this->client
+            ->method('sendAndReceive')
+            ->willThrowException(OperationException::relayed(
+                $diagnostic,
+                ResultCode::NO_SUCH_OBJECT,
+            ));
+        $relayed = null;
+        $this->queue
+            ->method('sendMessage')
+            ->willReturnCallback(function (LdapMessageResponse $response) use (&$relayed): ServerQueue {
+                $result = $response->getResponse();
+                $relayed = $result instanceof LdapResult
+                    ? $result->getDiagnosticMessage()
+                    : null;
+
+                return $this->queue;
+            });
+
+        $this->subject->handle($this->contextFor(
+            1,
+            new DeleteRequest('cn=missing,dc=bar'),
+        ));
+
+        self::assertSame(
+            $diagnostic,
+            $relayed,
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function upstreamDiagnosticDataProvider(): array
+    {
+        return [
+            'empty' => [''],
+            'zero' => ['0'],
+            'text' => ['No such object'],
+        ];
+    }
+
     public function test_it_drops_the_upstream_connection_after_a_transport_failure(): void
     {
         $this->client
