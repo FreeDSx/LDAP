@@ -70,13 +70,13 @@
   "scripts": {
     "test-coverage": [
       "@php -d xdebug.mode=coverage vendor/bin/phpunit --testsuite unit --coverage-clover=coverage-unit.xml",
-      "@php tests/bin/with-test-slot.php -d xdebug.mode=coverage vendor/bin/phpunit --testsuite integration --coverage-clover=coverage-integration.xml"
+      "@php -d xdebug.mode=off tests/bin/with-test-slot.php -d xdebug.mode=coverage vendor/bin/phpunit --testsuite integration --coverage-clover=coverage-integration.xml"
     ],
     "test-unit": [
       "@php -d xdebug.mode=off vendor/bin/paratest --testsuite unit"
     ],
     "test-integration": [
-      "@php tests/bin/with-test-slot.php -d xdebug.mode=off vendor/bin/paratest --testsuite integration"
+      "@php -d xdebug.mode=off tests/bin/with-test-slot.php -d xdebug.mode=off vendor/bin/paratest --testsuite integration"
     ],
     "test-load": "@php -d xdebug.mode=off -d opcache.enable_cli=1 -d opcache.jit=off tests/bin/ldap-load-test.php --backend=sqlite --runner=pcntl --duration=10 --warmup=2 --clients=8 --output=text",
     "test-load-docker": "tests/profile/load-test.sh",
