@@ -3,7 +3,22 @@ on: [push, pull_request]
 jobs:
   run:
     runs-on: ubuntu-latest
-    name: Code Analysis
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Code Analysis
+            task: static
+            coverage: none
+          - name: Unit Coverage
+            task: unit
+            coverage: pcov
+            codecov-name: FreeDSx-LDAP-Unit
+          - name: Integration Coverage
+            task: integration
+            coverage: pcov
+            codecov-name: FreeDSx-LDAP-Integration
     steps:
       - name: Checkout
         uses: actions/checkout@v3
@@ -28,7 +43,7 @@ jobs:
         with:
           php-version: '8.5'
           extensions: openssl,mbstring,swoole
-          coverage: pcov
+          coverage: ${{ matrix.coverage }}
           tools: composer:2.9
 
       - name: Get Composer Cache Directory
@@ -36,37 +51,34 @@ jobs:
         shell: bash
         run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
 
+      # Restores the newest cache, which the build saves whenever the resolved lock changes.
+      - name: Restore Composer Cache
+        uses: actions/cache/restore@v3
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-
+          restore-keys: ${{ runner.os }}-composer-
+
       - name: Install Composer Dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader
 
-      - name: Cache Dependencies
-        uses: actions/cache@v3
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
       - name: Run Coding Standards Check
+        if: matrix.task == 'static'
         run: composer run-script cs-check
 
       - name: Run Static Analysis
+        if: matrix.task == 'static'
         run: composer run-script analyse
 
       - name: Run Test Coverage
-        run: composer run-script --timeout=0 test-coverage
+        if: matrix.task != 'static'
+        run: composer run-script --timeout=0 test-coverage-${{ matrix.task }}
 
-      - name: Upload Unit Coverage to Codecov
+      - name: Upload Coverage to Codecov
+        if: matrix.task != 'static'
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage-unit.xml
-          name: FreeDSx-LDAP-Unit
-          fail_ci_if_error: false
-
-      - name: Upload Integration Coverage to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage-integration.xml
-          name: FreeDSx-LDAP-Integration
+          files: ./coverage-${{ matrix.task }}.xml
+          name: ${{ matrix.codecov-name }}
           fail_ci_if_error: false

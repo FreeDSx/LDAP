@@ -16,6 +16,26 @@ jobs:
             label: ' with MariaDB 10.6'
     name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }}
     steps:
+      # Linux: the matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on other platforms.
+      # Durability is traded for speed (memory-backed datadir, no binlog, no flush per commit) since the data is throwaway.
+      - name: Start MySQL
+        if: runner.os == 'Linux'
+        run: |
+          (
+            status=0
+            docker run -d --name freedsx-mysql \
+              --tmpfs /var/lib/mysql:rw \
+              -e MYSQL_ROOT_PASSWORD=root \
+              -e MYSQL_DATABASE=freedsx \
+              -p 3306:3306 \
+              ${{ matrix.database }} \
+              --skip-log-bin \
+              --innodb-flush-log-at-trx-commit=0 \
+              --innodb-doublewrite=0 \
+              || status=$?
+            echo "$status" > "$RUNNER_TEMP/mysql-start.status"
+          ) > "$RUNNER_TEMP/mysql-start.log" 2>&1 &
+
       - name: Checkout
         uses: actions/checkout@v3
 
@@ -54,41 +74,54 @@ jobs:
           coverage: none
           tools: composer:2.9
 
-      # Linux: the matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on other platforms.
-      # Durability is traded for speed (memory-backed datadir, no binlog, no flush per commit) since the data is throwaway.
-      - name: Start MySQL
-        if: runner.os == 'Linux'
-        run: |
-          docker run -d --name freedsx-mysql \
-            --tmpfs /var/lib/mysql:rw \
-            -e MYSQL_ROOT_PASSWORD=root \
-            -e MYSQL_DATABASE=freedsx \
-            -p 3306:3306 \
-            ${{ matrix.database }} \
-            --skip-log-bin \
-            --innodb-flush-log-at-trx-commit=0 \
-            --innodb-doublewrite=0
-          until docker exec freedsx-mysql mysqladmin ping -h 127.0.0.1 -proot --silent >/dev/null 2>&1; do
-            sleep 2
-          done
-
       - name: Get Composer Cache Directory
         id: composer-cache
         shell: bash
         run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
 
+      # With no committed lock file, the newest cache is restored and a new one is saved only when the resolved lock changes.
+      - name: Restore Composer cache
+        id: composer-cache-restore
+        uses: actions/cache/restore@v3
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-
+          restore-keys: ${{ runner.os }}-composer-
+
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader
 
-      - name: Cache dependencies
-        uses: actions/cache@v3
+      # Only one leg per OS saves, since every job resolves the same lock.
+      - name: Save Composer cache
+        if: matrix.php-versions == '8.5' && steps.composer-cache-restore.outputs.cache-matched-key != format('{0}-composer-{1}', runner.os, hashFiles('composer.lock'))
+        uses: actions/cache/save@v3
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
 
       - name: Run Unit Tests
         run: composer run-script test-unit
+
+      # Waited on only here so the image pull and server startup overlap the steps before it.
+      - name: Wait for MySQL
+        if: runner.os == 'Linux'
+        run: |
+          for _ in $(seq 1 90); do
+            if docker exec freedsx-mysql mysqladmin ping -h 127.0.0.1 -proot --silent >/dev/null 2>&1; then
+              exit 0
+            fi
+            status=$(cat "$RUNNER_TEMP/mysql-start.status" 2>/dev/null || true)
+            if [ -n "$status" ] && [ "$status" != 0 ]; then
+              break
+            fi
+            if [ "$(docker inspect -f '{{.State.Status}}' freedsx-mysql 2>/dev/null)" = exited ]; then
+              break
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/mysql-start.log"
+          docker logs freedsx-mysql || true
+          exit 1
 
       - name: Run Integration Tests
         env:
