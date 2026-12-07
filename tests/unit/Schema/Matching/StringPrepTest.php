@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching;
 use FreeDSx\Ldap\Schema\Matching\StringPrep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\StringReferences;
 
 final class StringPrepTest extends TestCase
 {
@@ -24,6 +25,22 @@ final class StringPrepTest extends TestCase
     protected function setUp(): void
     {
         $this->subject = new StringPrep();
+    }
+
+    public function test_a_value_already_prepared_is_returned_as_the_callers_own_string(): void
+    {
+        $value = implode(
+            '',
+            ['caf', "\u{e9} x"],
+        );
+        $references = StringReferences::countOf($value);
+
+        $prepared = $this->subject->prepareForEquality($value);
+
+        self::assertSame(
+            $references + 1,
+            StringReferences::countOf($value),
+        );
     }
 
     public function test_collapses_double_internal_spaces(): void

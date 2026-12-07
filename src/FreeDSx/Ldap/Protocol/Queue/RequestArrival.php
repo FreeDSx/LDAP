@@ -165,11 +165,30 @@ class RequestArrival
         LdapMessageRequest $request,
         int $bytes,
         int $elements,
+        int $allocated,
     ): bool {
         return $this->held->hold(
             $request,
             $bytes,
             $elements,
+            $allocated,
+        );
+    }
+
+    /**
+     * What a decoded request holds, from what decoding it allocated or 0 when that was not read.
+     */
+    public function heldSizeOf(
+        LdapMessageRequest $request,
+        int $bytes,
+        int $elements,
+        int $allocated,
+    ): int {
+        return $this->held->heldSizeOf(
+            $request,
+            $bytes,
+            $elements,
+            $allocated,
         );
     }
 

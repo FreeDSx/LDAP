@@ -13,18 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Queue\Budget;
 
-use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Exception\RequestRefusedException;
-use FreeDSx\Ldap\Operation\Request\CompareRequest;
-use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Socket\Exception\ConnectionException;
 use WeakMap;
 
 use function ceil;
-use function intdiv;
-use function min;
 
 /**
  * The requests one connection is receiving and decoded, held against its process budget and its identity's share.
@@ -35,6 +30,11 @@ use function min;
  */
 class HeldRequests
 {
+    /**
+     * What a decoded request and its filter plan hold per element beyond its bytes, in the costliest shape measured.
+     */
+    public const DECODED_BYTES_PER_ELEMENT = 240;
+
     /**
      * Requests estimated to hold no more than this are counted but never wait for room or get refused.
      */
@@ -49,11 +49,6 @@ class HeldRequests
      * What a decoded request holds for each of its bytes, measured across requests of every shape.
      */
     private const DECODED_BYTES_PER_BYTE = 1.15;
-
-    /**
-     * What a decoded request and its filter plan hold per element beyond its bytes, in the costliest shape measured.
-     */
-    private const DECODED_BYTES_PER_ELEMENT = 240;
 
     /**
      * What the request arriving now will hold for its declared bytes, reserved from its admission until it has arrived.
@@ -81,6 +76,7 @@ class HeldRequests
         private readonly RequestBudget $budget,
         private readonly int $limit,
         private readonly IdentityShare $share,
+        private readonly HeldRequestSize $size = new HeldRequestSize(),
     ) {
         $this->decoded = new WeakMap();
     }
@@ -96,40 +92,19 @@ class HeldRequests
     }
 
     /**
-     * What a decoded request holds, its bytes counted twice when it carries assertions it prepares a copy of.
+     * What a decoded request holds, from what decoding it allocated or 0 when that was not read.
      */
-    public static function heldBy(
+    public function heldSizeOf(
         LdapMessageRequest $request,
         int $bytes,
         int $elements,
+        int $allocated,
     ): int {
-        $copies = self::carriesAssertions($request)
-            ? 2
-            : 1;
-
-        return self::estimate(
-            $copies * $bytes,
+        return $this->size->of(
+            $request,
+            $bytes,
             $elements,
-        );
-    }
-
-    /**
-     * What the largest request allowed holds once decoded and prepared, without bound when requests have no size limit.
-     */
-    public static function largestHeld(
-        int $maxRequestSize,
-        int $maxRequestElements,
-    ): int {
-        if ($maxRequestSize === 0) {
-            return PHP_INT_MAX;
-        }
-
-        return self::estimate(
-            2 * $maxRequestSize,
-            self::mostElements(
-                $maxRequestSize,
-                $maxRequestElements,
-            ),
+            $allocated,
         );
     }
 
@@ -227,16 +202,18 @@ class HeldRequests
         LdapMessageRequest $request,
         int $bytes,
         int $elements,
+        int $allocated,
     ): bool {
         if ($this->limit === 0) {
             return true;
         }
 
         $share = $this->share->current();
-        $estimate = self::heldBy(
+        $estimate = $this->size->of(
             $request,
             $bytes,
             $elements,
+            $allocated,
         );
         $reservation = $estimate <= self::ALWAYS_HELD_BYTES
             ? $this->budget->reserveAnyway(
@@ -304,19 +281,7 @@ class HeldRequests
     }
 
     /**
-     * A filter or compared value is prepared once it meets a value and is kept for as long as the request is alive.
-     */
-    private static function carriesAssertions(LdapMessageRequest $request): bool
-    {
-        $operation = $request->getRequest();
-
-        return $operation instanceof SearchRequest
-            || $operation instanceof CompareRequest
-            || $request->controls()->has(Control::OID_ASSERTION);
-    }
-
-    /**
-     * What a request declaring the bytes may hold decoded and prepared, counting only the elements every request has.
+     * What a request declaring the bytes reserves while it arrives, before what it holds once decoded can be known.
      */
     private static function admissionCost(int $pduLength): int
     {
@@ -325,25 +290,5 @@ class HeldRequests
             2 * $pduLength,
             self::MIN_ELEMENTS,
         );
-    }
-
-    /**
-     * The most elements the largest request allowed can carry, at most one for every two of its bytes.
-     */
-    private static function mostElements(
-        int $maxRequestSize,
-        int $maxRequestElements,
-    ): int {
-        $mostBySize = intdiv(
-            $maxRequestSize,
-            2,
-        );
-
-        return $maxRequestElements === 0
-            ? $mostBySize
-            : min(
-                $maxRequestElements,
-                $mostBySize,
-            );
     }
 }

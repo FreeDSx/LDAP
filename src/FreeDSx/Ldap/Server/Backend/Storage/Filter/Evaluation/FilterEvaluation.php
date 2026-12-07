@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Entry\Rdn;
 
 /**
  * One entry evaluated against one filter.
@@ -37,6 +38,13 @@ class FilterEvaluation
      * @var array<string, array<int|string, true>>
      */
     public array $keys = [];
+
+    /**
+     * Every RDN component of the entry's DN, parsed once for all the DN matches a filter holds.
+     *
+     * @var list<Rdn>|null
+     */
+    public ?array $dnComponents = null;
 
     public function __construct(
         public readonly Entry $entry,

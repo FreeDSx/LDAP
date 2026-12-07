@@ -36,7 +36,7 @@ final class SortedWindowTest extends TestCase
                 [256, 66050],
                 [],
                 4,
-                32,
+                64,
             ],
             [
                 $window->keysFrom(2),

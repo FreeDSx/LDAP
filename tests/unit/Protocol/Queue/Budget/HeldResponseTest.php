@@ -28,9 +28,9 @@ final class HeldResponseTest extends TestCase
     private const LIMIT = 100_000;
 
     /**
-     * What the entry built below holds: 34 bytes of DN and values, 3 values and 2 attributes.
+     * What the entry built below holds: its DN twice, 2 names, 2 small value arrays and 3 short values.
      */
-    private const ENTRY_HOLDS = 1_751;
+    private const ENTRY_HOLDS = 1_496;
 
     private RequestBudget $budget;
 
@@ -69,6 +69,45 @@ final class HeldResponseTest extends TestCase
         self::assertSame(
             self::ENTRY_HOLDS,
             HeldResponse::estimate($this->entry),
+        );
+    }
+
+    public function test_a_value_one_byte_past_a_page_is_estimated_at_a_second_page(): void
+    {
+        self::assertSame(
+            4_096,
+            HeldResponse::estimate(self::entryWith(['description' => self::valueOf(4_072)]))
+                - HeldResponse::estimate(self::entryWith(['description' => self::valueOf(4_071)])),
+        );
+    }
+
+    public function test_a_value_past_what_its_array_holds_is_estimated_with_the_array_doubled(): void
+    {
+        $values = [];
+        for ($i = 0; $i < 65; $i++) {
+            $values[] = sprintf(
+                'v%03d',
+                $i,
+            );
+        }
+
+        self::assertSame(
+            1_280 + 32,
+            HeldResponse::estimate(self::entryWith(['description' => $values]))
+                - HeldResponse::estimate(self::entryWith(['description' => array_slice(
+                    $values,
+                    0,
+                    64,
+                )])),
+        );
+    }
+
+    public function test_a_dn_is_estimated_beside_its_canonical_copy(): void
+    {
+        self::assertSame(
+            2 * (56 - 48),
+            HeldResponse::estimate(Entry::create('cn=abcdefghijklmnop,dc=x'))
+                - HeldResponse::estimate(Entry::create('cn=abcdefghijklmno,dc=x')),
         );
     }
 
@@ -178,5 +217,28 @@ final class HeldResponseTest extends TestCase
         $this->expectExceptionMessage('The server is too busy to hold the response.');
 
         $this->subject->refuse($this->entry);
+    }
+
+    /**
+     * @param array<string, string|list<string>> $attributes
+     */
+    private static function entryWith(array $attributes): Entry
+    {
+        return Entry::create(
+            'cn=user,dc=foo,dc=bar',
+            $attributes,
+        );
+    }
+
+    private static function valueOf(int $length): string
+    {
+        return substr(
+            str_repeat(
+                'AbCdEfGh',
+                ($length >> 3) + 1,
+            ),
+            0,
+            $length,
+        );
     }
 }

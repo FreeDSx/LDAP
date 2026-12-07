@@ -176,7 +176,7 @@ final readonly class LinkedLeafWitness
         string $name,
         AskedLinks $asked,
     ): array {
-        $held = $asked->values === []
+        $held = $asked->isEmpty()
             ? []
             : $this->links->heldLinkValues(
                 $entry->getDn(),

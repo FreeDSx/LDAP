@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Paging;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeapAllocation;
+
 use function array_values;
 use function intdiv;
 use function pack;
@@ -109,7 +111,7 @@ readonly class SortedWindow
      */
     public function bytes(): int
     {
-        return strlen($this->packed);
+        return HeapAllocation::ofString(strlen($this->packed));
     }
 
     /**

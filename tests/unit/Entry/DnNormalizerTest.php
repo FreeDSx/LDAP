@@ -16,9 +16,26 @@ namespace Tests\Unit\FreeDSx\Ldap\Entry;
 use FreeDSx\Ldap\Entry\DnNormalizer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\StringReferences;
 
 final class DnNormalizerTest extends TestCase
 {
+    public function test_a_dn_already_canonical_is_returned_as_the_callers_own_string(): void
+    {
+        $dn = implode(
+            '',
+            ['cn=caf', "\u{e9},dc=example,dc=com"],
+        );
+        $references = StringReferences::countOf($dn);
+
+        $canonical = DnNormalizer::canonicalize($dn);
+
+        self::assertSame(
+            $references + 1,
+            StringReferences::countOf($dn),
+        );
+    }
+
     public function test_empty_dn_canonicalizes_to_empty_string(): void
     {
         self::assertSame(

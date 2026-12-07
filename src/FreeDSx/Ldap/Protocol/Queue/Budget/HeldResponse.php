@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 
-use function ceil;
 use function count;
 use function strlen;
 
@@ -31,22 +30,12 @@ use function strlen;
 class HeldResponse
 {
     /**
-     * What an entry holds for each byte of its DN and values, covering whole pages for large values.
+     * What an attribute holds beyond its description, its values and their array, once its name has been read.
      */
-    private const HELD_BYTES_PER_BYTE = 1.2;
+    private const HELD_BYTES_PER_ATTRIBUTE = 200;
 
     /**
-     * What an entry holds for each of its values on top of their bytes.
-     */
-    private const HELD_BYTES_PER_VALUE = 90;
-
-    /**
-     * What an entry holds for each of its attributes, including a typical name.
-     */
-    private const HELD_BYTES_PER_ATTRIBUTE = 520;
-
-    /**
-     * What an entry and its DN hold on their own.
+     * What an entry and its DN objects hold beyond the DN strings, a second DN object included when stored apart.
      */
     private const HELD_BYTES_PER_ENTRY = 400;
 
@@ -74,25 +63,22 @@ class HeldResponse
     }
 
     /**
-     * The bytes an entry holds, from its DN, its attributes and their values.
+     * The bytes an entry holds, from its DN, its attributes and their values as the memory manager allocates them.
      */
     public static function estimate(Entry $entry): int
     {
-        $bytes = strlen($entry->getDn()->toString());
-        $values = 0;
-        $attributes = $entry->getAttributes();
+        // A DN read back from storage keeps its canonical form beside it whenever the two differ.
+        $bytes = 2 * HeapAllocation::ofString(strlen($entry->getDn()->toString())) + self::HELD_BYTES_PER_ENTRY;
 
-        foreach ($attributes as $attribute) {
-            foreach ($attribute->getValues() as $value) {
-                $bytes += strlen($value);
-                $values++;
-            }
+        foreach ($entry->getAttributes() as $attribute) {
+            $values = $attribute->getValues();
+            $bytes += HeapAllocation::ofString(strlen($attribute->getDescription()))
+                + HeapAllocation::ofPackedArray(count($values))
+                + HeapAllocation::ofStrings($values)
+                + self::HELD_BYTES_PER_ATTRIBUTE;
         }
 
-        return (int) ceil($bytes * self::HELD_BYTES_PER_BYTE)
-            + $values * self::HELD_BYTES_PER_VALUE
-            + count($attributes) * self::HELD_BYTES_PER_ATTRIBUTE
-            + self::HELD_BYTES_PER_ENTRY;
+        return $bytes;
     }
 
     /**

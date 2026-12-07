@@ -39,7 +39,7 @@ use function array_map;
 use function array_values;
 
 /**
- * Spells the attribute types a request and its controls name by their primary schema names.
+ * Spells the types a request and its controls name by their primary schema names, and asserted DNs canonically.
  *
  * RFC 4512 §2.5 lets an alias or numeric OID name a type.
  *

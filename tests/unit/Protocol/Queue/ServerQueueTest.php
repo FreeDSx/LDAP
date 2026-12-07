@@ -50,6 +50,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Protocol\Queue\DecodeAllocation;
 use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
@@ -57,6 +58,7 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Resources\ProcessHeap;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -74,6 +76,8 @@ use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Protocol\Queue\Response\RecordingInterceptor;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\Resources\ScriptedProcessHeap;
+use Tests\Support\FreeDSx\Ldap\Server\Resources\UnchangingProcessHeap;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Throwable;
 
@@ -515,6 +519,14 @@ final class ServerQueueTest extends TestCase
         );
     }
 
+    public function test_a_decoded_request_is_held_at_what_the_heap_shows_it_allocated(): void
+    {
+        self::assertSame(
+            2_000,
+            $this->heldAfterReading(8_000) - $this->heldAfterReading(6_000),
+        );
+    }
+
     public function test_a_decoded_request_counts_the_elements_of_its_nested_parts(): void
     {
         $request = self::encodedSortRequest();
@@ -526,8 +538,7 @@ final class ServerQueueTest extends TestCase
         $message = $queue->getMessage();
 
         self::assertSame(
-            HeldRequests::heldBy(
-                $message,
+            HeldRequests::estimate(
                 strlen($request),
                 18,
             ),
@@ -1567,6 +1578,7 @@ final class ServerQueueTest extends TestCase
         Socket $socket,
         ?RequestLimits $limits = null,
         int $heldSize = 0,
+        ProcessHeap $heap = new UnchangingProcessHeap(),
     ): ServerQueue {
         return new ServerQueue(
             $socket,
@@ -1576,7 +1588,41 @@ final class ServerQueueTest extends TestCase
                 $heldSize,
             ),
             new LdapEncoder(),
+            decodeAllocation: new DecodeAllocation($heap),
         );
+    }
+
+    /**
+     * What a request with a 4,072-byte value is held at once the heap shows its decode allocated the bytes.
+     */
+    private function heldAfterReading(int $allocated): int
+    {
+        $queue = $this->queueFor(
+            $this->socketHanding([(new LdapEncoder())->encode((new LdapMessageRequest(
+                5,
+                Operations::search(Filters::equal(
+                    'cn',
+                    substr(
+                        str_repeat(
+                            'AbCdEfGh',
+                            510,
+                        ),
+                        0,
+                        4_072,
+                    ),
+                ))->base('dc=foo,dc=bar'),
+            ))->toAsn1())]),
+            heldSize: 100_000,
+            heap: new ScriptedProcessHeap([
+                0,
+                $allocated,
+                0,
+                0,
+            ]),
+        );
+        $message = $queue->getMessage();
+
+        return $this->budget->held();
     }
 
     /**

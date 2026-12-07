@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
@@ -207,6 +208,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     public function factories(): array
     {
         return [
+            HeldRequestSize::class => $this->makeHeldRequestSize(...),
             AttributeTypeSpelling::class => static fn(Container $c): AttributeTypeSpelling => new AttributeTypeSpelling(
                 $c->get(ServerOptions::class)->getSchema(),
             ),
@@ -434,6 +436,18 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeDerivedResolver(Container $container): DerivedResolver
     {
         return new DerivedResolver($container->get(ReadEntryInterface::class));
+    }
+
+    /**
+     * Only PDO storage translates a search's filter to SQL and keeps that translation while the search streams.
+     */
+    private function makeHeldRequestSize(Container $container): HeldRequestSize
+    {
+        $translatesFilters = $container->get(ServerOptions::class)->getStorageConfig() instanceof PdoConfig;
+
+        return new HeldRequestSize(bytesPerSearchLeaf: $translatesFilters
+            ? HeldRequestSize::SQL_BYTES_PER_SEARCH_LEAF
+            : 0);
     }
 
     /**

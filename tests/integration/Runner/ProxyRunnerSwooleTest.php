@@ -36,6 +36,11 @@ final class ProxyRunnerSwooleTest extends ProxyRunnerTestCase
         return ['--runner=swoole'];
     }
 
+    protected static function untranslatedStorageArgs(): array
+    {
+        return [];
+    }
+
     protected static function isRunnerAvailable(): bool
     {
         return extension_loaded('swoole');

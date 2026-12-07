@@ -42,10 +42,14 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\ClientProtocolHandler;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Decoder\RequestMessageDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\ResponseMessageDecoder;
 use FreeDSx\Ldap\Protocol\Factory\ClientProtocolHandlerFactory;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeapAllocation;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueueInstantiator;
 use FreeDSx\Ldap\Protocol\RootDseLoader;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerFactoryMap;
@@ -74,6 +78,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
@@ -182,7 +187,10 @@ use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\FindsPolicyChangesTrait;
 
+use function array_map;
 use function str_repeat;
+use function strlen;
+use function substr;
 
 class ContainerTest extends TestCase
 {
@@ -840,6 +848,50 @@ class ContainerTest extends TestCase
         self::assertSame(
             $scope->get(ProxyUpstreamSession::class),
             $scope->get(SessionTeardownInterface::class),
+        );
+    }
+
+    public function test_a_uid_value_is_held_once_by_a_proxy_and_three_times_by_a_directory_on_any_storage(): void
+    {
+        $value = 'cn=' . substr(
+            str_repeat(
+                'AbCdEfGh',
+                126,
+            ),
+            0,
+            1_000,
+        ) . ",dc=x#'0101'B";
+        $request = new LdapMessageRequest(
+            2,
+            Operations::search(Filters::equal(
+                'uniqueMember',
+                $value,
+            ))->base('dc=x'),
+        );
+        $sizes = array_map(
+            static fn(Container $container): int => $container->get(HeldRequestSize::class)->of(
+                $request,
+                1_100,
+                10,
+                4_000,
+            ),
+            [
+                Container::forProxy(new ProxyOptions(new ProxyServerOptions())),
+                Container::forServer(new ServerOptions(new InMemoryStorageConfig())),
+                Container::forServer(new ServerOptions(PdoConfig::forSqlite(':memory:'))),
+            ],
+        );
+
+        $copy = HeapAllocation::ofString(strlen($value) + 7);
+        $plan = 10 * 120 + 1_024;
+
+        self::assertSame(
+            [
+                4_000 + $copy,
+                4_000 + 3 * $copy + $plan,
+                4_000 + 3 * $copy + $plan + HeldRequestSize::SQL_BYTES_PER_SEARCH_LEAF,
+            ],
+            $sizes,
         );
     }
 

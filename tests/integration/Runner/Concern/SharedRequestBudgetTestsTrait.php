@@ -46,7 +46,10 @@ trait SharedRequestBudgetTestsTrait
     {
         $this->createServerProcess(
             'tcp',
-            ['--max-held-request-size=200000'],
+            [
+                '--max-held-request-size=200000',
+                ...static::untranslatedStorageArgs(),
+            ],
         );
         $stalled = $this->stalledClient(60_000);
         $queue = $this->boundRawQueue();
@@ -91,13 +94,16 @@ trait SharedRequestBudgetTestsTrait
                 '--max-held-request-size=1000000',
                 '--max-request-size=60000',
                 '--max-request-elements=1000',
+                ...static::untranslatedStorageArgs(),
             ],
         );
-        $stalled = [
-            $this->stalledClient(30_000),
-            $this->stalledClient(30_000),
-            $this->stalledClient(30_000),
-        ];
+        $stalled = array_map(
+            fn(int $ignored) => $this->stalledClient(48_000),
+            range(
+                1,
+                5,
+            ),
+        );
         $anonymous = $this->rawQueue();
         $bound = $this->boundRawQueue();
 
@@ -144,16 +150,17 @@ trait SharedRequestBudgetTestsTrait
                 '--max-held-request-size=1000000',
                 '--max-request-size=60000',
                 '--max-request-elements=1000',
+                ...static::untranslatedStorageArgs(),
             ],
         );
         $stalled = array_map(
             fn(int $ignored) => $this->boundStalledClient(
-                30_000,
+                48_000,
                 'cn=user,dc=foo,dc=bar',
             ),
             range(
                 1,
-                3,
+                5,
             ),
         );
         $respelled = $this->boundRawQueue('commonName=user,domainComponent=foo,dc=bar');
@@ -208,7 +215,10 @@ trait SharedRequestBudgetTestsTrait
     {
         $this->createServerProcess(
             'tcp',
-            ['--max-held-request-size=200000'],
+            [
+                '--max-held-request-size=200000',
+                ...static::untranslatedStorageArgs(),
+            ],
         );
         $stalled = $this->stalledClient(65_000);
         $queue = $this->boundRawQueue();
@@ -252,8 +262,9 @@ trait SharedRequestBudgetTestsTrait
         $this->createServerProcess(
             'tcp',
             [
-                '--max-held-request-size=400000',
+                '--max-held-request-size=420000',
                 '--request-read-timeout=3',
+                ...static::untranslatedStorageArgs(),
             ],
         );
         $stalled = $this->stalledClient(120_000);
@@ -296,8 +307,9 @@ trait SharedRequestBudgetTestsTrait
         $this->createServerProcess(
             'tcp',
             [
-                '--max-held-request-size=100000',
+                '--max-held-request-size=130000',
                 '--request-read-timeout=5',
+                ...static::untranslatedStorageArgs(),
             ],
         );
         $requests = self::encodedRequest(new LdapMessageRequest(
@@ -361,6 +373,13 @@ trait SharedRequestBudgetTestsTrait
             }
         }
     }
+
+    /**
+     * The arguments that keep the server from translating filters, for a search to be held alike on every runner.
+     *
+     * @return list<string>
+     */
+    abstract protected static function untranslatedStorageArgs(): array;
 
     /**
      * Retries until the server notices the stalled connection closed and stops answering busy.

@@ -511,7 +511,7 @@ final class LdapCancelServerTest extends ServerTestCase
             ),
             range(
                 10,
-                16,
+                19,
             ),
         );
     }

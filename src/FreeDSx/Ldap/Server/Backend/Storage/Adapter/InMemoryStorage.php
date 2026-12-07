@@ -376,18 +376,23 @@ final class InMemoryStorage implements
         string $attribute,
         AskedLinks $asked,
     ): array {
-        $held = $this->linkedValuesOf(
+        $found = [];
+        $heldValues = $this->linkValues(
             $owner,
             $attribute,
         );
 
-        if ($held === []) {
-            return [];
-        }
-        $found = [];
+        foreach ($heldValues as $held) {
+            $target = $this->linkedAttributes->targetOf(
+                $attribute,
+                $held,
+            );
+            $value = $asked->valueOf(
+                $target->lcDn,
+                $target->uid,
+            );
 
-        foreach ($asked->values as $identity => $value) {
-            if (isset($held[$identity])) {
+            if ($value !== null) {
                 $found[] = $value;
             }
         }
@@ -475,29 +480,6 @@ final class InMemoryStorage implements
             $this->entries,
             $linked,
         )[$target->normalizedString()] ?? [];
-    }
-
-    /**
-     * @return array<string, true> the link identity of every value the entry holds for the attribute
-     */
-    private function linkedValuesOf(
-        Dn $owner,
-        string $attribute,
-    ): array {
-        $held = [];
-        $values = $this->linkValues(
-            $owner,
-            $attribute,
-        );
-
-        foreach ($values as $value) {
-            $held[$this->linkIdentity(
-                $attribute,
-                $value,
-            )] = true;
-        }
-
-        return $held;
     }
 
     /**
