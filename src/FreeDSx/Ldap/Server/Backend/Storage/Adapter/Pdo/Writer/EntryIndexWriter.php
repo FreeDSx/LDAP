@@ -15,7 +15,10 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoNamingContextDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSidecarDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
@@ -36,7 +39,7 @@ final readonly class EntryIndexWriter
     private const SIDECAR_ROWS_PER_STATEMENT = 199;
 
     public function __construct(
-        private PdoSidecarDialectInterface $dialect,
+        private PdoSidecarDialectInterface&PdoNamingContextDialectInterface $dialect,
         private PdoConnection $connection,
         private AttributeIndexForms $indexForms,
         private LinkedAttributes $linked,
@@ -60,7 +63,11 @@ final readonly class EntryIndexWriter
             $entry,
             $namingContextId,
         );
-        $this->maintainSubstringIndex($entryId, $entry);
+        $this->maintainSubstringIndex(
+            $entryId,
+            $entry,
+            $namingContextId,
+        );
     }
 
     /**
@@ -112,7 +119,86 @@ final readonly class EntryIndexWriter
             return;
         }
 
-        $this->maintainSubstringIndex($entryId, $entry);
+        $this->maintainSubstringIndex(
+            $entryId,
+            $entry,
+            $namingContextId,
+        );
+    }
+
+    /**
+     * Restamps the index rows of the entry at the DN when its own row is in another context.
+     */
+    public function restampEntry(
+        string $lcDn,
+        int $namingContextId,
+    ): void {
+        foreach ($this->contextTables() as $table) {
+            $this->connection->execute(
+                $this->dialect->queryRestampEntry($table),
+                [
+                    $namingContextId,
+                    $lcDn,
+                    $namingContextId,
+                ],
+            );
+        }
+    }
+
+    /**
+     * Restamps the index rows of the entries the scope finds beneath the DN that are in another context.
+     */
+    public function restampDescendants(
+        DescendantScope $scope,
+        string $lcDn,
+        int $namingContextId,
+    ): void {
+        foreach ($this->contextTables() as $table) {
+            $this->connection->execute(
+                $this->dialect->queryRestampDescendants(
+                    $table,
+                    $scope,
+                ),
+                [
+                    $namingContextId,
+                    $scope->bindingFor($lcDn),
+                    $namingContextId,
+                ],
+            );
+        }
+    }
+
+    /**
+     * Restamps the index rows of the entries beneath the DN still in the previous context.
+     */
+    public function restampContextBelow(
+        string $lcDn,
+        int $previousContextId,
+        int $namingContextId,
+    ): void {
+        foreach ($this->contextTables() as $table) {
+            $this->connection->execute(
+                $this->dialect->queryRestampContextBelow($table),
+                [
+                    $namingContextId,
+                    $previousContextId,
+                    DescendantScope::DnSuffix->bindingFor($lcDn),
+                ],
+            );
+        }
+    }
+
+    /**
+     * The sidecar first, then the substring index's own, the order every write of an entry's rows takes.
+     *
+     * @return list<ContextTable>
+     */
+    private function contextTables(): array
+    {
+        return [
+            ContextTable::Sidecar,
+            ...$this->substringIndex->contextTables(),
+        ];
     }
 
     /**
@@ -244,9 +330,11 @@ final readonly class EntryIndexWriter
     private function maintainSubstringIndex(
         int $entryId,
         Entry $entry,
+        int $namingContextId,
     ): void {
         $this->substringIndex->maintain(
             $entryId,
+            $namingContextId,
             $this->substringValues($entry),
             function (string $sql, array $params): void {
                 $this->connection->execute(

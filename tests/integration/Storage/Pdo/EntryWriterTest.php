@@ -626,6 +626,58 @@ final class EntryWriterTest extends TestCase
         );
     }
 
+    public function test_every_index_row_follows_its_entry_into_the_naming_context_a_write_moves_it_to(): void
+    {
+        [$subject, $pdo] = $this->indexedWith(SubstringIndexMode::Trigram);
+        $store = static function (
+            string $dn,
+            string $cn = 'named',
+        ) use ($subject): void {
+            $subject->store(EntryFixture::withUuid(new Entry(
+                new Dn($dn),
+                new Attribute(
+                    'cn',
+                    $cn,
+                ),
+            )));
+        };
+        $store('cn=early,o=acme');
+        $store('ou=movable,dc=example,dc=com');
+        $store('cn=leaf,ou=movable,dc=example,dc=com');
+        $store('cn=x,ou=mid,o=top');
+        $store('cn=c,cn=x,ou=mid,o=top');
+        $store('o=acme');
+        $store('o=top');
+
+        $subject->renameSubtree(
+            new Dn('ou=movable,dc=example,dc=com'),
+            new Dn('ou=movable,o=acme'),
+        );
+        $store(
+            'cn=x,ou=mid,o=top',
+            'renamed',
+        );
+
+        self::assertSame(
+            [
+                0,
+                0,
+            ],
+            [
+                $this->intQuery(
+                    $pdo,
+                    'SELECT COUNT(*) FROM entry_attribute_values s JOIN entries e ON e.entry_id = s.owner_entry_id
+                     WHERE s.naming_context_id <> e.naming_context_id',
+                ),
+                $this->intQuery(
+                    $pdo,
+                    'SELECT COUNT(*) FROM entry_attribute_trigrams t JOIN entries e ON e.entry_id = t.owner_entry_id
+                     WHERE t.naming_context_id <> e.naming_context_id',
+                ),
+            ],
+        );
+    }
+
     public function test_store_keeps_the_prepared_value_only_where_the_index_reads_it(): void
     {
         if (!Fts5SubstringIndex::isSupported()) {

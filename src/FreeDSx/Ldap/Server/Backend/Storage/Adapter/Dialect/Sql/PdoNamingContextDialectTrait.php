@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 
 /**
@@ -71,11 +72,11 @@ trait PdoNamingContextDialectTrait
         SQL;
     }
 
-    public function querySidecarRestampEntry(): string
+    public function queryRestampEntry(ContextTable $table): string
     {
         return $this->contextRestamp(
-            'entry_attribute_values',
-            'owner_entry_id',
+            $table->value,
+            $table->keyColumn(),
             <<<SQL
                 SELECT entry_id
                 FROM entries
@@ -85,20 +86,22 @@ trait PdoNamingContextDialectTrait
         );
     }
 
-    public function querySidecarRestampDescendants(DescendantScope $scope): string
-    {
+    public function queryRestampDescendants(
+        ContextTable $table,
+        DescendantScope $scope,
+    ): string {
         return $this->contextRestamp(
-            'entry_attribute_values',
-            'owner_entry_id',
+            $table->value,
+            $table->keyColumn(),
             $this->descendantsOutsideContext($scope),
         );
     }
 
-    public function querySidecarRestampContextBelow(): string
+    public function queryRestampContextBelow(ContextTable $table): string
     {
         return $this->contextRestamp(
-            'entry_attribute_values',
-            'owner_entry_id',
+            $table->value,
+            $table->keyColumn(),
             <<<SQL
                 SELECT entry_id
                 FROM entries

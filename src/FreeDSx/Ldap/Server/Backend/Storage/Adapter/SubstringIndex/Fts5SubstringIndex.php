@@ -70,7 +70,7 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
     private const MATCH_SQL = <<<SQL
         entry_id IN (
             SELECT s.owner_entry_id FROM entry_attribute_values s
-            WHERE s.attr_name_lower = ?
+            WHERE %ss.attr_name_lower = ?
               AND s.rowid IN (SELECT rowid FROM entry_attribute_fts WHERE entry_attribute_fts MATCH ?)
         )
         SQL;
@@ -154,15 +154,20 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
 
     public function maintain(
         int $entryId,
+        int $namingContextId,
         array $values,
         callable $execute,
     ): void {
         // The sync triggers index/de-index off the sidecar rows the entry writer already writes; nothing to do per entry.
     }
 
+    /**
+     * Scopes only the join back to the values, as an FTS match cannot be split by naming context.
+     */
     public function buildSubstringPredicate(
         string $attributeLower,
         array $fragments,
+        ?int $namingContextId,
     ): ?SqlFilterResult {
         if (!isset($this->attributes[$attributeLower])) {
             return null;
@@ -182,9 +187,20 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
         }
 
         return new SqlFilterResult(
-            self::MATCH_SQL,
+            sprintf(
+                self::MATCH_SQL,
+                $namingContextId === null ? '' : "s.naming_context_id = $namingContextId AND ",
+            ),
             [$attributeLower, implode(' AND ', $terms)],
             isExact: false,
         );
+    }
+
+    /**
+     * The FTS table mirrors the sidecar's rows, whose context the sidecar's own restamps keep.
+     */
+    public function contextTables(): array
+    {
+        return [];
     }
 }

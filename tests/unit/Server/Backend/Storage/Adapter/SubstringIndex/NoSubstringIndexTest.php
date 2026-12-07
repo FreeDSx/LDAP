@@ -50,6 +50,7 @@ final class NoSubstringIndexTest extends TestCase
 
         $this->subject->maintain(
             42,
+            7,
             ['cn' => ['smith']],
             static function () use (&$executed): void {
                 $executed++;
@@ -67,6 +68,15 @@ final class NoSubstringIndexTest extends TestCase
         self::assertNull($this->subject->buildSubstringPredicate(
             'cn',
             ['smi'],
+            7,
         ));
+    }
+
+    public function test_it_keeps_no_table_carrying_a_naming_context(): void
+    {
+        self::assertSame(
+            [],
+            $this->subject->contextTables(),
+        );
     }
 }

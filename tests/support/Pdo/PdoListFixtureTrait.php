@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -108,9 +109,9 @@ trait PdoListFixtureTrait
     /**
      * Opens a SQLite store with its base entry, leaving the container the subject is resolved from.
      */
-    private function openListStore(): void
+    private function openListStore(SubstringIndexMode $substringIndex = SubstringIndexMode::Auto): void
     {
-        $storage = PdoConfig::forSqlite(':memory:');
+        $storage = PdoConfig::forSqlite(':memory:')->setSubstringIndexMode($substringIndex);
         $pdo = new RecordingPdo('sqlite::memory:');
 
         foreach ($storage->getSessionStatements() as $statement) {

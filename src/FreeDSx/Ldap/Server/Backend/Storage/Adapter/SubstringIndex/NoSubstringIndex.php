@@ -40,6 +40,7 @@ final class NoSubstringIndex implements SubstringIndexInterface
 
     public function maintain(
         int $entryId,
+        int $namingContextId,
         array $values,
         callable $execute,
     ): void {}
@@ -47,7 +48,13 @@ final class NoSubstringIndex implements SubstringIndexInterface
     public function buildSubstringPredicate(
         string $attributeLower,
         array $fragments,
+        ?int $namingContextId,
     ): ?SqlFilterResult {
         return null;
+    }
+
+    public function contextTables(): array
+    {
+        return [];
     }
 }

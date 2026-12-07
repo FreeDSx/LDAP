@@ -62,7 +62,7 @@ trait SqlFilterTranslatorTrait
     private bool $readsValueSetsWhole;
 
     /**
-     * The naming context the value sets read within, set only on the copy one scoped translation works on.
+     * The naming context a scoped translation reads within, set only on the copy it works on.
      */
     private ?int $namingContextId = null;
 
@@ -73,15 +73,14 @@ trait SqlFilterTranslatorTrait
         if ($namingContextId === null) {
             return $this->dispatch($filter);
         }
-        $translator = $this->readsValueSetsWhole
-            ? $this->scopedCopy($namingContextId)
-            : $this;
 
-        return $translator->dispatch($filter)?->scopedTo($namingContextId);
+        return $this->scopedCopy($namingContextId)
+            ->dispatch($filter)
+            ?->scopedTo($namingContextId);
     }
 
     /**
-     * A copy whose value sets read only the naming context, leaving this shared translator as it is.
+     * A copy reading within the naming context, leaving this shared translator as it is.
      */
     private function scopedCopy(int $namingContextId): self
     {
@@ -179,12 +178,12 @@ trait SqlFilterTranslatorTrait
     }
 
     /**
-     * Entries owning a sidecar row the condition matches, within the translation's naming context when it has one.
+     * Entries owning a sidecar row the condition matches, within the naming context where the dialect reads sets whole.
      */
     private function valueSet(string $condition): string
     {
         // An integer the store minted, inlined since a filter's params double as its leaves' and its OR merge's values.
-        $namingContext = $this->namingContextId === null
+        $namingContext = $this->namingContextId === null || !$this->readsValueSetsWhole
             ? ''
             : "s.naming_context_id = $this->namingContextId AND ";
 
@@ -758,6 +757,7 @@ trait SqlFilterTranslatorTrait
             : $this->substringIndex->buildSubstringPredicate(
                 $attribute,
                 $fragments,
+                $this->namingContextId,
             );
     }
 

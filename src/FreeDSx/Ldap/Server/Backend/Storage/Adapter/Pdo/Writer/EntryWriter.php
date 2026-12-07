@@ -191,7 +191,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
     }
 
     /**
-     * Re-keys the subtree, restamping the sidecar rows of what lands in another context.
+     * Re-keys the subtree, restamping the index rows of what lands in another context.
      *
      * @throws EntryAlreadyExistsException when the new DN is already taken
      * @throws DnTooLongException when a resulting DN exceeds what the database can store
@@ -224,7 +224,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
                 $rename->lcTo,
                 $rename->toDisplay,
             );
-            $this->restampMovedSidecar(
+            $this->restampMovedIndexes(
                 $rename,
                 $destNamingContextId,
             );
@@ -390,7 +390,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
                 $namingContextId,
             );
             // The index rows the write leaves unchanged keep whatever context they carry.
-            $this->restampEntrySidecar(
+            $this->indexes->restampEntry(
                 $stored->lcDn,
                 $namingContextId,
             );
@@ -492,13 +492,10 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
         if (!$this->reader->hasChildren($stored->normalized)) {
             return;
         }
-        $this->connection->execute(
-            $this->dialect->querySidecarRestampDescendants(DescendantScope::ParentLinks),
-            [
-                $namingContextId,
-                DescendantScope::ParentLinks->bindingFor($stored->lcDn),
-                $namingContextId,
-            ],
+        $this->indexes->restampDescendants(
+            DescendantScope::ParentLinks,
+            $stored->lcDn,
+            $namingContextId,
         );
         $this->connection->execute(
             $this->dialect->queryAdoptDescendants(),
@@ -517,57 +514,37 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
         int $previousContextId,
         int $namingContextId,
     ): void {
-        $params = [
-            $namingContextId,
+        // The index rows go first, as their restamps pick the entries by the context the entries' rows still carry.
+        $this->indexes->restampContextBelow(
+            $stored->lcDn,
             $previousContextId,
-            DescendantScope::DnSuffix->bindingFor($stored->lcDn),
-        ];
-        // The sidecar goes first, as it picks the entries to restamp by the context their rows still carry.
-        $this->connection->execute(
-            $this->dialect->querySidecarRestampContextBelow(),
-            $params,
+            $namingContextId,
         );
         $this->connection->execute(
             $this->dialect->queryMoveContextBelow(),
-            $params,
+            [
+                $namingContextId,
+                $previousContextId,
+                DescendantScope::DnSuffix->bindingFor($stored->lcDn),
+            ],
         );
     }
 
     /**
      * Restamps the index rows of what a rename moves into another context, before the rename re-keys it.
      */
-    private function restampMovedSidecar(
+    private function restampMovedIndexes(
         SubtreeRename $rename,
         int $destNamingContextId,
     ): void {
-        $this->restampEntrySidecar(
+        $this->indexes->restampEntry(
             $rename->lcFrom,
             $destNamingContextId,
         );
-        $this->connection->execute(
-            $this->dialect->querySidecarRestampDescendants($this->renameScope),
-            [
-                $destNamingContextId,
-                $this->renameScope->bindingFor($rename->lcFrom),
-                $destNamingContextId,
-            ],
-        );
-    }
-
-    /**
-     * Restamps the index rows of the entry at the DN when its own row is in another context.
-     */
-    private function restampEntrySidecar(
-        string $lcDn,
-        int $namingContextId,
-    ): void {
-        $this->connection->execute(
-            $this->dialect->querySidecarRestampEntry(),
-            [
-                $namingContextId,
-                $lcDn,
-                $namingContextId,
-            ],
+        $this->indexes->restampDescendants(
+            $this->renameScope,
+            $rename->lcFrom,
+            $destNamingContextId,
         );
     }
 

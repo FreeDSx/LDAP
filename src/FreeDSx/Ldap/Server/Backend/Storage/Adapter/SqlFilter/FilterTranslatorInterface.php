@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Search\Filter\FilterInterface;
 interface FilterTranslatorInterface
 {
     /**
-     * Translates the filter, recording the naming context given and reading value sets within it where the dialect reads them whole.
+     * Translates the filter, reading its substring index, and value sets read whole, within the context given.
      */
     public function translate(
         FilterInterface $filter,

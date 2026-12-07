@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
@@ -56,9 +57,30 @@ final class PdoNamingContextDialectTest extends TestCase
         );
     }
 
+    #[DataProvider('contextTableProvider')]
+    public function test_a_restamp_updates_the_table_it_is_given_by_its_key_column(ContextTable $table): void
+    {
+        self::assertSame(
+            [true, true],
+            [
+                str_contains(
+                    (new SqliteDialect())->queryRestampEntry($table),
+                    "UPDATE {$table->value}",
+                ),
+                str_contains(
+                    (new MysqlDialect())->queryRestampEntry($table),
+                    "STRAIGHT_JOIN {$table->value} t ON t.{$table->keyColumn()} = restamp.entry_id",
+                ),
+            ],
+        );
+    }
+
     public function test_a_restamp_beneath_a_dn_by_parent_links_walks_them(): void
     {
-        $sql = (new SqliteDialect())->querySidecarRestampDescendants(DescendantScope::ParentLinks);
+        $sql = (new SqliteDialect())->queryRestampDescendants(
+            ContextTable::Sidecar,
+            DescendantScope::ParentLinks,
+        );
 
         self::assertSame(
             [true, false],
@@ -81,11 +103,17 @@ final class PdoNamingContextDialectTest extends TestCase
             [true, true],
             [
                 str_contains(
-                    (new SqliteDialect())->querySidecarRestampDescendants(DescendantScope::ParentLinks),
+                    (new SqliteDialect())->queryRestampDescendants(
+                        ContextTable::Sidecar,
+                        DescendantScope::ParentLinks,
+                    ),
                     'FROM subtree WHERE naming_context_id <> ?',
                 ),
                 str_contains(
-                    (new MysqlDialect())->querySidecarRestampDescendants(DescendantScope::ParentLinks),
+                    (new MysqlDialect())->queryRestampDescendants(
+                        ContextTable::Sidecar,
+                        DescendantScope::ParentLinks,
+                    ),
                     'FROM subtree WHERE naming_context_id <> ?',
                 ),
             ],
@@ -127,26 +155,40 @@ final class PdoNamingContextDialectTest extends TestCase
         yield 'the entries adopted beneath a parent' => [
             static fn(PdoDialectInterface $dialect): string => $dialect->queryAdoptDescendants(),
         ];
-        yield 'the sidecar of one entry' => [
-            static fn(PdoDialectInterface $dialect): string => $dialect->querySidecarRestampEntry(),
-        ];
-        yield 'the sidecar beneath a DN by parent links' => [
-            static fn(PdoDialectInterface $dialect): string => $dialect->querySidecarRestampDescendants(
-                DescendantScope::ParentLinks,
-            ),
-        ];
-        yield 'the sidecar beneath a DN by suffix' => [
-            static fn(PdoDialectInterface $dialect): string => $dialect->querySidecarRestampDescendants(
-                DescendantScope::DnSuffix,
-            ),
-        ];
-        yield 'the sidecar still in a context beneath a DN' => [
-            static fn(PdoDialectInterface $dialect): string => $dialect->querySidecarRestampContextBelow(),
-        ];
+        foreach (ContextTable::cases() as $table) {
+            yield "the {$table->name} rows of one entry" => [
+                static fn(PdoDialectInterface $dialect): string => $dialect->queryRestampEntry($table),
+            ];
+            yield "the {$table->name} rows beneath a DN by parent links" => [
+                static fn(PdoDialectInterface $dialect): string => $dialect->queryRestampDescendants(
+                    $table,
+                    DescendantScope::ParentLinks,
+                ),
+            ];
+            yield "the {$table->name} rows beneath a DN by suffix" => [
+                static fn(PdoDialectInterface $dialect): string => $dialect->queryRestampDescendants(
+                    $table,
+                    DescendantScope::DnSuffix,
+                ),
+            ];
+            yield "the {$table->name} rows still in a context beneath a DN" => [
+                static fn(PdoDialectInterface $dialect): string => $dialect->queryRestampContextBelow($table),
+            ];
+        }
         yield 'the entries renamed beneath a DN by parent links' => [
             static fn(PdoDialectInterface $dialect): string => $dialect->queryRenameDescendants(
                 DescendantScope::ParentLinks,
             ),
         ];
+    }
+
+    /**
+     * @return Generator<string, array{ContextTable}>
+     */
+    public static function contextTableProvider(): Generator
+    {
+        foreach (ContextTable::cases() as $table) {
+            yield $table->name => [$table];
+        }
     }
 }
