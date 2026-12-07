@@ -95,8 +95,8 @@ BENCH_RUN_PW_HASH="{SSHA}sSdiTIT0MbdlzPesoNF+lJtOcJRmZHhiZW5jaA=="
 SETUP_LOG="tests/profile/out/compare-setup.log"
 
 # Resolve a service key to its compose service, container, internal LDAP port, root bind, run bind, base DN, display
-# label, and per-service setup hook. Sets ${prefix}_SVC / _CONT / _PORT / _BIND / _PW / _RUN_BIND / _RUN_PW / _BASE /
-# _LABEL / _SETUP.
+# label, per-service setup hook, and the ordering rule its sorted searches name for sn. Sets ${prefix}_SVC / _CONT /
+# _PORT / _BIND / _PW / _RUN_BIND / _RUN_PW / _BASE / _LABEL / _SETUP / _SORT_RULE.
 resolve_svc() {
     local key="$1" p="$2"
     case "$key" in
@@ -105,22 +105,24 @@ resolve_svc() {
             declare -g "${p}_SVC=freedsx-server" "${p}_CONT=freedsx-profile-server" "${p}_PORT=10389" \
                 "${p}_BIND=cn=admin,dc=foo,dc=bar" "${p}_PW=12345" "${p}_BASE=dc=foo,dc=bar" \
                 "${p}_RUN_BIND=cn=admin,dc=foo,dc=bar" "${p}_RUN_PW=12345" \
-                "${p}_LABEL=FreeDSx/$STORAGE" "${p}_SETUP=none" ;;
+                "${p}_LABEL=FreeDSx/$STORAGE" "${p}_SETUP=none" "${p}_SORT_RULE=" ;;
         openldap)
+            # slapd declares no ordering rule for sn and refuses to sort by it unless the request names one.
             declare -g "${p}_SVC=openldap" "${p}_CONT=freedsx-profile-openldap" "${p}_PORT=389" \
                 "${p}_BIND=cn=admin,dc=example,dc=com" "${p}_PW=P@ssword12345" "${p}_BASE=dc=example,dc=com" \
                 "${p}_RUN_BIND=cn=bench-admin,dc=example,dc=com" "${p}_RUN_PW=$BENCH_RUN_PW" \
-                "${p}_LABEL=OpenLDAP" "${p}_SETUP=openldap" ;;
+                "${p}_LABEL=OpenLDAP" "${p}_SETUP=openldap" "${p}_SORT_RULE=caseIgnoreOrderingMatch" ;;
         opendj)
             declare -g "${p}_SVC=opendj" "${p}_CONT=freedsx-profile-opendj" "${p}_PORT=1389" \
                 "${p}_BIND=cn=Directory Manager" "${p}_PW=P@ssword12345" "${p}_BASE=dc=example,dc=com" \
                 "${p}_RUN_BIND=cn=bench-admin,dc=example,dc=com" "${p}_RUN_PW=$BENCH_RUN_PW" \
-                "${p}_LABEL=OpenDJ" "${p}_SETUP=opendj" ;;
+                "${p}_LABEL=OpenDJ" "${p}_SETUP=opendj" "${p}_SORT_RULE=" ;;
         389ds)
+            # 389DS answers VLV with operationsError once two entries carry sn if the sort names an ordering rule.
             declare -g "${p}_SVC=389ds" "${p}_CONT=freedsx-profile-389ds" "${p}_PORT=3389" \
                 "${p}_BIND=cn=Directory Manager" "${p}_PW=P@ssword12345" "${p}_BASE=dc=example,dc=com" \
                 "${p}_RUN_BIND=cn=bench-admin,dc=example,dc=com" "${p}_RUN_PW=$BENCH_RUN_PW" \
-                "${p}_LABEL=389DS" "${p}_SETUP=389ds" ;;
+                "${p}_LABEL=389DS" "${p}_SETUP=389ds" "${p}_SORT_RULE=" ;;
         *) echo "unknown service: $key (expected freedsx, openldap, opendj, or 389ds)" >&2; exit 2 ;;
     esac
 }
@@ -204,10 +206,10 @@ fi
 resolve_svc "$SOURCE" SRC
 resolve_svc "$TARGET" TGT
 
-# Resolve the 'default' mix to a portable representative mix (the harness DEFAULT_MIX minus search-sort, which
-# needs server-side sort vanilla slapd does not load; pass a custom --mix with search-sort for servers that support it).
-if [[ "$MIX" == "default" ]]; then
-    MIX="bind=5,search-read=50,search-eq=25,search-sub=10,search-list=5,add=2,modify=2,delete=1"
+# The 'default' mix passes none, leaving the driver on the load test's own default.
+MIX_ARG=""
+if [[ "$MIX" != "default" ]]; then
+    MIX_ARG="--mix=$MIX"
 fi
 
 # OpenDJ does not create the base entry and defaults are noisy/entry-limited for a benchmark: create the base entry,
@@ -317,10 +319,12 @@ docker run --rm --network "$NET" --cpuset-cpus="$DRIVER_CPUSET" -v "$PWD":/app -
     tests/bin/ldap-bench-compare.php \
     --source-host="$SRC_SVC" --source-port="$SRC_PORT" --source-bind-dn="$SRC_BIND" --source-bind-password="$SRC_PW" --source-base-dn="$SRC_BASE" --source-label="$SRC_LABEL" \
     --source-run-bind-dn="$SRC_RUN_BIND" --source-run-bind-password="$SRC_RUN_PW" \
+    --source-sort-ordering-rule="$SRC_SORT_RULE" \
     --target-host="$TGT_SVC" --target-port="$TGT_PORT" --target-bind-dn="$TGT_BIND" --target-bind-password="$TGT_PW" --target-base-dn="$TGT_BASE" --target-label="$TGT_LABEL" \
     --target-run-bind-dn="$TGT_RUN_BIND" --target-run-bind-password="$TGT_RUN_PW" \
+    --target-sort-ordering-rule="$TGT_SORT_RULE" \
     --seed-entries="$SEED" --seed-groups="$SEED_GROUPS" --seed-group-size="$SEED_GROUP_SIZE" \
-    --mix="$MIX" --search-value="$SEARCHVAL" --duration="$DURATION" --warmup="$WARMUP" \
+    ${MIX_ARG:+"$MIX_ARG"} --search-value="$SEARCHVAL" --duration="$DURATION" --warmup="$WARMUP" \
     --clients="$CLIENTS" --driver-processes="$DRIVER_PROCS" \
 || STATUS=$?
 

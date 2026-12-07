@@ -22,6 +22,8 @@ final class WorkloadMix
 {
     public const SUPPORTED_OPS = [
         'bind',
+        'connect',
+        'auth',
         'search-read',
         'search-eq',
         'search-sub',
@@ -33,6 +35,7 @@ final class WorkloadMix
         'search-or',
         'search-sort',
         'search-paged',
+        'search-vlv',
         'compare',
         'add',
         'modify',
@@ -61,6 +64,7 @@ final class WorkloadMix
         'search-or',
         'search-sort',
         'search-paged',
+        'search-vlv',
         'group-read-range',
         'search-memberof',
     ];
@@ -76,6 +80,15 @@ final class WorkloadMix
         'group-reset',
         'group-read-range',
         'search-memberof',
+    ];
+
+    /**
+     * Ops that bind as a seeded person, needing the passwords only the person profile seeds.
+     *
+     * @var list<string>
+     */
+    public const PERSON_OPS = [
+        'auth',
     ];
 
     /**

@@ -21,6 +21,7 @@ use Tests\Performance\FreeDSx\Ldap\Config\SearchSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SeedSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
 use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
+use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
 
 /**
  * Immutable configuration for the load-test driver, one part per concern, each validating its own settings.
@@ -36,6 +37,7 @@ final readonly class Config
         public OutputFormat $output = OutputFormat::Text,
     ) {
         $this->assertGroupsSeeded();
+        $this->assertPeopleSeeded();
     }
 
     /**
@@ -65,6 +67,25 @@ final readonly class Config
             search: $this->search,
             output: $this->output,
         );
+    }
+
+    private function assertPeopleSeeded(): void
+    {
+        if (!(new WorkloadMix($this->run->mix))->drawsAny(WorkloadMix::PERSON_OPS)) {
+            return;
+        }
+
+        if ($this->seed->entries < 1 || $this->seed->profile !== SeedProfile::Person) {
+            throw new InvalidArgumentException(sprintf(
+                'The mix draws an op that binds as a seeded person. Seed at least one entry with --seed-profile=%s.'
+                . ' Person ops: %s.',
+                SeedProfile::Person->value,
+                implode(
+                    ', ',
+                    WorkloadMix::PERSON_OPS,
+                ),
+            ));
+        }
     }
 
     private function assertGroupsSeeded(): void

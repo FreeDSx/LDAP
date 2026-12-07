@@ -141,12 +141,14 @@ final class ThresholdEvaluator
 
         foreach ($snapshot->operations() as $op) {
             $ceilingMs = $perOpMaxMs[$op] ?? $globalMaxMs;
+            $p99 = $snapshot->latencyStats($op)['p99'];
 
-            if ($ceilingMs === null) {
+            // An op too rare to report a p99 is left to the error gate.
+            if ($ceilingMs === null || $p99 === null) {
                 continue;
             }
 
-            $p99Ms = $snapshot->latencyStats($op)['p99'] / 1_000_000;
+            $p99Ms = $p99 / 1_000_000;
             $ratio = $p99Ms / $ceilingMs;
 
             if ($ratio <= $worstRatio) {

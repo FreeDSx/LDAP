@@ -154,6 +154,14 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
     }
 
     /**
+     * The cleartext the seeded person's stored password hashes, for a client binding as them.
+     */
+    public static function cleartextPassword(int $i): string
+    {
+        return 'password-' . $i;
+    }
+
+    /**
      * Just the people, each seeded after the manager it names, without the groups that list them.
      *
      * @return iterable<Entry>
@@ -387,7 +395,7 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
             $i,
         );
         $digest = sha1(
-            'password-' . $i . $salt,
+            self::cleartextPassword($i) . $salt,
             true,
         );
 

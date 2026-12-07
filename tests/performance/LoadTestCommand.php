@@ -101,7 +101,7 @@ final class LoadTestCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Op mix, comma-separated weights',
-                RunSettings::DEFAULT_MIX,
+                RunSettings::defaultMix(),
             )
             ->addOption(
                 'host',
@@ -248,6 +248,12 @@ final class LoadTestCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'Per-request size limit applied to search-sort ops (0 = unlimited)',
                 (string) SearchSettings::DEFAULT_SORT_SIZE_LIMIT,
+            )
+            ->addOption(
+                'search-sort-ordering-rule',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Ordering rule search-sort and search-vlv name for sn, for a server whose schema declares none',
             )
             ->addOption(
                 'search-attributes',
@@ -504,6 +510,10 @@ final class LoadTestCommand extends Command
                 sortSizeLimit: $this->requireInt($input, 'search-sort-size-limit'),
                 attributes: $this->optionalString($input, 'search-attributes'),
                 attributesOnly: (bool) $input->getOption('attributes-only'),
+                sortOrderingRule: $this->optionalString(
+                    $input,
+                    'search-sort-ordering-rule',
+                ),
             ),
             output: $this->requireEnum(
                 $input,

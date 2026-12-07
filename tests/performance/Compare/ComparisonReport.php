@@ -102,6 +102,8 @@ final class ComparisonReport
             "{$this->targetLabel} ops/s",
             "{$this->sourceLabel} ops/s",
             "Ratio ({$this->sourceLabel}/{$this->targetLabel})",
+            "{$this->targetLabel} samples",
+            "{$this->sourceLabel} samples",
             "{$this->targetLabel} p99",
             "{$this->sourceLabel} p99",
             "{$this->targetLabel} err",
@@ -161,6 +163,13 @@ final class ComparisonReport
             $this->sourceLabel,
             $this->source->elapsedSeconds,
         ));
+
+        if ($this->target->hasThinTails() || $this->source->hasThinTails()) {
+            $output->writeln(sprintf(
+                'p99 shows "-" below %d samples; run a focused --mix to measure a rare op\'s tail.',
+                StatsSnapshot::samplesFor(99),
+            ));
+        }
     }
 
     /**
@@ -171,14 +180,16 @@ final class ComparisonReport
         $targetThr = $this->target?->throughput($op) ?? 0.0;
         $sourceThr = $this->source?->throughput($op) ?? 0.0;
 
-        $targetStats = $this->target?->latencyStats($op) ?? ['p99' => 0];
-        $sourceStats = $this->source?->latencyStats($op) ?? ['p99' => 0];
+        $targetStats = $this->target?->latencyStats($op) ?? ['p99' => null];
+        $sourceStats = $this->source?->latencyStats($op) ?? ['p99' => null];
 
         return [
             $op,
             number_format($targetThr, 2),
             number_format($sourceThr, 2),
             $this->formatRatio($sourceThr, $targetThr),
+            (string) ($this->target?->successCount($op) ?? 0),
+            (string) ($this->source?->successCount($op) ?? 0),
             self::formatNanos($targetStats['p99']),
             self::formatNanos($sourceStats['p99']),
             (string) ($this->target?->errorCount($op) ?? 0),
@@ -252,9 +263,9 @@ final class ComparisonReport
         return sprintf('%.2fx', $numerator / $denominator);
     }
 
-    private static function formatNanos(int $nanos): string
+    private static function formatNanos(?int $nanos): string
     {
-        if ($nanos === 0) {
+        if ($nanos === null || $nanos === 0) {
             return '-';
         }
 
