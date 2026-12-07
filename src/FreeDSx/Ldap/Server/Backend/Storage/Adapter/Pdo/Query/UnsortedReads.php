@@ -59,7 +59,10 @@ readonly class UnsortedReads
         StorageListOptions $options,
         ?int $namingContextId = null,
     ): EntryStream {
-        $filterResult = $this->translator->translate($options->filter);
+        $filterResult = $this->translator->translate(
+            $options->filter,
+            $namingContextId,
+        );
 
         // A composed filter with a narrow driver streams off it; PHP re-evaluates the full filter.
         $composed = $this->tryComposedStreamingQuery(
@@ -110,7 +113,6 @@ readonly class UnsortedReads
             ? $this->selectivity->walkOf(
                 $filterResult,
                 $batchSize,
-                $namingContextId,
             )
             : null;
 

@@ -63,6 +63,7 @@ final class MysqlFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             $this->linked,
+            readsValueSetsWhole: false,
         );
     }
 
@@ -114,6 +115,28 @@ final class MysqlFilterTranslatorTest extends TestCase
         self::assertSame(
             ['cn=alice,dc=example,dc=com', '#0101'],
             $result->params,
+        );
+    }
+
+    public function test_a_translation_within_a_naming_context_records_it_but_leaves_its_value_set_whole(): void
+    {
+        $result = $this->subject->translate(
+            new PresentFilter('cn'),
+            7,
+        );
+
+        self::assertSame(
+            [
+                false,
+                7,
+            ],
+            [
+                str_contains(
+                    $result->sql ?? '',
+                    'naming_context_id',
+                ),
+                $result?->namingContextId,
+            ],
         );
     }
 
@@ -316,6 +339,7 @@ final class MysqlFilterTranslatorTest extends TestCase
             $this->attributeContext(integerOrdered: true),
             $this->indexForms,
             $this->linked,
+            readsValueSetsWhole: false,
         );
 
         $result = $translator->translate(new GreaterThanOrEqualFilter('uidNumber', '30'));
@@ -337,6 +361,7 @@ final class MysqlFilterTranslatorTest extends TestCase
             $this->attributeContext(integerOrdered: true),
             $this->indexForms,
             $this->linked,
+            readsValueSetsWhole: false,
         );
 
         self::assertSame(

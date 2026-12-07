@@ -32,30 +32,14 @@ final class SqliteFilterTranslator implements FilterTranslatorInterface
         AttributeContextInterface $attributeContext,
         AttributeIndexForms $indexForms,
         LinkedAttributes $linked,
+        bool $readsValueSetsWhole,
         SubstringIndexInterface $substringIndex = new NoSubstringIndex(),
     ) {
         $this->attributeContext = $attributeContext;
         $this->indexForms = $indexForms;
         $this->linked = $linked;
+        $this->readsValueSetsWhole = $readsValueSetsWhole;
         $this->substringIndex = $substringIndex;
-    }
-
-    private function buildPresenceCheck(string $attribute): string
-    {
-        return <<<SQL
-            entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s
-                WHERE s.attr_name_lower = '$attribute')
-            SQL;
-    }
-
-    private function buildValueExists(
-        string $attribute,
-        string $innerCondition,
-    ): string {
-        return <<<SQL
-            entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s
-                WHERE s.attr_name_lower = '$attribute' AND $innerCondition)
-            SQL;
     }
 
     private function valueAlias(): string

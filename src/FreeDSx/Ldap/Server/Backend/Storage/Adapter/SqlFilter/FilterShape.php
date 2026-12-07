@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter;
 
+use function array_map;
 use function array_push;
 use function in_array;
 
@@ -104,6 +105,32 @@ readonly class FilterShape
         return new self(
             FilterShapeKind::Not,
             parts: [$part],
+        );
+    }
+
+    /**
+     * The same shape with each sidecar leaf counting only its rows in the naming context.
+     */
+    public function withinContext(int $namingContextId): self
+    {
+        if ($this->driver !== null) {
+            return new self(
+                $this->kind,
+                $this->driver->rows($namingContextId),
+                $this->driver,
+            );
+        }
+
+        if (!$this->isComposite()) {
+            return $this;
+        }
+
+        return new self(
+            $this->kind,
+            parts: array_map(
+                static fn(FilterShape $part): FilterShape => $part->withinContext($namingContextId),
+                $this->parts,
+            ),
         );
     }
 

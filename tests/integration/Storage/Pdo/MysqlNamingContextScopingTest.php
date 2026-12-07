@@ -43,4 +43,9 @@ final class MysqlNamingContextScopingTest extends TestCase
     {
         $this->database?->drop();
     }
+
+    private function scopesValueSets(): bool
+    {
+        return false;
+    }
 }

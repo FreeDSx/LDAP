@@ -13,12 +13,15 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+
+use function sprintf;
 
 /**
  * The SQL-side view of a list request: its scope, the translated filter, and the rows to read.
@@ -31,6 +34,8 @@ final readonly class ListQuerySpec
      * @param list<SortKeySpec> $sortKeys
      * @param ?int $limit Rows the query may return, or null for no bound.
      * @param ?int $namingContextId The context the base sits in, which a scoped search prunes to, or null to span contexts.
+     *
+     * @throws RuntimeException when the filter was translated for a naming context other than the one the list prunes to
      */
     public function __construct(
         public ListScope $scope,
@@ -40,7 +45,9 @@ final readonly class ListQuerySpec
         public ?PageCursor $after = null,
         public bool $withChildFlag = false,
         public ?int $namingContextId = null,
-    ) {}
+    ) {
+        $this->refuseFilterForAnotherContext();
+    }
 
     /**
      * @param list<SortKeySpec> $sortKeys
@@ -93,5 +100,35 @@ final readonly class ListQuerySpec
             withChildFlag: $this->withChildFlag,
             namingContextId: $this->namingContextId,
         );
+    }
+
+    /**
+     * A list reaching past the context its filter's value sets read would silently lose entries.
+     *
+     * @throws RuntimeException when the filter was translated for a naming context the list does not prune to
+     */
+    private function refuseFilterForAnotherContext(): void
+    {
+        $translatedFor = $this->filter?->namingContextId;
+
+        if ($translatedFor === null) {
+            return;
+        }
+
+        // Only a subtree below a base prunes to its context; a one-level or root list reads across contexts.
+        if ($this->namingContextId === null || !$this->scope->subtree || $this->base() === '') {
+            throw new RuntimeException(sprintf(
+                'A filter translated for naming context %d cannot list across naming contexts.',
+                $translatedFor,
+            ));
+        }
+
+        if ($translatedFor !== $this->namingContextId) {
+            throw new RuntimeException(sprintf(
+                'A filter translated for naming context %d cannot list within naming context %d.',
+                $translatedFor,
+                $this->namingContextId,
+            ));
+        }
     }
 }

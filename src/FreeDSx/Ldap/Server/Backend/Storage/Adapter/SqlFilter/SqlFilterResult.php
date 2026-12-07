@@ -39,6 +39,7 @@ final class SqlFilterResult
      * @param ?string $correlatedSql Explicit correlated form for composites; leaves derive it from $sidecarCondition.
      * @param ?string $valuesOf The attribute of a leaf matching on its params alone, which an OR merges by attribute.
      * @param list<SidecarLeaf> $sidecarSeeks One condition per value of a leaf matching any of them, each read alone.
+     * @param ?int $namingContextId The context the list it was translated for prunes to, or null when that list spans all.
      */
     public function __construct(
         public readonly string $sql,
@@ -49,6 +50,7 @@ final class SqlFilterResult
         ?string $correlatedSql = null,
         public readonly ?string $valuesOf = null,
         public readonly array $sidecarSeeks = [],
+        public readonly ?int $namingContextId = null,
     ) {
         $this->correlatedSql = $correlatedSql
             ?? ($sidecarCondition !== null ? self::correlatedLeaf($sidecarCondition) : null);
@@ -65,15 +67,20 @@ final class SqlFilterResult
      */
     public function inexact(): self
     {
-        return new self(
-            $this->sql,
-            $this->params,
-            isExact: false,
-            sidecarCondition: $this->sidecarCondition,
-            shape: $this->shape,
-            correlatedSql: $this->correlatedSql,
-            valuesOf: $this->valuesOf,
-            sidecarSeeks: $this->sidecarSeeks,
+        return $this->copiedWith(
+            false,
+            $this->namingContextId,
+        );
+    }
+
+    /**
+     * The same filter, recorded as translated for a list pruned to the naming context.
+     */
+    public function scopedTo(int $namingContextId): self
+    {
+        return $this->copiedWith(
+            $this->isExact,
+            $namingContextId,
         );
     }
 
@@ -91,5 +98,25 @@ final class SqlFilterResult
                 WHERE s.owner_entry_id = entry_id
                   AND $sidecarCondition)
             SQL;
+    }
+
+    /**
+     * Every field carried over but the exactness and the naming context, which every copy restates.
+     */
+    private function copiedWith(
+        bool $isExact,
+        ?int $namingContextId,
+    ): self {
+        return new self(
+            $this->sql,
+            $this->params,
+            isExact: $isExact,
+            sidecarCondition: $this->sidecarCondition,
+            shape: $this->shape,
+            correlatedSql: $this->correlatedSql,
+            valuesOf: $this->valuesOf,
+            sidecarSeeks: $this->sidecarSeeks,
+            namingContextId: $namingContextId,
+        );
     }
 }

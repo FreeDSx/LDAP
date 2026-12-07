@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Pdo;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
@@ -31,6 +32,7 @@ use function array_map;
 use function array_unique;
 use function array_values;
 use function count;
+use function preg_match_all;
 use function str_contains;
 
 /**
@@ -407,20 +409,37 @@ trait NamingContextScopingContractTests
         );
     }
 
-    public function test_a_root_based_search_seeks_values_in_every_context(): void
+    public function test_a_root_based_search_seeks_and_reads_values_in_every_context(): void
     {
         $this->storeNamed(
             'cn=here,dc=example,dc=com',
             'here',
+            self::held(),
         );
-        $this->storeOther();
+        $this->storeOther(
+            50,
+            self::held(),
+        );
 
         $this->search(
             '',
             Filters::present('uid'),
         );
+        $this->search(
+            '',
+            self::heldByName(),
+        );
 
-        self::assertEmpty($this->pdo->runsMatching('s.naming_context_id'));
+        self::assertSame(
+            [
+                [],
+                [false],
+            ],
+            [
+                $this->pdo->runsMatching('s.naming_context_id'),
+                $this->valueSetScoping(),
+            ],
+        );
     }
 
     public function test_a_subtree_moved_across_contexts_is_found_by_its_values_under_its_new_context(): void
@@ -528,6 +547,408 @@ trait NamingContextScopingContractTests
             ),
         );
         self::assertNotEmpty($this->pdo->runsMatching('SELECT DISTINCT s.owner_entry_id'));
+    }
+
+    public function test_a_composite_search_scopes_its_value_sets_where_its_dialect_reads_them_whole(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            self::held(),
+        );
+        $this->storeOther(
+            50,
+            self::held(),
+        );
+
+        self::assertSame(
+            [
+                ['cn=here,dc=example,dc=com'],
+                [$this->scopesValueSets()],
+            ],
+            [
+                $this->search(
+                    'dc=example,dc=com',
+                    self::heldByName(),
+                ),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    public function test_a_composite_search_with_a_presence_part_scopes_its_value_sets_where_its_dialect_reads_them_whole(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            self::held(),
+        );
+        $this->storeOther(
+            50,
+            new Attribute(
+                'description',
+                'described',
+            ),
+        );
+
+        self::assertSame(
+            [
+                ['cn=here,dc=example,dc=com'],
+                [$this->scopesValueSets()],
+            ],
+            [
+                $this->search(
+                    'dc=example,dc=com',
+                    Filters::or(
+                        Filters::equal(
+                            'sn',
+                            'held',
+                        ),
+                        Filters::present('description'),
+                    ),
+                ),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    public function test_a_negated_search_keeps_only_its_own_contexts_entries_lacking_the_value(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            self::held(),
+        );
+        $this->storeNamed(
+            'cn=lacks,dc=example,dc=com',
+            'lacks',
+        );
+        $this->storeOther();
+
+        self::assertSame(
+            [
+                [
+                    'dc=example,dc=com',
+                    'cn=lacks,dc=example,dc=com',
+                ],
+                [$this->scopesValueSets()],
+            ],
+            [
+                $this->search(
+                    'dc=example,dc=com',
+                    Filters::not(Filters::equal(
+                        'sn',
+                        'held',
+                    )),
+                ),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    public function test_a_composite_search_reads_its_few_matches_rather_than_walking_past_a_siblings_many(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            self::held(),
+        );
+        $this->storeOther(
+            50,
+            self::held(),
+        );
+
+        self::assertSame(
+            [
+                ['cn=here,dc=example,dc=com'],
+                [],
+            ],
+            [
+                $this->search(
+                    'dc=example,dc=com',
+                    self::heldByName(),
+                    new ReadBounds(lookthroughLimit: 4),
+                ),
+                $this->pdo->runsMatching('LIMIT 1 OFFSET ?'),
+            ],
+        );
+    }
+
+    public function test_a_sorted_search_scopes_its_value_sets_where_its_dialect_reads_them_whole(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            self::held(),
+        );
+        $this->storeOther(
+            50,
+            self::held(),
+        );
+
+        self::assertSame(
+            [
+                ['cn=here,dc=example,dc=com'],
+                ['cn=here,dc=example,dc=com'],
+                [$this->scopesValueSets()],
+            ],
+            [
+                self::dnsOf($this->subject->list(self::sortedByCn(self::heldByName()))),
+                self::dnsOf($this->subject->list(self::sortedByCn(Filters::equal(
+                    'sn',
+                    'held',
+                )))),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    public function test_a_count_scopes_its_value_sets_where_its_dialect_reads_them_whole(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            self::held(),
+        );
+        $this->storeOther(
+            50,
+            self::held(),
+        );
+
+        self::assertSame(
+            [
+                1,
+                1,
+                1,
+                1,
+                [$this->scopesValueSets()],
+            ],
+            [
+                $this->subject->countListed(self::sortedByCn(self::heldByName())),
+                $this->subject->countListed(self::sortedByCn(Filters::equal(
+                    'sn',
+                    'held',
+                ))),
+                $this->subject->countAhead(
+                    self::sortedByCn(self::heldByName()),
+                    'z',
+                ),
+                $this->subject->countAhead(
+                    self::sortedByCn(Filters::equal(
+                        'sn',
+                        'held',
+                    )),
+                    'z',
+                ),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    public function test_a_negated_search_after_a_move_across_contexts_leaves_out_the_moved_holder(): void
+    {
+        $this->storeNamed(
+            'ou=movable,dc=example,dc=com',
+            'movable',
+            self::held(),
+        );
+        $this->storeNamed(
+            'cn=leaf,ou=movable,dc=example,dc=com',
+            'leaf',
+            self::held(),
+        );
+        $this->storeNamed(
+            'cn=keep,ou=movable,dc=example,dc=com',
+            'keep',
+        );
+        $this->store(
+            'o=acme',
+            new Attribute(
+                'o',
+                'acme',
+            ),
+        );
+
+        $this->storage->renameSubtree(
+            new Dn('ou=movable,dc=example,dc=com'),
+            new Dn('ou=movable,o=acme'),
+        );
+
+        self::assertSame(
+            [
+                [
+                    'cn=keep,ou=movable,o=acme',
+                    'o=acme',
+                ],
+                [$this->scopesValueSets()],
+            ],
+            [
+                $this->search(
+                    'o=acme',
+                    self::lacksHeld(),
+                ),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    public function test_a_negated_search_after_an_adoption_leaves_out_the_adopted_holder(): void
+    {
+        $this->storeNamed(
+            'cn=early,o=acme',
+            'early',
+            self::held(),
+        );
+        $this->storeNamed(
+            'cn=plain,o=acme',
+            'plain',
+        );
+        $this->store(
+            'o=acme',
+            new Attribute(
+                'o',
+                'acme',
+            ),
+        );
+
+        self::assertSame(
+            [
+                [
+                    'cn=plain,o=acme',
+                    'o=acme',
+                ],
+                [$this->scopesValueSets()],
+            ],
+            [
+                $this->search(
+                    'o=acme',
+                    self::lacksHeld(),
+                ),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    public function test_a_negated_search_after_a_write_moves_an_entrys_context_leaves_out_the_moved_holders(): void
+    {
+        $this->storeNamed(
+            'cn=x,ou=mid,o=top',
+            'x',
+            self::held(),
+        );
+        $this->storeNamed(
+            'cn=c,cn=x,ou=mid,o=top',
+            'c',
+            self::held(),
+        );
+        $this->storeNamed(
+            'cn=d,ou=gap,cn=x,ou=mid,o=top',
+            'd',
+        );
+        $this->storeTop();
+
+        $this->storeNamed(
+            'cn=x,ou=mid,o=top',
+            'x',
+            self::held(),
+            new Attribute(
+                'description',
+                'changed',
+            ),
+        );
+
+        self::assertSame(
+            [
+                [
+                    'cn=d,ou=gap,cn=x,ou=mid,o=top',
+                    'o=top',
+                ],
+                [$this->scopesValueSets()],
+            ],
+            [
+                $this->search(
+                    'o=top',
+                    self::lacksHeld(),
+                ),
+                $this->valueSetScoping(),
+            ],
+        );
+    }
+
+    /**
+     * Whether the store's dialect scopes value sets to the naming context.
+     */
+    abstract private function scopesValueSets(): bool;
+
+    /**
+     * The value the value-set tests hold in one context and, in most of them, in its sibling too.
+     */
+    private static function held(): Attribute
+    {
+        return new Attribute(
+            'sn',
+            'held',
+        );
+    }
+
+    /**
+     * A composite of two equality sets, one on the held value and one on a name no entry has.
+     */
+    private static function heldByName(): FilterInterface
+    {
+        return Filters::or(
+            Filters::equal(
+                'cn',
+                'held',
+            ),
+            Filters::equal(
+                'sn',
+                'held',
+            ),
+        );
+    }
+
+    private static function lacksHeld(): FilterInterface
+    {
+        return Filters::not(Filters::equal(
+            'sn',
+            'held',
+        ));
+    }
+
+    private static function sortedByCn(FilterInterface $filter): StorageListOptions
+    {
+        return new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn('dc=example,dc=com'),
+                subtree: true,
+            ),
+            filter: $filter,
+            sortKeys: [new SortKey('cn')],
+        );
+    }
+
+    /**
+     * Whether each value set the recorded statements read was scoped to a naming context, once per distinct answer.
+     *
+     * @return list<bool>
+     */
+    private function valueSetScoping(): array
+    {
+        $scoping = [];
+
+        foreach ($this->pdo->runsMatching('entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s') as $run) {
+            preg_match_all(
+                '/entry_id IN \(SELECT s\.owner_entry_id FROM entry_attribute_values s\s+WHERE (s\.naming_context_id = \d+ AND )?/',
+                $run,
+                $sets,
+            );
+            foreach ($sets[1] as $scope) {
+                $scoping[] = $scope !== '';
+            }
+        }
+
+        return array_values(array_unique($scoping));
     }
 
     /**
