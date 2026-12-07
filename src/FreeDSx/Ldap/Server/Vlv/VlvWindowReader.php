@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Vlv;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -50,6 +51,7 @@ readonly class VlvWindowReader
         ControlBag $controls,
         VlvRequest $vlv,
         TokenInterface $token,
+        LdapMessageRequest $answering,
     ): VlvWindow {
         $deadline = ReadDeadline::after(
             $this->effectiveLimit(
@@ -69,12 +71,14 @@ readonly class VlvWindowReader
             $vlv,
             $gate,
             $deadline,
+            $answering,
         ) ?? $this->listWalker->walk(
             $request,
             $controls,
             $vlv,
             $gate,
             $deadline,
+            $answering,
         );
     }
 }

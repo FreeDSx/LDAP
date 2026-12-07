@@ -13,10 +13,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query;
 
+use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Response\SearchResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
@@ -50,6 +54,71 @@ trait PagingControlTestsTrait
         $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
 
         $paging->getEntries();
+    }
+
+    public function testAPagedSearchStartedWithASizeOfZeroReturnsNoEntries(): void
+    {
+        $this->authenticateUser();
+
+        $response = $this->ldapClient()->sendAndReceive(
+            Operations::search(Filters::present('objectClass'))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+            Controls::paging(0),
+        );
+        $result = $response->getResponse();
+        $paging = $response->controls()->get(Control::OID_PAGING);
+
+        self::assertInstanceOf(
+            SearchResponse::class,
+            $result,
+        );
+        self::assertCount(
+            0,
+            $result->getEntries(),
+        );
+        self::assertInstanceOf(
+            PagingControl::class,
+            $paging,
+        );
+        self::assertSame(
+            '',
+            $paging->getCookie(),
+        );
+    }
+
+    public function testAPagedSortedSearchThatFailsOmitsTheSortResponse(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--seed-entries=10',
+                '--max-search-lookthrough=12',
+            ],
+        );
+        $this->authenticateUser();
+
+        try {
+            $this->ldapClient()->sendAndReceive(
+                Operations::search(Filters::not(Filters::contains(
+                    'sn',
+                    'Seeded',
+                )))
+                    ->base('dc=foo,dc=bar')
+                    ->useSubtreeScope(),
+                Controls::paging(10),
+                Controls::sort(SortKey::ascending('cn')),
+            );
+            self::fail('The page should have exceeded the lookthrough limit.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+            self::assertNull($e->controls()->get(Control::OID_SORTING_RESPONSE));
+        }
     }
 
     public function testAFullPageWithNoFurtherMatchIsNotASizeLimitOverflow(): void

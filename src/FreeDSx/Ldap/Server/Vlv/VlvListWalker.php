@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entries;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
@@ -58,6 +59,7 @@ readonly class VlvListWalker
         VlvRequest $vlv,
         SearchResultGate $gate,
         ReadDeadline $deadline,
+        LdapMessageRequest $answering,
     ): VlvWindow {
         [$listSize, $target] = $this->locate(
             $this->visibleEntries(
@@ -84,6 +86,7 @@ readonly class VlvListWalker
             ),
             $target,
             $listSize,
+            $answering,
         );
     }
 
@@ -173,8 +176,9 @@ readonly class VlvListWalker
         WindowSpan $span,
         int $target,
         int $listSize,
+        LdapMessageRequest $answering,
     ): VlvWindow {
-        $held = $this->heldResponses->start();
+        $held = $this->heldResponses->start($answering);
 
         return new VlvWindow(
             $this->collect(

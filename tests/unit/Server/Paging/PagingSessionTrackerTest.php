@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
@@ -59,14 +60,20 @@ final class PagingSessionTrackerTest extends TestCase
         $this->sessions = new PagingSessions();
         $this->logger = new RecordingLogger();
         $this->budget = new RequestBudget();
+        $share = new IdentityShare(
+            new ServerAuthorization(TestServerOptions::defaults()),
+            self::BUDGET,
+        );
         $this->subject = new PagingSessionTracker(
             $this->sessions,
             new HeldResponses(
                 $this->budget,
                 self::BUDGET,
-                new IdentityShare(
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                $share,
+                new HeldRequests(
+                    $this->budget,
                     self::BUDGET,
+                    $share,
                 ),
             ),
             self::MAX_SESSIONS,

@@ -210,6 +210,22 @@ final class HeldResponseTest extends TestCase
         $this->subject->refuse($this->entry);
     }
 
+    public function test_an_entry_its_own_request_leaves_no_room_for_is_refused_as_past_the_admin_limit(): void
+    {
+        $subject = new HeldResponse(
+            $this->budget,
+            self::LIMIT,
+            $this->share,
+            self::ENTRY_HOLDS + 1,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+        $this->expectExceptionMessage('The response is larger than the server can hold.');
+
+        $subject->refuse($this->entry);
+    }
+
     public function test_an_entry_the_process_has_no_room_for_is_refused_as_busy(): void
     {
         $this->expectException(OperationException::class);

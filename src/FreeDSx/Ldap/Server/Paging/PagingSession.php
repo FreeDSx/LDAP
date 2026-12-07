@@ -79,6 +79,14 @@ class PagingSession
     }
 
     /**
+     * What the window it holds reserves, when it holds one.
+     */
+    public function keptReservation(): ?BudgetReservation
+    {
+        return $this->windowReservation;
+    }
+
+    /**
      * Whether the window is the one this session already holds the memory of.
      */
     public function holds(SortedWindow $window): bool

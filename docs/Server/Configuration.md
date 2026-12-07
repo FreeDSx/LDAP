@@ -960,9 +960,9 @@ code.
 ------------------
 #### setMaxSearchPageSize
 
-The maximum number of entries the server will return per page in a paged search. When the client requests a larger page size
-(or sends `0` meaning "server decides"), this cap is applied. A page can also hold fewer entries when the memory its
-client may hold runs out ([setMaxHeldRequestSize](#setmaxheldrequestsize)).
+The maximum number of entries the server will return per page in a paged search. When the client requests a larger
+page size, this cap is applied. A page can also hold fewer entries when the memory its client may hold runs out
+([setMaxHeldRequestSize](#setmaxheldrequestsize)).
 
 **Default**: `1000`
 

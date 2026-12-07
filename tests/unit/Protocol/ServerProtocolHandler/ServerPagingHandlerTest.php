@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
@@ -274,6 +275,45 @@ class ServerPagingHandlerTest extends TestCase
         self::assertEquals(
             [new LdapMessageResponse(2, new SearchResultEntry($entries[9]))],
             $this->entryMessages(),
+        );
+    }
+
+    public function test_a_read_after_one_that_placed_nothing_is_widened_without_a_page_size_cap(): void
+    {
+        $entries = self::numberedEntries(12);
+        $sliceAware = $this->sliceAware(...$entries);
+        /** @var ArrayObject<int, PageSlice> $slices */
+        $slices = new ArrayObject();
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(function (mixed ...$args) use ($sliceAware, $slices): EntryStream {
+                $this->recordedSlice(
+                    $args,
+                    $slices,
+                );
+
+                return $sliceAware(...$args);
+            });
+        $subject = $this->makeHandler(
+            $this->showingOnly($entries[9]),
+            new SearchLimits(maxSearchPageSize: 0),
+        );
+
+        $this->drive(
+            $subject,
+            $this->makeSearchMessage(size: 1),
+        );
+
+        self::assertSame(
+            [1, 1_000],
+            array_map(
+                static fn(PageSlice $slice): int => $slice->limit,
+                array_slice(
+                    $slices->getArrayCopy(),
+                    0,
+                    2,
+                ),
+            ),
         );
     }
 
@@ -1003,26 +1043,34 @@ class ServerPagingHandlerTest extends TestCase
         self::assertNotSame('', $this->donePagingControl()->getCookie());
     }
 
-    public function test_server_max_page_size_is_used_when_client_sends_zero(): void
+    public function test_a_search_started_with_a_size_of_zero_returns_no_entries_and_an_empty_cookie(): void
     {
-        // pageSize=0 at the start means "server chooses".
-        $message = $this->makeSearchMessage(size: 0);
-
-        $entry1 = Entry::create('cn=1,dc=foo,dc=bar', ['cn' => '1']);
-        $entry2 = Entry::create('cn=2,dc=foo,dc=bar', ['cn' => '2']);
-        $entry3 = Entry::create('cn=3,dc=foo,dc=bar', ['cn' => '3']);
-
         $this->mockBackend
-            ->method('search')
-            ->willReturnCallback($this->sliceAware($entry1, $entry2, $entry3));
+            ->expects(self::never())
+            ->method('search');
 
-        $subject = $this->makeHandler(limits: new SearchLimits(maxSearchPageSize: 2));
-        $this->drive($subject, $message);
+        $this->drive(
+            $this->subject,
+            $this->makeSearchMessage(size: 0),
+        );
 
-        // Server applies its max of 2 entries per page.
-        self::assertCount(2, $this->entryMessages());
-        // entry3 still waiting.
-        self::assertNotSame('', $this->donePagingControl()->getCookie());
+        $response = $this->doneMessage()->getResponse();
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $response,
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $response->getResultCode(),
+        );
+        self::assertSame(
+            [],
+            $this->entryMessages(),
+        );
+        self::assertSame(
+            '',
+            $this->donePagingControl()->getCookie(),
+        );
     }
 
     public function test_client_page_size_is_honoured_when_below_server_max(): void
@@ -1320,6 +1368,41 @@ class ServerPagingHandlerTest extends TestCase
         );
     }
 
+    public function test_a_sorted_page_that_fails_omits_the_sorting_response_control(): void
+    {
+        $this->mockBackend
+            ->method('search')
+            ->willThrowException(new OperationException(
+                'Administrative limit exceeded.',
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+            ));
+
+        $this->drive(
+            $this->subject,
+            new LdapMessageRequest(
+                2,
+                $this->makeSearchRequest(),
+                new PagingControl(
+                    10,
+                    '',
+                ),
+                (new SortingControl(SortKey::ascending('cn')))->setCriticality(true),
+            ),
+        );
+
+        $done = $this->doneMessage();
+        $response = $done->getResponse();
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $response,
+        );
+        self::assertSame(
+            ResultCode::ADMIN_LIMIT_EXCEEDED,
+            $response->getResultCode(),
+        );
+        self::assertNull($done->controls()->get(Control::OID_SORTING_RESPONSE));
+    }
+
     public function test_no_sort_control_does_not_append_sorting_response_control(): void
     {
         $message = $this->makeSearchMessage(size: 10);
@@ -1500,6 +1583,68 @@ class ServerPagingHandlerTest extends TestCase
                 ],
                 $slices->getArrayCopy(),
             ),
+        );
+    }
+
+    public function test_a_page_its_kept_window_leaves_no_room_for_is_past_the_admin_limit_rather_than_busy(): void
+    {
+        $entries = [
+            ...self::numberedEntries(4),
+            Entry::create(
+                'cn=5,dc=foo,dc=bar',
+                [
+                    'cn' => '5',
+                    'description' => str_repeat(
+                        'x',
+                        8_000,
+                    ),
+                ],
+            ),
+        ];
+        $window = SortedWindow::of(
+            0,
+            range(
+                1,
+                5,
+            ),
+            true,
+        );
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(fn(mixed ...$args): EntryStream => EntryStream::positioned($this->windowedSliceOf(
+                $entries,
+                $window,
+                $this->recordedSlice(
+                    $args,
+                    new ArrayObject(),
+                ),
+            )));
+        $subject = $this->makeHandler(heldResponses: $this->heldResponses(
+            100_000,
+            HeldResponse::estimate($entries[4]) + $window->bytes() - 1,
+        ));
+        $cookie = '';
+
+        for ($pages = 0; $pages < 3; $pages++) {
+            $this->sentMessages = [];
+            $this->drive(
+                $subject,
+                $this->makeSearchMessage(
+                    size: 2,
+                    cookie: $cookie,
+                ),
+            );
+            $cookie = $this->donePagingControl()->getCookie();
+        }
+        $done = $this->doneMessage()->getResponse();
+
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $done,
+        );
+        self::assertSame(
+            ResultCode::ADMIN_LIMIT_EXCEEDED,
+            $done->getResultCode(),
         );
     }
 
@@ -1858,12 +2003,19 @@ class ServerPagingHandlerTest extends TestCase
         int $limit,
         int $shareLimit,
     ): HeldResponses {
+        $share = new IdentityShare(
+            $this->authorization,
+            $shareLimit,
+        );
+
         return new HeldResponses(
             $this->budget,
             $limit,
-            new IdentityShare(
-                $this->authorization,
-                $shareLimit,
+            $share,
+            new HeldRequests(
+                $this->budget,
+                $limit,
+                $share,
             ),
         );
     }

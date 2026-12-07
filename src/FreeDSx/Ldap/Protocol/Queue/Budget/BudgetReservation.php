@@ -35,4 +35,14 @@ class BudgetReservation
             $this->shareKey,
         );
     }
+
+    public function bytes(): int
+    {
+        return $this->bytes;
+    }
+
+    public function isUnder(BudgetShare $share): bool
+    {
+        return $this->shareKey === $share->key;
+    }
 }

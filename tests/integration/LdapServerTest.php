@@ -17,6 +17,9 @@ use FreeDSx\Asn1\Asn1;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\PagingControl;
+use FreeDSx\Ldap\Control\Sorting\SortingControl;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Entry\Rdn;
@@ -677,6 +680,72 @@ final class LdapServerTest extends ServerTestCase
             2,
             $iterations,
         );
+    }
+
+    /**
+     * @return iterable<string, array{list<Control>}>
+     */
+    public static function collectedResponseControls(): iterable
+    {
+        yield 'a page' => [[new PagingControl(
+            5,
+            '',
+        )]];
+        yield 'a VLV window' => [[
+            new VlvControl(
+                before: 0,
+                after: 0,
+                offset: 1,
+                count: 0,
+            ),
+            new SortingControl(SortKey::ascending('cn')),
+        ]];
+    }
+
+    /**
+     * @param list<Control> $controls
+     */
+    #[DataProvider('collectedResponseControls')]
+    public function testAResponseItsOwnRequestLeavesNoRoomForIsAnAdministrativeLimitRatherThanBusy(
+        array $controls,
+    ): void {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--entries=3',
+                '--entry-padding=650000',
+                '--max-held-request-size=900000',
+                '--max-request-size=100000',
+                '--max-request-elements=40',
+            ],
+        );
+        $this->authenticateUser();
+
+        try {
+            $this->ldapClient()->sendAndReceive(
+                Operations::search(Filters::or(
+                    Filters::equal(
+                        'sn',
+                        'Entry',
+                    ),
+                    Filters::equal(
+                        'description',
+                        str_repeat(
+                            'f',
+                            95_000,
+                        ),
+                    ),
+                ))->base('dc=foo,dc=bar'),
+                ...$controls,
+            );
+            self::fail('The response should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
     }
 
     public function testPagedSearchHonorsAGenerousSeparatePagedLookthroughLimit(): void

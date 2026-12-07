@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
@@ -42,6 +43,11 @@ final readonly class PageFiller
 {
     use ServerSearchTrait;
 
+    /**
+     * The most candidates one widened read examines when no page size cap bounds it.
+     */
+    private const WIDEST_SLICE_WITHOUT_A_PAGE_CAP = 1_000;
+
     public function __construct(
         private ReadBackendInterface $backend,
         private SearchResultGateFactory $gateFactory,
@@ -50,24 +56,27 @@ final readonly class PageFiller
     ) {}
 
     /**
-     * Fills one page from $resumeFrom, reading bounded slices to their end so each says where it stopped.
+     * Fills one page from where the session it resumes left off, reading bounded slices to their end.
      *
-     * @param bool $keepsWindow Whether a sorted read sorts a window of keys for the next page to resume within.
      * @throws OperationException
      */
     public function fill(
         PagingRequest $pagingRequest,
+        LdapMessageRequest $message,
         TokenInterface $token,
-        ?PageCursor $resumeFrom,
-        bool $keepsWindow = false,
+        ?PagingSession $resuming,
     ): CollectedPage {
         $request = $pagingRequest->getSearchRequest();
         $page = $this->startPage(
             $pagingRequest,
-            $resumeFrom,
-            $keepsWindow,
+            $resuming?->cursor(),
+            $resuming?->keepsWindows() ?? false,
         );
-        $held = $this->heldResponses->start();
+        // The window the walk kept stays held while this page fills, and no retry of the page gives it back.
+        $held = $this->heldResponses->start(
+            $message,
+            $resuming?->keptReservation(),
+        );
         $budget = $this->budgetFor($request);
         $gate = $this->gateFactory->forRequest(
             $request,
@@ -239,10 +248,19 @@ final readonly class PageFiller
                 ? $collectCap
                 : null,
             $sizeLimit,
-            $this->limits->maxSearchPageSize(),
+            $this->widestSlice(),
             $resumeFrom,
             $keepsWindow,
         );
+    }
+
+    private function widestSlice(): int
+    {
+        $pageCap = $this->limits->maxSearchPageSize();
+
+        return $pageCap > 0
+            ? $pageCap
+            : self::WIDEST_SLICE_WITHOUT_A_PAGE_CAP;
     }
 
     private function budgetFor(SearchRequest $request): PageBudget
