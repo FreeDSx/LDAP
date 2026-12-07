@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\MysqlFilterTranslator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\SchemaResource;
@@ -136,6 +137,47 @@ final class MysqlFilterTranslatorTest extends TestCase
                     'naming_context_id',
                 ),
                 $result?->namingContextId,
+            ],
+        );
+    }
+
+    public function test_a_translation_within_a_naming_context_scopes_the_trigram_index_but_not_the_value_sets(): void
+    {
+        $translator = new MysqlFilterTranslator(
+            $this->attributeContext(),
+            $this->indexForms,
+            $this->linked,
+            readsValueSetsWhole: false,
+            substringIndex: new TrigramSubstringIndex(['cn']),
+        );
+
+        $sql = $translator->translate(
+            new OrFilter(
+                new SubstringFilter(
+                    'cn',
+                    null,
+                    null,
+                    'smith',
+                ),
+                new PresentFilter('sn'),
+            ),
+            7,
+        )->sql ?? '';
+
+        self::assertSame(
+            [
+                2,
+                0,
+            ],
+            [
+                substr_count(
+                    $sql,
+                    'AND t.naming_context_id = 7',
+                ),
+                substr_count(
+                    $sql,
+                    's.naming_context_id',
+                ),
             ],
         );
     }

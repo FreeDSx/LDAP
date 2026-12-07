@@ -2089,9 +2089,8 @@ final class SqliteFilterTranslatorTest extends TestCase
     }
 
     #[DataProvider('substringIndexProvider')]
-    public function test_a_translation_within_a_naming_context_leaves_the_substring_index_unscoped(
+    public function test_a_translation_within_a_naming_context_hands_the_substring_index_its_id(
         SubstringIndexInterface $index,
-        string $table,
     ): void {
         $translator = new SqliteFilterTranslator(
             $this->attributeContext(),
@@ -2101,31 +2100,21 @@ final class SqliteFilterTranslatorTest extends TestCase
             substringIndex: $index,
         );
 
-        $sql = $translator->translate(
-            new SubstringFilter(
-                'cn',
-                null,
-                null,
-                'smith',
-            ),
-            7,
-        )->sql ?? '';
-
         self::assertSame(
-            [
-                true,
-                false,
-            ],
-            [
-                str_contains(
-                    $sql,
-                    $table,
+            $index->buildSubstringPredicate(
+                'cn',
+                ['smith'],
+                7,
+            )?->sql,
+            $translator->translate(
+                new SubstringFilter(
+                    'cn',
+                    null,
+                    null,
+                    'smith',
                 ),
-                str_contains(
-                    $sql,
-                    'naming_context_id',
-                ),
-            ],
+                7,
+            )?->sql,
         );
     }
 
@@ -2149,17 +2138,15 @@ final class SqliteFilterTranslatorTest extends TestCase
     }
 
     /**
-     * @return Generator<string, array{SubstringIndexInterface, string}>
+     * @return Generator<string, array{SubstringIndexInterface}>
      */
     public static function substringIndexProvider(): Generator
     {
         yield 'trigram' => [
             new TrigramSubstringIndex(['cn']),
-            'entry_attribute_trigrams',
         ];
         yield 'fts5' => [
             new Fts5SubstringIndex(['cn']),
-            'entry_attribute_fts',
         ];
     }
 

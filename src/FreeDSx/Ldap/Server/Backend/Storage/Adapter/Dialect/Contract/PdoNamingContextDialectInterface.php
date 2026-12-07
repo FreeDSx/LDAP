@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 
 /**
@@ -48,17 +49,20 @@ interface PdoNamingContextDialectInterface
     public function queryMoveContextBelow(): string;
 
     /**
-     * Restamp the sidecar rows of the entry at a DN when its own row is in another context. Parameters: [naming_context_id, lc_dn, naming_context_id]
+     * Restamp the table's rows of the entry at a DN when its own row is in another context. Parameters: [naming_context_id, lc_dn, naming_context_id]
      */
-    public function querySidecarRestampEntry(): string;
+    public function queryRestampEntry(ContextTable $table): string;
 
     /**
-     * Restamp the sidecar rows of the entries the scope finds beneath a DN that are in another context. Parameters: [naming_context_id, scope, naming_context_id]
+     * Restamp the table's rows of the entries the scope finds beneath a DN that are in another context. Parameters: [naming_context_id, scope, naming_context_id]
      */
-    public function querySidecarRestampDescendants(DescendantScope $scope): string;
+    public function queryRestampDescendants(
+        ContextTable $table,
+        DescendantScope $scope,
+    ): string;
 
     /**
-     * Restamp the sidecar rows of the entries beneath a DN still in a naming context. Parameters: [naming_context_id, previous naming_context_id, lc_dn suffix pattern]
+     * Restamp the table's rows of the entries beneath a DN still in a naming context. Parameters: [naming_context_id, previous naming_context_id, lc_dn suffix pattern]
      */
-    public function querySidecarRestampContextBelow(): string;
+    public function queryRestampContextBelow(ContextTable $table): string;
 }

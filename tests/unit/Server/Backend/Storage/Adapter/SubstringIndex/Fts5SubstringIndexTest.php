@@ -42,22 +42,38 @@ final class Fts5SubstringIndexTest extends TestCase
     public function test_build_substring_predicate_declines_an_unindexed_attribute(): void
     {
         self::assertNull(
-            (new Fts5SubstringIndex(['cn']))->buildSubstringPredicate('mail', ['smith']),
+            (new Fts5SubstringIndex(['cn']))->buildSubstringPredicate(
+                'mail',
+                ['smith'],
+                null,
+            ),
         );
     }
 
     public function test_build_substring_predicate_declines_fragments_shorter_than_three_chars(): void
     {
         self::assertNull(
-            (new Fts5SubstringIndex(['cn']))->buildSubstringPredicate('cn', ['ab']),
+            (new Fts5SubstringIndex(['cn']))->buildSubstringPredicate(
+                'cn',
+                ['ab'],
+                null,
+            ),
         );
     }
 
     public function test_build_substring_predicate_emits_an_fts_match(): void
     {
-        $result = (new Fts5SubstringIndex(['cn']))->buildSubstringPredicate('cn', ['smith', 'jones']);
+        $result = (new Fts5SubstringIndex(['cn']))->buildSubstringPredicate(
+            'cn',
+            ['smith', 'jones'],
+            null,
+        );
 
         self::assertNotNull($result);
+        self::assertStringNotContainsString(
+            'naming_context_id',
+            $result->sql,
+        );
         self::assertStringContainsString(
             'entry_attribute_fts MATCH ?',
             $result->sql,
@@ -66,6 +82,46 @@ final class Fts5SubstringIndexTest extends TestCase
         self::assertSame(
             ['cn', '"smith" AND "jones"'],
             $result->params,
+        );
+    }
+
+    public function test_build_substring_predicate_within_a_context_scopes_only_the_join_back_to_the_values(): void
+    {
+        $index = new Fts5SubstringIndex(['cn']);
+        $unscoped = $index->buildSubstringPredicate(
+            'cn',
+            ['smith'],
+            null,
+        );
+        $scoped = $index->buildSubstringPredicate(
+            'cn',
+            ['smith'],
+            7,
+        );
+
+        self::assertNotNull($unscoped);
+        self::assertNotNull($scoped);
+        self::assertSame(
+            [
+                str_replace(
+                    'WHERE s.attr_name_lower = ?',
+                    'WHERE s.naming_context_id = 7 AND s.attr_name_lower = ?',
+                    $unscoped->sql,
+                ),
+                $unscoped->params,
+            ],
+            [
+                $scoped->sql,
+                $scoped->params,
+            ],
+        );
+    }
+
+    public function test_it_keeps_no_table_carrying_a_naming_context_of_its_own(): void
+    {
+        self::assertSame(
+            [],
+            (new Fts5SubstringIndex())->contextTables(),
         );
     }
 

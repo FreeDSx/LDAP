@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
@@ -47,9 +48,9 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
     private const UNCOVERED = "\x01";
 
     /**
-     * Rows per insert. Three placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
+     * Rows per insert at four placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
      */
-    private const ROWS_PER_STATEMENT = 300;
+    private const ROWS_PER_STATEMENT = 249;
 
     private const DELETE_SQL = <<<SQL
         DELETE FROM entry_attribute_trigrams
@@ -57,19 +58,19 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         SQL;
 
     private const INSERT_SQL = <<<SQL
-        INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram)
+        INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram, naming_context_id)
         VALUES %s
         SQL;
 
     private const PREDICATE_SQL = <<<SQL
         (entry_id IN (
-            SELECT owner_entry_id FROM entry_attribute_trigrams
-            WHERE attr_name_lower = ? AND trigram IN (%s)
-            GROUP BY owner_entry_id
-            HAVING COUNT(DISTINCT trigram) = %d
+            SELECT t.owner_entry_id FROM entry_attribute_trigrams t
+            WHERE t.attr_name_lower = ? AND t.trigram IN (%s)%s
+            GROUP BY t.owner_entry_id
+            HAVING COUNT(DISTINCT t.trigram) = %d
         ) OR entry_id IN (
-            SELECT owner_entry_id FROM entry_attribute_trigrams
-            WHERE attr_name_lower = ? AND trigram = ?
+            SELECT t.owner_entry_id FROM entry_attribute_trigrams t
+            WHERE t.attr_name_lower = ? AND t.trigram = ?%s
         ))
         SQL;
 
@@ -112,6 +113,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
 
     public function maintain(
         int $entryId,
+        int $namingContextId,
         array $values,
         callable $execute,
     ): void {
@@ -122,6 +124,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
 
         $rows = $this->rowsFor(
             $entryId,
+            $namingContextId,
             $values,
         );
         if ($rows === []) {
@@ -142,6 +145,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
     public function buildSubstringPredicate(
         string $attributeLower,
         array $fragments,
+        ?int $namingContextId,
     ): ?SqlFilterResult {
         if (!isset($this->attributes[$attributeLower])) {
             return null;
@@ -160,16 +164,27 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         }
 
         $markers = SqlFilterUtility::markers(count($trigrams));
+        // An integer the store minted, inlined the way the value sets inline theirs.
+        $namingContext = $namingContextId === null
+            ? ''
+            : " AND t.naming_context_id = $namingContextId";
 
         return new SqlFilterResult(
             sprintf(
                 self::PREDICATE_SQL,
                 $markers,
+                $namingContext,
                 count($trigrams),
+                $namingContext,
             ),
             [$attributeLower, ...$trigrams, $attributeLower, self::UNCOVERED],
             isExact: false,
         );
+    }
+
+    public function contextTables(): array
+    {
+        return [ContextTable::Trigrams];
     }
 
     /**
@@ -196,10 +211,11 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
     /**
      * @param array<string, list<string|null>> $values
      *
-     * @return list<array{0: int, 1: string, 2: string}>
+     * @return list<array{0: int, 1: string, 2: string, 3: int}>
      */
     private function rowsFor(
         int $entryId,
+        int $namingContextId,
         array $values,
     ): array {
         $rows = [];
@@ -214,7 +230,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
             // A value the trigrams do not cover would otherwise be excluded by a predicate meant only to narrow.
             // The entry is then a candidate for every filter on this attribute, including for its shorter values.
             if ($covered === null) {
-                $rows[] = [$entryId, $attrLower, self::UNCOVERED];
+                $rows[] = [$entryId, $attrLower, self::UNCOVERED, $namingContextId];
 
                 continue;
             }
@@ -227,7 +243,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
             }
 
             foreach (array_unique($trigrams) as $trigram) {
-                $rows[] = [$entryId, $attrLower, $trigram];
+                $rows[] = [$entryId, $attrLower, $trigram, $namingContextId];
             }
         }
 
@@ -238,12 +254,12 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
     {
         return SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?)',
+            '(?, ?, ?, ?)',
         );
     }
 
     /**
-     * @param list<array{0: int, 1: string, 2: string}> $rows
+     * @param list<array{0: int, 1: string, 2: string, 3: int}> $rows
      *
      * @return list<string|int>
      */
@@ -255,6 +271,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
             $params[] = $row[0];
             $params[] = $row[1];
             $params[] = $row[2];
+            $params[] = $row[3];
         }
 
         return $params;

@@ -289,8 +289,8 @@ trait SqliteReindexTestsTrait
         $pdo = $this->pdo();
         $pdo->exec("DELETE FROM entry_attribute_trigrams WHERE attr_name_lower = 'sn'");
         $insert = $pdo->prepare(<<<SQL
-            INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram)
-            SELECT owner_entry_id, attr_name_lower, ?
+            INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram, naming_context_id)
+            SELECT owner_entry_id, attr_name_lower, ?, naming_context_id
             FROM entry_attribute_values
             WHERE attr_name_lower = 'sn' AND value_lower = 'strasse'
             SQL);

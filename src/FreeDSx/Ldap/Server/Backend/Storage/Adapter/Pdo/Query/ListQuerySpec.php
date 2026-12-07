@@ -103,7 +103,7 @@ final readonly class ListQuerySpec
     }
 
     /**
-     * A list reaching past the context its filter's value sets read would silently lose entries.
+     * A list reaching past the context its filter reads within would silently lose entries.
      *
      * @throws RuntimeException when the filter was translated for a naming context the list does not prune to
      */

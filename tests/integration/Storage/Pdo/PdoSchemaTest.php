@@ -137,6 +137,30 @@ final class PdoSchemaTest extends TestCase
         );
     }
 
+    public function test_the_trigram_index_seeks_an_attributes_trigram_within_a_naming_context(): void
+    {
+        (new PdoSchema(
+            new SqliteDialect(),
+            new TrigramSubstringIndex(),
+        ))->apply($this->pdo);
+
+        $columns = $this->pdo->query('PRAGMA index_info(idx_trgm_attr)');
+        self::assertNotFalse($columns);
+
+        self::assertSame(
+            [
+                'attr_name_lower',
+                'trigram',
+                'naming_context_id',
+                'owner_entry_id',
+            ],
+            array_column(
+                $columns->fetchAll(PDO::FETCH_ASSOC),
+                'name',
+            ),
+        );
+    }
+
     public function test_the_ddl_without_a_substring_index_is_the_dialect_baseline(): void
     {
         $dialect = new SqliteDialect();
