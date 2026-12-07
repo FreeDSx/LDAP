@@ -292,8 +292,7 @@ final class BenchCompareCommand extends Command
                 'search-value',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'cn prefix the subtree searches filter on; a broader value (e.g. "seed-") matches more entries',
-                SearchSettings::DEFAULT_VALUE,
+                'cn prefix the subtree searches filter on (default: one matching about a thousand seeded entries)',
             )
             ->addOption(
                 'driver-processes',
@@ -389,6 +388,7 @@ final class BenchCompareCommand extends Command
             sourceLabel: $sourceSide->label,
             targetAccessProblems: $targetRun->accessProblems ?? [],
             sourceAccessProblems: $sourceRun->accessProblems ?? [],
+            window: $params['duration'],
         );
         $report->render($output);
 
@@ -668,7 +668,13 @@ final class BenchCompareCommand extends Command
             'seedGroupSize' => $this->requireInt($input, 'seed-group-size'),
             'jit' => !(bool) $input->getOption('no-jit'),
             'searchSizeLimit' => $this->requireInt($input, 'search-size-limit'),
-            'searchValue' => $this->requireString($input, 'search-value'),
+            'searchValue' => $this->optionalString(
+                $input,
+                'search-value',
+            ) ?? SearchSettings::valueFor($this->requireInt(
+                $input,
+                'seed-entries',
+            )),
             'driverProcesses' => $driverProcesses,
         ];
     }

@@ -7,12 +7,13 @@
 #
 #   composer compare-ldap -- [--source=freedsx|openldap|opendj|389ds] [--target=freedsx|openldap|opendj|389ds]
 #       [--seed-entries=2000] [--seed-groups=0] [--seed-group-size=0] [--cpus=4] [--storage=sqlite] [--runner=pcntl] [--mix=default]
-#       [--search-value=seed-1] [--duration=15] [--warmup=3] [--clients=8] [--driver-processes=1] [--keep-up] [--persistent]
-#       [--swoole-workers=0] [--server-cpuset=0-3] [--driver-cpuset=4-7] [--jit=function]
+#       [--search-value=<prefix>] [--duration=15] [--warmup=3] [--clients=8] [--driver-processes=1] [--keep-up]
+#       [--persistent] [--swoole-workers=0] [--server-cpuset=0-3] [--driver-cpuset=4-7] [--jit=function]
 #
 # --storage/--runner/--jit apply only to a freedsx side.
 # --jit (function, tracing, or off) is the same for every runner, so a runner comparison is not also a JIT one.
-# --search-value is the cn prefix the subtree searches filter on (--search-value=seed- matches all).
+# --search-value is the cn prefix the subtree, sorted, paged and VLV searches filter on. By default it matches 1,111
+# seeded entries from --seed-entries=1999 on (seed-1 at 2k, seed-24 at 25k); --search-value=seed- matches all.
 # --persistent keeps every server's data in a named volume instead of memory.
 #
 # Every side seeds as its root identity but runs the workload as a non-root bench administrator held to its own access
@@ -20,11 +21,11 @@
 #
 # Examples:
 #
-#   # FreeDSx (sqlite) vs OpenDJ at 25k, with search-sub kept selective on OpenDJ's substring index
-#   composer compare-ldap -- --target=opendj --seed-entries=25000 --search-value=seed-12
+#   # FreeDSx (sqlite) vs OpenDJ at 25k
+#   composer compare-ldap -- --target=opendj --seed-entries=25000
 #
 #   # FreeDSx vs 389DS
-#   composer compare-ldap -- --target=389ds --seed-entries=25000 --search-value=seed-12
+#   composer compare-ldap -- --target=389ds --seed-entries=25000
 #
 #   # Any-vs-any: neither side is FreeDSx (both seeded over LDAP)
 #   composer compare-ldap -- --source=openldap --target=opendj
@@ -43,7 +44,7 @@ CPUS=4
 STORAGE=sqlite
 RUNNER=pcntl
 MIX=default
-SEARCHVAL=seed-1
+SEARCHVAL=""
 DURATION=15
 WARMUP=3
 CLIENTS=8
@@ -76,7 +77,7 @@ for arg in "$@"; do
         --jit=*)              JIT="${arg#*=}" ;;
         --keep-up)            KEEP_UP=1 ;;
         --persistent)         COMPOSE+=(-f tests/profile/docker-compose.persistent.yml) ;;
-        -h|--help)            sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)            sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)                    echo "unknown arg: $arg" >&2; exit 2 ;;
     esac
 done
@@ -212,9 +213,15 @@ if [[ "$MIX" != "default" ]]; then
     MIX_ARG="--mix=$MIX"
 fi
 
+# No search value passes none, leaving the driver to pick one that matches about a thousand seeded entries.
+SEARCH_ARG=""
+if [[ -n "$SEARCHVAL" ]]; then
+    SEARCH_ARG="--search-value=$SEARCHVAL"
+fi
+
 # OpenDJ does not create the base entry and defaults are noisy/entry-limited for a benchmark: create the base entry,
 # silence the per-op access log, and raise objectClass's index-entry-limit so search-list (which matches every entry
-# via objectClass) stays indexed past the default 4000. search-sub is kept selective via --search-value.
+# via objectClass) stays indexed past the default 4000. search-sub stays selective through the search value.
 setup_opendj() {
     local bind="$1" pw="$2" base="$3"
     if ! docker exec freedsx-profile-opendj /opt/opendj/bin/ldapsearch \
@@ -324,7 +331,7 @@ docker run --rm --network "$NET" --cpuset-cpus="$DRIVER_CPUSET" -v "$PWD":/app -
     --target-run-bind-dn="$TGT_RUN_BIND" --target-run-bind-password="$TGT_RUN_PW" \
     --target-sort-ordering-rule="$TGT_SORT_RULE" \
     --seed-entries="$SEED" --seed-groups="$SEED_GROUPS" --seed-group-size="$SEED_GROUP_SIZE" \
-    ${MIX_ARG:+"$MIX_ARG"} --search-value="$SEARCHVAL" --duration="$DURATION" --warmup="$WARMUP" \
+    ${MIX_ARG:+"$MIX_ARG"} ${SEARCH_ARG:+"$SEARCH_ARG"} --duration="$DURATION" --warmup="$WARMUP" \
     --clients="$CLIENTS" --driver-processes="$DRIVER_PROCS" \
 || STATUS=$?
 
