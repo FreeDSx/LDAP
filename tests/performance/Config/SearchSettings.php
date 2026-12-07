@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Performance\FreeDSx\Ldap\Config;
 
+use function intdiv;
+use function max;
+
 /**
  * How the search operations shape their requests.
  */
@@ -50,6 +53,21 @@ final readonly class SearchSettings
         self::assertNonNegative(
             'search-sort-size-limit',
             $sortSizeLimit,
+        );
+    }
+
+    /**
+     * The cn prefix matching 1,111 seeded entries once at least 1,999 are seeded, and fewer below that.
+     */
+    public static function valueFor(int $seedEntries): string
+    {
+        // seed-K names K, K0-K9, K00-K99 and K000-K999, all seeded while K000-K999 stays within the count.
+        return 'seed-' . max(
+            1,
+            intdiv(
+                $seedEntries + 1,
+                1000,
+            ) - 1,
         );
     }
 }

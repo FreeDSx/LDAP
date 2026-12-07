@@ -24,8 +24,14 @@ use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
 final class ComparisonReport
 {
     /**
+     * A side running this many times its window spent the window inside its slowest operations.
+     */
+    private const OVERRUN_FACTOR = 1.5;
+
+    /**
      * @param list<string> $targetAccessProblems What the target's access control got wrong for its run identity.
      * @param list<string> $sourceAccessProblems What the source's access control got wrong for its run identity.
+     * @param ?int $window The seconds each side was asked to run, or null for a run ending on its ops.
      */
     public function __construct(
         private readonly ?StatsSnapshot $target,
@@ -35,6 +41,7 @@ final class ComparisonReport
         private readonly string $sourceLabel = 'FreeDSx',
         private readonly array $targetAccessProblems = [],
         private readonly array $sourceAccessProblems = [],
+        private readonly ?int $window = null,
     ) {}
 
     public function render(OutputInterface $output): void
@@ -67,6 +74,14 @@ final class ComparisonReport
         ];
 
         foreach ($sides as [$label, $snapshot, $accessProblems]) {
+            array_push(
+                $reasons,
+                ...$this->measurementReasons(
+                    $label,
+                    $snapshot,
+                ),
+            );
+
             $barren = $snapshot?->opsReturningNothing(WorkloadMix::ENTRY_OPS) ?? [];
 
             if ($barren !== []) {
@@ -90,6 +105,38 @@ final class ComparisonReport
         }
 
         return $reasons;
+    }
+
+    /**
+     * Why a side's measurement cannot stand: it recorded nothing, or it ran far past its window.
+     *
+     * @return list<string>
+     */
+    private function measurementReasons(
+        string $label,
+        ?StatsSnapshot $snapshot,
+    ): array {
+        if ($snapshot === null) {
+            return [];
+        }
+
+        if ($snapshot->totalSuccess() + $snapshot->totalErrors() === 0) {
+            return [sprintf(
+                '%s recorded no operation inside the measured window.',
+                $label,
+            )];
+        }
+
+        if ($this->window !== null && $snapshot->elapsedSeconds > $this->window * self::OVERRUN_FACTOR) {
+            return [sprintf(
+                '%s ran %.1fs for a %ds window: its slowest operations outlasted the window.',
+                $label,
+                $snapshot->elapsedSeconds,
+                $this->window,
+            )];
+        }
+
+        return [];
     }
 
     /**

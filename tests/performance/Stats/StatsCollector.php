@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Performance\FreeDSx\Ldap\Stats;
 
 /**
- * Accumulates per-op latency samples and error counts while recording is enabled.
+ * Accumulates per-op latency samples and error counts from the recording start on.
  *
  * Samples are capped per op via reservoir sampling to bound memory.
  */
@@ -22,7 +22,10 @@ final class StatsCollector
 {
     public const SAMPLE_CAP = 10_000_000;
 
-    private bool $recording = false;
+    /**
+     * When recording starts, as microtime seconds, or null while it is off.
+     */
+    private ?float $recordFrom = null;
 
     /**
      * @var array<string, array<int, int>> op -> sampled nanosecond latencies (size <= SAMPLE_CAP).
@@ -55,14 +58,17 @@ final class StatsCollector
      */
     private array $substituted = [];
 
-    public function startRecording(): void
+    /**
+     * Counts every outcome landing from the given moment on, however long before it the operation started.
+     */
+    public function startRecordingAt(float $at): void
     {
-        $this->recording = true;
+        $this->recordFrom = $at;
     }
 
     public function stopRecording(): void
     {
-        $this->recording = false;
+        $this->recordFrom = null;
     }
 
     /**
@@ -73,7 +79,7 @@ final class StatsCollector
         int $nanos,
         int $entries = 0,
     ): void {
-        if (!$this->recording) {
+        if (!$this->isRecording()) {
             return;
         }
 
@@ -99,7 +105,7 @@ final class StatsCollector
 
     public function recordError(string $op, string $exceptionClass): void
     {
-        if (!$this->recording) {
+        if (!$this->isRecording()) {
             return;
         }
 
@@ -109,7 +115,7 @@ final class StatsCollector
 
     public function recordSubstitution(string $fromOp, string $toOp): void
     {
-        if (!$this->recording) {
+        if (!$this->isRecording()) {
             return;
         }
 
@@ -128,5 +134,10 @@ final class StatsCollector
             substituted: $this->substituted,
             elapsedSeconds: max($elapsedSeconds, 0.000001),
         );
+    }
+
+    private function isRecording(): bool
+    {
+        return $this->recordFrom !== null && microtime(true) >= $this->recordFrom;
     }
 }

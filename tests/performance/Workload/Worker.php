@@ -146,22 +146,17 @@ final class Worker
     }
 
     /**
-     * Drive the workload until the deadline (or ops cap), enabling recording once past the warmup mark.
+     * Drive the workload until the deadline (or ops cap), recording every outcome that lands past the warmup mark.
      */
     public function run(
         LdapClient $client,
         float $recordStart,
         ?float $deadline,
     ): void {
-        $recording = false;
+        $this->stats->startRecordingAt($recordStart);
         $iterations = 0;
 
         while ($this->shouldContinue($deadline, $iterations)) {
-            if (!$recording && microtime(true) >= $recordStart) {
-                $this->stats->startRecording();
-                $recording = true;
-            }
-
             $this->runOne($client);
             $iterations++;
         }

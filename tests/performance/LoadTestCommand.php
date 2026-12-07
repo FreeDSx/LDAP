@@ -239,8 +239,7 @@ final class LoadTestCommand extends Command
                 'search-value',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'cn prefix the subtree searches filter on; a broader value (e.g. "seed-") matches more entries',
-                SearchSettings::DEFAULT_VALUE,
+                'cn prefix the subtree searches filter on (default: one matching about a thousand seeded entries)',
             )
             ->addOption(
                 'search-sort-size-limit',
@@ -506,7 +505,13 @@ final class LoadTestCommand extends Command
             ),
             search: new SearchSettings(
                 sizeLimit: $this->requireInt($input, 'search-size-limit'),
-                value: $this->requireString($input, 'search-value'),
+                value: $this->optionalString(
+                    $input,
+                    'search-value',
+                ) ?? SearchSettings::valueFor($this->requireInt(
+                    $input,
+                    'seed-entries',
+                )),
                 sortSizeLimit: $this->requireInt($input, 'search-sort-size-limit'),
                 attributes: $this->optionalString($input, 'search-attributes'),
                 attributesOnly: (bool) $input->getOption('attributes-only'),

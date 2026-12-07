@@ -149,6 +149,10 @@ final class Report
             'Mix: %s',
             $this->mix->describe(),
         );
+        $lines[] = sprintf(
+            'Search value: %s',
+            $this->config->search->value,
+        );
 
         return implode(PHP_EOL, $lines);
     }
@@ -258,6 +262,7 @@ final class Report
                     'groups' => $this->config->seed->groups,
                     'group_size' => $this->config->seed->groupSize,
                 ],
+                'search_value' => $this->config->search->value,
             ],
             'elapsed_seconds' => $this->snapshot->elapsedSeconds,
             'operations' => $ops,
