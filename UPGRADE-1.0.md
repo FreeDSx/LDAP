@@ -119,7 +119,9 @@ for the client. A password modify response is still returned as a `PasswordModif
 
 ## Server Options
 
-When instantiating the `LdapServer`, options are now an options object instead of an associative array.
+When instantiating the `LdapServer`, options are now an options object instead of an associative array. It requires a
+`DatabaseConfig` holding the storage and at least one naming context: the suffix every entry the server holds falls
+under.
 
 **Before**:
 
@@ -142,7 +144,10 @@ use FreeDSx\Ldap\ServerOptions;
 
 $ldap = new LdapServer(
     (new ServerOptions(
-        DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+        DatabaseConfig::forSqlite(
+            '/var/lib/myapp/ldap.sqlite',
+            ['dc=example,dc=com'],
+        ),
         NetworkConfig::withPort(33389),
     ))->setDseAltServer('dc2.local'),
 );
@@ -235,7 +240,8 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $ldap = new LdapServer(
-    (new ServerOptions(DatabaseConfig::inMemory()))->setRunnerConfig(RunnerConfig::forSwoole(workers: 1)),
+    (new ServerOptions(DatabaseConfig::inMemory(['dc=example,dc=com'])))
+        ->setRunnerConfig(RunnerConfig::forSwoole(workers: 1)),
 );
 ```
 

@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\Nis\AttributeTypeOid as NisAttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -317,7 +316,7 @@ final class ServerOptionsTest extends TestCase
 
     public function test_it_can_set_a_database_config(): void
     {
-        $config = new DatabaseConfig(PdoConfig::forSqlite(':memory:'));
+        $config = TestServerOptions::database(PdoConfig::forSqlite(':memory:'));
 
         $this->subject->setDatabaseConfig($config);
 
@@ -329,7 +328,7 @@ final class ServerOptionsTest extends TestCase
 
     public function test_it_can_be_constructed_with_a_database_config(): void
     {
-        $config = new DatabaseConfig(PdoConfig::forSqlite(':memory:'));
+        $config = TestServerOptions::database(PdoConfig::forSqlite(':memory:'));
 
         self::assertSame(
             $config,

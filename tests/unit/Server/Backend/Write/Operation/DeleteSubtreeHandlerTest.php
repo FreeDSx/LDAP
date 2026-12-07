@@ -100,6 +100,63 @@ final class DeleteSubtreeHandlerTest extends TestCase
         $this->deleteSubtree('dc=example,dc=com');
     }
 
+    public function test_it_refuses_a_base_holding_a_naming_contexts_root_and_leaves_the_root(): void
+    {
+        $this->subtreeGraph(EntryFixture::inMemoryStorage(
+            new Entry(
+                new Dn('dc=com'),
+                new Attribute(
+                    'dc',
+                    'com',
+                ),
+            ),
+            new Entry(
+                new Dn('dc=example,dc=com'),
+                new Attribute(
+                    'dc',
+                    'example',
+                ),
+            ),
+        ));
+
+        try {
+            $this->deleteSubtree('dc=com');
+            self::fail('A subtree holding a naming context should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::UNWILLING_TO_PERFORM,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNotNull($this->find('dc=example,dc=com'));
+    }
+
+    public function test_it_removes_a_subtree_outside_every_naming_context(): void
+    {
+        $this->subtreeGraph(EntryFixture::inMemoryStorage(
+            new Entry(
+                new Dn('o=nowhere'),
+                new Attribute(
+                    'o',
+                    'nowhere',
+                ),
+            ),
+            new Entry(
+                new Dn('cn=x,o=nowhere'),
+                new Attribute(
+                    'cn',
+                    'x',
+                ),
+            ),
+        ));
+
+        $this->deleteSubtree('o=nowhere');
+
+        self::assertNull($this->find('o=nowhere'));
+        self::assertNull($this->find('cn=x,o=nowhere'));
+    }
+
     public function test_it_refuses_a_base_that_does_not_exist(): void
     {
         self::expectException(OperationException::class);

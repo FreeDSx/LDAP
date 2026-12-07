@@ -49,6 +49,7 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 $databaseConfig = new DatabaseConfig(
     PdoConfig::forSqlite('/var/lib/freedsx/directory.sqlite')
         ->setInitializeSchema(false),
+    ['dc=example,dc=com'],
 );
 ```
 

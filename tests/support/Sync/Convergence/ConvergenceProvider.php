@@ -274,7 +274,10 @@ final class ConvergenceProvider
 
     private static function options(StorageConfigInterface $storage): ServerOptions
     {
-        $options = (new ServerOptions(new DatabaseConfig($storage)))
+        $options = (new ServerOptions(new DatabaseConfig(
+            $storage,
+            [self::BASE],
+        )))
             ->setReplicationConfig(ReplicationConfig::forProvider(new ProviderConfig()));
 
         return $options->setAclRules($options->getAclRules()->prependOperationRules(OperationRule::deny(

@@ -156,7 +156,10 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 
 $server = new LdapServer(
-    (new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
+    (new ServerOptions(DatabaseConfig::forSqlite(
+        '/var/lib/myapp/ldap.sqlite',
+        ['dc=example,dc=com'],
+    )))
         ->setAclRules(
             AclRules::fromEmpty()
                 ->replaceOperationRules(

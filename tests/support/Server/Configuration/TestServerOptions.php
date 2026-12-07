@@ -35,6 +35,20 @@ use FreeDSx\Ldap\ServerOptions;
 final class TestServerOptions
 {
     /**
+     * The naming contexts the shared fixtures place their entries in.
+     */
+    public const NAMING_CONTEXTS = [
+        'dc=example,dc=com',
+        'dc=foo,dc=bar',
+        'o=acme',
+        'o=big',
+        'o=example',
+        'o=other',
+        'o=small',
+        'o=top',
+    ];
+
+    /**
      * What a test asserting on storage or filter semantics wants, rather than on schema enforcement.
      */
     public static function unvalidatedCore(): ServerOptions
@@ -140,7 +154,10 @@ final class TestServerOptions
      */
     public static function database(StorageConfigInterface $storageConfig): DatabaseConfig
     {
-        return new DatabaseConfig($storageConfig);
+        return new DatabaseConfig(
+            $storageConfig,
+            self::NAMING_CONTEXTS,
+        );
     }
 
     /**

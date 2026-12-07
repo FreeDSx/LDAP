@@ -28,9 +28,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerRootDseHandler;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -48,19 +46,17 @@ final class ServerRootDseHandlerTest extends TestCase
 
     private ServerOptions $options;
 
-    private ReadEntryInterface&MockObject $mockStorage;
-
     protected function setUp(): void
     {
         $this->options = TestServerOptions::defaults();
         $this->mockToken = $this->createMock(TokenInterface::class);
-        $this->withStorageNamingContexts([]);
+        $this->withNamingContexts([]);
     }
 
     public function test_it_should_send_back_a_RootDSE(): void
     {
         $this->options->setDseVendorName('Foo');
-        $this->withStorageNamingContexts(['dc=Foo,dc=Bar']);
+        $this->withNamingContexts(['dc=Foo,dc=Bar']);
 
         $search = $this->rootDseSearch('*', '+');
 
@@ -107,11 +103,11 @@ final class ServerRootDseHandlerTest extends TestCase
         );
     }
 
-    public function test_it_hides_a_server_internal_naming_context_from_clients(): void
+    public function test_it_lists_the_declared_contexts_and_never_the_servers_own(): void
     {
-        $this->withStorageNamingContexts([
+        $this->withNamingContexts([
             'dc=Foo,dc=Bar',
-            NamingContextRegistry::CONFIG_SUFFIX,
+            'o=Acme',
         ]);
 
         $stream = $this->subject->handleRequest(
@@ -124,7 +120,10 @@ final class ServerRootDseHandlerTest extends TestCase
         $result = $messages[0]->getResponse();
 
         self::assertSame(
-            ['dc=Foo,dc=Bar'],
+            [
+                'dc=Foo,dc=Bar',
+                'o=Acme',
+            ],
             $result->getEntry()
                 ->get('namingContexts')
                 ?->getValues(),
@@ -171,10 +170,7 @@ final class ServerRootDseHandlerTest extends TestCase
         $this->subject = new ServerRootDseHandler(
             $this->options,
             $this->responder(),
-            new NamingContextResolver(
-                $this->mockStorage,
-                NamingContextRegistry::forServerDefaults(),
-            ),
+            NamingContextRegistry::forServer(),
             true,
         );
 
@@ -224,7 +220,7 @@ final class ServerRootDseHandlerTest extends TestCase
     public function test_it_should_only_return_attribute_names_from_the_RootDSE_if_requested(): void
     {
         $this->options->setDseVendorName('Foo');
-        $this->withStorageNamingContexts(['dc=Foo,dc=Bar']);
+        $this->withNamingContexts(['dc=Foo,dc=Bar']);
 
         $search = new LdapMessageRequest(
             1,
@@ -272,7 +268,7 @@ final class ServerRootDseHandlerTest extends TestCase
     public function test_the_all_operational_selector_returns_every_root_dse_attribute_but_objectClass(): void
     {
         $this->options->setDseVendorName('Foo');
-        $this->withStorageNamingContexts(['dc=Foo,dc=Bar']);
+        $this->withNamingContexts(['dc=Foo,dc=Bar']);
 
         self::assertSame(
             [
@@ -322,7 +318,7 @@ final class ServerRootDseHandlerTest extends TestCase
     public function test_it_should_only_return_specific_attributes_from_the_RootDSE_if_requested(): void
     {
         $this->options->setDseVendorName('Foo');
-        $this->withStorageNamingContexts(['dc=Foo,dc=Bar']);
+        $this->withNamingContexts(['dc=Foo,dc=Bar']);
 
         $search = $this->rootDseSearch('namingcontexts');
 
@@ -385,25 +381,17 @@ final class ServerRootDseHandlerTest extends TestCase
     }
 
     /**
-     * @param list<string> $dns
+     * @param list<string> $suffixes
      */
-    private function withStorageNamingContexts(array $dns): void
+    private function withNamingContexts(array $suffixes): void
     {
-        $this->mockStorage = $this->createMock(ReadEntryInterface::class);
-        $this->mockStorage
-            ->method('rootDnList')
-            ->willReturn(array_map(
-                fn(string $dn): Dn => new Dn($dn),
-                $dns,
-            ));
-
         $this->subject = new ServerRootDseHandler(
             $this->options,
             $this->responder(),
-            new NamingContextResolver(
-                $this->mockStorage,
-                NamingContextRegistry::forServerDefaults(),
-            ),
+            NamingContextRegistry::forServer(array_map(
+                static fn(string $suffix): Dn => new Dn($suffix),
+                $suffixes,
+            )),
         );
     }
 

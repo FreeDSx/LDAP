@@ -151,6 +151,8 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaUpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
@@ -162,7 +164,6 @@ use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -243,11 +244,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             SearchStreamBuilder::class => $this->makeSearchStreamBuilder(...),
             LdapImporter::class => $this->makeLdapImporter(...),
             LdifParser::class => static fn(): LdifParser => new LdifParser(),
-            NamingContextRegistry::class => static fn(): NamingContextRegistry => NamingContextRegistry::forServerDefaults(),
-            NamingContextResolver::class => static fn(Container $c): NamingContextResolver => new NamingContextResolver(
-                $c->get(ReadEntryInterface::class),
-                $c->get(NamingContextRegistry::class),
-            ),
+            NamingContextRegistry::class => $this->makeNamingContextRegistry(...),
             ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
                 $c->get(ServerOptions::class),
             ),
@@ -280,6 +277,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(EntryLocator::class),
                 $c->get(SubentryPlacementGuard::class),
                 new AliasResolver($c->get(ReadEntryInterface::class)),
+                $c->get(NamingContextRegistry::class),
             ),
             StoredPasswordGuard::class => $this->makeStoredPasswordGuard(...),
             PasswordStorageEncoder::class => static fn(Container $c): PasswordStorageEncoder => new PasswordStorageEncoder(
@@ -498,6 +496,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new WriteRequestRouter($container->get(WriteOperationDispatcher::class)),
                 $container->get(AssertionEvaluator::class),
             ),
+        ));
+    }
+
+    /**
+     * Spelled in the schema's primary type names, as every DN a write places is.
+     */
+    private function makeNamingContextRegistry(Container $container): NamingContextRegistry
+    {
+        return NamingContextRegistry::forServer(array_map(
+            $container->get(AttributeTypeSpelling::class)->dn(...),
+            $container->get(ServerOptions::class)->getDatabaseConfig()->getNamingContexts(),
         ));
     }
 
@@ -910,11 +919,20 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             new ReplicaStorageRequirement($options),
             new ForkSafeStorageRequirement($options),
             new CoroutineSafeStorageRequirement($options),
+            new NamingContextDeclarationRequirement(
+                $options->getDatabaseConfig()->getNamingContexts(),
+                $container->get(AttributeTypeSpelling::class),
+            ),
         ];
 
         $consumer = $options->getConsumerConfig();
         if ($consumer !== null) {
             $requirements[] = new ReplicaUpstreamConfidentialityRequirement($consumer);
+            $requirements[] = new ReplicaSyncBaseRequirement(
+                $consumer,
+                $container->get(NamingContextRegistry::class),
+                $container->get(AttributeTypeSpelling::class),
+            );
         }
 
         return $requirements;

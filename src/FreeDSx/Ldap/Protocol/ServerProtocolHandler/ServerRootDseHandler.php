@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\GeneratedEntry;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -45,7 +45,7 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
     public function __construct(
         private readonly ServerOptions $options,
         private readonly GeneratedEntryResponder $responder,
-        private readonly NamingContextResolver $namingContexts,
+        private readonly NamingContextRegistry $namingContexts,
         private readonly bool $supportsSync = false,
     ) {}
 
@@ -59,7 +59,7 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
             // A context the server owns for its own state is not published as user data.
             'namingContexts' => array_map(
                 static fn(Dn $dn): string => $dn->toString(),
-                $this->namingContexts->userContexts(),
+                $this->namingContexts->userSuffixes(),
             ),
             'subschemaSubentry' => [GeneratedEntry::Subschema->value],
             'supportedControl' => [

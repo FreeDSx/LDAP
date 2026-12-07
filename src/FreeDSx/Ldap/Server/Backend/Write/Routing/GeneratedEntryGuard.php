@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
-use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 
 use function sprintf;
@@ -36,15 +35,10 @@ readonly class GeneratedEntryGuard
     /**
      * @throws OperationException
      */
-    public function assertWritable(
-        RequestInterface $request,
-        WriteContext $context,
-    ): void {
+    public function assertWritable(RequestInterface $request): void
+    {
         $this->assertNotGenerated($request);
-        $this->assertParentIsNotGenerated(
-            $request,
-            $context,
-        );
+        $this->assertParentIsNotGenerated($request);
     }
 
     /**
@@ -71,20 +65,15 @@ readonly class GeneratedEntryGuard
     }
 
     /**
-     * A generated entry stores nothing. The RootDSE holds only naming contexts.
+     * A generated entry stores nothing beneath it.
      *
      * @throws OperationException
      */
-    private function assertParentIsNotGenerated(
-        RequestInterface $request,
-        WriteContext $context,
-    ): void {
+    private function assertParentIsNotGenerated(RequestInterface $request): void
+    {
         $generated = GeneratedEntry::at($this->newParentOf($request));
-        if ($generated === null) {
-            return;
-        }
-        // A naming context is a child of the RootDSE, which only a server-initiated write may create.
-        if ($generated === GeneratedEntry::RootDse && $context->isSystem()) {
+        // Beneath the RootDSE lies only a naming context's root: the placement rules settle it for every writer.
+        if ($generated === null || $generated === GeneratedEntry::RootDse) {
             return;
         }
 

@@ -62,6 +62,8 @@ readonly class AddEntryHandler
         AddCommand $command,
         WriteContext $context,
     ): Entry {
+        // Answered ahead of the schema: a schema error is no answer for an entry the server could never hold.
+        $this->placement->assertAddContext($command->entry->getDn());
         // Worked on a copy, so a retried attempt never sees what an earlier one merged or stamped.
         $entry = $command->entry->makeCopy();
         // Merged before validation, so the values naming the entry count toward what its object classes require.

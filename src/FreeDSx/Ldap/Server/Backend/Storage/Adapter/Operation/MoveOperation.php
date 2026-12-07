@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Operation;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 
@@ -35,10 +34,7 @@ final readonly class MoveOperation
         // The request may spell the entry's DN differently, so the old RDN and parent come from the stored one.
         $storedDn = $entry->getDn();
         $newEntry = new Entry(
-            Dn::fromRdn(
-                $command->newRdn,
-                $command->newParent ?? $storedDn->getParent(),
-            ),
+            $command->newDnOf($storedDn),
             ...$entry->getAttributes(),
         );
 

@@ -15,8 +15,12 @@ namespace FreeDSx\Ldap\Server\NamingContext;
 
 use FreeDSx\Ldap\Entry\Dn;
 
+use function array_filter;
+use function array_map;
+use function array_values;
+
 /**
- * Declares the naming contexts the server owns, so they can be reserved, protected, and hidden from clients.
+ * Declares the naming contexts the server holds: where entries are placed, and which it reserves for itself.
  *
  * @internal
  *
@@ -30,19 +34,28 @@ readonly class NamingContextRegistry
     public const CONFIG_SUFFIX = 'cn=config';
 
     /**
-     * @param list<NamingContext> $serverInternal
+     * @param list<NamingContext> $contexts No suffix may contain another.
      */
-    public function __construct(private array $serverInternal) {}
+    public function __construct(private array $contexts) {}
 
     /**
-     * The contexts a default server owns: the configuration tree today.
+     * The server's own configuration tree beside the user data contexts it declares.
+     *
+     * @param list<Dn> $userSuffixes
      */
-    public static function forServerDefaults(): self
+    public static function forServer(array $userSuffixes = []): self
     {
         return new self([
             new NamingContext(
                 new Dn(self::CONFIG_SUFFIX),
                 NamingContextKind::ServerConfig,
+            ),
+            ...array_map(
+                static fn(Dn $suffix): NamingContext => new NamingContext(
+                    $suffix,
+                    NamingContextKind::UserData,
+                ),
+                $userSuffixes,
             ),
         ]);
     }
@@ -52,7 +65,10 @@ readonly class NamingContextRegistry
      */
     public function serverInternal(): array
     {
-        return $this->serverInternal;
+        return array_values(array_filter(
+            $this->contexts,
+            static fn(NamingContext $context): bool => $context->kind()->isServerInternal(),
+        ));
     }
 
     /**
@@ -62,22 +78,48 @@ readonly class NamingContextRegistry
     {
         return array_map(
             static fn(NamingContext $context): Dn => $context->suffix(),
-            $this->serverInternal,
+            $this->serverInternal(),
         );
     }
 
     /**
-     * Whether the DN names a server-internal context's root exactly.
+     * The suffixes of the contexts holding user data.
+     *
+     * @return list<Dn>
      */
-    public function isServerInternalRoot(Dn $dn): bool
+    public function userSuffixes(): array
     {
-        foreach ($this->serverInternal as $context) {
-            if ($context->isRoot($dn)) {
-                return true;
+        $suffixes = [];
+
+        foreach ($this->contexts as $context) {
+            if (!$context->kind()->isServerInternal()) {
+                $suffixes[] = $context->suffix();
             }
         }
 
-        return false;
+        return $suffixes;
+    }
+
+    /**
+     * The context holding the DN, or null when the server holds none that could.
+     */
+    public function contextOf(Dn $dn): ?NamingContext
+    {
+        foreach ($this->contexts as $context) {
+            if ($context->contains($dn)) {
+                return $context;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether the DN names a context's root exactly.
+     */
+    public function isRoot(Dn $dn): bool
+    {
+        return $this->contextOf($dn)?->isRoot($dn) === true;
     }
 
     /**
@@ -85,12 +127,6 @@ readonly class NamingContextRegistry
      */
     public function isWithinServerInternal(Dn $dn): bool
     {
-        foreach ($this->serverInternal as $context) {
-            if ($context->contains($dn)) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->contextOf($dn)?->kind()->isServerInternal() === true;
     }
 }

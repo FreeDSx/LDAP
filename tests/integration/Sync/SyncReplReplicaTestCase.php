@@ -231,36 +231,6 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
     }
 
-    /**
-     * RFC 4533 §4.1 wants a delete when a move takes an entry out of the content the consumer asked for.
-     */
-    public function test_a_move_out_of_the_replicated_scope_deletes_from_the_replica(): void
-    {
-        $this->writeToProvider(static function (LdapClient $provider): void {
-            $provider->create(Entry::fromArray(
-                'cn=heidi,ou=people,dc=foo,dc=bar',
-                [
-                    'objectClass' => 'inetOrgPerson',
-                    'cn' => 'heidi',
-                    'sn' => 'Lamarr',
-                ],
-            ));
-        });
-        self::assertNotNull($this->waitForReplica('cn=heidi,ou=people,dc=foo,dc=bar'));
-
-        $this->writeToProvider(static function (LdapClient $provider): void {
-            $provider->move(
-                'cn=heidi,ou=people,dc=foo,dc=bar',
-                'dc=other,dc=test',
-            );
-        });
-
-        self::assertNull(
-            $this->waitForReplicaGone('cn=heidi,ou=people,dc=foo,dc=bar'),
-            'An entry that left the replicated content must not linger on the replica.',
-        );
-    }
-
     public function test_an_entry_moved_where_the_sync_identity_cannot_read_leaves_the_replica(): void
     {
         $this->writeToProvider(static function (LdapClient $provider): void {

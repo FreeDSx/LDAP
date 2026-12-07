@@ -60,7 +60,7 @@ final readonly class WriteCommandFactory
             $request,
             $context,
         );
-        $this->generatedEntries->assertWritable($request, $context);
+        $this->generatedEntries->assertWritable($request);
         $this->reservedContexts->assertWritable($request, $context);
 
         return match (true) {

@@ -55,6 +55,26 @@ final class DeleteEntryHandlerTest extends TestCase
         self::assertNull($this->find('cn=Alice,dc=example,dc=com'));
     }
 
+    public function test_it_allows_an_entry_left_beneath_a_missing_parent_which_is_no_naming_context(): void
+    {
+        $this->writeGraph(EntryFixture::inMemoryStorage(
+            new Entry(
+                new Dn('cn=Alice,ou=gone,dc=example,dc=com'),
+                new Attribute(
+                    'cn',
+                    'Alice',
+                ),
+            ),
+        ));
+
+        $this->deletes()->handle(
+            new DeleteCommand(new Dn('cn=Alice,ou=gone,dc=example,dc=com')),
+            $this->context(),
+        );
+
+        self::assertNull($this->find('cn=Alice,ou=gone,dc=example,dc=com'));
+    }
+
     public function test_it_refuses_an_entry_that_does_not_exist(): void
     {
         self::expectException(OperationException::class);

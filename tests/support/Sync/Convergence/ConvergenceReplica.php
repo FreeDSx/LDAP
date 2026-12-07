@@ -54,7 +54,10 @@ final class ConvergenceReplica
 
     public static function on(StorageConfigInterface $storage): self
     {
-        $container = Container::forServer(new ServerOptions(new DatabaseConfig($storage)));
+        $container = Container::forServer(new ServerOptions(new DatabaseConfig(
+            $storage,
+            [ConvergenceProvider::BASE],
+        )));
 
         return new self(
             $container->get(ListEntryInterface::class),

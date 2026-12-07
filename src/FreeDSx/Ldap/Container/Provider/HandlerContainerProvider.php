@@ -65,7 +65,6 @@ use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextResolver;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
@@ -232,7 +231,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new ServerRootDseHandler(
             options: $container->get(ServerOptions::class),
             responder: $this->makeGeneratedEntryResponder($container),
-            namingContexts: $container->get(NamingContextResolver::class),
+            namingContexts: $container->get(NamingContextRegistry::class),
             supportsSync: $this->syncJournalFor($container) !== null,
         );
     }

@@ -136,7 +136,10 @@ final class LdapPasswordPolicyCommand extends Command
         }
 
         $options = (new ServerOptions(
-            DatabaseConfig::forSqlite($dbPath),
+            DatabaseConfig::forSqlite(
+                $dbPath,
+                ['dc=foo,dc=bar'],
+            ),
             networkConfig: $network,
         ))
             ->setSaslMechanisms(
