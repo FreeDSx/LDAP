@@ -255,11 +255,6 @@ because the pool master cannot forward signals. Every worker follows a reload an
 kill -HUP -$(ps -o pgid= -p "$MASTER_PID" | tr -d ' ')
 ```
 
-Each worker adopts the new configuration in place, so nothing is dropped. A worker whose own reload fails while another
-worker applies it ends its sessions and accepts nothing until a later reload succeeds, so no client is served the older
-configuration; when every worker fails, they all keep the current one. A worker that dies is respawned by the pool and
-runs with the latest configuration.
-
 ## Network Configuration
 
 The listen socket, timeouts, and TLS settings live on `FreeDSx\Ldap\Server\Config\NetworkConfig`, not on

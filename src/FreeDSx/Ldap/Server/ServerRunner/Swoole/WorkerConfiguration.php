@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ReloadNotAdoptedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
@@ -83,8 +85,8 @@ class WorkerConfiguration
         }
 
         $this->events()->record(
-            ServerEvent::ReloadAdoptFailed,
-            $context,
+            ServerEvent::ReloadNotAdopted,
+            $context + [EventContext::REASON => ReloadNotAdoptedReason::Restarted->value],
         );
     }
 

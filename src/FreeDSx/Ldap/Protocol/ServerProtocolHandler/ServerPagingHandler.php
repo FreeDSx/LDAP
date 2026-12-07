@@ -121,7 +121,7 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
                 $matchedDn !== null
                     ? $matchedDn->toString()
                     : '',
-                $e->getMessage(),
+                $e->getDiagnostic(),
             );
             $controls[] = new PagingControl(
                 0,

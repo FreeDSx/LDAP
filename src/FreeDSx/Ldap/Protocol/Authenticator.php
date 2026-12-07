@@ -73,7 +73,7 @@ class Authenticator
         $this->queue->sendMessage($this->responseFactory->getStandardResponse(
             $message,
             $cause->getCode(),
-            $cause->getMessage(),
+            $cause->getDiagnostic(),
         ));
 
         return new ResponseAlreadySentException(

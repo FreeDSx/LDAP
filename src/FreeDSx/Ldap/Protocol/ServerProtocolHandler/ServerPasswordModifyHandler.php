@@ -66,7 +66,7 @@ readonly class ServerPasswordModifyHandler implements ServerProtocolHandlerInter
                 [$this->responseFactory->getStandardResponse(
                     $message,
                     $e->getCode(),
-                    $e->getMessage(),
+                    $e->getDiagnostic(),
                 )],
                 PasswordModifyOperationResult::failure(
                     $message,

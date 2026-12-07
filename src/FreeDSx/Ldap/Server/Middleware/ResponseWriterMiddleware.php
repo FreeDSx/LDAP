@@ -81,7 +81,7 @@ final readonly class ResponseWriterMiddleware implements MiddlewareInterface
             [$this->responseFactory->getStandardResponse(
                 $context->message,
                 $exception->getCode(),
-                $exception->getMessage(),
+                $exception->getDiagnostic(),
                 $this->matchedDnFilter->filter(
                     self::asProvided(
                         $exception->getMatchedDn(),

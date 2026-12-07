@@ -21,9 +21,6 @@ use function sprintf;
 /**
  * The pid each pool worker runs as, kept in shared memory for the master stopping the pool.
  *
- * A worker records its pid when it starts and the negated pid when it finishes, since the pool's own worker list
- * cannot be read in the master without aborting it at exit.
- *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>

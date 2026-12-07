@@ -9,7 +9,7 @@ Upgrading from 0.x to 1.0
 * [Server Changes](#server-changes)
     * [Server Options](#server-options)
     * [Constructing a Proxy Server](#constructing-a-proxy-server)
-    * [Using a Custom ServerRunner](#using-a-custom-serverrunner)
+    * [Custom ServerRunners Removed](#custom-serverrunners-removed)
     * [Migrating from RequestHandlerInterface to LdapBackendInterface](#migrating-from-requesthandlerinterface-to-ldapbackendinterface)
 
 ## Client Changes
@@ -204,10 +204,12 @@ $server = new LdapProxyServer(new ProxyOptions(
 ));
 ```
 
-## Using a Custom ServerRunner
+## Custom ServerRunners Removed
 
 Previously, when constructing a `LdapServer` instance you could pass in a second param with an object implementing `ServerRunnerInterface`.
-This is no longer a param on the constructor, you must set it in the ServerOptions.
+Custom runners are no longer supported, as the server's startup checks, connection limits, drains and reloads live in its
+own runners. Choose one of the built-in runners with a `RunnerConfig` instead (see
+[Runner Configuration](docs/Server/Configuration.md#runner-configuration)).
 
 **Before**:
 
@@ -225,11 +227,12 @@ $ldap = new LdapServer(
 
 ```php
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $ldap = new LdapServer(
-    (new ServerOptions)
-        ->setServerRunner(new MyServerRunner())
+    (new ServerOptions(new InMemoryStorageConfig()))->setRunnerConfig(RunnerConfig::forSwoole(workers: 1)),
 );
 ```
 

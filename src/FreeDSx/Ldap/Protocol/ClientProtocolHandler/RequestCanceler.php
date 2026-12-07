@@ -91,7 +91,7 @@ class RequestCanceler
             return;
         }
 
-        throw new OperationException(
+        throw OperationException::relayed(
             $result->getDiagnosticMessage(),
             $result->getResultCode(),
         );

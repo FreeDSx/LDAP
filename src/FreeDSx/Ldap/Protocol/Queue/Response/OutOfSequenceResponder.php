@@ -384,7 +384,7 @@ final readonly class OutOfSequenceResponder
         $this->queue->sendMessage($this->responseFactory->getStandardResponse(
             $signal,
             $refusal->getCode(),
-            $refusal->getMessage(),
+            $refusal->getDiagnostic(),
         ));
     }
 

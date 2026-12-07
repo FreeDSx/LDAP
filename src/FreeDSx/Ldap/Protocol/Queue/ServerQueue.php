@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\PartialMessageException;
 use FreeDSx\Socket\Exception\ReadTimeoutException;
+use FreeDSx\Socket\Exception\WriteTimeoutException;
 use FreeDSx\Socket\Queue\Message;
 use FreeDSx\Socket\Socket;
 use Generator;
@@ -83,9 +84,11 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     private array $deferredMessages = [];
 
     /**
-     * The failed write that every later write rethrows.
+     * The message of the failed write that every later write fails with.
      */
-    private ?ConnectionException $writeFailure = null;
+    private ?string $writeFailure = null;
+
+    private bool $hasWriteTimedOut = false;
 
     /**
      * @param ResponseInterceptor[] $interceptors applied to every outgoing response, in order.
@@ -311,15 +314,19 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     }
 
     /**
-     * Rethrows the failure of an earlier write, if one failed.
+     * Fails as an earlier write failed, if one did.
      *
      * @throws ConnectionException
      */
     public function throwIfWriteFailed(): void
     {
-        if ($this->writeFailure !== null) {
-            throw $this->writeFailure;
+        if ($this->writeFailure === null) {
+            return;
         }
+
+        throw $this->hasWriteTimedOut
+            ? new WriteTimeoutException($this->writeFailure)
+            : new ConnectionException($this->writeFailure);
     }
 
     /**
@@ -334,7 +341,9 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         try {
             parent::writeToSocket($bytes);
         } catch (ConnectionException $e) {
-            $this->writeFailure = $e;
+            // The exception's trace holds the connection's objects, which would keep its socket open until a GC run.
+            $this->writeFailure = $e->getMessage();
+            $this->hasWriteTimedOut = $e instanceof WriteTimeoutException;
 
             throw $e;
         }

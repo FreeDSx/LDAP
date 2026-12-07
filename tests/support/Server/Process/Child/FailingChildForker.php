@@ -31,6 +31,7 @@ final class FailingChildForker extends ChildForker
 
     public function start(
         Closure $inChild,
+        Closure $track,
         Closure $inParent,
     ): void {
         $this->starts++;
@@ -40,6 +41,7 @@ final class FailingChildForker extends ChildForker
 
         parent::start(
             $inChild,
+            $track,
             $inParent,
         );
     }

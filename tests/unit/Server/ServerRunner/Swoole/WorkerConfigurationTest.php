@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
@@ -111,14 +112,14 @@ final class WorkerConfigurationTest extends TestCase
         $this->subject->adoptOnStart([]);
 
         self::assertSame(
-            [$this->startupOptions, true, false, [null]],
+            [$this->startupOptions, true, false, ['restarted']],
             [
                 $this->subject->options(),
                 $this->subject->isBehind(),
                 $this->subject->isCurrent(),
                 $this->eventLog->valuesOf(
-                    ServerEvent::ReloadAdoptFailed,
-                    'worker_id',
+                    ServerEvent::ReloadNotAdopted,
+                    EventContext::REASON,
                 ),
             ],
         );
@@ -162,8 +163,8 @@ final class WorkerConfigurationTest extends TestCase
                 $this->subject->options(),
                 $this->subject->isCurrent(),
                 $this->eventLog->valuesOf(
-                    ServerEvent::ReloadAdoptFailed,
-                    'worker_id',
+                    ServerEvent::ReloadNotAdopted,
+                    EventContext::REASON,
                 ),
             ],
         );

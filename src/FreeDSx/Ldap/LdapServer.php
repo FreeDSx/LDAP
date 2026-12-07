@@ -74,15 +74,6 @@ class LdapServer
      */
     public function run(): void
     {
-        $customRunner = $this->options->getServerRunner();
-
-        // The server initializes only for the runners it builds itself.
-        if ($customRunner !== null) {
-            $customRunner->run();
-
-            return;
-        }
-
         $this->container->get(ServerInitialization::class)->start();
         $this->container->get(ServerRunnerInterface::class)->run();
     }

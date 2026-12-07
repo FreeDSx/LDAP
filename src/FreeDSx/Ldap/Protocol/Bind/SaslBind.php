@@ -330,7 +330,7 @@ class SaslBind implements BindInterface
         $this->queue->sendMessage($this->responseFactory->getStandardResponse(
             $message,
             $failure->getCode(),
-            $failure->getMessage(),
+            $failure->getDiagnostic(),
         ));
 
         return new ResponseAlreadySentException(

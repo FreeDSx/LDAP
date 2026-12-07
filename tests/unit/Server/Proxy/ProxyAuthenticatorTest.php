@@ -170,10 +170,14 @@ final class ProxyAuthenticatorTest extends TestCase
     {
         $this->client
             ->method('bind')
-            ->willThrowException(new BindException('Invalid credentials.', ResultCode::INVALID_CREDENTIALS));
+            ->willThrowException(BindException::answered(
+                'Unable to bind to LDAP. Unwilling to perform.',
+                ResultCode::UNWILLING_TO_PERFORM,
+                'Unwilling to perform.',
+            ));
 
         $this->expectException(OperationException::class);
-        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
         $this->subject->authenticate(
             'cn=user,dc=foo,dc=bar',
@@ -181,12 +185,73 @@ final class ProxyAuthenticatorTest extends TestCase
         );
     }
 
+    public function test_it_answers_a_bind_the_client_refused_before_sending_as_invalid_credentials(): void
+    {
+        $this->client
+            ->method('bind')
+            ->willThrowException(new BindException('A simple bind must have a non-empty username and password.'));
+
+        try {
+            $this->subject->authenticate(
+                '',
+                'secret',
+            );
+            self::fail('The refused bind should have been raised.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getDiagnostic()],
+            );
+        }
+    }
+
+    #[DataProvider('upstreamBindDiagnosticDataProvider')]
+    public function test_it_relays_an_upstream_bind_diagnostic_as_sent(string $diagnostic): void
+    {
+        $this->client
+            ->method('bind')
+            ->willThrowException(BindException::answered(
+                'Unable to bind to LDAP. ' . $diagnostic,
+                ResultCode::INVALID_CREDENTIALS,
+                $diagnostic,
+            ));
+
+        try {
+            $this->subject->authenticate(
+                'cn=user,dc=foo,dc=bar',
+                'wrong',
+            );
+            self::fail('The failed bind should have been raised.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                $diagnostic,
+                $e->getDiagnostic(),
+            );
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function upstreamBindDiagnosticDataProvider(): array
+    {
+        return [
+            'empty' => [''],
+            'zero' => ['0'],
+            'text' => ['Bad password.'],
+        ];
+    }
+
     public function test_it_does_not_hold_a_session_after_a_failed_bind(): void
     {
         $session = new ProxyUpstreamSession($this->client);
         $this->client
             ->method('bind')
-            ->willThrowException(new BindException('Invalid credentials.', ResultCode::INVALID_CREDENTIALS));
+            ->willThrowException(BindException::answered(
+                'Unable to bind to LDAP. Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+                'Invalid credentials.',
+            ));
 
         try {
             (new ProxyAuthenticator($session))->authenticate(

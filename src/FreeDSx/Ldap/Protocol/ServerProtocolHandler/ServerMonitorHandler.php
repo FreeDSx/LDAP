@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\GeneratedEntry;
-use FreeDSx\Ldap\Server\ServerRunner\CoroutineServerRunnerInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -192,12 +191,6 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
 
     private function isCoroutineRunner(): bool
     {
-        $runner = $this->options->getServerRunner();
-
-        if ($runner !== null) {
-            return $runner instanceof CoroutineServerRunnerInterface;
-        }
-
         return $this->options->isRunnerMode(RunnerMode::Swoole);
     }
 

@@ -295,11 +295,13 @@ final class PcntlBackgroundTasks implements BackgroundTasksInterface
                     $reporter,
                 ),
                 static function (int $pid) use ($reporter, $onStarted): void {
-                    $reporter?->inParent();
                     $onStarted(new ChildProcess(
                         $pid,
                         $reporter,
                     ));
+                },
+                static function () use ($reporter): void {
+                    $reporter?->inParent();
                 },
             );
         } catch (ForkFailedException $e) {

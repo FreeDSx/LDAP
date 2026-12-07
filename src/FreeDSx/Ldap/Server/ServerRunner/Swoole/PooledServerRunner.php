@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
-use FreeDSx\Ldap\Server\ServerRunner\CoroutineServerRunnerInterface;
+use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
@@ -31,7 +31,7 @@ use Swoole\Process\Pool;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class PooledServerRunner implements CoroutineServerRunnerInterface
+class PooledServerRunner implements ServerRunnerInterface
 {
     /**
      * Background tasks run in this worker alone.

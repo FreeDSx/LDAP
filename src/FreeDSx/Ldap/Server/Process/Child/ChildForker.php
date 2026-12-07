@@ -15,17 +15,21 @@ namespace FreeDSx\Ldap\Server\Process\Child;
 
 use Closure;
 use FreeDSx\Ldap\Exception\ForkFailedException;
+use Throwable;
 
 use function pcntl_fork;
 use function pcntl_get_last_error;
 use function pcntl_sigprocmask;
 use function pcntl_strerror;
+use function pcntl_waitpid;
+use function posix_kill;
 use function sprintf;
 
 use const SIG_BLOCK;
 use const SIG_UNBLOCK;
 use const SIGHUP;
 use const SIGINT;
+use const SIGKILL;
 use const SIGQUIT;
 use const SIGTERM;
 use const SIGUSR1;
@@ -51,14 +55,16 @@ class ChildForker
     ];
 
     /**
-     * Runs the child's work in a new process and the parent's with the child's PID.
+     * Runs the child's work in a new process, then tracks the child and runs the parent's work with its PID.
      *
      * @param Closure(): void $inChild must call unblockSignals() once its own handlers are installed.
-     * @param Closure(int): void $inParent runs before the signals are unblocked.
+     * @param Closure(int): void $track records the child, which is killed and reaped when recording it fails.
+     * @param Closure(int): void $inParent runs once the child is tracked, before the signals are unblocked.
      * @throws ForkFailedException
      */
     public function start(
         Closure $inChild,
+        Closure $track,
         Closure $inParent,
     ): void {
         pcntl_sigprocmask(
@@ -78,6 +84,10 @@ class ChildForker
                     pcntl_strerror(pcntl_get_last_error()),
                 ));
             }
+            $this->handOver(
+                $pid,
+                $track,
+            );
             $inParent($pid);
         } finally {
             $this->unblockSignals();
@@ -93,6 +103,32 @@ class ChildForker
             SIG_UNBLOCK,
             self::BLOCKED_SIGNALS,
         );
+    }
+
+    /**
+     * Kills and reaps a child the parent failed to track, which would otherwise outlive it unreaped.
+     *
+     * @param Closure(int): void $track
+     */
+    private function handOver(
+        int $pid,
+        Closure $track,
+    ): void {
+        try {
+            $track($pid);
+        } catch (Throwable $e) {
+            posix_kill(
+                $pid,
+                SIGKILL,
+            );
+            $status = 0;
+            pcntl_waitpid(
+                $pid,
+                $status,
+            );
+
+            throw $e;
+        }
     }
 
     /**

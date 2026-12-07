@@ -25,8 +25,10 @@ final class UnforkedChildForker extends ChildForker
 
     public function start(
         Closure $inChild,
+        Closure $track,
         Closure $inParent,
     ): void {
+        $track(self::PID);
         $inParent(self::PID);
     }
 }

@@ -167,4 +167,55 @@ final class ClientBasicHandlerTest extends TestCase
             $messageFrom,
         );
     }
+
+    public function test_a_failed_bind_carries_the_diagnostic_the_server_sent(): void
+    {
+        try {
+            $this->subject->handleResponse(
+                new LdapMessageRequest(
+                    1,
+                    new SimpleBindRequest(
+                        'foo',
+                        'bar',
+                    ),
+                ),
+                new LdapMessageResponse(
+                    1,
+                    new BindResponse(new LdapResult(
+                        ResultCode::INVALID_CREDENTIALS,
+                        'foo',
+                        'Invalid credentials.',
+                    )),
+                ),
+            );
+            self::fail('Expected a bind exception.');
+        } catch (BindException $e) {
+            self::assertSame(
+                [true, 'Invalid credentials.'],
+                [$e->isAnswered(), $e->getDiagnostic()],
+            );
+        }
+    }
+
+    public function test_an_empty_diagnostic_from_the_server_is_carried_as_empty(): void
+    {
+        try {
+            $this->subject->handleResponse(
+                new LdapMessageRequest(
+                    1,
+                    new DeleteRequest('cn=foo'),
+                ),
+                new LdapMessageResponse(
+                    1,
+                    new DeleteResponse(ResultCode::BUSY),
+                ),
+            );
+            self::fail('Expected an operation exception.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                '',
+                $e->getDiagnostic(),
+            );
+        }
+    }
 }

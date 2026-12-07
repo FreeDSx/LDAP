@@ -315,6 +315,45 @@ final class ServerProtocolHandlerTest extends TestCase
         );
     }
 
+    public function test_a_failure_relayed_from_another_server_is_answered_with_its_diagnostic_as_sent(): void
+    {
+        $captured = [];
+        $this->mockQueue
+            ->method('sendMessage')
+            ->willReturnCallback(function (LdapMessageResponse $response) use (&$captured): ServerQueue {
+                $captured[] = $response;
+
+                return $this->mockQueue;
+            });
+        $this->queueReturns([
+            new LdapMessageRequest(
+                1,
+                new ModifyDnRequest(
+                    'cn=a,dc=bar',
+                    'cn=b',
+                    true,
+                ),
+            ),
+        ]);
+
+        $this->handlerWith(new ThrowingMiddlewareHandler(OperationException::relayed(
+            '',
+            ResultCode::INVALID_CREDENTIALS,
+        )))->handle();
+
+        self::assertEquals(
+            [new LdapMessageResponse(
+                1,
+                new ModifyDnResponse(
+                    ResultCode::INVALID_CREDENTIALS,
+                    '',
+                    '',
+                ),
+            )],
+            $captured,
+        );
+    }
+
     public function test_it_does_not_resend_when_a_handler_already_sent_the_response(): void
     {
         $this->queueReturns([

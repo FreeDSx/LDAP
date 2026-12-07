@@ -80,6 +80,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Resources\ScriptedProcessHeap;
 use Tests\Support\FreeDSx\Ldap\Server\Resources\UnchangingProcessHeap;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Throwable;
+use WeakReference;
 
 final class ServerQueueTest extends TestCase
 {
@@ -203,11 +204,62 @@ final class ServerQueueTest extends TestCase
         $this->subject->throwIfWriteFailed();
     }
 
+    public function test_a_write_that_failed_without_timing_out_is_not_rethrown_as_a_timeout(): void
+    {
+        $this->failWrite(new ConnectionException('Unable to write to the socket.'));
+
+        try {
+            $this->subject->throwIfWriteFailed();
+            self::fail('The failed write should have been rethrown.');
+        } catch (ConnectionException $e) {
+            self::assertSame(
+                [ConnectionException::class, 'Unable to write to the socket.'],
+                [$e::class, $e->getMessage()],
+            );
+        }
+    }
+
     public function test_nothing_is_thrown_when_asked_and_no_write_failed(): void
     {
         $this->expectNotToPerformAssertions();
 
         $this->subject->throwIfWriteFailed();
+    }
+
+    public function test_a_latched_write_failure_keeps_nothing_the_failed_write_was_sent_with(): void
+    {
+        $ignoreArgs = (string) ini_get('zend.exception_ignore_args');
+        ini_set(
+            'zend.exception_ignore_args',
+            '0',
+        );
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturn('foo');
+        $this->mockSocket
+            ->method('write')
+            ->willReturnCallback(static function (): never {
+                throw new WriteTimeoutException('The write operation timed out after 30 seconds.');
+            });
+        $response = new LdapMessageResponse(
+            1,
+            new DeleteResponse(0),
+        );
+        $sent = WeakReference::create($response);
+
+        try {
+            $this->subject->sendMessage($response);
+        } catch (WriteTimeoutException) {
+        } finally {
+            ini_set(
+                'zend.exception_ignore_args',
+                $ignoreArgs,
+            );
+        }
+        unset($response);
+
+        self::assertTrue($this->subject->hasFailedWrite());
+        self::assertNull($sent->get());
     }
 
     public function test_a_response_sent_while_another_is_going_out_is_not_written_into_the_middle_of_it(): void
@@ -1535,11 +1587,11 @@ final class ServerQueueTest extends TestCase
     }
 
     /**
-     * Sends a response the socket stalls on, allowing that one write and no other.
+     * Sends a response whose write fails, by default as a stalled socket, allowing that one write and no other.
      */
-    private function failWrite(): WriteTimeoutException
-    {
-        $failure = new WriteTimeoutException('The write operation timed out after 30 seconds.');
+    private function failWrite(
+        ConnectionException $failure = new WriteTimeoutException('The write operation timed out after 30 seconds.'),
+    ): ConnectionException {
         $this->mockEncoder
             ->method('encode')
             ->willReturn('foo');
@@ -1553,7 +1605,7 @@ final class ServerQueueTest extends TestCase
                 1,
                 new DeleteResponse(0),
             ));
-        } catch (WriteTimeoutException) {
+        } catch (ConnectionException) {
         }
 
         return $failure;
