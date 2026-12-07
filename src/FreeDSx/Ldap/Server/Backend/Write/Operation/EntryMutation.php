@@ -51,14 +51,22 @@ readonly class EntryMutation
     ): Entry {
         // Read first, since applying the changes alters the entry in place.
         $passwordsBefore = $this->password->valuesOf($entry);
-        $updated = $this->entryHandler->apply($entry, $command);
+        $resolved = $this->password->resolveDeletes(
+            $command,
+            $passwordsBefore,
+            $context,
+        );
+        $updated = $this->entryHandler->apply(
+            $entry,
+            $resolved,
+        );
         $this->password->prepareForStorage(
             $updated,
             $passwordsBefore,
             $context,
         );
         $this->schemaGate->assertModifyAllowed(
-            $command,
+            $resolved,
             self::withLinkedAdditions(
                 $updated,
                 $links,
@@ -68,7 +76,7 @@ readonly class EntryMutation
         $this->operationalAttrs->applyForModify(
             $updated,
             $context,
-            array_values($command->changes),
+            array_values($resolved->changes),
         );
 
         return $updated;

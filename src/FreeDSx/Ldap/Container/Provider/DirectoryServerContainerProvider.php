@@ -104,6 +104,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\DeleteSubtreeHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\SubtreeDelete\SubtreeChunkRemover;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\EntryMutation;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\EntryPlacementGuard;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\PasswordDeleteResolver;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\PasswordStorageEncoder;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPassword;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\MoveEntryHandler;
@@ -285,9 +286,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(PasswordStorageServices::class),
                 $c->get(PasswordStorageSelector::class),
             ),
+            PasswordDeleteResolver::class => static fn(Container $c): PasswordDeleteResolver
+                => new PasswordDeleteResolver($c->get(PasswordStorageService::class)),
             StoredPassword::class => static fn(Container $c): StoredPassword => new StoredPassword(
                 $c->get(StoredPasswordGuard::class),
                 $c->get(PasswordStorageEncoder::class),
+                $c->get(PasswordDeleteResolver::class),
             ),
             EntryMutation::class => static fn(Container $c): EntryMutation => new EntryMutation(
                 $c->get(WriteEntryOperationHandler::class),

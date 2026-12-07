@@ -15,10 +15,11 @@ namespace FreeDSx\Ldap\Server\Backend\Write\Operation;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 
 /**
- * The userPassword an entry stores: validated against the limits and the writer, then encoded for storage.
+ * The userPassword an entry stores: deleted by what it verifies, validated, then encoded for storage.
  *
  * @internal
  *
@@ -29,6 +30,7 @@ readonly class StoredPassword
     public function __construct(
         private StoredPasswordGuard $guard,
         private PasswordStorageEncoder $encoder,
+        private PasswordDeleteResolver $deletes,
     ) {}
 
     /**
@@ -39,6 +41,23 @@ readonly class StoredPassword
     public function valuesOf(Entry $entry): array
     {
         return $this->guard->valuesOf($entry);
+    }
+
+    /**
+     * The modify with each userPassword value a self delete supplies in cleartext naming the stored value it verifies.
+     *
+     * @param list<string> $heldBefore The values the entry held before the write.
+     */
+    public function resolveDeletes(
+        UpdateCommand $command,
+        array $heldBefore,
+        WriteContext $context,
+    ): UpdateCommand {
+        return $this->deletes->resolve(
+            $command,
+            $heldBefore,
+            $context,
+        );
     }
 
     /**
