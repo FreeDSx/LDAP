@@ -223,6 +223,7 @@ final class SyncPersistStreamerTest extends TestCase
             4,
             $this->request(),
             $this->token,
+            refresh: false,
         ));
 
         self::assertSame(
@@ -545,7 +546,7 @@ final class SyncPersistStreamerTest extends TestCase
 
         self::assertSame(
             [
-                [SyncStateControl::STATE_MODIFY, 'ou=p,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'ou=p,dc=example,dc=com'],
                 [SyncStateControl::STATE_MODIFY, 'cn=a,ou=p,dc=example,dc=com'],
             ],
             $this->projected(),
@@ -660,7 +661,7 @@ final class SyncPersistStreamerTest extends TestCase
         self::assertSame(
             [
                 [SyncStateControl::STATE_DELETE, 'cn=bob,dc=example,dc=com'],
-                [SyncStateControl::STATE_MODIFY, 'cn=bob,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=bob,dc=example,dc=com'],
                 [SyncStateControl::STATE_MODIFY, 'cn=staff,dc=example,dc=com'],
             ],
             $this->projected(),
@@ -703,7 +704,7 @@ final class SyncPersistStreamerTest extends TestCase
         self::assertSame(
             [
                 [SyncStateControl::STATE_DELETE, 'cn=bob,dc=example,dc=com'],
-                [SyncStateControl::STATE_MODIFY, 'cn=bob,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=bob,dc=example,dc=com'],
                 [SyncStateControl::STATE_MODIFY, 'cn=staff,dc=example,dc=com'],
             ],
             $this->projected(),
@@ -751,8 +752,8 @@ final class SyncPersistStreamerTest extends TestCase
 
         self::assertSame(
             [
-                [SyncStateControl::STATE_MODIFY, 'ou=p,dc=example,dc=com'],
-                [SyncStateControl::STATE_MODIFY, 'cn=a,ou=p,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'ou=p,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=a,ou=p,dc=example,dc=com'],
                 [SyncStateControl::STATE_MODIFY, 'cn=staff,dc=example,dc=com'],
             ],
             $this->projected(),
@@ -794,8 +795,8 @@ final class SyncPersistStreamerTest extends TestCase
 
         self::assertSame(
             [
-                [SyncStateControl::STATE_MODIFY, 'ou=p,dc=example,dc=com'],
-                [SyncStateControl::STATE_MODIFY, 'cn=a,ou=p,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'ou=p,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=a,ou=p,dc=example,dc=com'],
             ],
             $this->projected(),
         );
@@ -852,9 +853,9 @@ final class SyncPersistStreamerTest extends TestCase
 
         self::assertSame(
             [
-                [SyncStateControl::STATE_MODIFY, 'cn=q,dc=example,dc=com'],
-                [SyncStateControl::STATE_MODIFY, 'ou=p,dc=example,dc=com'],
-                [SyncStateControl::STATE_MODIFY, 'cn=a,ou=p,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=q,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'ou=p,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=a,ou=p,dc=example,dc=com'],
             ],
             $this->projected(),
         );
@@ -889,7 +890,7 @@ final class SyncPersistStreamerTest extends TestCase
 
         self::assertSame(
             [
-                [SyncStateControl::STATE_MODIFY, 'cn=a,cn=staff,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=a,cn=staff,dc=example,dc=com'],
                 [SyncStateControl::STATE_MODIFY, 'cn=staff,dc=example,dc=com'],
             ],
             $this->projected(),
@@ -925,7 +926,7 @@ final class SyncPersistStreamerTest extends TestCase
 
         self::assertSame(
             [
-                [SyncStateControl::STATE_MODIFY, 'cn=bob,dc=example,dc=com'],
+                [SyncStateControl::STATE_ADD, 'cn=bob,dc=example,dc=com'],
                 [SyncStateControl::STATE_MODIFY, 'cn=staff,dc=example,dc=com'],
             ],
             $this->projected(),
@@ -1152,6 +1153,7 @@ final class SyncPersistStreamerTest extends TestCase
             1,
             $this->request(),
             $this->token,
+            refresh: false,
         ));
 
         self::assertCount(
@@ -1161,6 +1163,37 @@ final class SyncPersistStreamerTest extends TestCase
         self::assertSame(
             SyncStateControl::STATE_ADD,
             $results[0]->control->getState(),
+        );
+    }
+
+    public function test_a_refresh_sends_a_changed_entry_as_an_add(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entry();
+        $this->append(ChangeType::Modify);
+
+        $results = iterator_to_array($this->subject->projectSince(
+            0,
+            1,
+            $this->request(),
+            $this->token,
+            refresh: true,
+        ));
+
+        self::assertSame(
+            SyncStateControl::STATE_ADD,
+            $results[0]->control->getState(),
+        );
+    }
+
+    public function test_an_entry_added_then_modified_in_one_persisted_window_is_sent_as_an_add(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entry();
+        $this->append(ChangeType::Add);
+        $this->append(ChangeType::Modify);
+
+        self::assertSame(
+            [[SyncStateControl::STATE_ADD, self::ENTRY_DN]],
+            $this->projected(),
         );
     }
 
@@ -1177,6 +1210,7 @@ final class SyncPersistStreamerTest extends TestCase
                 'memberOf',
             ),
             $this->token,
+            refresh: false,
         ));
 
         self::assertSame(
@@ -1368,6 +1402,7 @@ final class SyncPersistStreamerTest extends TestCase
             $this->journal->latestSeq(),
             $this->request(),
             $this->token,
+            refresh: false,
         );
         $projected = [];
 

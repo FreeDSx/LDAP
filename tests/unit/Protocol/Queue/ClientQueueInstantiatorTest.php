@@ -17,6 +17,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Protocol\Decoder\ResponseMessageDecoder;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueueInstantiator;
+use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketPool;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -103,5 +104,17 @@ final class ClientQueueInstantiatorTest extends TestCase
             $this->subject->make(),
             $this->subject->make(),
         );
+    }
+
+    public function test_a_queue_closed_for_good_before_it_was_needed_never_connects(): void
+    {
+        $this->mockPool
+            ->expects(self::never())
+            ->method('connect');
+        $this->subject->closeForGood();
+
+        $this->expectException(ConnectionException::class);
+
+        $this->subject->make();
     }
 }

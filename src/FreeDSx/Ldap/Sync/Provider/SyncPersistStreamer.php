@@ -66,6 +66,7 @@ final readonly class SyncPersistStreamer
      * The net effect of journal changes after one sequence and through another, each sent after the entries it needs.
      *
      * @param int $throughSeq The seq the cookie sent after these results claims.
+     * @param bool $refresh Whether the changes are sent in a refresh, rather than as persisted changes.
      * @return iterable<SyncResult>
      *
      * @throws JournalLapsedException
@@ -75,6 +76,7 @@ final readonly class SyncPersistStreamer
         int $throughSeq,
         SearchRequest $request,
         TokenInterface $token,
+        bool $refresh,
     ): iterable {
         $scope = $this->scopeFor($request);
         $window = $this->windowOf(
@@ -82,6 +84,7 @@ final readonly class SyncPersistStreamer
             $throughSeq,
             $scope,
             $token,
+            $refresh,
         );
 
         foreach ($this->stream->since($sinceSeq, $scope, $throughSeq) as $record) {
@@ -218,6 +221,7 @@ final readonly class SyncPersistStreamer
                 $throughSeq,
                 $request,
                 $token,
+                refresh: false,
             ),
             $messageId,
         );
@@ -231,6 +235,7 @@ final readonly class SyncPersistStreamer
         int $throughSeq,
         ChangeScope $scope,
         TokenInterface $token,
+        bool $refresh,
     ): ChangeWindow {
         $window = new ChangeWindow(
             $scope,
@@ -238,6 +243,7 @@ final readonly class SyncPersistStreamer
                 $token,
                 $dn,
             ),
+            $refresh,
         );
 
         foreach ($this->stream->since($sinceSeq, $scope, $throughSeq) as $record) {
@@ -439,7 +445,7 @@ final readonly class SyncPersistStreamer
         return $this->projector->projectFetched(
             $entry,
             $entryUuid,
-            $window->isAdded($entryUuid),
+            $window->isSentAsAdd($entryUuid),
             $lastVisible,
             $request,
             $token,

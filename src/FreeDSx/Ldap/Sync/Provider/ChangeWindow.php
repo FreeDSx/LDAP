@@ -85,10 +85,12 @@ final class ChangeWindow
 
     /**
      * @param Closure(Dn): bool $isVisible
+     * @param bool $refresh whether the window is sent in a refresh, rather than as persisted changes
      */
     public function __construct(
         private readonly ChangeScope $scope,
         private readonly Closure $isVisible,
+        private readonly bool $refresh,
     ) {}
 
     /**
@@ -138,11 +140,12 @@ final class ChangeWindow
     }
 
     /**
-     * Whether the entry's latest change in the window added it.
+     * Whether the entry is sent with state add, as an entry the window added is, and any entry in a refresh.
      */
-    public function isAdded(string $entryUuid): bool
+    public function isSentAsAdd(string $entryUuid): bool
     {
-        return isset($this->added[$entryUuid]);
+        // RFC 4533 §3.3.2: a refresh sends each changed entry as an add, which leaves modify to the persist stage.
+        return $this->refresh || isset($this->added[$entryUuid]);
     }
 
     /**
@@ -253,15 +256,16 @@ final class ChangeWindow
         return false;
     }
 
+    /**
+     * An entry the window added is new to the consumer however it changed after, until a delete removes it again.
+     */
     private function recordAdded(PendingChange $change): void
     {
         if ($change->changeType === ChangeType::Add) {
             $this->added[$change->entryUuid] = true;
-
-            return;
+        } elseif ($change->changeType === ChangeType::Delete) {
+            unset($this->added[$change->entryUuid]);
         }
-
-        unset($this->added[$change->entryUuid]);
     }
 
     /**

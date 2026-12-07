@@ -38,7 +38,14 @@ final class ConsumerConfig
      */
     public const DEFAULT_FORWARD_INTERVAL = 5.0;
 
+    /**
+     * Seconds the replica waits to hear anything from the primary before it reconnects.
+     */
+    public const DEFAULT_IDLE_TIMEOUT = 60;
+
     private float $forwardInterval = self::DEFAULT_FORWARD_INTERVAL;
+
+    private int $idleTimeout = self::DEFAULT_IDLE_TIMEOUT;
 
     private ?ReconnectBackoff $reconnectBackoff = null;
 
@@ -123,6 +130,28 @@ final class ConsumerConfig
         }
 
         $this->forwardInterval = $forwardInterval;
+
+        return $this;
+    }
+
+    /**
+     * How long the replica waits to hear anything from the primary before it reconnects, where 0 waits forever.
+     */
+    public function getIdleTimeout(): int
+    {
+        return $this->idleTimeout;
+    }
+
+    /**
+     * @throws InvalidArgumentException when the timeout is negative.
+     */
+    public function setIdleTimeout(int $seconds): self
+    {
+        if ($seconds < 0) {
+            throw new InvalidArgumentException('The idle timeout must be zero or greater.');
+        }
+
+        $this->idleTimeout = $seconds;
 
         return $this;
     }

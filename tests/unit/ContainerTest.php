@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
@@ -497,6 +498,30 @@ class ContainerTest extends TestCase
         self::assertInstanceOf(
             ReadOnlyMiddleware::class,
             $container->get(ReadOnlyMiddleware::class),
+        );
+    }
+
+    public function test_a_replica_reads_from_its_primary_for_at_most_the_idle_timeout(): void
+    {
+        $consumer = (new ConsumerConfig(new ClientOptions()))->setIdleTimeout(7);
+
+        $this->resolveReplicaTasks($consumer);
+
+        self::assertSame(
+            7,
+            $consumer->getPrimary()->getTimeoutRead(),
+        );
+    }
+
+    public function test_a_replica_with_no_idle_timeout_reads_from_its_primary_without_a_limit(): void
+    {
+        $consumer = (new ConsumerConfig(new ClientOptions()))->setIdleTimeout(0);
+
+        $this->resolveReplicaTasks($consumer);
+
+        self::assertSame(
+            -1,
+            $consumer->getPrimary()->getTimeoutRead(),
         );
     }
 
@@ -1819,6 +1844,28 @@ class ContainerTest extends TestCase
             ->setChangeJournalConfig(new ChangeJournalConfig(
                 retention: new RetentionPolicy(maxRecords: 100),
             ));
+    }
+
+    /**
+     * The Swoole runner builds the replica daemon as its background tasks resolve, which applies the read timeout.
+     */
+    private function resolveReplicaTasks(ConsumerConfig $consumer): void
+    {
+        $this->requireSwoole();
+        $path = tempnam(
+            sys_get_temp_dir(),
+            'container-',
+        );
+        self::assertIsString($path);
+
+        try {
+            $this->containerFor((new ServerOptions(PdoConfig::forSqlite($path)))
+                ->setReplicationConfig(ReplicationConfig::forReplica($consumer))
+                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)))
+                ->get(BackgroundTasksInterface::class);
+        } finally {
+            unlink($path);
+        }
     }
 
     /**

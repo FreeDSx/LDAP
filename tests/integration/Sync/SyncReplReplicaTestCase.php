@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
@@ -27,6 +28,7 @@ use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -814,6 +816,29 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::KEPT_DN));
         self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::LEFT_OUT_DN));
         self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::ADDED_DN));
+    }
+
+    public function test_a_replica_whose_primary_goes_silent_reconnects_after_the_idle_timeout(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . SilentAfterRefreshScenario::class,
+                '--idle-timeout=2',
+                '--log',
+            ],
+        );
+
+        $output = $this->waitForServerOutputCount(
+            ServerEvent::ReplicaIdleReconnect->messageTemplate(),
+            2,
+        );
+
+        self::assertStringNotContainsString(
+            ServerEvent::ReplicaSyncFailed->messageTemplate(),
+            $output,
+        );
     }
 
     public function test_a_full_refresh_moves_back_an_entry_its_stale_parent_carried_away(): void

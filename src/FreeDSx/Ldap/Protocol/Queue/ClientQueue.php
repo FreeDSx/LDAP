@@ -53,6 +53,11 @@ class ClientQueue extends LdapQueue
     private bool $isUpgradedConnectionLost = false;
 
     /**
+     * Whether the caller closed the connection for good, which no later request reopens.
+     */
+    private bool $isClosedForGood = false;
+
+    /**
      * @throws ConnectionException
      */
     public function __construct(
@@ -74,7 +79,10 @@ class ClientQueue extends LdapQueue
      */
     public function getMessage(?int $id = null): LdapMessageResponse
     {
-        $this->initSocket();
+        // A response only arrives on the connection its request went out on, which closing it ended.
+        if ($this->shouldReconnect) {
+            throw new ConnectionException('The connection was closed while waiting for a response.');
+        }
 
         $message = $this->getAndValidateMessage($id);
         if (!$message instanceof LdapMessageResponse) {
@@ -116,6 +124,15 @@ class ClientQueue extends LdapQueue
         $this->shouldReconnect = true;
         $this->isUpgraded = false;
         $this->isUpgradedConnectionLost = false;
+    }
+
+    /**
+     * Closes the connection and refuses any later request, for a caller that must not reach the server again.
+     */
+    public function closeForGood(): void
+    {
+        $this->close();
+        $this->isClosedForGood = true;
     }
 
     /**
@@ -194,6 +211,9 @@ class ClientQueue extends LdapQueue
      */
     private function initSocket(): void
     {
+        if ($this->isClosedForGood) {
+            throw new ConnectionException('The connection was closed for good and is not reopened.');
+        }
         if ($this->isUpgradedConnectionLost) {
             throw new ConnectionException('The connection secured with StartTLS was lost. Disconnect before connecting again.');
         }

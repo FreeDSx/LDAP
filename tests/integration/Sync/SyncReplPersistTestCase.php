@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use FreeDSx\Ldap\Sync\SyncRepl;
+use RuntimeException;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Sync\PersistDeletionLog;
@@ -49,7 +50,12 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
     private const LISTEN_READ_TIMEOUT = 20;
 
     /**
-     * The provider keepalives every poll, so a read never idles out; this bounds the wait for an expected result.
+     * The provider's keepalives keep any read from idling out, which leaves this the bound on a listen.
+     */
+    private const LISTEN_DEADLINE_SECONDS = 30;
+
+    /**
+     * Bounds how many results a listen reads while it waits for the one it expects.
      */
     private const MAX_PERSIST_RESULTS = 5;
 
@@ -65,11 +71,30 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
      */
     private const MAX_IDSET_PERSIST_RESULTS = 20;
 
+    /**
+     * Whether signals were handled asynchronously before a listen deadline was armed, or null when none was.
+     */
+    private ?bool $asyncSignals = null;
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-server');
 
         parent::setUp();
+    }
+
+    public function tearDown(): void
+    {
+        if ($this->asyncSignals !== null) {
+            pcntl_alarm(0);
+            pcntl_signal(
+                SIGALRM,
+                SIG_DFL,
+            );
+            pcntl_async_signals($this->asyncSignals);
+        }
+
+        parent::tearDown();
     }
 
     public function testListenReceivesAnAddMadeDuringThePersistPhase(): void
@@ -85,6 +110,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             $cookies[] = $cookie;
         });
 
+        $this->armListenDeadline();
         $syncRepl->listen(function (SyncEntryResult $entry, Session $session) use (&$seenRefresh, &$result, &$wrote, $dn): void {
             if (!$session->isRefreshComplete()) {
                 $seenRefresh = true;
@@ -280,6 +306,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
 
         $syncRepl = $this->boundSync();
 
+        $this->armListenDeadline();
         $syncRepl->listen(function (SyncEntryResult $entry, Session $session) use (&$result, &$wrote, &$seen, $dn): void {
             if (!$session->isRefreshComplete()) {
                 if (!$wrote) {
@@ -355,6 +382,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             $group,
         ));
 
+        $this->armListenDeadline();
         $syncRepl->listen(function (SyncEntryResult $entry, Session $session) use (&$result, &$wrote, $member): void {
             if (!$session->isRefreshComplete()) {
                 if (!$wrote) {
@@ -408,6 +436,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             }
         });
 
+        $this->armListenDeadline();
         $syncRepl->listen(function (SyncEntryResult $entry, Session $session) use ($log, &$wrote, &$seen): void {
             if (!$session->isRefreshComplete()) {
                 if (!$wrote) {
@@ -463,6 +492,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         $syncRepl = $this->boundSync();
         $syncRepl->useCookie($cookie);
 
+        $this->armListenDeadline();
         // Resuming from the cookie makes the refresh phase incremental (a SyncRefreshDelete boundary)
         $syncRepl->listen(function (SyncEntryResult $entry) use (&$seen): void {
             $seen = strtolower($entry->getEntry()->getDn()->toString());
@@ -501,6 +531,25 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             ->useSubtreeScope();
 
         return $syncRepl;
+    }
+
+    /**
+     * Fails a listen still running at the deadline, which interrupts its read where no timeout can.
+     */
+    protected function armListenDeadline(): void
+    {
+        $this->asyncSignals ??= pcntl_async_signals(true);
+        pcntl_signal(
+            SIGALRM,
+            static function (): never {
+                throw new RuntimeException(sprintf(
+                    'The listen did not end within %d seconds.',
+                    self::LISTEN_DEADLINE_SECONDS,
+                ));
+            },
+            false,
+        );
+        pcntl_alarm(self::LISTEN_DEADLINE_SECONDS);
     }
 
     private function currentCookie(): string

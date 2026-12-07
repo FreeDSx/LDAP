@@ -223,6 +223,14 @@ class SyncRepl
         $this->client->disconnect();
     }
 
+    /**
+     * Close the sync connection for good, ending any {@see listen()} and refusing later requests on its client.
+     */
+    public function close(): void
+    {
+        $this->client->close();
+    }
+
     private function sync(
         int $mode,
         ?Closure $entryHandler,

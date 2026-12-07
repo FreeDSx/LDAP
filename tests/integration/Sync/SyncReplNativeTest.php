@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
+use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
@@ -301,6 +302,37 @@ final class SyncReplNativeTest extends ServerTestCase
         self::assertSame(
             ['cn=dave,ou=people,dc=foo,dc=bar'],
             $dns,
+        );
+    }
+
+    public function testAnIncrementalPollSendsAnEntryChangedSinceTheCookieAsAnAdd(): void
+    {
+        $this->authenticateAdmin();
+        $dn = 'cn=alice,ou=people,dc=foo,dc=bar';
+        $cookie = null;
+        $initial = $this->syncRepl();
+        $initial->useCookieHandler(function (string $value) use (&$cookie): void {
+            $cookie = $value;
+        });
+        $initial->poll();
+        $this->ldapClient()->sendAndReceive(Operations::modify(
+            $dn,
+            Change::replace(
+                'description',
+                'changed since the cookie',
+            ),
+        ));
+        $states = [];
+
+        $incremental = $this->syncRepl();
+        $incremental->useCookie($cookie);
+        $incremental->poll(function (SyncEntryResult $result) use (&$states): void {
+            $states[strtolower($result->getEntry()->getDn()->toString())] = $result->getState();
+        });
+
+        self::assertSame(
+            [$dn => SyncStateControl::STATE_ADD],
+            $states,
         );
     }
 

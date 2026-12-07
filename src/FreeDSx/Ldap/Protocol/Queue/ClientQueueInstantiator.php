@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\Queue;
 
 use FreeDSx\Ldap\Protocol\Decoder\ResponseMessageDecoder;
+use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\SocketPool;
 
 /**
@@ -25,15 +26,23 @@ class ClientQueueInstantiator
 {
     private ?ClientQueue $clientQueue = null;
 
+    private bool $isClosedForGood = false;
+
     public function __construct(
         private readonly SocketPool $socketPool,
         private readonly ResponseMessageDecoder $messageDecoder,
     ) {}
 
+    /**
+     * @throws ConnectionException when the connection was closed for good before the queue was ever needed.
+     */
     public function make(): ClientQueue
     {
         if ($this->clientQueue) {
             return $this->clientQueue;
+        }
+        if ($this->isClosedForGood) {
+            throw new ConnectionException('The connection was closed for good and is not reopened.');
         }
         $this->clientQueue = new ClientQueue(
             $this->socketPool,
@@ -69,5 +78,14 @@ class ClientQueueInstantiator
     public function close(): void
     {
         $this->clientQueue?->close();
+    }
+
+    /**
+     * Close the connection socket and refuse to open another, whether or not the queue was instantiated.
+     */
+    public function closeForGood(): void
+    {
+        $this->isClosedForGood = true;
+        $this->clientQueue?->closeForGood();
     }
 }

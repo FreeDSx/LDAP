@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
 use Closure;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
@@ -37,6 +38,7 @@ use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use FreeDSx\Ldap\Sync\SyncRepl;
+use FreeDSx\Socket\Exception\IdleTimeoutException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -1116,6 +1118,164 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
+    public function test_an_idle_timeout_while_persisting_reconnects_at_once_without_counting_a_failure(): void
+    {
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $syncs = 0;
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session, &$syncs): void {
+                if (++$syncs > 1) {
+                    ($this->shutdown)();
+
+                    return;
+                }
+                ($this->refreshDoneHandler)($session);
+
+                throw $this->idleTimeout();
+            });
+        $this->sleeper->expects(self::never())
+            ->method('sleep');
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                ServerEvent::ReplicaSyncStarted->value,
+                ServerEvent::ReplicaIdleReconnect->value,
+                ServerEvent::ReplicaSyncStopped->value,
+            ],
+            $this->eventLog->events(),
+        );
+        self::assertSame(
+            2,
+            $syncs,
+        );
+    }
+
+    public function test_an_idle_timeout_before_the_refresh_completes_counts_as_a_failure(): void
+    {
+        $syncs = 0;
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use (&$syncs): void {
+                if (++$syncs > 1) {
+                    ($this->shutdown)();
+
+                    return;
+                }
+
+                throw $this->idleTimeout();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            1,
+            $this->replicaMetrics()?->consecutiveFailures,
+        );
+    }
+
+    public function test_the_sync_connection_is_closed_when_a_sync_ends(): void
+    {
+        $this->syncRepl->method('listen')
+            ->willThrowException(new RuntimeException('connection lost'));
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+        $this->syncRepl->expects(self::once())
+            ->method('close');
+
+        $this->subject->run();
+    }
+
+    public function test_a_stop_during_a_listen_closes_its_connection_for_good(): void
+    {
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+        $this->syncRepl->expects(self::exactly(2))
+            ->method('close');
+        $this->syncRepl->expects(self::never())
+            ->method('disconnect');
+
+        $this->subject->run();
+    }
+
+    public function test_a_connection_lost_while_persisting_counts_as_a_failure(): void
+    {
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+        $syncs = 0;
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session, &$syncs): void {
+                if (++$syncs > 1) {
+                    ($this->shutdown)();
+
+                    return;
+                }
+                ($this->refreshDoneHandler)($session);
+
+                throw new ConnectionException('The connection was reset.');
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            1,
+            $this->replicaMetrics()?->consecutiveFailures,
+        );
+    }
+
+    public function test_a_stop_while_connecting_ends_the_sync_before_it_listens(): void
+    {
+        $this->connectionFactory = $this->createMock(PrimaryConnectionFactory::class);
+        $this->connectionFactory->method('connectSyncRepl')
+            ->willReturnCallback(function (): SyncRepl {
+                ($this->shutdown)();
+
+                return $this->syncRepl;
+            });
+        $this->syncRepl->expects(self::never())
+            ->method('listen');
+
+        $this->replica()->run();
+    }
+
+    public function test_an_idle_timeout_during_a_stop_records_no_reconnect(): void
+    {
+        $session = new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        );
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session): void {
+                ($this->refreshDoneHandler)($session);
+                ($this->shutdown)();
+
+                throw $this->idleTimeout();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                ServerEvent::ReplicaSyncStarted->value,
+                ServerEvent::ReplicaSyncStopped->value,
+            ],
+            $this->eventLog->events(),
+        );
+    }
+
     public function test_a_failed_sync_records_the_state_it_failed_in_its_failure_count_and_backoff(): void
     {
         $this->syncRepl->method('listen')
@@ -1217,6 +1377,15 @@ final class LdapReplicaTest extends TestCase
     private function replicaMetrics(): ?ReplicaMetrics
     {
         return $this->recorder->snapshot()->replica;
+    }
+
+    private function idleTimeout(): ConnectionException
+    {
+        return new ConnectionException(
+            'The connection was idle for longer than the read timeout.',
+            0,
+            new IdleTimeoutException('idle'),
+        );
     }
 
     /**

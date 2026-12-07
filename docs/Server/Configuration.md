@@ -72,6 +72,7 @@ LDAP Server Configuration
     * [ConsumerConfig:setFilter](#setfilter)
     * [ConsumerConfig:setReconnectBackoff](#setreconnectbackoff)
     * [ConsumerConfig:setForwardInterval](#setforwardinterval)
+    * [ConsumerConfig:setIdleTimeout](#setidletimeout-1)
 * [SASL Options](#sasl-options)
     * [ServerOptions:setSaslMechanisms](#setsaslmechanisms)
     * [ServerOptions:setExternalCredentialMapper](#setexternalcredentialmapper)
@@ -1176,6 +1177,14 @@ A `ConsumerConfig` setter for how long queued password-policy bind state waits b
 Batching trades a slower global lockout against constant upstream chatter. Must be greater than zero.
 
 **Default**: `5.0` seconds.
+
+------------------
+#### setIdleTimeout
+
+A `ConsumerConfig` setter for how many seconds the replica waits to hear anything from the provider before it
+reconnects. `0` waits forever. See [Monitoring a Replica](Replication.md#monitoring-a-replica).
+
+**Default**: `60` seconds.
 
 ## Monitoring
 

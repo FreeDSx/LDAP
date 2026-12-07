@@ -454,6 +454,16 @@ class LdapClient
     }
 
     /**
+     * Close the connection for good: any later request fails, where after {@see disconnect()} it reconnects.
+     */
+    public function close(): void
+    {
+        $this->container
+            ->get(ClientQueueInstantiator::class)
+            ->closeForGood();
+    }
+
+    /**
      * Perform a whoami request and get the returned value.
      *
      * @throws Exception\ConnectionException

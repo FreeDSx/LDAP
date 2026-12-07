@@ -392,7 +392,7 @@ final class ServerSyncHandlerTest extends TestCase
         ];
     }
 
-    public function test_a_valid_cookie_streams_the_delta_as_modifies_and_deletes(): void
+    public function test_a_valid_cookie_streams_the_delta_as_adds_and_deletes(): void
     {
         $this->append(ChangeType::Modify, 'cn=a,dc=example,dc=com', self::UUID_A);
         $this->append(
@@ -407,7 +407,7 @@ final class ServerSyncHandlerTest extends TestCase
 
         self::assertSame(
             [
-                [SyncStateControl::STATE_MODIFY, self::UUID_A],
+                [SyncStateControl::STATE_ADD, self::UUID_A],
                 [SyncStateControl::STATE_DELETE, self::UUID_B],
             ],
             $this->states(),
@@ -458,7 +458,7 @@ final class ServerSyncHandlerTest extends TestCase
         $this->handle($this->cookieAt(0));
 
         self::assertSame(
-            [[SyncStateControl::STATE_MODIFY, self::UUID_A]],
+            [[SyncStateControl::STATE_ADD, self::UUID_A]],
             $this->states(),
         );
         self::assertSame(
