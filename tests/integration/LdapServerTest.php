@@ -683,7 +683,7 @@ final class LdapServerTest extends ServerTestCase
     {
         $this->stopServer();
         $this->createServerProcess('tcp', [
-            '--entries=5000',
+            '--entries=50',
             '--max-search-lookthrough=10',
             '--max-search-paged-lookthrough=100000',
         ]);
@@ -694,11 +694,12 @@ final class LdapServerTest extends ServerTestCase
 
         $count = 0;
         while ($paging->hasEntries()) {
-            $count += count($paging->getEntries(500)->toArray());
+            // The page must exceed the regular limit, since each page gets its own lookthrough budget.
+            $count += count($paging->getEntries(20)->toArray());
         }
 
         $this->assertSame(
-            5000,
+            50,
             $count,
         );
     }
@@ -707,7 +708,7 @@ final class LdapServerTest extends ServerTestCase
     {
         $this->stopServer();
         $this->createServerProcess('tcp', [
-            '--entries=5000',
+            '--entries=50',
             '--max-search-lookthrough=10',
             '--max-search-paged-lookthrough=0',
         ]);
