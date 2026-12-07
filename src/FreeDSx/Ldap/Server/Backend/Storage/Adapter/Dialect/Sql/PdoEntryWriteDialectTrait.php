@@ -52,10 +52,10 @@ trait PdoEntryWriteDialectTrait
         SQL;
     }
 
-    public function queryEntryUuid(): string
+    public function queryEntryUuidAndContext(): string
     {
         return <<<SQL
-            SELECT entry_uuid
+            SELECT entry_uuid, naming_context_id
             FROM entries
             WHERE lc_dn = ?
         SQL;
@@ -80,23 +80,12 @@ trait PdoEntryWriteDialectTrait
      */
     public function queryRenameDescendants(DescendantScope $scope): string
     {
-        $storedDn = $this->textOf('dn');
-        $carriesSuffix = $this->binaryCompare(
-            "SUBSTR($storedDn, " . $this->charLength($storedDn) . ' - ? + 1)',
-            '?',
-        );
-        $stored = $this->replaceDnSuffix('dn');
-        $canonical = $this->replaceDnSuffix('lc_dn');
-        $parent = $this->replaceDnSuffix('lc_parent_dn');
+        [$stored, $canonical, $parent] = $this->renamedDescendantDns();
         $descendants = $this->descendantCondition($scope);
 
         return <<<SQL
             UPDATE entries
-            SET dn = CASE
-                    WHEN $carriesSuffix
-                    THEN $stored
-                    ELSE $canonical
-                END,
+            SET dn = $stored,
                 lc_dn = $canonical,
                 lc_parent_dn = $parent,
                 naming_context_id = ?
@@ -120,6 +109,28 @@ trait PdoEntryWriteDialectTrait
             DELETE FROM entries
             WHERE lc_dn IN ($markers)
         SQL;
+    }
+
+    /**
+     * A descendant's stored, canonical and parent DN under its new base, each computed from its current row.
+     *
+     * @return array{string, string, string}
+     */
+    protected function renamedDescendantDns(): array
+    {
+        $storedDn = $this->textOf('dn');
+        $carriesSuffix = $this->binaryCompare(
+            "SUBSTR($storedDn, " . $this->charLength($storedDn) . ' - ? + 1)',
+            '?',
+        );
+        $stored = $this->replaceDnSuffix('dn');
+        $canonical = $this->replaceDnSuffix('lc_dn');
+
+        return [
+            "CASE WHEN $carriesSuffix THEN $stored ELSE $canonical END",
+            $canonical,
+            $this->replaceDnSuffix('lc_parent_dn'),
+        ];
     }
 
     /**
@@ -181,6 +192,23 @@ trait PdoEntryWriteDialectTrait
     }
 
     /**
+     * Keys of the entries a scope finds beneath a DN outside a context, binding the scope's value then the context.
+     */
+    protected function descendantsOutsideContext(DescendantScope $scope): string
+    {
+        // The walk filters its own rows, as a condition on the table lets a locking read range over the context index.
+        return match ($scope) {
+            DescendantScope::ParentLinks => $this->subtreeWalk('WHERE naming_context_id <> ?'),
+            DescendantScope::DnSuffix => <<<SQL
+                SELECT entry_id
+                FROM entries
+                WHERE lc_dn LIKE ? ESCAPE '!'
+                  AND naming_context_id <> ?
+            SQL,
+        };
+    }
+
+    /**
      * Entry keys under a DN, which the rename scopes on. Parameters: [lc_dn]
      */
     protected function scopedSubtreeIds(): string
@@ -189,21 +217,21 @@ trait PdoEntryWriteDialectTrait
     }
 
     /**
-     * Descends lc_parent_dn, so a rename costs its subtree rather than the whole table a DN suffix match would scan.
+     * Descends lc_parent_dn, for a write to cost its subtree rather than the whole table a DN suffix match would scan.
      */
-    protected function subtreeWalk(): string
+    protected function subtreeWalk(string $filter = ''): string
     {
         return <<<SQL
             WITH RECURSIVE subtree AS (
-                SELECT entry_id, lc_dn
+                SELECT entry_id, lc_dn, naming_context_id
                 FROM entries
                 WHERE lc_parent_dn = ?
                 UNION ALL
-                SELECT e.entry_id, e.lc_dn
+                SELECT e.entry_id, e.lc_dn, e.naming_context_id
                 FROM entries e
                 INNER JOIN subtree s ON e.lc_parent_dn = s.lc_dn
             )
-            SELECT entry_id FROM subtree
+            SELECT entry_id FROM subtree $filter
         SQL;
     }
 }

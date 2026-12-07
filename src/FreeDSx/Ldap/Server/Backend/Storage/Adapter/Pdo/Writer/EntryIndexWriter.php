@@ -31,9 +31,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 final readonly class EntryIndexWriter
 {
     /**
-     * Rows per sidecar statement. Four placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
+     * Rows per sidecar statement. Five placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
      */
-    private const SIDECAR_ROWS_PER_STATEMENT = 200;
+    private const SIDECAR_ROWS_PER_STATEMENT = 199;
 
     public function __construct(
         private PdoSidecarDialectInterface $dialect,
@@ -49,12 +49,17 @@ final readonly class EntryIndexWriter
     public function rewrite(
         int $entryId,
         Entry $entry,
+        int $namingContextId,
     ): void {
         $this->connection->execute(
             $this->dialect->querySidecarDelete(),
             [$entryId],
         );
-        $this->insertRows($entryId, $entry);
+        $this->insertRows(
+            $entryId,
+            $entry,
+            $namingContextId,
+        );
         $this->maintainSubstringIndex($entryId, $entry);
     }
 
@@ -65,6 +70,7 @@ final readonly class EntryIndexWriter
         int $entryId,
         Entry $entry,
         Entry $current,
+        int $namingContextId,
     ): void {
         $next = $this->valuesByName($entry);
         $previous = $this->valuesByName($current);
@@ -93,6 +99,7 @@ final readonly class EntryIndexWriter
                     $name,
                     $valueLower,
                     $valueOriginal,
+                    $namingContextId,
                 ];
             }
         }
@@ -283,15 +290,21 @@ final readonly class EntryIndexWriter
     private function insertRows(
         int $entryId,
         Entry $entry,
+        int $namingContextId,
         ?array $only = null,
     ): void {
-        $this->insert($this->buildRows($entryId, $entry, $only));
+        $this->insert($this->buildRows(
+            $entryId,
+            $entry,
+            $namingContextId,
+            $only,
+        ));
     }
 
     /**
      * Chunked so the placeholder count stays inside the bound SQLite builds before 3.32 compile in.
      *
-     * @param list<array{int, string, string, string}> $rows
+     * @param list<array{int, string, string, string, int}> $rows
      */
     private function insert(array $rows): void
     {
@@ -302,6 +315,7 @@ final readonly class EntryIndexWriter
                 $params[] = $row[1];
                 $params[] = $row[2];
                 $params[] = $row[3];
+                $params[] = $row[4];
             }
 
             $this->connection->execute(
@@ -314,11 +328,12 @@ final readonly class EntryIndexWriter
     /**
      * @param array<string, true>|null $only
      *
-     * @return list<array{int, string, string, string}> (owner_entry_id, attr_name_lower, value_lower, value_original)
+     * @return list<array{int, string, string, string, int}> (owner_entry_id, attr_name_lower, value_lower, value_original, naming_context_id)
      */
     private function buildRows(
         int $entryId,
         Entry $entry,
+        int $namingContextId,
         ?array $only,
     ): array {
         $rows = [];
@@ -340,6 +355,7 @@ final readonly class EntryIndexWriter
                     $attrNameLower,
                     $this->valueLower($attrNameLower, $value),
                     $this->valueOriginal($attrNameLower, $value),
+                    $namingContextId,
                 ];
             }
         }

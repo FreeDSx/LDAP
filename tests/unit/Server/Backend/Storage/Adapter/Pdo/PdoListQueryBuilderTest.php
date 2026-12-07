@@ -1198,6 +1198,60 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
+    public function test_a_bounded_scoped_search_seeks_its_candidate_values_within_the_naming_context(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 10,
+            namingContextId: 7,
+        ));
+
+        self::assertStringContainsString(
+            's.value_lower = ? AND s.naming_context_id = ?',
+            self::flat($query->sql),
+        );
+        self::assertSame(
+            [
+                'smith',
+                7,
+                'dc=foo,dc=bar',
+                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
+                7,
+                10,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_a_bounded_search_outside_any_naming_context_seeks_values_across_every_context(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            filter: $this->sidecarLeaf(),
+            limit: 10,
+        ));
+
+        self::assertStringNotContainsString(
+            's.naming_context_id',
+            $query->sql,
+        );
+    }
+
+    public function test_mysql_pins_the_context_led_value_index_for_a_scoped_search(): void
+    {
+        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
+            base: 'ou=people,dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 500,
+            namingContextId: 7,
+        ))->sql);
+
+        self::assertStringContainsString(
+            'FROM entry_attribute_values s FORCE INDEX (idx_eav_nc_value) STRAIGHT_JOIN entries scope',
+            $sql,
+        );
+    }
+
     /**
      * The candidate selects a list over a leaf holding the given number of values is read with.
      */

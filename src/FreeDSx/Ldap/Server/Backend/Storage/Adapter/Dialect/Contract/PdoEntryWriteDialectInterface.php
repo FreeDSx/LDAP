@@ -33,9 +33,9 @@ interface PdoEntryWriteDialectInterface
     public function queryEntryId(): string;
 
     /**
-     * The entryUUID of the entry at the DN. Parameters: [lc_dn]
+     * The entryUUID of the entry at the DN and the naming context it is stored in. Parameters: [lc_dn]
      */
-    public function queryEntryUuid(): string;
+    public function queryEntryUuidAndContext(): string;
 
     /**
      * Insert one entry, failing when the DN or entryUUID is taken. Parameters: [entry_uuid, lc_dn, dn, lc_parent_dn, naming_context_id, attributes]

@@ -40,17 +40,18 @@ readonly class FilterSelectivity
     ) {}
 
     /**
-     * The rows the leaves match between them, counted no further than the cap.
+     * The rows the leaves match between them within the naming context, when given, counted no further than the cap.
      *
      * @param list<SidecarLeaf> $leaves
      */
     public function countTogether(
         array $leaves,
         int $cap,
+        ?int $namingContextId = null,
     ): int {
         return $this->sumOf(
             array_map(
-                FilterShape::sidecar(...),
+                static fn(SidecarLeaf $leaf): FilterShape => FilterShape::counted($leaf->rows($namingContextId)),
                 $leaves,
             ),
             $cap,
@@ -63,6 +64,7 @@ readonly class FilterSelectivity
     public function walkOf(
         SqlFilterResult $filter,
         int $batchSize,
+        ?int $namingContextId = null,
     ): ?EntryWalk {
         $check = $this->checkOf($filter);
 
@@ -79,7 +81,10 @@ readonly class FilterSelectivity
             $lastKey,
         );
         $cost = $this->costOf(
-            $filter->shape,
+            $this->readShape(
+                $filter->shape,
+                $namingContextId,
+            ),
             $switchPoint,
         );
 
@@ -109,6 +114,19 @@ readonly class FilterSelectivity
                 $query->params,
             )
             ->fetchIntColumn();
+    }
+
+    /**
+     * The shape as reading its matches scans it: a lone sidecar leaf within the context its drive seeks, a composite
+     * across every context its sets read.
+     */
+    private function readShape(
+        FilterShape $shape,
+        ?int $namingContextId,
+    ): FilterShape {
+        return $shape->driver === null
+            ? $shape
+            : FilterShape::counted($shape->driver->rows($namingContextId));
     }
 
     /**

@@ -110,6 +110,7 @@ readonly class UnsortedReads
             ? $this->selectivity->walkOf(
                 $filterResult,
                 $batchSize,
+                $namingContextId,
             )
             : null;
 
@@ -144,7 +145,10 @@ readonly class UnsortedReads
         if ($filterResult === null || !$options->scope->subtree) {
             return null;
         }
-        $driver = $this->selectDriver($filterResult->shape->drivers());
+        $driver = $this->selectDriver(
+            $filterResult->shape->drivers(),
+            $namingContextId,
+        );
 
         if ($driver === null) {
             return null;
@@ -164,14 +168,16 @@ readonly class UnsortedReads
     }
 
     /**
-     * The driver with the fewest matches under the probe cap, or null when every driver is broader than the cap.
+     * The driver with the fewest matches in the context under the probe cap, or null when every driver is broader.
      *
      * @param list<non-empty-list<SidecarLeaf>> $drivers
      *
      * @return ?non-empty-list<SidecarLeaf>
      */
-    private function selectDriver(array $drivers): ?array
-    {
+    private function selectDriver(
+        array $drivers,
+        ?int $namingContextId,
+    ): ?array {
         $best = null;
         $bestCount = self::COMPOSED_DRIVER_PROBE_LIMIT;
 
@@ -183,6 +189,7 @@ readonly class UnsortedReads
             $count = $this->selectivity->countTogether(
                 $leaves,
                 $bestCount,
+                $namingContextId,
             );
 
             if ($count < $bestCount) {

@@ -52,7 +52,9 @@ final class MysqlDialect implements PdoDialectInterface
     use PdoDeferredLinkDialectTrait;
     use PdoEntryListDialectTrait;
     use PdoEntryReadDialectTrait;
-    use PdoEntryWriteDialectTrait;
+    use PdoEntryWriteDialectTrait {
+        queryRenameDescendants as private filteredRenameDescendants;
+    }
     use PdoJournalDialectTrait;
     use PdoLinkReadDialectTrait;
     use PdoLinkWriteDialectTrait;
@@ -156,6 +158,36 @@ final class MysqlDialect implements PdoDialectInterface
     }
 
     /**
+     * Reads the walk first into a materialized set of new DNs, as a filtered update locks every entry it checks and a
+     * multi-table one orders no assignment.
+     */
+    public function queryRenameDescendants(DescendantScope $scope): string
+    {
+        if ($scope === DescendantScope::DnSuffix) {
+            return $this->filteredRenameDescendants($scope);
+        }
+        [$stored, $canonical, $parent] = $this->renamedDescendantDns();
+        $walk = $this->subtreeWalk();
+
+        return <<<SQL
+            UPDATE /*+ NO_MERGE(renamed) */ (
+                SELECT moved.entry_id,
+                    $stored AS dn,
+                    $canonical AS lc_dn,
+                    $parent AS lc_parent_dn,
+                    ? AS naming_context_id
+                FROM ($walk) moved
+                JOIN entries ON entries.entry_id = moved.entry_id
+            ) renamed
+            STRAIGHT_JOIN entries e ON e.entry_id = renamed.entry_id
+            SET e.dn = renamed.dn,
+                e.lc_dn = renamed.lc_dn,
+                e.lc_parent_dn = renamed.lc_parent_dn,
+                e.naming_context_id = renamed.naming_context_id
+        SQL;
+    }
+
+    /**
      * What the DN columns hold, which is InnoDB's own ceiling for the unique key over one of them.
      */
     public function maxDnLength(): int
@@ -166,9 +198,11 @@ final class MysqlDialect implements PdoDialectInterface
     /**
      * For small limits MySQL's statistics otherwise favour another index read in key order, far past the matches.
      */
-    public function sidecarByValue(): string
+    public function sidecarByValue(bool $inNamingContext): string
     {
-        return 'entry_attribute_values s FORCE INDEX (idx_eav_attr_value)';
+        return $inNamingContext
+            ? 'entry_attribute_values s FORCE INDEX (idx_eav_nc_value)'
+            : 'entry_attribute_values s FORCE INDEX (idx_eav_attr_value)';
     }
 
     public function joinInOrder(): string
@@ -238,6 +272,25 @@ final class MysqlDialect implements PdoDialectInterface
 
         return <<<SQL
             SELECT scoped.entry_id FROM ($walk) AS scoped
+        SQL;
+    }
+
+    /**
+     * Reads the picked keys first, selecting the context with them to keep it the first binding, as a filtered update
+     * locks every row it checks.
+     */
+    protected function contextRestamp(
+        string $table,
+        string $keyColumn,
+        string $ids,
+    ): string {
+        return <<<SQL
+            UPDATE (
+                SELECT picked.entry_id, ? AS naming_context_id
+                FROM ($ids) picked
+            ) restamp
+            STRAIGHT_JOIN $table t ON t.$keyColumn = restamp.entry_id
+            SET t.naming_context_id = restamp.naming_context_id
         SQL;
     }
 

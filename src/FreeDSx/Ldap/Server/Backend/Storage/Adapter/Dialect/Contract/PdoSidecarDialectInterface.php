@@ -31,7 +31,7 @@ interface PdoSidecarDialectInterface
     public function querySidecarDeleteValues(int $count): string;
 
     /**
-     * Insert $count values. Parameters: [owner_entry_id, attr_name_lower, value_lower, value_original per value]
+     * Insert $count values. Parameters: [owner_entry_id, attr_name_lower, value_lower, value_original, naming_context_id per value]
      */
     public function querySidecarInsert(int $count): string;
 }

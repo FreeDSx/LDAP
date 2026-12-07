@@ -23,7 +23,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter;
 readonly class LeafRows
 {
     /**
-     * @param list<string> $params
+     * @param list<string|int> $params
      */
     public function __construct(
         public string $select,

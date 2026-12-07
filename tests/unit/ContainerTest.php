@@ -189,7 +189,29 @@ class ContainerTest extends TestCase
     use FindsPolicyChangesTrait;
     use RequiresExtensionsTrait;
 
+    /**
+     * One database per test process, as a fixed shared file outlives the schema that wrote it.
+     */
+    private static ?string $sharedStoragePath = null;
+
     private Container $subject;
+
+    public static function tearDownAfterClass(): void
+    {
+        parent::tearDownAfterClass();
+
+        $path = self::$sharedStoragePath;
+        self::$sharedStoragePath = null;
+        if ($path === null) {
+            return;
+        }
+
+        foreach (['', '-wal', '-shm'] as $suffix) {
+            if (file_exists($path . $suffix)) {
+                unlink($path . $suffix);
+            }
+        }
+    }
 
     protected function setUp(): void
     {
@@ -1369,7 +1391,7 @@ class ContainerTest extends TestCase
         $this->requireSwoole();
 
         $container = $this->containerFor(
-            (new ServerOptions(PdoConfig::forSqlite(sys_get_temp_dir() . '/freedsx_container_test.sqlite')))
+            (new ServerOptions($this->sharedStorage()))
                 ->setRunnerConfig(new RunnerConfig(
                     RunnerMode::Swoole,
                     4,
@@ -1726,7 +1748,16 @@ class ContainerTest extends TestCase
      */
     private function sharedStorage(): PdoConfig
     {
-        return PdoConfig::forSqlite(sys_get_temp_dir() . '/freedsx_container_test.sqlite');
+        if (self::$sharedStoragePath === null) {
+            $path = tempnam(
+                sys_get_temp_dir(),
+                'freedsx_container_test_',
+            );
+            self::assertIsString($path);
+            self::$sharedStoragePath = $path;
+        }
+
+        return PdoConfig::forSqlite(self::$sharedStoragePath);
     }
 
     private function journalingOptions(): ServerOptions
