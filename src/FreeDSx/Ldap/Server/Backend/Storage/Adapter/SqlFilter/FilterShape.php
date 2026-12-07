@@ -49,7 +49,7 @@ readonly class FilterShape
     }
 
     /**
-     * A leaf counted from rows outside the sidecar, never one an AND is driven from.
+     * A leaf whose rows are counted but never drive an AND.
      */
     public static function counted(LeafRows $rows): self
     {

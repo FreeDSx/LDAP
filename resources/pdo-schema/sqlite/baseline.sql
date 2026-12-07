@@ -26,11 +26,14 @@ CREATE TABLE IF NOT EXISTS entry_attribute_values (
     attr_name_lower  TEXT NOT NULL,
     value_lower      TEXT NOT NULL,
     value_original   TEXT NOT NULL,
+    naming_context_id INTEGER NOT NULL,
     FOREIGN KEY (owner_entry_id) REFERENCES entries(entry_id) ON DELETE CASCADE
 );
 
 -- The owner last keeps the entries holding one value in key order, for a read to resume past one of them.
 CREATE INDEX IF NOT EXISTS idx_eav_attr_value ON entry_attribute_values (attr_name_lower, value_lower, owner_entry_id);
+
+CREATE INDEX IF NOT EXISTS idx_eav_nc_value ON entry_attribute_values (naming_context_id, attr_name_lower, value_lower, owner_entry_id);
 
 -- Covering (owner_entry_id leads): entry-scoped lookups plus index-only sort MIN() and correlated EXISTS.
 CREATE INDEX IF NOT EXISTS idx_eav_entry ON entry_attribute_values (owner_entry_id, attr_name_lower, value_lower);

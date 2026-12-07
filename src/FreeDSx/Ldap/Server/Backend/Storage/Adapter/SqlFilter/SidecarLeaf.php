@@ -27,13 +27,23 @@ final readonly class SidecarLeaf
     ) {}
 
     /**
-     * The sidecar rows the leaf matches.
+     * The sidecar rows the leaf matches, within one naming context when given.
      */
-    public function rows(): LeafRows
+    public function rows(?int $namingContextId = null): LeafRows
     {
+        if ($namingContextId === null) {
+            return new LeafRows(
+                "SELECT 1 FROM entry_attribute_values s WHERE $this->condition",
+                $this->params,
+            );
+        }
+
         return new LeafRows(
-            "SELECT 1 FROM entry_attribute_values s WHERE $this->condition",
-            $this->params,
+            "SELECT 1 FROM entry_attribute_values s WHERE $this->condition AND s.naming_context_id = ?",
+            [
+                ...$this->params,
+                $namingContextId,
+            ],
         );
     }
 }

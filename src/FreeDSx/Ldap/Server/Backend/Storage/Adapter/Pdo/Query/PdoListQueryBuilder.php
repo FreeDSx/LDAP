@@ -432,7 +432,15 @@ final readonly class PdoListQueryBuilder
         ListQuerySpec $spec,
         int $limit,
     ): SqlQuery {
-        $source = $this->dialect->sidecarByValue();
+        // Read within the context first, for the scan to seek its matches rather than every context's.
+        $namingContext = $this->namingContextClause(
+            $spec->namingContextId,
+            's.naming_context_id',
+        );
+        $namingContextClause = $namingContext->sql === ''
+            ? ''
+            : "AND $namingContext->sql";
+        $source = $this->dialect->sidecarByValue($namingContext->sql !== '');
         $scope = $this->candidateScope($spec);
 
         // The scope is checked through each candidate's entry, as the sidecar holds no DN.
@@ -458,6 +466,7 @@ final readonly class PdoListQueryBuilder
             : '';
         $params = [
             ...$seek->params,
+            ...$namingContext->params,
             ...$scope->params,
         ];
 
@@ -471,6 +480,7 @@ final readonly class PdoListQueryBuilder
                 SELECT DISTINCT s.owner_entry_id AS d FROM $source
                     $scopeJoin
                     WHERE $seek->condition
+                    $namingContextClause
                     $scopeClause
                     $subentryClause
                     $seekClause

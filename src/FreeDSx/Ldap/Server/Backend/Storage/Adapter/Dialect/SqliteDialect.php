@@ -75,7 +75,7 @@ final class SqliteDialect implements PdoDialectInterface
         return null;
     }
 
-    public function sidecarByValue(): string
+    public function sidecarByValue(bool $inNamingContext): string
     {
         return 'entry_attribute_values s';
     }

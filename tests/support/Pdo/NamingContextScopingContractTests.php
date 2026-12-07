@@ -1,0 +1,609 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Support\FreeDSx\Ldap\Pdo;
+
+use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
+use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
+use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+
+use function array_map;
+use function array_unique;
+use function array_values;
+use function count;
+use function str_contains;
+
+/**
+ * How a store keeps each entry in its naming context as it is written, and prunes a subtree search to that context.
+ *
+ * @mixin \PHPUnit\Framework\TestCase
+ */
+trait NamingContextScopingContractTests
+{
+    use PdoListFixtureTrait;
+
+    private EntryLister $subject;
+
+    public function test_a_subtree_search_prunes_to_its_own_naming_context(): void
+    {
+        $this->store(
+            'cn=here,dc=example,dc=com',
+            new Attribute(
+                'cn',
+                'here',
+            ),
+        );
+        $this->store(
+            'o=other',
+            new Attribute(
+                'o',
+                'other',
+            ),
+        );
+        $this->store(
+            'cn=there,o=other',
+            new Attribute(
+                'cn',
+                'there',
+            ),
+        );
+
+        $found = $this->search(
+            'dc=example,dc=com',
+            Filters::present('cn'),
+        );
+
+        self::assertSame(
+            ['cn=here,dc=example,dc=com'],
+            $found,
+        );
+        self::assertNotEmpty($this->pdo->runsMatching('naming_context_id = ?'));
+    }
+
+    public function test_a_subtree_search_returns_the_same_entries_whatever_a_sibling_context_holds(): void
+    {
+        $this->store(
+            'cn=here,dc=example,dc=com',
+            new Attribute(
+                'cn',
+                'match',
+            ),
+        );
+        $this->store(
+            'o=other',
+            new Attribute(
+                'o',
+                'other',
+            ),
+        );
+        for ($i = 0; $i < 50; $i++) {
+            $this->store(
+                "cn=n$i,o=other",
+                new Attribute(
+                    'cn',
+                    'match',
+                ),
+            );
+        }
+
+        self::assertSame(
+            ['cn=here,dc=example,dc=com'],
+            $this->search(
+                'dc=example,dc=com',
+                Filters::equal(
+                    'cn',
+                    'match',
+                ),
+            ),
+        );
+    }
+
+    public function test_a_root_based_search_spans_every_naming_context(): void
+    {
+        $this->store(
+            'cn=here,dc=example,dc=com',
+            new Attribute(
+                'cn',
+                'both',
+            ),
+        );
+        $this->store(
+            'o=other',
+            new Attribute(
+                'o',
+                'other',
+            ),
+        );
+        $this->store(
+            'cn=there,o=other',
+            new Attribute(
+                'cn',
+                'both',
+            ),
+        );
+
+        self::assertSame(
+            [
+                'cn=here,dc=example,dc=com',
+                'cn=there,o=other',
+            ],
+            $this->search(
+                '',
+                Filters::equal(
+                    'cn',
+                    'both',
+                ),
+            ),
+        );
+    }
+
+    public function test_an_entry_stored_before_its_root_is_found_once_the_root_adopts_it(): void
+    {
+        $this->store(
+            'cn=early,o=acme',
+            new Attribute(
+                'cn',
+                'early',
+            ),
+        );
+        $this->store(
+            'o=acme',
+            new Attribute(
+                'o',
+                'acme',
+            ),
+        );
+
+        self::assertSame(
+            ['cn=early,o=acme'],
+            $this->search(
+                'o=acme',
+                Filters::present('cn'),
+            ),
+        );
+    }
+
+    public function test_a_subtree_moved_across_contexts_is_found_under_its_new_context(): void
+    {
+        $this->store(
+            'ou=movable,dc=example,dc=com',
+            new Attribute(
+                'ou',
+                'movable',
+            ),
+        );
+        $this->store(
+            'cn=leaf,ou=movable,dc=example,dc=com',
+            new Attribute(
+                'cn',
+                'leaf',
+            ),
+        );
+        $this->store(
+            'o=acme',
+            new Attribute(
+                'o',
+                'acme',
+            ),
+        );
+
+        $this->storage->renameSubtree(
+            new Dn('ou=movable,dc=example,dc=com'),
+            new Dn('ou=movable,o=acme'),
+        );
+
+        self::assertSame(
+            [
+                'ou=movable,o=acme',
+                'cn=leaf,ou=movable,o=acme',
+            ],
+            $this->search(
+                'o=acme',
+                Filters::or(
+                    Filters::present('ou'),
+                    Filters::present('cn'),
+                ),
+            ),
+        );
+        self::assertSame(
+            [],
+            $this->search(
+                'dc=example,dc=com',
+                Filters::equal(
+                    'ou',
+                    'movable',
+                ),
+            ),
+        );
+    }
+
+    public function test_an_entry_a_write_moves_to_another_context_takes_its_subtree_with_it(): void
+    {
+        $this->storeNamed(
+            'cn=x,ou=mid,o=top',
+            'x',
+        );
+        $this->storeNamed(
+            'cn=c,cn=x,ou=mid,o=top',
+            'c',
+        );
+        $this->storeNamed(
+            'cn=d,ou=gap,cn=x,ou=mid,o=top',
+            'd',
+        );
+        $this->storeTop();
+
+        $this->storeNamed(
+            'cn=x,ou=mid,o=top',
+            'x',
+            new Attribute(
+                'description',
+                'changed',
+            ),
+        );
+
+        $subtree = [
+            'cn=x,ou=mid,o=top',
+            'cn=c,cn=x,ou=mid,o=top',
+            'cn=d,ou=gap,cn=x,ou=mid,o=top',
+        ];
+        self::assertSame(
+            $subtree,
+            $this->search(
+                'cn=x,ou=mid,o=top',
+                Filters::present('uid'),
+            ),
+        );
+        self::assertSame(
+            $subtree,
+            $this->search(
+                'o=top',
+                Filters::present('uid'),
+            ),
+        );
+    }
+
+    public function test_a_reindex_carries_entries_stored_before_their_ancestors_into_the_ancestors_context(): void
+    {
+        $this->storeNamed(
+            'cn=d,ou=gap,cn=x,ou=mid,o=top',
+            'd',
+        );
+        $this->storeNamed(
+            'cn=c,cn=x,ou=mid,o=top',
+            'c',
+        );
+        $this->storeNamed(
+            'cn=x,ou=mid,o=top',
+            'x',
+        );
+        $this->storeTop();
+
+        $this->container->get(EntryIndexReindexer::class)->reindex();
+
+        self::assertSame(
+            [
+                'cn=d,ou=gap,cn=x,ou=mid,o=top',
+                'cn=c,cn=x,ou=mid,o=top',
+                'cn=x,ou=mid,o=top',
+            ],
+            $this->search(
+                'o=top',
+                Filters::present('uid'),
+            ),
+        );
+    }
+
+    public function test_a_write_that_keeps_an_entrys_context_moves_nothing_beneath_it(): void
+    {
+        $this->storeNamed(
+            'cn=x,dc=example,dc=com',
+            'x',
+        );
+        $this->storeNamed(
+            'cn=c,cn=x,dc=example,dc=com',
+            'c',
+        );
+        $restamps = count($this->pdo->runsMatching('SET naming_context_id'));
+
+        $this->storeNamed(
+            'cn=x,dc=example,dc=com',
+            'x',
+            new Attribute(
+                'description',
+                'changed',
+            ),
+        );
+
+        self::assertCount(
+            $restamps,
+            $this->pdo->runsMatching('SET naming_context_id'),
+        );
+    }
+
+    public function test_a_subtree_search_seeks_only_its_own_contexts_values(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            new Attribute(
+                'sn',
+                'shared',
+            ),
+        );
+        $this->storeOther(
+            50,
+            new Attribute(
+                'sn',
+                'shared',
+            ),
+        );
+
+        self::assertSame(
+            [
+                ['cn=here,dc=example,dc=com'],
+                [true],
+            ],
+            [
+                $this->search(
+                    'dc=example,dc=com',
+                    Filters::equal(
+                        'sn',
+                        'shared',
+                    ),
+                ),
+                array_values(array_unique(array_map(
+                    static fn(string $scan): bool => str_contains(
+                        $scan,
+                        's.naming_context_id = ?',
+                    ),
+                    $this->pdo->runsMatching('SELECT DISTINCT s.owner_entry_id'),
+                ))),
+            ],
+        );
+    }
+
+    public function test_a_subtree_search_reads_its_few_matches_rather_than_walking_past_a_siblings_many(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+        );
+        $this->storeOther();
+
+        self::assertSame(
+            [
+                ['cn=here,dc=example,dc=com'],
+                [],
+            ],
+            [
+                $this->search(
+                    'dc=example,dc=com',
+                    Filters::present('uid'),
+                    new ReadBounds(lookthroughLimit: 4),
+                ),
+                $this->pdo->runsMatching('LIMIT 1 OFFSET ?'),
+            ],
+        );
+    }
+
+    public function test_a_root_based_search_seeks_values_in_every_context(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+        );
+        $this->storeOther();
+
+        $this->search(
+            '',
+            Filters::present('uid'),
+        );
+
+        self::assertEmpty($this->pdo->runsMatching('s.naming_context_id'));
+    }
+
+    public function test_a_subtree_moved_across_contexts_is_found_by_its_values_under_its_new_context(): void
+    {
+        $this->storeNamed(
+            'ou=movable,dc=example,dc=com',
+            'movable',
+        );
+        $this->storeNamed(
+            'cn=leaf,ou=movable,dc=example,dc=com',
+            'leaf',
+        );
+        $this->storeNamed(
+            'cn=deep,cn=leaf,ou=movable,dc=example,dc=com',
+            'deep',
+        );
+        $this->storeOther();
+
+        $this->storage->renameSubtree(
+            new Dn('ou=movable,dc=example,dc=com'),
+            new Dn('ou=movable,o=other'),
+        );
+
+        self::assertSame(
+            [
+                'ou=movable,o=other',
+                'cn=leaf,ou=movable,o=other',
+                'cn=deep,cn=leaf,ou=movable,o=other',
+            ],
+            $this->search(
+                'ou=movable,o=other',
+                Filters::present('uid'),
+            ),
+        );
+        self::assertSame(
+            [],
+            $this->search(
+                'dc=example,dc=com',
+                Filters::present('uid'),
+            ),
+        );
+    }
+
+    public function test_a_replica_moving_a_subtree_across_contexts_takes_entries_beneath_an_unstored_one_along(): void
+    {
+        $this->storeNamed(
+            'ou=movable,dc=example,dc=com',
+            'movable',
+        );
+        $this->storeNamed(
+            'cn=d,ou=gap,ou=movable,dc=example,dc=com',
+            'd',
+        );
+        $this->storeOther();
+        $replica = $this->listContainer(replication: ReplicationConfig::forReplica(
+            new ConsumerConfig(new ClientOptions()),
+        ));
+
+        $replica->get(EntryWriter::class)->renameSubtree(
+            new Dn('ou=movable,dc=example,dc=com'),
+            new Dn('ou=movable,o=other'),
+        );
+
+        self::assertSame(
+            [
+                'ou=movable,o=other',
+                'cn=d,ou=gap,ou=movable,o=other',
+            ],
+            $this->search(
+                'ou=movable,o=other',
+                Filters::present('uid'),
+            ),
+        );
+    }
+
+    public function test_a_composed_search_drives_off_a_part_narrow_only_within_its_context(): void
+    {
+        $this->storeNamed(
+            'cn=here,dc=example,dc=com',
+            'here',
+            new Attribute(
+                'sn',
+                'shared',
+            ),
+        );
+        $this->storeOther(
+            130,
+            new Attribute(
+                'sn',
+                'shared',
+            ),
+        );
+
+        self::assertSame(
+            ['cn=here,dc=example,dc=com'],
+            $this->search(
+                'dc=example,dc=com',
+                Filters::and(
+                    Filters::present('uid'),
+                    Filters::equal(
+                        'sn',
+                        'shared',
+                    ),
+                ),
+            ),
+        );
+        self::assertNotEmpty($this->pdo->runsMatching('SELECT DISTINCT s.owner_entry_id'));
+    }
+
+    /**
+     * A sibling context holding the given number of entries, each with a uid and any other attributes given.
+     */
+    private function storeOther(
+        int $entries = 50,
+        Attribute ...$attributes,
+    ): void {
+        $this->store(
+            'o=other',
+            new Attribute(
+                'o',
+                'other',
+            ),
+        );
+        for ($i = 0; $i < $entries; $i++) {
+            $this->storeNamed(
+                "cn=n$i,o=other",
+                "n$i",
+                ...$attributes,
+            );
+        }
+    }
+
+    /**
+     * Stores an entry whose cn and uid both hold the name, alongside any other attributes given.
+     */
+    private function storeNamed(
+        string $dn,
+        string $name,
+        Attribute ...$attributes,
+    ): void {
+        $this->store(
+            $dn,
+            new Attribute(
+                'cn',
+                $name,
+            ),
+            new Attribute(
+                'uid',
+                $name,
+            ),
+            ...$attributes,
+        );
+    }
+
+    /**
+     * The top of a context reached from its entries only across the never-stored ou=mid.
+     */
+    private function storeTop(): void
+    {
+        $this->store(
+            'o=top',
+            new Attribute(
+                'o',
+                'top',
+            ),
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function search(
+        string $base,
+        FilterInterface $filter,
+        ReadBounds $bounds = new ReadBounds(),
+    ): array {
+        return self::dnsOf($this->subject->list(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn($base),
+                subtree: true,
+            ),
+            filter: $filter,
+            bounds: $bounds,
+        )));
+    }
+}

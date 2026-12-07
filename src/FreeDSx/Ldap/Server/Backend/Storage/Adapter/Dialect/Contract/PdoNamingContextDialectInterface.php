@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
+
 /**
  * Database-specific SQL for the naming-context table and the per-entry context key.
  *
@@ -39,4 +41,24 @@ interface PdoNamingContextDialectInterface
      * Restamp every entry beneath a parent with a naming context, for a subtree that changed context. Parameters: [naming_context_id, lc_parent_dn]
      */
     public function queryAdoptDescendants(): string;
+
+    /**
+     * Move every entry beneath a DN still in a naming context to another one. Parameters: [naming_context_id, previous naming_context_id, lc_dn suffix pattern]
+     */
+    public function queryMoveContextBelow(): string;
+
+    /**
+     * Restamp the sidecar rows of the entry at a DN when its own row is in another context. Parameters: [naming_context_id, lc_dn, naming_context_id]
+     */
+    public function querySidecarRestampEntry(): string;
+
+    /**
+     * Restamp the sidecar rows of the entries the scope finds beneath a DN that are in another context. Parameters: [naming_context_id, scope, naming_context_id]
+     */
+    public function querySidecarRestampDescendants(DescendantScope $scope): string;
+
+    /**
+     * Restamp the sidecar rows of the entries beneath a DN still in a naming context. Parameters: [naming_context_id, previous naming_context_id, lc_dn suffix pattern]
+     */
+    public function querySidecarRestampContextBelow(): string;
 }

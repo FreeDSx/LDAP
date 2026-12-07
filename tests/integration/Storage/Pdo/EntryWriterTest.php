@@ -426,7 +426,7 @@ final class EntryWriterTest extends TestCase
         )));
 
         self::assertSame(
-            200,
+            199,
             $this->widestSidecarInsert(),
         );
         self::assertSame(
@@ -1140,7 +1140,10 @@ final class EntryWriterTest extends TestCase
         foreach ($this->pdo->preparedMatching('INSERT INTO entry_attribute_values') as $sql) {
             $widest = max(
                 $widest,
-                substr_count($sql, '(?, ?, ?, ?)'),
+                substr_count(
+                    $sql,
+                    '(?, ?, ?, ?, ?)',
+                ),
             );
         }
 

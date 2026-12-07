@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -146,13 +147,19 @@ trait PdoListFixtureTrait
     /**
      * @param array<class-string, object> $instances
      */
-    private function listContainer(array $instances = []): Container
-    {
+    private function listContainer(
+        array $instances = [],
+        ?ReplicationConfig $replication = null,
+    ): Container {
         $options = TestServerOptions::forStorage($this->listStorage);
         $options->getSchemaConfig()->setSources(
             SchemaResource::Core,
             SchemaResource::Nis,
         );
+
+        if ($replication !== null) {
+            $options->setReplicationConfig($replication);
+        }
 
         return Container::forServer(
             $options,

@@ -54,9 +54,9 @@ interface PdoEntryListDialectInterface
     public function queryEntriesAt(int $count): string;
 
     /**
-     * The sidecar under the alias `s`, held to its attribute and value index where the planner would stray from it.
+     * The sidecar under the alias `s`, held to its value index, led by the naming context when the read is scoped to one.
      */
-    public function sidecarByValue(): string;
+    public function sidecarByValue(bool $inNamingContext): string;
 
     /**
      * A join keyword that keeps the table before it as the outer loop.

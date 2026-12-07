@@ -48,11 +48,11 @@ trait PdoSidecarDialectTrait
     {
         $markers = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?, ?)',
+            '(?, ?, ?, ?, ?)',
         );
 
         return <<<SQL
-            INSERT INTO entry_attribute_values (owner_entry_id, attr_name_lower, value_lower, value_original)
+            INSERT INTO entry_attribute_values (owner_entry_id, attr_name_lower, value_lower, value_original, naming_context_id)
             VALUES $markers
         SQL;
     }
