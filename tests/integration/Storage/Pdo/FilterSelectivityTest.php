@@ -76,7 +76,7 @@ final class FilterSelectivityTest extends TestCase
 
     public function test_a_lone_leaf_narrow_within_its_context_is_read_by_its_matches_rather_than_walked(): void
     {
-        $filter = $this->translated(Filters::present('description'));
+        $filter = Filters::present('description');
 
         self::assertSame(
             [
@@ -84,52 +84,50 @@ final class FilterSelectivityTest extends TestCase
                 true,
             ],
             [
-                $this->subject->walkOf(
+                $this->walks(
                     $filter,
-                    1,
                     $this->contextOf('dc=example,dc=com'),
-                ) instanceof EntryWalk,
-                $this->subject->walkOf(
-                    $filter,
-                    1,
-                ) instanceof EntryWalk,
+                ),
+                $this->walks($filter),
             ],
         );
     }
 
-    public function test_a_composite_is_weighed_by_the_sets_it_reads_across_every_context(): void
+    public function test_a_composite_is_weighed_by_the_sets_it_reads_within_the_context_it_was_translated_for(): void
     {
-        $filter = $this->translated(Filters::and(
+        $filter = Filters::and(
             Filters::present('description'),
             Filters::present('cn'),
-        ));
+        );
 
-        self::assertInstanceOf(
-            EntryWalk::class,
-            $this->subject->walkOf(
-                $filter,
-                1,
-                $this->contextOf('dc=example,dc=com'),
-            ),
+        self::assertSame(
+            [
+                false,
+                true,
+            ],
+            [
+                $this->walks(
+                    $filter,
+                    $this->contextOf('dc=example,dc=com'),
+                ),
+                $this->walks($filter),
+            ],
         );
     }
 
     public function test_a_composite_weighing_a_linked_value_counts_the_links_in_a_scoped_search(): void
     {
-        $filter = $this->translated(Filters::and(
-            Filters::equal(
-                'member',
-                'cn=here,dc=example,dc=com',
+        $this->walks(
+            Filters::and(
+                Filters::equal(
+                    'member',
+                    'cn=here,dc=example,dc=com',
+                ),
+                Filters::not(Filters::equal(
+                    'cn',
+                    'x',
+                )),
             ),
-            Filters::not(Filters::equal(
-                'cn',
-                'x',
-            )),
-        ));
-
-        $this->subject->walkOf(
-            $filter,
-            1,
             $this->contextOf('dc=example,dc=com'),
         );
 
@@ -151,11 +149,29 @@ final class FilterSelectivityTest extends TestCase
         );
     }
 
-    private function translated(FilterInterface $filter): SqlFilterResult
-    {
+    private function walks(
+        FilterInterface $filter,
+        ?int $namingContextId = null,
+    ): bool {
+        return $this->subject->walkOf(
+            $this->translated(
+                $filter,
+                $namingContextId,
+            ),
+            1,
+        ) instanceof EntryWalk;
+    }
+
+    private function translated(
+        FilterInterface $filter,
+        ?int $namingContextId = null,
+    ): SqlFilterResult {
         $result = $this->container
             ->get(FilterTranslatorInterface::class)
-            ->translate($filter);
+            ->translate(
+                $filter,
+                $namingContextId,
+            );
         self::assertNotNull($result);
 
         return $result;

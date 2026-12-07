@@ -25,5 +25,11 @@ use FreeDSx\Ldap\Search\Filter\FilterInterface;
  */
 interface FilterTranslatorInterface
 {
-    public function translate(FilterInterface $filter): ?SqlFilterResult;
+    /**
+     * Translates the filter, recording the naming context given and reading value sets within it where the dialect reads them whole.
+     */
+    public function translate(
+        FilterInterface $filter,
+        ?int $namingContextId = null,
+    ): ?SqlFilterResult;
 }

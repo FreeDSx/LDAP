@@ -27,6 +27,8 @@ use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqliteFilterTranslator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -67,6 +69,7 @@ final class SqliteFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             $this->linked,
+            readsValueSetsWhole: true,
         );
     }
 
@@ -917,7 +920,8 @@ final class SqliteFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             $this->linked,
-            new TrigramSubstringIndex(['cn']),
+            readsValueSetsWhole: true,
+            substringIndex: new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -941,7 +945,8 @@ final class SqliteFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             $this->linked,
-            new TrigramSubstringIndex(['cn']),
+            readsValueSetsWhole: true,
+            substringIndex: new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -964,7 +969,8 @@ final class SqliteFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             $this->linked,
-            new TrigramSubstringIndex(['cn']),
+            readsValueSetsWhole: true,
+            substringIndex: new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -1003,7 +1009,8 @@ final class SqliteFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             $this->linked,
-            new TrigramSubstringIndex(['cn']),
+            readsValueSetsWhole: true,
+            substringIndex: new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -1672,7 +1679,8 @@ final class SqliteFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             $this->linked,
-            new TrigramSubstringIndex(['cn']),
+            readsValueSetsWhole: true,
+            substringIndex: new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate((new SubstringFilter('cn'))->setContains('smith'));
@@ -1959,6 +1967,7 @@ final class SqliteFilterTranslatorTest extends TestCase
             $this->attributeContext(),
             $this->indexForms,
             new LinkedAttributes(UidLinkSchema::load()),
+            readsValueSetsWhole: true,
         ))->translate(new EqualityFilter(
             UidLinkSchema::ATTRIBUTE,
             $value,
@@ -1994,6 +2003,166 @@ final class SqliteFilterTranslatorTest extends TestCase
         ];
     }
 
+    public function test_a_translation_within_a_naming_context_scopes_each_value_set(): void
+    {
+        $result = $this->subject->translate(
+            new OrFilter(
+                new EqualityFilter(
+                    'cn',
+                    'Alice',
+                ),
+                new PresentFilter('sn'),
+            ),
+            7,
+        );
+
+        self::assertSame(
+            [
+                2,
+                7,
+            ],
+            [
+                substr_count(
+                    $result->sql ?? '',
+                    's.naming_context_id = 7 AND',
+                ),
+                $result?->namingContextId,
+            ],
+        );
+    }
+
+    public function test_a_translation_within_a_naming_context_keeps_its_leaf_forms_and_params(): void
+    {
+        $filter = new EqualityFilter(
+            'cn',
+            'Alice',
+        );
+        $scoped = $this->subject->translate(
+            $filter,
+            7,
+        );
+        $unscoped = $this->subject->translate($filter);
+
+        self::assertNotNull($unscoped);
+        self::assertEquals(
+            [
+                $unscoped->params,
+                $unscoped->sidecarCondition,
+                $unscoped->correlatedSql,
+                $unscoped->sidecarSeeks,
+            ],
+            [
+                $scoped?->params,
+                $scoped?->sidecarCondition,
+                $scoped?->correlatedSql,
+                $scoped?->sidecarSeeks,
+            ],
+        );
+    }
+
+    public function test_a_translation_within_a_naming_context_leaves_a_link_set_unscoped(): void
+    {
+        $sql = $this->subject->translate(
+            new EqualityFilter(
+                'member',
+                'cn=Alice,dc=example,dc=com',
+            ),
+            7,
+        )->sql ?? '';
+
+        self::assertSame(
+            [
+                true,
+                false,
+            ],
+            [
+                str_contains(
+                    $sql,
+                    'entry_attribute_links',
+                ),
+                str_contains(
+                    $sql,
+                    'naming_context_id',
+                ),
+            ],
+        );
+    }
+
+    #[DataProvider('substringIndexProvider')]
+    public function test_a_translation_within_a_naming_context_leaves_the_substring_index_unscoped(
+        SubstringIndexInterface $index,
+        string $table,
+    ): void {
+        $translator = new SqliteFilterTranslator(
+            $this->attributeContext(),
+            $this->indexForms,
+            $this->linked,
+            readsValueSetsWhole: true,
+            substringIndex: $index,
+        );
+
+        $sql = $translator->translate(
+            new SubstringFilter(
+                'cn',
+                null,
+                null,
+                'smith',
+            ),
+            7,
+        )->sql ?? '';
+
+        self::assertSame(
+            [
+                true,
+                false,
+            ],
+            [
+                str_contains(
+                    $sql,
+                    $table,
+                ),
+                str_contains(
+                    $sql,
+                    'naming_context_id',
+                ),
+            ],
+        );
+    }
+
+    public function test_a_translator_scoped_once_translates_unscoped_afterwards(): void
+    {
+        $this->subject->translate(
+            new PresentFilter('cn'),
+            7,
+        );
+
+        $result = $this->subject->translate(new PresentFilter('cn'));
+
+        self::assertNotNull($result);
+        self::assertEquals(
+            $this->translateWith(
+                new PresentFilter('cn'),
+                $this->attributeContext(),
+            ),
+            $result,
+        );
+    }
+
+    /**
+     * @return Generator<string, array{SubstringIndexInterface, string}>
+     */
+    public static function substringIndexProvider(): Generator
+    {
+        yield 'trigram' => [
+            new TrigramSubstringIndex(['cn']),
+            'entry_attribute_trigrams',
+        ];
+        yield 'fts5' => [
+            new Fts5SubstringIndex(['cn']),
+            'entry_attribute_fts',
+        ];
+    }
+
     /**
      * The context is fixed at construction, so a test wanting different schema answers needs its own translator.
      */
@@ -2005,6 +2174,7 @@ final class SqliteFilterTranslatorTest extends TestCase
             $context,
             $this->indexForms,
             $this->linked,
+            readsValueSetsWhole: true,
         ))->translate($filter);
     }
 

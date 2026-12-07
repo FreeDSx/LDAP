@@ -50,7 +50,10 @@ readonly class SortedReads
         StorageListOptions $options,
         ?int $namingContextId = null,
     ): EntryStream {
-        $filterResult = $this->translator->translate($options->filter);
+        $filterResult = $this->translator->translate(
+            $options->filter,
+            $namingContextId,
+        );
 
         return EntryStream::positioned(
             $this->generateSortedBatches(

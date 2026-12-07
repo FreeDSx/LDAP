@@ -64,7 +64,6 @@ readonly class FilterSelectivity
     public function walkOf(
         SqlFilterResult $filter,
         int $batchSize,
-        ?int $namingContextId = null,
     ): ?EntryWalk {
         $check = $this->checkOf($filter);
 
@@ -81,10 +80,7 @@ readonly class FilterSelectivity
             $lastKey,
         );
         $cost = $this->costOf(
-            $this->readShape(
-                $filter->shape,
-                $namingContextId,
-            ),
+            $this->readShape($filter),
             $switchPoint,
         );
 
@@ -117,16 +113,14 @@ readonly class FilterSelectivity
     }
 
     /**
-     * The shape as reading its matches scans it: a lone sidecar leaf within the context its drive seeks, a composite
-     * across every context its sets read.
+     * The shape as reading its matches scans it, within the naming context the filter was translated for.
      */
-    private function readShape(
-        FilterShape $shape,
-        ?int $namingContextId,
-    ): FilterShape {
-        return $shape->driver === null
-            ? $shape
-            : FilterShape::counted($shape->driver->rows($namingContextId));
+    private function readShape(SqlFilterResult $filter): FilterShape
+    {
+        // Only a dialect reading value sets whole walks a composite, and only such a dialect scopes its sets.
+        return $filter->namingContextId === null
+            ? $filter->shape
+            : $filter->shape->withinContext($filter->namingContextId);
     }
 
     /**

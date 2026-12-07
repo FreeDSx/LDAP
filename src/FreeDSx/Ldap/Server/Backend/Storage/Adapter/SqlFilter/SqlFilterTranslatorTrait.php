@@ -56,9 +56,39 @@ trait SqlFilterTranslatorTrait
 
     private LinkedAttributes $linked;
 
-    public function translate(FilterInterface $filter): ?SqlFilterResult
+    /**
+     * Whether the dialect reads each value set whole, the only way reading it within a naming context pays off.
+     */
+    private bool $readsValueSetsWhole;
+
+    /**
+     * The naming context the value sets read within, set only on the copy one scoped translation works on.
+     */
+    private ?int $namingContextId = null;
+
+    public function translate(
+        FilterInterface $filter,
+        ?int $namingContextId = null,
+    ): ?SqlFilterResult {
+        if ($namingContextId === null) {
+            return $this->dispatch($filter);
+        }
+        $translator = $this->readsValueSetsWhole
+            ? $this->scopedCopy($namingContextId)
+            : $this;
+
+        return $translator->dispatch($filter)?->scopedTo($namingContextId);
+    }
+
+    /**
+     * A copy whose value sets read only the naming context, leaving this shared translator as it is.
+     */
+    private function scopedCopy(int $namingContextId): self
     {
-        return $this->dispatch($filter);
+        $scoped = clone $this;
+        $scoped->namingContextId = $namingContextId;
+
+        return $scoped;
     }
 
     /**
@@ -133,15 +163,36 @@ trait SqlFilterTranslatorTrait
     /**
      * @param string $attribute Pre-validated; safe to embed in SQL.
      */
-    abstract private function buildPresenceCheck(string $attribute): string;
+    private function buildPresenceCheck(string $attribute): string
+    {
+        return $this->valueSet("s.attr_name_lower = '$attribute'");
+    }
 
     /**
      * @param string $attribute Pre-validated; safe to embed in SQL.
      */
-    abstract private function buildValueExists(
+    private function buildValueExists(
         string $attribute,
         string $innerCondition,
-    ): string;
+    ): string {
+        return $this->valueSet("s.attr_name_lower = '$attribute' AND $innerCondition");
+    }
+
+    /**
+     * Entries owning a sidecar row the condition matches, within the translation's naming context when it has one.
+     */
+    private function valueSet(string $condition): string
+    {
+        // An integer the store minted, inlined since a filter's params double as its leaves' and its OR merge's values.
+        $namingContext = $this->namingContextId === null
+            ? ''
+            : "s.naming_context_id = $this->namingContextId AND ";
+
+        return <<<SQL
+            entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s
+                WHERE $namingContext$condition)
+            SQL;
+    }
 
     abstract private function valueAlias(): string;
 

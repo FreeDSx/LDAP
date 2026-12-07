@@ -26,4 +26,9 @@ final class NamingContextScopingTest extends TestCase
         $this->openListStore();
         $this->subject = $this->container->get(EntryLister::class);
     }
+
+    private function scopesValueSets(): bool
+    {
+        return true;
+    }
 }

@@ -187,18 +187,21 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         $indexForms = $container->get(AttributeIndexForms::class);
         $linked = $container->get(LinkedAttributes::class);
         $substringIndex = $container->get(SubstringIndexInterface::class);
+        $readsValueSetsWhole = $container->get(PdoDialectInterface::class)->readsSubqueriesWhole();
 
         return match ($this->requirePdoConfig($container)->getDriver()) {
             PdoDriver::Sqlite => new SqliteFilterTranslator(
                 $attributeContext,
                 $indexForms,
                 $linked,
+                $readsValueSetsWhole,
                 $substringIndex,
             ),
             PdoDriver::Mysql => new MysqlFilterTranslator(
                 $attributeContext,
                 $indexForms,
                 $linked,
+                $readsValueSetsWhole,
                 $substringIndex,
             ),
         };

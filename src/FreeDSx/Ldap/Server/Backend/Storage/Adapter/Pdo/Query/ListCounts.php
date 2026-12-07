@@ -41,7 +41,10 @@ readonly class ListCounts
         StorageListOptions $options,
         ?int $namingContextId = null,
     ): ?int {
-        $filterResult = $this->exactFilterOf($options);
+        $filterResult = $this->exactFilterOf(
+            $options,
+            $namingContextId,
+        );
 
         if ($filterResult === null) {
             return null;
@@ -85,7 +88,10 @@ readonly class ListCounts
             return null;
         }
 
-        $filterResult = $this->exactFilterOf($options);
+        $filterResult = $this->exactFilterOf(
+            $options,
+            $namingContextId,
+        );
 
         if ($filterResult === null) {
             return null;
@@ -112,9 +118,14 @@ readonly class ListCounts
     /**
      * The filter's SQL form when SQL decides it alone, the only kind a count can rely on.
      */
-    private function exactFilterOf(StorageListOptions $options): ?SqlFilterResult
-    {
-        $filterResult = $this->translator->translate($options->filter);
+    private function exactFilterOf(
+        StorageListOptions $options,
+        ?int $namingContextId,
+    ): ?SqlFilterResult {
+        $filterResult = $this->translator->translate(
+            $options->filter,
+            $namingContextId,
+        );
 
         return $filterResult !== null && $filterResult->isExact
             ? $filterResult
