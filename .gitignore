@@ -2,5 +2,6 @@ composer.lock
 composer.phar
 vendor/
 .phpunit.result.cache
+.phpunit.cache/
 tests/resources/cert/*
 !tests/resources/cert/test-cases/

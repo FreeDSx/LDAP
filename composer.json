@@ -69,8 +69,14 @@
   },
   "scripts": {
     "test-coverage": [
-      "@php -d xdebug.mode=coverage vendor/bin/phpunit --testsuite unit --coverage-clover=coverage-unit.xml",
-      "@php -d xdebug.mode=off tests/bin/with-test-slot.php -d xdebug.mode=coverage vendor/bin/phpunit --testsuite integration --coverage-clover=coverage-integration.xml"
+      "@test-coverage-unit",
+      "@test-coverage-integration"
+    ],
+    "test-coverage-unit": [
+      "@php -d memory_limit=-1 vendor/bin/paratest --testsuite unit --cache-directory=.phpunit.cache --passthru-php=-dmemory_limit=-1 --coverage-clover=coverage-unit.xml"
+    ],
+    "test-coverage-integration": [
+      "@php -d xdebug.mode=off -d memory_limit=-1 tests/bin/with-test-slot.php vendor/bin/paratest --testsuite integration --cache-directory=.phpunit.cache --passthru-php=-dmemory_limit=-1 --coverage-clover=coverage-integration.xml"
     ],
     "test-unit": [
       "@php -d xdebug.mode=off vendor/bin/paratest --testsuite unit"
