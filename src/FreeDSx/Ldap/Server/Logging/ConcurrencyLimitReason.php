@@ -31,6 +31,11 @@ enum ConcurrencyLimitReason: string
     case UnixSocket = 'unix_socket';
 
     /**
+     * Several workers share a port on a platform that gives every new connection to one of them.
+     */
+    case ConnectionsNotSpread = 'connections_not_spread';
+
+    /**
      * SQLite runs on a Swoole built without its SQLite hook, where a lock wait blocks the whole worker.
      */
     case StorageBlocksWorker = 'storage_blocks_worker';

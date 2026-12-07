@@ -1481,6 +1481,48 @@ class ContainerTest extends TestCase
         );
     }
 
+    public function test_several_workers_on_macos_warn_at_startup_that_one_of_them_takes_every_connection(): void
+    {
+        $this->requireSwoole();
+        $logger = new RecordingLogger();
+
+        $this->containerFor(
+            (new ServerOptions($this->sharedStorage()))
+                ->setRunnerConfig(RunnerConfig::forSwoole(4))
+                ->setLogger($logger),
+            osFamily: 'Darwin',
+        )->get(ServerInitialization::class)->start();
+
+        self::assertContains(
+            [
+                LogLevel::WARNING,
+                ConcurrencyLimitReason::ConnectionsNotSpread->value,
+            ],
+            $this->concurrencyLimitsRecorded($logger),
+        );
+    }
+
+    public function test_several_workers_on_linux_do_not_warn_at_startup_about_spreading_connections(): void
+    {
+        $this->requireSwoole();
+        $logger = new RecordingLogger();
+
+        $this->containerFor(
+            (new ServerOptions($this->sharedStorage()))
+                ->setRunnerConfig(RunnerConfig::forSwoole(4))
+                ->setLogger($logger),
+            osFamily: 'Linux',
+        )->get(ServerInitialization::class)->start();
+
+        self::assertNotContains(
+            [
+                LogLevel::WARNING,
+                ConcurrencyLimitReason::ConnectionsNotSpread->value,
+            ],
+            $this->concurrencyLimitsRecorded($logger),
+        );
+    }
+
     public function test_several_workers_are_clamped_to_one_process_for_in_memory_storage(): void
     {
         $this->requireSwoole();
@@ -1869,11 +1911,12 @@ class ContainerTest extends TestCase
     }
 
     /**
-     * Fixed limits stand in for this machine's, so what the server warns about at startup does not depend on it.
+     * A fixed platform and fixed limits stand in for this machine's, keeping startup warnings independent of it.
      */
     private function containerFor(
         ServerOptions $options,
         MemoryLimit $memoryLimit = new MemoryLimit(1_073_741_824),
+        string $osFamily = 'Linux',
     ): Container {
         return Container::forServer(
             $options,
@@ -1881,6 +1924,7 @@ class ContainerTest extends TestCase
                 SystemResources::class => new SystemResources(
                     openFileLimit: new OpenFileLimit(null),
                     memoryLimit: $memoryLimit,
+                    osFamily: $osFamily,
                 ),
             ],
         );
@@ -1910,7 +1954,7 @@ class ContainerTest extends TestCase
     }
 
     /**
-     * Fixed limits stand in for this machine's, as they do for a directory server.
+     * A fixed platform and limits stand in for this machine's, as they do for a directory server.
      */
     private function proxyContainerFor(ProxyServerOptions $options): Container
     {
@@ -1923,6 +1967,7 @@ class ContainerTest extends TestCase
                 SystemResources::class => new SystemResources(
                     openFileLimit: new OpenFileLimit(null),
                     memoryLimit: new MemoryLimit(1_073_741_824),
+                    osFamily: 'Linux',
                 ),
             ],
         );

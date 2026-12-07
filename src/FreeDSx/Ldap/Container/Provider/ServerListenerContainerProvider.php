@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
@@ -244,6 +245,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $container->get(HeldRequestSize::class),
             ),
             new WorkerClampAdvisory($container->get(WorkerLimit::class)),
+            new ConnectionSpreadAdvisory(
+                $container->get(WorkerLimit::class),
+                $resources->spreadsSharedPortConnections(),
+            ),
             new OpenFileLimitAdvisory(
                 $options,
                 $resources->openFileLimit(),
