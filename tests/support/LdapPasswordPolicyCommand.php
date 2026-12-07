@@ -20,6 +20,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class LdapPasswordPolicyCommand extends Command
 {
@@ -139,7 +140,9 @@ final class LdapPasswordPolicyCommand extends Command
             )
             ->setAdministrators(Subject::dn(self::ADMIN_DN))
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
-        $options->getPasswordConfig()->setReportAccountLock($input->getOption('report-account-lock') === true);
+        $options->getPasswordConfig()
+            ->setReportAccountLock($input->getOption('report-account-lock') === true)
+            ->setStorage(TestServerOptions::cheapHashing());
         $options->setAclRules($options->getAclRules()
             ->appendControlRules(ControlRule::allow(
                 Subject::dn(self::RESET_PROXY_DN),
