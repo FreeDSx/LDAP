@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Container\Provider;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Container\Contributor\ProxyListenerContributor;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -43,6 +44,7 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             BackgroundTasksInterface::class => $this->makeBackgroundTasks(...),
             ListenerContributorInterface::class => $this->makeListenerContributor(...),
             CriticalControlValidator::class => static fn(): CriticalControlValidator => new CriticalControlValidator(),
+            HeldRequestSize::class => static fn(): HeldRequestSize => new HeldRequestSize(preparesValues: false),
         ];
     }
 

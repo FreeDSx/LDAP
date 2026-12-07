@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
-use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
@@ -34,11 +34,12 @@ readonly class HeldRequestSizeAdvisory implements AdvisoryInterface
     public function __construct(
         private NetworkConfig $network,
         private int $heldRequestSize,
+        private HeldRequestSize $size,
     ) {}
 
     public function warnings(): array
     {
-        $largestHeld = HeldRequests::largestHeld(
+        $largestHeld = $this->size->largestHeld(
             $this->network->getMaxRequestSize(),
             $this->network->getMaxRequestElements(),
         );

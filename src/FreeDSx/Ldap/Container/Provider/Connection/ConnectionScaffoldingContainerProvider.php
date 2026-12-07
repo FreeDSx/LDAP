@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Protocol\Bind\AnonymousBind;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\DisconnectSender;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
@@ -97,7 +98,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             $container->get(ServerAuthorization::class),
             IdentityShare::limitOf(
                 $this->heldRequestLimit($container),
-                HeldRequests::largestHeld(
+                $container->get(HeldRequestSize::class)->largestHeld(
                     $networkConfig->getMaxRequestSize(),
                     $networkConfig->getMaxRequestElements(),
                 ),
@@ -122,6 +123,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
                 $container->get(RequestBudget::class),
                 $this->heldRequestLimit($container),
                 $container->get(IdentityShare::class),
+                $container->get(HeldRequestSize::class),
             ),
         );
     }

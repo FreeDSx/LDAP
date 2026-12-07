@@ -71,7 +71,7 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
             [
                 '--log',
                 '--reload-flag-file=' . $flagFile,
-                '--max-held-request-size=200000',
+                '--max-held-request-size=550000',
             ],
         );
         $stalled = $this->stalledClient(60_000);
@@ -102,6 +102,11 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
     protected static function runnerArgs(): array
     {
         return ['--runner=swoole'];
+    }
+
+    protected static function untranslatedStorageArgs(): array
+    {
+        return ['--storage=memory'];
     }
 
     protected static function isRunnerAvailable(): bool

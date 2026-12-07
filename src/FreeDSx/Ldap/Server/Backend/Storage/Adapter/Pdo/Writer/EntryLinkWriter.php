@@ -204,16 +204,8 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         string $attribute,
         AskedLinks $asked,
     ): array {
-        $targets = [];
-
-        foreach ($asked->values as $identity => $value) {
-            $targets[$identity] = $this->linked->targetOf(
-                $attribute,
-                $value,
-            );
-        }
         // Compared by target id rather than by DN, which a rename committing in between could change.
-        $resolved = $this->resolve(array_values($targets));
+        $resolved = $this->resolveNames($asked->names());
 
         if ($resolved === []) {
             return [];
@@ -225,9 +217,9 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         );
         $found = [];
 
-        foreach ($targets as $identity => $target) {
-            if (isset($held[self::linkOf($resolved[$target->lcDn] ?? 0, $target->uid)])) {
-                $found[] = $asked->values[$identity];
+        foreach ($asked->links() as [$lcDn, $uid, $value]) {
+            if (isset($held[self::linkOf($resolved[$lcDn] ?? 0, $uid)])) {
+                $found[] = $value;
             }
         }
 
@@ -302,12 +294,28 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
             $wanted[$target->lcDn] = true;
         }
 
-        if ($wanted === []) {
+        return $this->resolveNames(array_keys($wanted));
+    }
+
+    /**
+     * The ids of the entries the canonical DNs name, keyed by those DNs.
+     *
+     * @param list<string|int> $names
+     *
+     * @return array<string, int>
+     */
+    private function resolveNames(array $names): array
+    {
+        if ($names === []) {
             return [];
         }
         $ids = [];
+        $chunks = array_chunk(
+            $names,
+            self::DNS_PER_STATEMENT,
+        );
 
-        foreach (array_chunk(array_keys($wanted), self::DNS_PER_STATEMENT) as $chunk) {
+        foreach ($chunks as $chunk) {
             foreach ($this->rowsOf($this->dialect->queryResolveDns(count($chunk)), $chunk) as $row) {
                 $ids[$this->stringColumn($row['lc_dn'] ?? null)] = $this->intColumn($row['entry_id'] ?? null);
             }

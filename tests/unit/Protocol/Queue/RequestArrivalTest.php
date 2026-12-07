@@ -352,6 +352,7 @@ final class RequestArrivalTest extends TestCase
             $request,
             1_000,
             10,
+            0,
         );
 
         self::assertSame(
@@ -380,6 +381,7 @@ final class RequestArrivalTest extends TestCase
                 Operations::delete('cn=foo,dc=foo,dc=bar'),
             ),
             10_000,
+            0,
             0,
         ));
     }

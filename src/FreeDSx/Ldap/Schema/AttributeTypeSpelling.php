@@ -17,13 +17,16 @@ use Closure;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\DnNormalizer;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
 use FreeDSx\Ldap\Exception\UnexpectedValueException;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\NameAndOptionalUid;
+use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filter\AttributeValueAssertionInterface;
+use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Search\Filter\FilterContainerInterface;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filter\MatchingRuleFilter;
@@ -37,7 +40,7 @@ use function explode;
 use function implode;
 
 /**
- * Spells the attribute types a DN, entry, or change names by their primary schema names, including those named inside values.
+ * Spells the types a DN, entry, change or filter names by their primary names, and gives asserted DNs canonically.
  *
  * @internal
  *
@@ -152,7 +155,7 @@ readonly class AttributeTypeSpelling
     }
 
     /**
-     * Respells the attribute every item of the filter names, and any assertion value naming a type, in place.
+     * Respells the types every item of the filter and its values name, and gives asserted DNs canonically, in place.
      */
     public function rewriteFilter(FilterInterface $filter): void
     {
@@ -193,24 +196,39 @@ readonly class AttributeTypeSpelling
         $syntaxOid = $rule !== null
             ? $this->schema->getMatchingRule($rule)?->syntaxOid
             : $this->syntaxOf($attribute);
+        $matchedBy = $rule !== null
+            ? $syntaxOid
+            : $this->equalitySyntaxOf($attribute);
 
-        $filter->setValue($this->assertionValue(
-            $filter->getValue(),
-            $syntaxOid,
+        $filter->setValue($this->matchedForm(
+            $this->assertionValue(
+                $filter->getValue(),
+                $syntaxOid,
+            ),
+            $matchedBy,
         ));
     }
 
     private function rewriteValueAssertion(AttributeValueAssertionInterface $filter): void
     {
         $filter->setAttribute($this->description($filter->getAttribute()));
-        $filter->setValue($this->assertionValue(
+        $value = $this->assertionValue(
             $filter->getValue(),
             $this->syntaxOf($filter->getAttribute()),
+        );
+        // An ordering is never decided by the equality rule that gives a DN its canonical form.
+        $matchedBy = $filter instanceof EqualityFilter || $filter instanceof ApproximateFilter
+            ? $this->equalitySyntaxOf($filter->getAttribute())
+            : null;
+
+        $filter->setValue($this->matchedForm(
+            $value,
+            $matchedBy,
         ));
     }
 
     /**
-     * A value names an entry or a schema element by the same spellings a type has, so it is respelled the same way.
+     * A value names an entry or a schema element by the same spellings a type has, and is respelled the same way.
      */
     private function assertionValue(
         string $value,
@@ -221,6 +239,49 @@ readonly class AttributeTypeSpelling
         return $respell !== null
             ? $respell($value)
             : $value;
+    }
+
+    /**
+     * A value its rule matches as a DN is given canonically, for each later step to keep rather than copy.
+     */
+    private function matchedForm(
+        string $value,
+        ?string $syntaxOid,
+    ): string {
+        return match ($syntaxOid) {
+            SyntaxOid::OID_DISTINGUISHED_NAME => DnNormalizer::canonicalize($value),
+            SyntaxOid::OID_NAME_AND_OPTIONAL_UID => $this->canonicalNameAndOptionalUid($value),
+            default => $value,
+        };
+    }
+
+    private function canonicalNameAndOptionalUid(string $value): string
+    {
+        $parsed = NameAndOptionalUid::parse($value);
+        $name = DnNormalizer::canonicalize($parsed->name);
+
+        if ($parsed->uid !== null) {
+            return $name === $parsed->name
+                ? $value
+                : $name . '#' . $parsed->uid;
+        }
+
+        // A name whose canonical form ends like a uid would be read as one, and keeps the spelling it was given.
+        return NameAndOptionalUid::parse($name)->uid === null
+            ? $name
+            : $value;
+    }
+
+    private function equalitySyntaxOf(?string $description): ?string
+    {
+        if ($description === null) {
+            return null;
+        }
+        $rule = $this->schema->getEqualityRuleOid(Attribute::normalizeName($description));
+
+        return $rule === null
+            ? null
+            : $this->schema->getMatchingRule($rule)?->syntaxOid;
     }
 
     private function syntaxOf(?string $description): ?string

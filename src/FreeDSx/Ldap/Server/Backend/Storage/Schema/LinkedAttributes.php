@@ -134,21 +134,18 @@ final class LinkedAttributes
         array $values,
     ): AskedLinks {
         $asked = [];
-        $names = [];
 
         foreach ($values as $value) {
-            $target = $this->targetOf(
-                $name,
+            $asked[] = [
+                $this->targetOf(
+                    $name,
+                    $value,
+                ),
                 $value,
-            );
-            $asked[$target->identity()] = $value;
-            $names[$target->lcDn] = true;
+            ];
         }
 
-        return new AskedLinks(
-            $asked,
-            $names,
-        );
+        return AskedLinks::of($asked);
     }
 
     /**

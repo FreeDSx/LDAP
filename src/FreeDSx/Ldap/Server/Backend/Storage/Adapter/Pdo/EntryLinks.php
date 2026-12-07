@@ -69,7 +69,7 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         string $attribute,
         AskedLinks $asked,
     ): array {
-        if ($asked->values === []) {
+        if ($asked->isEmpty()) {
             return [];
         }
         $held = [];
@@ -77,17 +77,17 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         $rows = $this->heldRows(
             $owner,
             $attribute,
-            array_keys($asked->names),
+            $asked->names(),
         );
 
         foreach ($rows as $row) {
-            $identity = LinkTarget::identityOf(
+            $value = $asked->valueOf(
                 $this->stringColumn($row['lc_dn'] ?? null),
                 $this->stringColumn($row['target_uid'] ?? null),
             );
 
-            if (isset($asked->values[$identity])) {
-                $held[] = $asked->values[$identity];
+            if ($value !== null) {
+                $held[] = $value;
             }
         }
 

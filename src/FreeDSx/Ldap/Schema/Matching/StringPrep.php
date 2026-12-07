@@ -97,10 +97,15 @@ final readonly class StringPrep
             $prepared = $this->normalize($this->caseFold($prepared));
         }
 
-        return $this->squeeze(
+        $prepared = $this->squeeze(
             $prepared,
             $trim,
         );
+
+        // Returning the caller's own string when nothing changed keeps a prepared form from holding a second copy.
+        return $prepared === $value
+            ? $value
+            : $prepared;
     }
 
     private function prepareRawBytes(

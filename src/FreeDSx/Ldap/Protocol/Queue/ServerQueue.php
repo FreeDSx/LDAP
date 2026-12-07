@@ -28,7 +28,6 @@ use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\LdapQueue;
-use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseInterceptor;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
@@ -99,6 +98,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         array $interceptors = [],
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
         private readonly ReadAheadBuffer $readAhead = new ReadAheadBuffer(),
+        private readonly DecodeAllocation $decodeAllocation = new DecodeAllocation(),
     ) {
         parent::__construct(
             $socket,
@@ -385,14 +385,18 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     protected function decode(string $bytes): Message
     {
         $this->arrival->limitDecoding($this->ldapEncoder);
+        $this->decodeAllocation->treeStarted();
 
         try {
-            return parent::decode($bytes);
+            $message = parent::decode($bytes);
         } catch (PartialMessageException $partial) {
             $this->arrival->arriving($this->pduLengthOf($partial));
 
             throw $partial;
         }
+        $this->decodeAllocation->treeEnded();
+
+        return $message;
     }
 
     /**
@@ -407,6 +411,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         if (!$type instanceof AbstractType) {
             throw new ProtocolException('The message received is invalid.');
         }
+        $this->decodeAllocation->buildStarted();
 
         // The encoder still holds the count from decoding this message, which always runs right before it is built.
         $elements = $this->ldapEncoder->getLastElementCount();
@@ -543,20 +548,24 @@ class ServerQueue extends LdapQueue implements ConnectionControl
                 get_class($message),
             ));
         }
+        // Read once the ASN.1 tree the request was built from has been freed.
+        $allocated = $this->decodeAllocation->allocated();
         $isHeld = $this->arrival->hold(
             $message,
             $this->lastMessageBytes,
             $this->lastMessageElements,
+            $allocated,
         );
         // A request read ahead is left to the operation in progress to act on or refuse in turn.
         if (!$isHeld && !$this->isReadingAhead) {
             $this->arrival->refuse(
                 $message->getMessageId(),
                 $this->lastOperationTag,
-                HeldRequests::heldBy(
+                $this->arrival->heldSizeOf(
                     $message,
                     $this->lastMessageBytes,
                     $this->lastMessageElements,
+                    $allocated,
                 ),
             );
         }

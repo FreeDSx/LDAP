@@ -72,18 +72,19 @@ final readonly class PreparedStringComparator implements MatchingRuleComparatorI
         );
     }
 
-    /**
-     * A fragment its preparation leaves unchanged stays the filter's own, rather than a copy kept for the plan's life.
-     */
     public function prepareSubstring(SubstringAssertion $assertion): PreparedSubstringInterface
     {
         $prepared = $this->prepareAssertion($assertion);
+        // Keeping the filter's own list when no fragment changed spares the plan a second one.
+        $any = $prepared->any === $assertion->any
+            ? $assertion->any
+            : $prepared->any;
 
         return new PreparedStringSubstring(
             $this->prep,
-            $prepared->initial === $assertion->initial ? $assertion->initial : $prepared->initial,
-            $prepared->any === $assertion->any ? $assertion->any : $prepared->any,
-            $prepared->final === $assertion->final ? $assertion->final : $prepared->final,
+            $prepared->initial,
+            $any,
+            $prepared->final,
         );
     }
 

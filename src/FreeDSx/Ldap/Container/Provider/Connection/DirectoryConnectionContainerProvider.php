@@ -519,7 +519,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 // Outermost: times and records every message, binds included, whatever the outcome.
                 $container->get(MetricsMiddleware::class),
                 $container->get(RequestValidationMiddleware::class),
-                // Settles each attribute type's spelling before any later step reads a DN or attribute name.
+                // Settles each type's spelling and each asserted DN's form before any later step reads them.
                 $container->get(AttributeTypeCanonicalizationMiddleware::class),
                 // Refuses a credential sent without confidentiality before the bind reads it.
                 $container->get(ConfidentialityMiddleware::class),

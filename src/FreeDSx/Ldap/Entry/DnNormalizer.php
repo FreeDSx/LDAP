@@ -69,11 +69,15 @@ final class DnNormalizer
                 $ascii,
             );
         }
-
-        return implode(
+        $canonical = implode(
             ',',
             $parts,
         );
+
+        // Returning the caller's own string when it is already canonical keeps callers from holding a second copy.
+        return $canonical === $dn
+            ? $dn
+            : $canonical;
     }
 
     private function canonicalizeRdn(

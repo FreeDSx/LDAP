@@ -82,34 +82,6 @@ final class HeldRequestsTest extends TestCase
         );
     }
 
-    public function test_the_largest_request_allowed_holds_its_bytes_and_one_element_for_every_two_bytes(): void
-    {
-        self::assertSame(
-            [122_300, 26_300],
-            [
-                HeldRequests::largestHeld(
-                    1_000,
-                    0,
-                ),
-                HeldRequests::largestHeld(
-                    1_000,
-                    100,
-                ),
-            ],
-        );
-    }
-
-    public function test_the_largest_request_allowed_holds_without_bound_when_requests_have_no_size_limit(): void
-    {
-        self::assertSame(
-            PHP_INT_MAX,
-            HeldRequests::largestHeld(
-                0,
-                100,
-            ),
-        );
-    }
-
     public function test_it_estimates_what_a_decoded_request_holds_from_its_bytes_and_elements(): void
     {
         self::assertSame(
@@ -332,6 +304,7 @@ final class HeldRequestsTest extends TestCase
             $request,
             10_000,
             10,
+            0,
         );
         $held = $this->budget->held();
 
@@ -381,6 +354,7 @@ final class HeldRequestsTest extends TestCase
             $request,
             10_000,
             10,
+            0,
         );
 
         self::assertSame(
@@ -400,6 +374,7 @@ final class HeldRequestsTest extends TestCase
                     self::request(7),
                     10_000,
                     0,
+                    0,
                 ),
                 $this->budget->held(),
             ],
@@ -413,12 +388,14 @@ final class HeldRequestsTest extends TestCase
             $held,
             10_000,
             0,
+            0,
         );
         $otherConnections = $this->fillTheBudget(95_000);
         $refused = self::request(8);
         $this->subject->hold(
             $refused,
             10_000,
+            0,
             0,
         );
 
@@ -499,6 +476,7 @@ final class HeldRequestsTest extends TestCase
             $request,
             1_474,
             10,
+            0,
         );
 
         self::assertSame(
@@ -515,6 +493,7 @@ final class HeldRequestsTest extends TestCase
             self::request(7),
             2_000,
             500,
+            0,
         ));
     }
 
@@ -540,6 +519,7 @@ final class HeldRequestsTest extends TestCase
             ),
             10_000,
             0,
+            0,
         ));
     }
 
@@ -555,6 +535,7 @@ final class HeldRequestsTest extends TestCase
         $isHeld = $subject->hold(
             $request,
             10_000,
+            0,
             0,
         );
 
@@ -664,6 +645,7 @@ final class HeldRequestsTest extends TestCase
         self::assertFalse($this->shareLimited->hold(
             self::request(7),
             10_000,
+            0,
             0,
         ));
     }

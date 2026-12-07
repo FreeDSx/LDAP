@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 
-use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
@@ -80,7 +80,7 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
     public function test_it_counts_one_element_for_every_two_bytes_when_elements_have_no_limit(): void
     {
         $this->network->setMaxRequestElements(0);
-        $largestHeld = HeldRequests::largestHeld(
+        $largestHeld = self::translatingSize()->largestHeld(
             $this->network->getMaxRequestSize(),
             0,
         );
@@ -108,10 +108,15 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
     {
         $network = new NetworkConfig();
 
-        return HeldRequests::largestHeld(
+        return self::translatingSize()->largestHeld(
             $network->getMaxRequestSize(),
             $network->getMaxRequestElements(),
         );
+    }
+
+    private static function translatingSize(): HeldRequestSize
+    {
+        return new HeldRequestSize(bytesPerSearchLeaf: HeldRequestSize::SQL_BYTES_PER_SEARCH_LEAF);
     }
 
     private function advisoryFor(int $heldSize): HeldRequestSizeAdvisory
@@ -119,6 +124,7 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
         return new HeldRequestSizeAdvisory(
             $this->network,
             $heldSize,
+            self::translatingSize(),
         );
     }
 }

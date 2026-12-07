@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
@@ -144,10 +145,11 @@ readonly class EntryValueSelector
         FilterEvaluation $evaluation,
         ?string $description,
     ): array {
-        $components = array_merge(
+        // Parsed from a copy, since a DN keeps its parsed pieces and a held entry would carry them.
+        $components = $evaluation->dnComponents ??= array_merge(
             ...array_map(
                 fn($rdn) => $rdn->getAll(),
-                $evaluation->entry->getDn()->toArray(),
+                (new Dn($evaluation->entry->getDn()->toString()))->toArray(),
             ),
         );
 

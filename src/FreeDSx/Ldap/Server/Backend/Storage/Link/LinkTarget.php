@@ -93,20 +93,7 @@ final readonly class LinkTarget
      */
     public function identity(): string
     {
-        return self::identityOf(
-            $this->lcDn,
-            $this->uid,
-        );
-    }
-
-    /**
-     * The identity of a stored link, from the canonical DN it names and the uid it keeps.
-     */
-    public static function identityOf(
-        string $lcDn,
-        string $uid,
-    ): string {
-        return $lcDn . "\0" . $uid;
+        return $this->lcDn . "\0" . $this->uid;
     }
 
     /**

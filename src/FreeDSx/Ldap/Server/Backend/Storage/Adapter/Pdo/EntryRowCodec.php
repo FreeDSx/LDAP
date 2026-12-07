@@ -155,9 +155,10 @@ readonly class EntryRowCodec
                 continue;
             }
 
+            // An unserialized list is a hash at 40 bytes a slot; packed, it takes 16.
             $attributes[] = Attribute::fromArray(
                 $name,
-                $values,
+                array_values($values),
             );
         }
 

@@ -17,6 +17,7 @@ use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\CoroutineSleeper;
@@ -227,6 +228,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             new HeldRequestSizeAdvisory(
                 $network,
                 $heldRequestSize,
+                $container->get(HeldRequestSize::class),
             ),
             new WorkerClampAdvisory($container->get(WorkerLimit::class)),
             new OpenFileLimitAdvisory(
