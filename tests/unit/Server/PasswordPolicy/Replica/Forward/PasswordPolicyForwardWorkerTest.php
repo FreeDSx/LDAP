@@ -15,7 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
 use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -30,6 +30,10 @@ use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 final class PasswordPolicyForwardWorkerTest extends TestCase
 {
     private PasswordPolicyForwarder&MockObject $forwarder;
+
+    private StoppableSleeperInterface&MockObject $pollSleeper;
+
+    private StoppableSleeperInterface&MockObject $backoffSleeper;
 
     /**
      * @var list<float>
@@ -47,19 +51,23 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
         $this->eventLog = new RecordingLogger();
 
         // Stop after each sleep so run() executes exactly one loop iteration per test.
-        $sleeper = $this->createMock(SleeperInterface::class);
-        $sleeper->method('sleep')
-            ->willReturnCallback(function (float $seconds): void {
-                $this->slept[] = $seconds;
-                $this->subject->stop();
-            });
+        $recordAndStop = function (float $seconds): void {
+            $this->slept[] = $seconds;
+            $this->subject->stop();
+        };
+        $this->pollSleeper = $this->createMock(StoppableSleeperInterface::class);
+        $this->pollSleeper->method('sleep')
+            ->willReturnCallback($recordAndStop);
+        $this->backoffSleeper = $this->createMock(StoppableSleeperInterface::class);
+        $this->backoffSleeper->method('sleep')
+            ->willReturnCallback($recordAndStop);
 
         $this->subject = new PasswordPolicyForwardWorker(
             $this->forwarder,
-            $sleeper,
+            $this->pollSleeper,
             new BackoffSleeper(
                 new ReconnectBackoff(),
-                $sleeper,
+                $this->backoffSleeper,
             ),
             events: new EventLogger(
                 $this->eventLog,
@@ -119,5 +127,21 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
                 EventContext::EXCEPTION_CLASS,
             ),
         );
+    }
+
+    public function test_stopping_wakes_its_poll_sleep(): void
+    {
+        $this->pollSleeper->expects(self::once())
+            ->method('stop');
+
+        $this->subject->stop();
+    }
+
+    public function test_stopping_wakes_its_backoff_wait(): void
+    {
+        $this->backoffSleeper->expects(self::once())
+            ->method('stop');
+
+        $this->subject->stop();
     }
 }

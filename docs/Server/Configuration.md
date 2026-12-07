@@ -243,18 +243,22 @@ The server logs `server.concurrency_limited` at startup when one of these limits
 
 | Signal | Single process | Worker pool |
 | --- | --- | --- |
-| `SIGHUP` | Reloads configuration in place | Ignored by the pool master; send it to the **process group** to reload every worker in place |
+| `SIGHUP` | Reloads configuration in place | Ignored by the pool master; send it to **any worker** or the process group to reload every worker in place |
 | `SIGUSR1` | Not used | Swoole restarts each worker in turn, which drops paged searches and sync streams; prefer `SIGHUP` |
-| `SIGTERM` / `SIGINT` / `SIGQUIT` | Drains, then exits | Every worker drains, then the pool exits |
+| `SIGTERM` | Drains, then exits | Every worker drains, then the pool exits; a worker still running 3 s past the shutdown timeout set at startup is killed |
+| `SIGINT` / `SIGQUIT` | Drains, then exits | Ends the master at once; sent to the process group (as Ctrl-C does), each worker still drains, but sent to the master alone the workers keep running, so stop a pool with `SIGTERM` |
 
-Reloading a pool in place means sending `SIGHUP` to the process group rather than to the master alone, because the pool
-master cannot forward signals:
+Reloading a pool in place means sending `SIGHUP` to a worker or to the process group rather than to the master alone,
+because the pool master cannot forward signals. Every worker follows a reload any one of them receives:
 
 ```bash
 kill -HUP -$(ps -o pgid= -p "$MASTER_PID" | tr -d ' ')
 ```
 
-Each worker adopts the new configuration in place, so nothing is dropped. A worker that dies is respawned by the pool and runs with the latest configuration.
+Each worker adopts the new configuration in place, so nothing is dropped. A worker whose own reload fails while another
+worker applies it ends its sessions and accepts nothing until a later reload succeeds, so no client is served the older
+configuration; when every worker fails, they all keep the current one. A worker that dies is respawned by the pool and
+runs with the latest configuration.
 
 ## Network Configuration
 

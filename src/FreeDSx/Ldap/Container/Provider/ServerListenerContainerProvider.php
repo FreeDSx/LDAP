@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
+use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
@@ -59,7 +60,10 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\SwooleProcessControl;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\RunningWorkers;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -156,6 +160,15 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ? new PooledServerRunner(
                     workerFactory: $workerFactory,
                     workers: $workers,
+                    workerProcesses: new WorkerProcesses(
+                        new RunningWorkers($workers),
+                        new SwooleProcessControl(),
+                        // The pool master runs outside any coroutine.
+                        new BlockingSleeper(),
+                        new SystemClock(),
+                        $options->getNetworkConfig()->getShutdownTimeout(),
+                        $this->makeEventLogger($options),
+                    ),
                     resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
                 )
                 : new SwooleServerRunner($workerFactory);

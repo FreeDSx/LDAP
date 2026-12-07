@@ -21,6 +21,8 @@ use Swoole\Coroutine;
 use Swoole\Coroutine\Channel;
 use Throwable;
 
+use const SWOOLE_CHANNEL_CLOSED;
+
 /**
  * Runs periodic and long-lived background tasks as background coroutines under Swoole.
  *
@@ -74,8 +76,9 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
     {
         $this->stopping = true;
 
+        // Closing wakes each periodic wait from any context, where a push outside a coroutine is a fatal error.
         foreach ($this->wakeups as $wakeup) {
-            $wakeup->push(true);
+            $wakeup->close();
         }
         foreach ($this->longLivedTasks as $task) {
             if ($task->stop !== null) {
@@ -91,8 +94,9 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
 
         Coroutine::create(function () use ($task, $wakeup): void {
             while (!$this->stopping) {
-                // pop() returns the pushed value on shutdown, or false after the interval elapses.
-                if ($wakeup->pop($task->intervalSeconds) !== false) {
+                $wakeup->pop($task->intervalSeconds);
+                // A stop closes the channel, which ends the wait early as an elapsed interval would.
+                if ($wakeup->errCode === SWOOLE_CHANNEL_CLOSED) {
                     break;
                 }
 

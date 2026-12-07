@@ -27,6 +27,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Process\Process;
 use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 
 /**
  * Runs a read-only replica of a provider it spawns locally, mirroring it over RFC 4533.
@@ -97,6 +98,20 @@ final class LdapReplicaCommand extends Command
                 'Point the replica at a provider that is not running.',
             )
             ->addOption(
+                'reconnect-backoff',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The fixed delay in seconds between attempts to reach the provider.',
+                '',
+            )
+            ->addOption(
+                'forward-interval',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The seconds between ppolicy-state forwarding polls.',
+                (string) self::FORWARD_INTERVAL,
+            )
+            ->addOption(
                 'monitor',
                 null,
                 InputOption::VALUE_NONE,
@@ -107,6 +122,20 @@ final class LdapReplicaCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Write the server log to stdout.',
+            )
+            ->addOption(
+                'workers',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The Swoole worker processes to serve with.',
+                '1',
+            )
+            ->addOption(
+                'reload-flag-file',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'On SIGHUP, re-read this file and enable anonymous bind when it contains "allow-anonymous".',
+                '',
             );
     }
 
@@ -146,14 +175,24 @@ final class LdapReplicaCommand extends Command
             'cn=user,dc=foo,dc=bar',
             '12345',
         ));
-        $consumerConfig->setForwardInterval(self::FORWARD_INTERVAL);
+        $consumerConfig->setForwardInterval((float) $this->getStringOption(
+            $input,
+            'forward-interval',
+        ));
         // The test primary is plaintext loopback, so the secure-by-default upstream requirement is relaxed here.
         $consumerConfig->setRequireUpstreamConfidentiality(false);
-        if ($providerDown) {
+        $backoff = $this->getStringOption(
+            $input,
+            'reconnect-backoff',
+        );
+        if ($backoff === '' && $providerDown) {
             // Tests wait on each failed attempt, so they should not wait a production backoff between them.
+            $backoff = (string) self::DOWN_PROVIDER_BACKOFF;
+        }
+        if ($backoff !== '') {
             $consumerConfig->setReconnectBackoff(new ReconnectBackoff(
-                self::DOWN_PROVIDER_BACKOFF,
-                self::DOWN_PROVIDER_BACKOFF,
+                (float) $backoff,
+                (float) $backoff,
             ));
         }
 
@@ -173,7 +212,13 @@ final class LdapReplicaCommand extends Command
         $options = (new ServerOptions(
             storageConfig: $this->createReplicaStorageConfig($input->getOption('keep-replica-db') === true),
             networkConfig: $network,
-            runnerConfig: new RunnerConfig($runner === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl),
+            runnerConfig: new RunnerConfig(
+                $runner === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl,
+                (int) $this->getStringOption(
+                    $input,
+                    'workers',
+                ),
+            ),
             replicationConfig: ReplicationConfig::forReplica($consumerConfig),
             passwordConfig: (new PasswordConfig())
                 ->setPolicy($policy)
@@ -193,6 +238,14 @@ final class LdapReplicaCommand extends Command
                 STDOUT,
                 'server starting...' . PHP_EOL,
             ));
+
+        $reloadFlagFile = $this->getStringOption(
+            $input,
+            'reload-flag-file',
+        );
+        if ($reloadFlagFile !== '') {
+            $options->setConfigReloader(new FileFlagConfigReloader($reloadFlagFile));
+        }
 
         (new LdapServer($options))->run();
 

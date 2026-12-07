@@ -213,6 +213,50 @@ class ServerTestCase extends LdapTestCase
         );
     }
 
+    /**
+     * Waits until the server has written the marker the given number of times since the last read.
+     */
+    protected function waitForServerOutputCount(
+        string $marker,
+        int $count,
+    ): string {
+        $output = '';
+        $seen = 0;
+        while ($seen < $count) {
+            $output .= $this->waitForServerOutput($marker);
+            $seen = substr_count(
+                $output,
+                $marker,
+            );
+        }
+
+        return $output;
+    }
+
+    protected function serverExitCode(): ?int
+    {
+        $process = $this->overrideProcess ?? self::$sharedProcess
+            ?? throw new RuntimeException('No server process is running.');
+
+        return $process->getExitCode();
+    }
+
+    /**
+     * Waits for the server to exit, returning everything it wrote since the last read, error output included.
+     */
+    protected function waitForServerExit(float $maxWaitSeconds): string
+    {
+        $process = $this->overrideProcess ?? self::$sharedProcess
+            ?? throw new RuntimeException('No server process is running.');
+        $deadline = microtime(true) + $maxWaitSeconds;
+
+        while ($process->isRunning() && microtime(true) < $deadline) {
+            usleep(self::SERVER_POLL_INTERVAL_US);
+        }
+
+        return $process->getOutput() . $process->getErrorOutput();
+    }
+
     protected function sendServerSignal(int $signal): void
     {
         posix_kill(

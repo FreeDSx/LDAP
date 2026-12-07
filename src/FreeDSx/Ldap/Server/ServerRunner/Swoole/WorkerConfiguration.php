@@ -21,17 +21,27 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
- * A worker's configuration. Keeps up to date with reloads its pool has applied.
+ * A worker's configuration, which follows each reload round its pool asks for.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class WorkerConfiguration
+class WorkerConfiguration
 {
+    /**
+     * The newest round this worker has tried to apply.
+     */
+    private int $seenRound = 0;
+
+    /**
+     * The round whose configuration this worker serves.
+     */
+    private int $adoptedRound = 0;
+
     public function __construct(
-        private RunnerConfiguration $configuration,
-        private ReloadState $reloadState,
+        private readonly RunnerConfiguration $configuration,
+        private readonly ReloadState $reloadState,
     ) {}
 
     public function options(): ServerListenerOptionsInterface
@@ -50,38 +60,89 @@ readonly class WorkerConfiguration
     }
 
     /**
-     * The startup options are current only until a reload.
+     * Reads the configuration once any reload was asked for, since a round may still be applying; this applies no round.
      *
      * @param array<string, scalar> $context
-     * @return bool whether the worker may serve
      */
-    public function adoptOnStart(array $context): bool
+    public function adoptOnStart(array $context): void
     {
-        if (!$this->reloadState->hasReloaded() || $this->configuration->reload($context)) {
-            return true;
+        $this->seenRound = $this->reloadState->requested();
+        if ($this->seenRound === 0 || !$this->configuration->canReload()) {
+            return;
+        }
+
+        $this->reloadState->markBegun($this->seenRound);
+        if ($this->configuration->reload($context)) {
+            $this->adoptedRound = $this->seenRound;
+
+            return;
+        }
+        // A worker failing a round no worker applied keeps the startup options, as every other worker kept its own.
+        if ($this->isCurrent()) {
+            return;
         }
 
         $this->events()->record(
             ServerEvent::ReloadAdoptFailed,
             $context,
         );
-
-        return false;
     }
 
     /**
-     * A failed reload keeps the current configuration.
+     * Asks every worker to reload, joining a round no worker has begun reading for.
+     */
+    public function requestReload(): void
+    {
+        $this->reloadState->request();
+    }
+
+    /**
+     * Whether the pool asked for a round this worker has not tried yet.
+     */
+    public function hasRoundToFollow(): bool
+    {
+        return $this->reloadState->requested() > $this->seenRound;
+    }
+
+    /**
+     * Reloads for a round the pool asked for that this worker has not tried yet; a failure keeps the configuration.
      *
      * @param array<string, scalar> $context
      * @return bool whether a new configuration was adopted
      */
-    public function reload(array $context): bool
+    public function catchUp(array $context): bool
     {
+        $round = $this->reloadState->requested();
+        if ($round <= $this->seenRound) {
+            return false;
+        }
+
+        $this->seenRound = $round;
+        $this->reloadState->markBegun($round);
         if (!$this->configuration->reload($context)) {
             return false;
         }
-        $this->reloadState->markReloaded();
+        $this->adoptedRound = $round;
+        $this->reloadState->markApplied($round);
 
         return true;
+    }
+
+    /**
+     * Whether another worker applied a round this worker tried and could not, leaving it on an older configuration.
+     */
+    public function isBehind(): bool
+    {
+        $applied = $this->reloadState->applied();
+
+        return $this->adoptedRound < $applied && $this->seenRound >= $applied;
+    }
+
+    /**
+     * Whether this worker serves the newest configuration any worker has applied.
+     */
+    public function isCurrent(): bool
+    {
+        return $this->adoptedRound >= $this->reloadState->applied();
     }
 }

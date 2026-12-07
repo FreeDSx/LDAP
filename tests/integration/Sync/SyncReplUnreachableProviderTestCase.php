@@ -18,6 +18,10 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 
+use function microtime;
+
+use const SIGTERM;
+
 /**
  * A read-only replica whose provider is not running.
  */
@@ -50,6 +54,28 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
         self::assertStringContainsString(
             $marker,
             $this->waitForServerOutput($marker),
+        );
+    }
+
+    public function test_a_replica_stops_without_waiting_out_its_backoff_or_poll_interval(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::serverArgs(),
+                '--reconnect-backoff=30',
+                '--forward-interval=30',
+            ],
+        );
+        $this->waitForReplicaMonitor(self::replicaStateIs('retrying'));
+
+        $stoppedAt = microtime(true);
+        $this->sendServerSignal(SIGTERM);
+        $this->waitForServerExit(40.0);
+
+        self::assertLessThan(
+            5.0,
+            microtime(true) - $stoppedAt,
         );
     }
 

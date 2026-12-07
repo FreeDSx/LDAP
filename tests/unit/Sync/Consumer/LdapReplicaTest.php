@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 use Closure;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -50,7 +50,7 @@ final class LdapReplicaTest extends TestCase
 
     private InMemoryReplicationCheckpoint $checkpoint;
 
-    private SleeperInterface&MockObject $sleeper;
+    private StoppableSleeperInterface&MockObject $sleeper;
 
     private ShutdownSignalsInterface&MockObject $signals;
 
@@ -95,7 +95,7 @@ final class LdapReplicaTest extends TestCase
 
         $this->applier = $this->createMock(ChangeApplierInterface::class);
         $this->checkpoint = new InMemoryReplicationCheckpoint();
-        $this->sleeper = $this->createMock(SleeperInterface::class);
+        $this->sleeper = $this->createMock(StoppableSleeperInterface::class);
         $this->signals = $this->createMock(ShutdownSignalsInterface::class);
         $this->signals->method('onShutdown')
             ->willReturnCallback(function (callable $handler): void {
@@ -786,6 +786,14 @@ final class LdapReplicaTest extends TestCase
             ->method('sleep');
 
         $this->subject->run();
+    }
+
+    public function test_stopping_wakes_a_backoff_wait_in_progress(): void
+    {
+        $this->sleeper->expects(self::once())
+            ->method('stop');
+
+        $this->subject->stop();
     }
 
     public function test_a_sync_that_completed_its_refresh_before_failing_reconnects_after_the_initial_delay(): void
