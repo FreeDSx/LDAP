@@ -13,12 +13,14 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap;
 
+use RuntimeException;
+
 use function getenv;
 use function sprintf;
 use function sys_get_temp_dir;
 
 /**
- * Scopes the ports and files a test server uses to the run and worker running it, so neither can collide with another.
+ * Scopes the ports and files a test server uses to the run and worker running it.
  *
  * Spawned server processes inherit the environment, so they derive the same values as the test that started them.
  *
@@ -27,9 +29,14 @@ use function sys_get_temp_dir;
 final class TestWorker
 {
     /**
-     * The environment variable naming the slot a run holds, which keeps runs started side by side apart.
+     * The environment variable naming the slot a run holds.
      */
     public const SLOT_VARIABLE = 'FREEDSX_TEST_SLOT';
+
+    /**
+     * Every port of the highest slot stays below the range systems hand out to outgoing connections.
+     */
+    public const SLOTS = 20;
 
     /**
      * The upstream a proxy test puts behind itself.
@@ -42,7 +49,7 @@ final class TestWorker
     public const OFFSET_PROVIDER = 2;
 
     /**
-     * The port a serial run outside any slot uses, kept as-is so a lone worker listens where it always has.
+     * The port a lone serial worker outside any slot has always listened on.
      */
     private const BASE_PORT = 10389;
 
@@ -52,9 +59,14 @@ final class TestWorker
     private const PORT_STRIDE = 10;
 
     /**
-     * Ports reserved per slot, room for 40 workers.
+     * Workers a slot has ports for, counting the serial worker 0.
      */
-    private const SLOT_STRIDE = 400;
+    private const WORKERS_PER_SLOT = 100;
+
+    /**
+     * Ports reserved per slot.
+     */
+    private const SLOT_STRIDE = self::WORKERS_PER_SLOT * self::PORT_STRIDE;
 
     private function __construct() {}
 
@@ -82,11 +94,29 @@ final class TestWorker
             : (int) $slot;
     }
 
+    /**
+     * The worker's port in the run's slot, at the offset given.
+     *
+     * @throws RuntimeException when a slotted run's worker would spill into the next slot's ports
+     */
     public static function port(int $offset = 0): int
     {
+        $slot = self::slot();
+        $token = self::token();
+
+        // Only a slotted run shares the range with neighbours; a probe outside one may pick any worker number.
+        if ($slot > 0 && $token >= self::WORKERS_PER_SLOT) {
+            throw new RuntimeException(sprintf(
+                'Worker %d exceeds the %d workers a test slot has ports for; run with --processes=%d or fewer.',
+                $token,
+                self::WORKERS_PER_SLOT,
+                self::WORKERS_PER_SLOT - 1,
+            ));
+        }
+
         return self::BASE_PORT
-            + (self::slot() * self::SLOT_STRIDE)
-            + (self::token() * self::PORT_STRIDE)
+            + ($slot * self::SLOT_STRIDE)
+            + ($token * self::PORT_STRIDE)
             + $offset;
     }
 
