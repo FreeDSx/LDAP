@@ -256,7 +256,8 @@ A replica syncing from the root must also declare each of the provider's naming 
 restart, logged as `server.replica.sync_halted` with the entry's DN, when the provider sends:
 
 * an entry outside every naming context the replica declares;
-* an entry within a context the server owns, such as `cn=config` (only a foreign provider sends one).
+* an entry within a context the server owns, such as `cn=config` (only a foreign provider sends one);
+* a move of an entry from one of the replica's naming contexts into another.
 
 A halted replica keeps serving what it already holds.
 

@@ -52,9 +52,4 @@ final class NoSubstringIndex implements SubstringIndexInterface
     ): ?SqlFilterResult {
         return null;
     }
-
-    public function contextTables(): array
-    {
-        return [];
-    }
 }

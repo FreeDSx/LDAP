@@ -52,10 +52,10 @@ trait PdoEntryWriteDialectTrait
         SQL;
     }
 
-    public function queryEntryUuidAndContext(): string
+    public function queryEntryUuid(): string
     {
         return <<<SQL
-            SELECT entry_uuid, naming_context_id
+            SELECT entry_uuid
             FROM entries
             WHERE lc_dn = ?
         SQL;
@@ -67,8 +67,7 @@ trait PdoEntryWriteDialectTrait
             UPDATE entries
             SET dn = ?,
                 lc_dn = ?,
-                lc_parent_dn = ?,
-                naming_context_id = ?
+                lc_parent_dn = ?
             WHERE lc_dn = ?
         SQL;
     }
@@ -87,8 +86,7 @@ trait PdoEntryWriteDialectTrait
             UPDATE entries
             SET dn = $stored,
                 lc_dn = $canonical,
-                lc_parent_dn = $parent,
-                naming_context_id = ?
+                lc_parent_dn = $parent
             WHERE $descendants
         SQL;
     }
@@ -186,52 +184,27 @@ trait PdoEntryWriteDialectTrait
     protected function descendantCondition(DescendantScope $scope): string
     {
         return match ($scope) {
-            DescendantScope::ParentLinks => 'entry_id IN (' . $this->scopedSubtreeIds() . ')',
+            DescendantScope::ParentLinks => 'entry_id IN (' . $this->subtreeWalk() . ')',
             DescendantScope::DnSuffix => "lc_dn LIKE ? ESCAPE '!'",
         };
     }
 
     /**
-     * Keys of the entries a scope finds beneath a DN outside a context, binding the scope's value then the context.
-     */
-    protected function descendantsOutsideContext(DescendantScope $scope): string
-    {
-        // The walk filters its own rows, as a condition on the table lets a locking read range over the context index.
-        return match ($scope) {
-            DescendantScope::ParentLinks => $this->subtreeWalk('WHERE naming_context_id <> ?'),
-            DescendantScope::DnSuffix => <<<SQL
-                SELECT entry_id
-                FROM entries
-                WHERE lc_dn LIKE ? ESCAPE '!'
-                  AND naming_context_id <> ?
-            SQL,
-        };
-    }
-
-    /**
-     * Entry keys under a DN, which the rename scopes on. Parameters: [lc_dn]
-     */
-    protected function scopedSubtreeIds(): string
-    {
-        return $this->subtreeWalk();
-    }
-
-    /**
      * Descends lc_parent_dn, for a write to cost its subtree rather than the whole table a DN suffix match would scan.
      */
-    protected function subtreeWalk(string $filter = ''): string
+    protected function subtreeWalk(): string
     {
         return <<<SQL
             WITH RECURSIVE subtree AS (
-                SELECT entry_id, lc_dn, naming_context_id
+                SELECT entry_id, lc_dn
                 FROM entries
                 WHERE lc_parent_dn = ?
                 UNION ALL
-                SELECT e.entry_id, e.lc_dn, e.naming_context_id
+                SELECT e.entry_id, e.lc_dn
                 FROM entries e
                 INNER JOIN subtree s ON e.lc_parent_dn = s.lc_dn
             )
-            SELECT entry_id FROM subtree $filter
+            SELECT entry_id FROM subtree
         SQL;
     }
 }

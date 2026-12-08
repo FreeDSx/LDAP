@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use PHPUnit\Framework\TestCase;
@@ -247,14 +246,6 @@ final class TrigramSubstringIndexTest extends TestCase
                 $scoped->sql,
                 $scoped->params,
             ],
-        );
-    }
-
-    public function test_it_keeps_its_trigram_rows_in_their_owners_naming_context(): void
-    {
-        self::assertSame(
-            [ContextTable::Trigrams],
-            (new TrigramSubstringIndex())->contextTables(),
         );
     }
 

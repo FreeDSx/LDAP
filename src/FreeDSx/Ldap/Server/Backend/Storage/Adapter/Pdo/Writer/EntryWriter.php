@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryWriteDialectInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoNamingContextDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoRowLockDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\LockableTable;
@@ -32,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
@@ -59,7 +59,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
 
     public function __construct(
         private PdoConnection $connection,
-        private PdoEntryWriteDialectInterface&PdoRowLockDialectInterface&PdoNamingContextDialectInterface $dialect,
+        private PdoEntryWriteDialectInterface&PdoRowLockDialectInterface $dialect,
         private ReadEntryInterface $reader,
         private EntryIndexWriter $indexes,
         private EntryLinkWriter $links,
@@ -90,10 +90,6 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
             // The unique keys are the arbiter, since a row lock on a DN that holds no row locks only the gap.
             $this->insertRow(
                 $entry,
-                $stored,
-                $namingContextId,
-            );
-            $this->adoptOrphansBelow(
                 $stored,
                 $namingContextId,
             );
@@ -133,33 +129,28 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
         $this->assertWhole($entry);
 
         $this->connection->atomic(function () use ($entry, $stored, $uuid, $rebuildIndexes, $links): void {
-            $storedContextId = $this->claimRow(
+            $held = $this->claimRow(
                 $stored->normalized,
                 $uuid,
             );
 
             // Read the row we are about to overwrite under its write lock, so the diff is against what is actually
             // stored; a second writer then repairs whatever the first left behind instead of drifting from it.
-            $current = $storedContextId !== null && !$rebuildIndexes
+            $current = $held && !$rebuildIndexes
                 ? $this->indexedEntry($stored->normalized)
                 : null;
 
             $namingContextId = $this->namingContextIdFor($stored);
 
-            if ($storedContextId !== null) {
+            if ($held) {
                 $this->updateRow(
                     $entry,
                     $stored,
                     $namingContextId,
-                    $storedContextId,
                 );
             } else {
                 $this->insertRow(
                     $entry,
-                    $stored,
-                    $namingContextId,
-                );
-                $this->adoptOrphansBelow(
                     $stored,
                     $namingContextId,
                 );
@@ -187,7 +178,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
                 $entryId,
                 $entry,
                 $links,
-                isNew: $storedContextId === null,
+                isNew: !$held,
             );
 
             // The write may be what puts the entry there, so it can settle what others were waiting on.
@@ -196,11 +187,12 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
     }
 
     /**
-     * Re-keys the subtree, restamping the index rows of what lands in another context.
+     * Re-keys the subtree within the naming context it is stored in.
      *
      * @throws EntryAlreadyExistsException when the new DN is already taken
      * @throws DnTooLongException when a resulting DN exceeds what the database can store
      * @throws OutsideNamingContextException when no declared naming context holds the new DN
+     * @throws CrossContextMoveException when the new DN lies in another naming context
      */
     public function renameSubtree(
         Dn $from,
@@ -224,35 +216,29 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
             // Either clash names the new base, since a descendant's name can only be taken where the base exists.
             $landsOn = $to->normalize();
             $destParentLcDn = $landsOn->getParent()?->toString() ?? '';
-            // A move can cross naming contexts, placing the whole subtree in the context of where it lands.
-            $destNamingContextId = $this->keys->keyOf($landsOn);
-            $this->restampMovedIndexes(
-                $rename,
-                $destNamingContextId,
+            $this->assertSameContext(
+                $from,
+                $to,
             );
 
             $this->translatingRefusal(
-                function () use ($rename, $destNamingContextId): void {
+                function () use ($rename): void {
                     $this->connection->execute(
                         $this->dialect->queryRenameDescendants($this->renameScope),
-                        $this->renameDescendantParams(
-                            $rename,
-                            $destNamingContextId,
-                        ),
+                        $this->renameDescendantParams($rename),
                     );
                 },
                 $landsOn,
             );
 
             $this->translatingRefusal(
-                function () use ($rename, $destParentLcDn, $destNamingContextId): void {
+                function () use ($rename, $destParentLcDn): void {
                     $this->connection->execute(
                         $this->dialect->queryRenameEntry(),
                         [
                             $rename->toDisplay,
                             $rename->lcTo,
                             $destParentLcDn,
-                            $destNamingContextId,
                             $rename->lcFrom,
                         ],
                     );
@@ -326,30 +312,29 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
     }
 
     /**
-     * The naming context the row at the DN holds this entry in, or null when it holds none, deleting it first when
-     * it holds a different one.
+     * Whether the row at the DN holds this entry, deleting it first when it holds a different one.
      */
     private function claimRow(
         Dn $normDn,
         string $uuid,
-    ): ?int {
+    ): bool {
         $this->lockForWrite([$normDn]);
         $row = $this->connection
             ->execute(
-                $this->dialect->queryEntryUuidAndContext(),
+                $this->dialect->queryEntryUuid(),
                 [$normDn->toString()],
             )
             ->fetch();
 
         if (!is_array($row)) {
-            return null;
+            return false;
         }
         if ($this->stringColumn($row['entry_uuid'] ?? null) === $uuid) {
-            return $this->intColumn($row['naming_context_id'] ?? null);
+            return true;
         }
         $this->remove($normDn);
 
-        return null;
+        return false;
     }
 
     /**
@@ -376,27 +361,11 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
         );
     }
 
-    /**
-     * Rewrites the row, taking the stored subtree beneath it along when the write moves it to another context.
-     */
     private function updateRow(
         Entry $entry,
         StoredDn $stored,
         int $namingContextId,
-        int $storedContextId,
     ): void {
-        if ($storedContextId !== $namingContextId) {
-            $this->moveContextBelow(
-                $stored,
-                $storedContextId,
-                $namingContextId,
-            );
-            // The index rows the write leaves unchanged keep whatever context they carry.
-            $this->indexes->restampEntry(
-                $stored->lcDn,
-                $namingContextId,
-            );
-        }
         $this->connection->execute($this->dialect->queryUpdate(), [
             $stored->dn,
             $stored->parentLcDn,
@@ -417,69 +386,22 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
     }
 
     /**
-     * Restamps an already-stored subtree beneath the entry to its context when the entry is written in above it.
+     * A rename never rewrites the naming-context key its rows carry.
+     *
+     * @throws CrossContextMoveException when the new DN lies in another naming context
      */
-    private function adoptOrphansBelow(
-        StoredDn $stored,
-        int $namingContextId,
+    private function assertSameContext(
+        Dn $from,
+        Dn $to,
     ): void {
-        // A subtree reached only across an unstored ancestor is left for a reindex.
-        if (!$this->reader->hasChildren($stored->normalized)) {
+        // The destination goes first, as it is the DN a move can take outside every naming context.
+        if ($this->keys->keyOf($to->normalize()) === $this->keys->keyOf($from->normalize())) {
             return;
         }
-        $this->indexes->restampDescendants(
-            DescendantScope::ParentLinks,
-            $stored->lcDn,
-            $namingContextId,
-        );
-        $this->connection->execute(
-            $this->dialect->queryAdoptDescendants(),
-            [
-                $namingContextId,
-                $stored->lcDn,
-            ],
-        );
-    }
 
-    /**
-     * Moves the stored entries beneath the entry that shared its previous context into the one it now has.
-     */
-    private function moveContextBelow(
-        StoredDn $stored,
-        int $previousContextId,
-        int $namingContextId,
-    ): void {
-        // The index rows go first, as their restamps pick the entries by the context the entries' rows still carry.
-        $this->indexes->restampContextBelow(
-            $stored->lcDn,
-            $previousContextId,
-            $namingContextId,
-        );
-        $this->connection->execute(
-            $this->dialect->queryMoveContextBelow(),
-            [
-                $namingContextId,
-                $previousContextId,
-                DescendantScope::DnSuffix->bindingFor($stored->lcDn),
-            ],
-        );
-    }
-
-    /**
-     * Restamps the index rows of what a rename moves into another context, before the rename re-keys it.
-     */
-    private function restampMovedIndexes(
-        SubtreeRename $rename,
-        int $destNamingContextId,
-    ): void {
-        $this->indexes->restampEntry(
-            $rename->lcFrom,
-            $destNamingContextId,
-        );
-        $this->indexes->restampDescendants(
-            $this->renameScope,
-            $rename->lcFrom,
-            $destNamingContextId,
+        throw new CrossContextMoveException(
+            $from,
+            $to,
         );
     }
 
@@ -568,10 +490,8 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
      *
      * @return list<string|int>
      */
-    private function renameDescendantParams(
-        SubtreeRename $rename,
-        int $destNamingContextId,
-    ): array {
+    private function renameDescendantParams(SubtreeRename $rename): array
+    {
         $storedLength = mb_strlen($rename->fromDisplay, 'UTF-8');
         $canonicalLength = mb_strlen($rename->lcFrom, 'UTF-8');
 
@@ -586,7 +506,6 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
             $rename->lcTo,
             $canonicalLength,
             $rename->lcTo,
-            $destNamingContextId,
             $this->renameScope->bindingFor($rename->lcFrom),
         ];
     }

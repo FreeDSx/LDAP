@@ -195,12 +195,4 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
             isExact: false,
         );
     }
-
-    /**
-     * The FTS table mirrors the sidecar's rows, whose context the sidecar's own restamps keep.
-     */
-    public function contextTables(): array
-    {
-        return [];
-    }
 }

@@ -174,16 +174,14 @@ final class MysqlDialect implements PdoDialectInterface
                 SELECT moved.entry_id,
                     $stored AS dn,
                     $canonical AS lc_dn,
-                    $parent AS lc_parent_dn,
-                    ? AS naming_context_id
+                    $parent AS lc_parent_dn
                 FROM ($walk) moved
                 JOIN entries ON entries.entry_id = moved.entry_id
             ) renamed
             STRAIGHT_JOIN entries e ON e.entry_id = renamed.entry_id
             SET e.dn = renamed.dn,
                 e.lc_dn = renamed.lc_dn,
-                e.lc_parent_dn = renamed.lc_parent_dn,
-                e.naming_context_id = renamed.naming_context_id
+                e.lc_parent_dn = renamed.lc_parent_dn
         SQL;
     }
 
@@ -259,39 +257,6 @@ final class MysqlDialect implements PdoDialectInterface
         string $right,
     ): string {
         return "CAST($left AS BINARY) = CAST($right AS BINARY)";
-    }
-
-    /**
-     * Wrapped in a derived table, which MySQL materializes.
-     *
-     * A subquery is otherwise refused for reading the table the statement is updating.
-     */
-    protected function scopedSubtreeIds(): string
-    {
-        $walk = $this->subtreeWalk();
-
-        return <<<SQL
-            SELECT scoped.entry_id FROM ($walk) AS scoped
-        SQL;
-    }
-
-    /**
-     * Reads the picked keys first, selecting the context with them to keep it the first binding, as a filtered update
-     * locks every row it checks.
-     */
-    protected function contextRestamp(
-        string $table,
-        string $keyColumn,
-        string $ids,
-    ): string {
-        return <<<SQL
-            UPDATE (
-                SELECT picked.entry_id, ? AS naming_context_id
-                FROM ($ids) picked
-            ) restamp
-            STRAIGHT_JOIN $table t ON t.$keyColumn = restamp.entry_id
-            SET t.naming_context_id = restamp.naming_context_id
-        SQL;
     }
 
     protected function schemaName(): string

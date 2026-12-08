@@ -118,14 +118,6 @@ final class Fts5SubstringIndexTest extends TestCase
         );
     }
 
-    public function test_it_keeps_no_table_carrying_a_naming_context_of_its_own(): void
-    {
-        self::assertSame(
-            [],
-            (new Fts5SubstringIndex())->contextTables(),
-        );
-    }
-
     public function test_schema_statements_scope_the_triggers_to_the_indexed_attributes(): void
     {
         $statements = implode(

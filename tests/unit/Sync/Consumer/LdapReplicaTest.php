@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
@@ -1209,6 +1210,14 @@ final class LdapReplicaTest extends TestCase
             new ServerOwnedContextException(new Dn('cn=x,cn=config')),
             'server_owned_context',
             'cn=x,cn=config',
+        ];
+        yield 'moved into another naming context' => [
+            new CrossContextMoveException(
+                new Dn('ou=x,dc=a,dc=com'),
+                new Dn('ou=x,dc=b,dc=com'),
+            ),
+            'cross_context_move',
+            'ou=x,dc=b,dc=com',
         ];
     }
 

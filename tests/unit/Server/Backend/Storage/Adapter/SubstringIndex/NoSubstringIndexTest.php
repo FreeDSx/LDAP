@@ -71,12 +71,4 @@ final class NoSubstringIndexTest extends TestCase
             7,
         ));
     }
-
-    public function test_it_keeps_no_table_carrying_a_naming_context(): void
-    {
-        self::assertSame(
-            [],
-            $this->subject->contextTables(),
-        );
-    }
 }

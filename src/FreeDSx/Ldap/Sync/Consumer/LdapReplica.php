@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -120,6 +121,12 @@ final class LdapReplica
         } catch (ServerOwnedContextException $e) {
             $this->halt(
                 'server_owned_context',
+                $e->dn,
+                $e,
+            );
+        } catch (CrossContextMoveException $e) {
+            $this->halt(
+                'cross_context_move',
                 $e->dn,
                 $e,
             );

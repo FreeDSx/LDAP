@@ -27,7 +27,7 @@ use function array_values;
 use function preg_match_all;
 
 /**
- * How a store reads its substring index within a search's naming context and keeps it there as entries move.
+ * How a store reads its substring index within a search's naming context.
  *
  * @mixin \PHPUnit\Framework\TestCase
  */
@@ -171,51 +171,6 @@ trait NamingContextSubstringContractTests
                 $this->subject->countAhead(
                     self::sortedByCn(self::containsHeld()),
                     'z',
-                ),
-                $this->substringReadScoping(),
-            ],
-        );
-    }
-
-    public function test_a_substring_search_after_a_move_across_contexts_finds_the_entry_and_its_descendants(): void
-    {
-        $this->storeNamed(
-            'ou=movable,dc=example,dc=com',
-            'baseheld',
-        );
-        $this->storeNamed(
-            'cn=leafheld,ou=movable,dc=example,dc=com',
-            'leafheld',
-        );
-        $this->storeNamed(
-            'cn=keep,ou=movable,dc=example,dc=com',
-            'keep',
-        );
-        $this->store(
-            'o=acme',
-            new Attribute(
-                'o',
-                'acme',
-            ),
-        );
-
-        $this->storage->renameSubtree(
-            new Dn('ou=movable,dc=example,dc=com'),
-            new Dn('ou=movable,o=acme'),
-        );
-
-        self::assertSame(
-            [
-                [
-                    'ou=movable,o=acme',
-                    'cn=leafheld,ou=movable,o=acme',
-                ],
-                [true],
-            ],
-            [
-                $this->search(
-                    'o=acme',
-                    self::containsHeld(),
                 ),
                 $this->substringReadScoping(),
             ],
