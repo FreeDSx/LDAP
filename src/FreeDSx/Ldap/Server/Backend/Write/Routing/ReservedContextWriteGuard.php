@@ -19,11 +19,10 @@ use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
-use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 /**
- * Keeps a client write off a naming context the server owns, which only a server-initiated write may build.
+ * Keeps every write request off a naming context the server owns; the server builds its own at startup, outside them.
  *
  * @internal
  *
@@ -36,15 +35,8 @@ readonly class ReservedContextWriteGuard
     /**
      * @throws OperationException
      */
-    public function assertWritable(
-        RequestInterface $request,
-        WriteContext $context,
-    ): void {
-        // The server builds and maintains its own contexts; only a client write is held off.
-        if ($context->isSystem()) {
-            return;
-        }
-
+    public function assertWritable(RequestInterface $request): void
+    {
         foreach ($this->targetDnsOf($request) as $dn) {
             if (!$this->registry->isWithinServerInternal($dn)) {
                 continue;

@@ -20,6 +20,8 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
+use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\Requirement\UpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
@@ -43,6 +45,8 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             ServerProtocolFactoryInterface::class => $this->makeProtocolFactory(...),
             BackgroundTasksInterface::class => $this->makeBackgroundTasks(...),
             ListenerContributorInterface::class => $this->makeListenerContributor(...),
+            DirectoryPreparationInterface::class => static fn(): DirectoryPreparationInterface
+                => new NoDirectoryPreparation(),
             CriticalControlValidator::class => static fn(): CriticalControlValidator => new CriticalControlValidator(),
             HeldRequestSize::class => static fn(): HeldRequestSize => new HeldRequestSize(preparesValues: false),
         ];

@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization;
 
 /**
- * Prepares the directory's own contents at startup, such as building the server's configuration tree.
+ * Prepares the directory before it is written or served, such as building the server's configuration tree.
  *
  * @internal
  *

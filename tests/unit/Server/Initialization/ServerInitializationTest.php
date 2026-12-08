@@ -15,11 +15,10 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
-use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -36,7 +35,7 @@ final class ServerInitializationTest extends TestCase
 
     private AdvisoryInterface&MockObject $advisory;
 
-    private DirectoryInitializerInterface&MockObject $initializer;
+    private DirectoryPreparationInterface&MockObject $directory;
 
     private RecordingLogger $logger;
 
@@ -46,14 +45,13 @@ final class ServerInitializationTest extends TestCase
     {
         $this->requirement = $this->createMock(RequirementInterface::class);
         $this->advisory = $this->createMock(AdvisoryInterface::class);
-        $this->initializer = $this->createMock(DirectoryInitializerInterface::class);
+        $this->directory = $this->createMock(DirectoryPreparationInterface::class);
         $this->logger = new RecordingLogger();
 
         $this->subject = new ServerInitialization(
             [$this->requirement],
             [$this->advisory],
-            [$this->initializer],
-            new BlockingStartupTaskRunner(),
+            $this->directory,
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
@@ -61,32 +59,50 @@ final class ServerInitializationTest extends TestCase
         );
     }
 
-    public function test_starting_runs_the_directory_initializers_once_the_requirements_are_met(): void
+    public function test_starting_prepares_the_directory_to_serve_once_the_requirements_are_met(): void
     {
         $this->requirement
             ->expects(self::once())
             ->method('assertMet');
-        $this->initializer
+        $this->directory
             ->expects(self::once())
-            ->method('initialize');
+            ->method('prepareToServe');
 
         $this->subject->start();
     }
 
-    public function test_a_reload_does_not_run_the_directory_initializers(): void
-    {
-        $this->initializer
-            ->expects(self::never())
-            ->method('initialize');
-
-        $this->subject->reload();
-    }
-
-    public function test_starting_records_each_warning_once_the_requirements_are_met(): void
+    public function test_a_requirement_not_met_refuses_the_start_before_the_directory_is_prepared(): void
     {
         $this->requirement
-            ->expects(self::once())
-            ->method('assertMet');
+            ->method('assertMet')
+            ->willThrowException(new RuntimeException('The configuration is refused.'));
+        $this->directory
+            ->expects(self::never())
+            ->method('prepareToServe');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The configuration is refused.');
+
+        $this->subject->start();
+    }
+
+    public function test_a_directory_that_cannot_be_prepared_refuses_the_start_before_any_warning_is_recorded(): void
+    {
+        $this->directory
+            ->method('prepareToServe')
+            ->willThrowException(new RuntimeException('The directory is refused.'));
+        $this->advisory
+            ->expects(self::never())
+            ->method('warnings');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The directory is refused.');
+
+        $this->subject->start();
+    }
+
+    public function test_starting_records_each_warning(): void
+    {
         $this->advisory
             ->method('warnings')
             ->willReturn([
@@ -119,26 +135,19 @@ final class ServerInitializationTest extends TestCase
         );
     }
 
-    public function test_a_requirement_not_met_refuses_the_start_before_any_warning_is_recorded(): void
-    {
-        $this->requirement
-            ->method('assertMet')
-            ->willThrowException(new RuntimeException('The configuration is refused.'));
-        $this->advisory
-            ->expects(self::never())
-            ->method('warnings');
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The configuration is refused.');
-
-        $this->subject->start();
-    }
-
-    public function test_a_reload_checks_the_requirements_without_recording_warnings(): void
+    public function test_a_reload_checks_both_parts_of_the_configuration_without_preparing_the_directory(): void
     {
         $this->requirement
             ->expects(self::once())
             ->method('assertMet');
+        $this->directory
+            ->expects(self::once())
+            ->method('assertRequirementsMet');
+        foreach (['prepareToRead', 'prepareToWrite', 'prepareToServe'] as $preparation) {
+            $this->directory
+                ->expects(self::never())
+                ->method($preparation);
+        }
         $this->advisory
             ->expects(self::never())
             ->method('warnings');

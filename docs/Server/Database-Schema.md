@@ -76,6 +76,7 @@ It re-stores every entry in one transaction, leaving operational attributes unto
 after enabling substring indexing, changing which attributes it covers, changing an attribute's `EQUALITY` or
 `SUBSTR` rule, or upgrading to a release whose CHANGELOG notes a change to how values are indexed. It rewrites every
 row, so treat it as maintenance rather than a startup step.
+Under the Swoole runner, call it inside `Swoole\Coroutine\run()` (see [LDIF Data](General-Usage.md#ldif-data)).
 
 It also rebuilds the normalized key each entry's DN is found by. If two entries' DNs now share one key, it stops and
 changes nothing until one of them is renamed. Every server with its own database needs its own run, replicas included.

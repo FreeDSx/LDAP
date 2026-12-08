@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
-use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -36,7 +35,6 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
      * @param array<class-string, object> $reloadInstances
      * @param list<RequirementInterface> $requirements
      * @param list<AdvisoryInterface> $advisories
-     * @param list<DirectoryInitializerInterface> $directoryInitializers
      */
     public function __construct(
         private ResettableInterface $resettable,
@@ -46,7 +44,6 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         private AclRuleNames $aclRuleNames,
         private array $requirements,
         private array $advisories,
-        private array $directoryInitializers,
     ) {}
 
     public function forkResettable(): ResettableInterface
@@ -88,10 +85,5 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
     public function advisories(): array
     {
         return $this->advisories;
-    }
-
-    public function directoryInitializers(): array
-    {
-        return $this->directoryInitializers;
     }
 }

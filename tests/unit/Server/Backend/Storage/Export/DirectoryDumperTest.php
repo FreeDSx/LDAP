@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -243,6 +244,55 @@ final class DirectoryDumperTest extends TestCase
         );
     }
 
+    public function test_a_dump_with_no_base_leaves_out_the_servers_own_context(): void
+    {
+        $dumper = $this->makeDumper($this->storageWithTheConfigTree());
+
+        self::assertSame(
+            [
+                'dc=foo,dc=bar',
+                'cn=alice,dc=foo,dc=bar',
+            ],
+            $this->dnsIn($dumper->dump(new DumpOptions())),
+        );
+    }
+
+    public function test_a_base_within_the_servers_own_context_dumps_it(): void
+    {
+        $dumper = $this->makeDumper($this->storageWithTheConfigTree());
+
+        self::assertSame(
+            [
+                'cn=config',
+                'cn=server,cn=config',
+            ],
+            $this->dnsIn($dumper->dump((new DumpOptions())->setBaseDn(new Dn('cn=config')))),
+        );
+    }
+
+    public function test_a_dump_reaches_a_context_stored_after_an_earlier_dump(): void
+    {
+        $storage = $this->storageWithEntries();
+        $dumper = $this->makeDumper($storage);
+        iterator_to_array(
+            $dumper->dump(new DumpOptions()),
+            false,
+        );
+
+        $storage->store(EntryFixture::withUuid(new Entry(
+            new Dn('o=acme'),
+            new Attribute(
+                'o',
+                'acme',
+            ),
+        )));
+
+        self::assertContains(
+            'o=acme',
+            $this->dnsIn($dumper->dump(new DumpOptions())),
+        );
+    }
+
     /**
      * The subject, with only the collaborator a test cares about supplied.
      */
@@ -254,7 +304,8 @@ final class DirectoryDumperTest extends TestCase
 
         return new DirectoryDumper(
             new SubtreeEnumerator($storage),
-            [new Dn('dc=foo,dc=bar')],
+            $storage,
+            NamingContextRegistry::forServer([new Dn('dc=foo,dc=bar')]),
             $this->fromContainer(FilterEvaluatorInterface::class),
             $this->fromContainer(
                 LinkedLeafWitness::class,
@@ -359,6 +410,40 @@ final class DirectoryDumperTest extends TestCase
         );
 
         return $matches[1];
+    }
+
+    private function storageWithTheConfigTree(): InMemoryStorage
+    {
+        return EntryFixture::inMemoryStorage(
+            new Entry(
+                new Dn('cn=config'),
+                new Attribute(
+                    'cn',
+                    'config',
+                ),
+            ),
+            new Entry(
+                new Dn('cn=server,cn=config'),
+                new Attribute(
+                    'cn',
+                    'server',
+                ),
+            ),
+            new Entry(
+                new Dn('dc=foo,dc=bar'),
+                new Attribute(
+                    'dc',
+                    'foo',
+                ),
+            ),
+            new Entry(
+                new Dn('cn=alice,dc=foo,dc=bar'),
+                new Attribute(
+                    'cn',
+                    'alice',
+                ),
+            ),
+        );
     }
 
     private function storageWithEntries(): InMemoryStorage

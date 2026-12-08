@@ -574,6 +574,10 @@ such as `FileLdifLoader` for a path, `StringLdifLoader` for an in-memory string,
 other source (database, remote URL, gzip stream, etc.). LDIF output uses the parallel `LdifOutputInterface` such as 
 `FileLdifOutput` and `StringLdifOutput`.
 
+With SQLite or MySQL storage under the Swoole runner (`setRunnerConfig(RunnerConfig::forSwoole())`), call `seed()`,
+`seedEntries()`, `applyChanges()`, `dump()` and `reindex()` inside `Swoole\Coroutine\run()`: that storage only works
+inside a coroutine.
+
 ### Seeding Initial Entries
 
 `LdapServer::seed()` bulk-imports RFC 2849 LDIF content records into the storage configured on the `DatabaseConfig`
@@ -622,9 +626,6 @@ Supplied operational attributes such as `entryUUID` are kept, as the
 `seed()` accepts only content records (entries without `changetype:`) and requires depth-first input (parents first,
 then children entries). LDIF produced by `dump()` is already in this order. Every entry must fall within a naming
 context declared on the [DatabaseConfig](Configuration.md#setnamingcontexts); one outside them all is refused.
-
-When using the Swoole runner (`setRunnerConfig(RunnerConfig::forSwoole())`), call `seed()` inside
-`Swoole\Coroutine\run()` so the storage adapter's per-coroutine connection is available during import.
 
 ### Replaying LDIF Changelogs
 
@@ -683,7 +684,8 @@ and `modifiersName`, and a modified one as `modifiersName`. `seed()` stamps its 
 
 `LdapServer::dump()` streams the configured storage backend's entries to an LDIF output as RFC 2849 content records.
 Operational attributes (`entryUUID`, `createTimestamp`, etc.) are preserved. So `dump()` then `seed()` restores the
-entries exactly as they were, since seeding keeps the ones its source supplies rather than stamping new.
+entries exactly as they were, since seeding keeps the ones its source supplies rather than stamping new. A dump with no
+base DN leaves out `cn=config`. The server rebuilds it from its configuration when it starts.
 
 **Note**: Running dump on a directory that is not being written to produces the best results. A move during the dump can
 skip or repeat part of a subtree.

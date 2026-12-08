@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedStream;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Socket\Exception\ConnectionException;
@@ -92,7 +93,7 @@ class LdapServer
      * Use {@see applyChanges()} instead to replay a changelog (modify/delete/rename) through the live write path.
      *
      * @throws LdifParseException when the LDIF cannot be parsed
-     * @throws RuntimeException when the LDIF contains a non-add change record
+     * @throws RuntimeException when the LDIF contains a non-add change record, or the configuration is refused
      * @throws InvalidArgumentException when the creator DN is malformed
      * @throws RecordRefusedException when an entry is refused, naming its DN and LDIF line
      * @throws OperationException when the batch is refused as a whole, such as for a reference nothing in it resolves
@@ -116,6 +117,7 @@ class LdapServer
      *
      * @param iterable<Entry> $entries Depth-first, since a parent has to exist before the entries beneath it.
      *
+     * @throws RuntimeException when the configuration is refused
      * @throws InvalidArgumentException when the creator DN is malformed
      * @throws RecordRefusedException when an entry is refused, naming its DN
      * @throws OperationException when the batch is refused as a whole, such as for a reference nothing in it resolves
@@ -137,6 +139,7 @@ class LdapServer
      * Use {@see seed()} instead for bulk initial provisioning of content records straight to storage.
      *
      * @throws LdifParseException when the LDIF cannot be parsed
+     * @throws RuntimeException when the configuration is refused
      * @throws RecordRefusedException when a record is refused, such as a missing entry, naming its DN and LDIF line
      * @throws StorageBusyException when a write keeps conflicting with concurrent writes
      */
@@ -144,12 +147,14 @@ class LdapServer
         LdifLoaderInterface $loader,
         LdifUrlResolverInterface $urlResolver = new RefusingUrlResolver(),
     ): self {
+        $replayer = $this->container->get(WriteRequestReplayer::class);
+        $this->prepareToWrite();
+
         try {
-            $this->container->get(WriteRequestReplayer::class)
-                ->apply($this->parseLdif(
-                    $loader,
-                    $urlResolver,
-                ));
+            $replayer->apply($this->parseLdif(
+                $loader,
+                $urlResolver,
+            ));
         } finally {
             $this->drainWrites();
         }
@@ -160,16 +165,19 @@ class LdapServer
     /**
      * Streams the configured storage backend's entries as RFC 2849 LDIF content records to the given output.
      *
-     * Symmetric with {@see seed()}: the produced LDIF re-seeds the directory verbatim, including operational
-     * attributes.
+     * Symmetric with {@see seed()}: the LDIF of a dump with no base re-seeds the directory verbatim, including
+     * operational attributes.
+     *
+     * @throws RuntimeException when the configuration is refused
      */
     public function dump(
         LdifOutputInterface $output,
         DumpOptions $options = new DumpOptions(),
     ): self {
-        $output->write(
-            $this->container->get(DirectoryDumper::class)->dump($options),
-        );
+        $dumper = $this->container->get(DirectoryDumper::class);
+        $this->prepareToRead();
+
+        $output->write($dumper->dump($options));
 
         return $this;
     }
@@ -180,13 +188,21 @@ class LdapServer
      * Needed after changing substring indexing or an attribute's matching rules, or after upgrading to a release that
      * changes how DNs or values are normalized.
      *
+     * @throws RuntimeException when the configuration is refused
      * @throws DnKeyCollisionException when two entries' DNs now share one key
      * @throws DnTooLongException when a rebuilt DN key exceeds what the storage holds
      * @throws InvalidDnSyntaxException when a stored DN no longer parses
      */
     public function reindex(): self
     {
-        $this->container->get(EntryIndexReindexer::class)->reindex();
+        $reindexer = $this->container->get(EntryIndexReindexer::class);
+        $this->prepareToRead();
+
+        try {
+            $reindexer->reindex();
+        } finally {
+            $this->drainWrites();
+        }
 
         return $this;
     }
@@ -202,7 +218,7 @@ class LdapServer
     }
 
     /**
-     * Releases whatever the write path keeps between writes, since seeding and replay are a burst followed by silence.
+     * Releases whatever the write path keeps between writes once an offline load, replay or reindex finishes.
      *
      * Under Swoole that helper is a coroutine, and one still waiting for work holds open the scope it was spawned in.
      */
@@ -216,8 +232,24 @@ class LdapServer
     }
 
     /**
+     * @throws RuntimeException when the configuration is refused
+     */
+    private function prepareToRead(): void
+    {
+        $this->container->get(DirectoryPreparationInterface::class)->prepareToRead();
+    }
+
+    /**
+     * @throws RuntimeException when the configuration is refused
+     */
+    private function prepareToWrite(): void
+    {
+        $this->container->get(DirectoryPreparationInterface::class)->prepareToWrite();
+    }
+
+    /**
      * @param iterable<LdifChangeRecord> $records
-     * @throws RuntimeException when a record is not an add
+     * @throws RuntimeException when a record is not an add, or the configuration is refused
      * @throws RecordRefusedException when an entry is refused
      * @throws OperationException when the batch is refused as a whole
      */
@@ -225,10 +257,12 @@ class LdapServer
         iterable $records,
         SeedOptions $options,
     ): self {
+        $importer = $this->container->get(LdapImporter::class);
+        $this->prepareToWrite();
         $stream = new SeedStream($records);
 
         try {
-            $this->container->get(LdapImporter::class)->importEntries(
+            $importer->importEntries(
                 $stream->entries(),
                 $options->getCreatorDn(),
                 $options->isIgnoreValidation(),
