@@ -398,17 +398,6 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
-     * The naming context the entry at a base DN sits in, which a scoped search prunes to.
-     */
-    public function buildNamingContextLookup(string $base): SqlQuery
-    {
-        return new SqlQuery(
-            'SELECT naming_context_id FROM entries WHERE lc_dn = ?',
-            [$base],
-        );
-    }
-
-    /**
      * The rows a leaf matches, counted no further than the cap.
      */
     public function buildLeafCount(

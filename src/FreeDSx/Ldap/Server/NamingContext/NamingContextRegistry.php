@@ -63,6 +63,14 @@ readonly class NamingContextRegistry
     /**
      * @return list<NamingContext>
      */
+    public function all(): array
+    {
+        return $this->contexts;
+    }
+
+    /**
+     * @return list<NamingContext>
+     */
     public function serverInternal(): array
     {
         return array_values(array_filter(

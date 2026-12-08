@@ -109,6 +109,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SwooleWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
@@ -189,6 +190,8 @@ use Psr\Log\LogLevel;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\FindsPolicyChangesTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 use function array_map;
 use function str_repeat;
@@ -709,6 +712,18 @@ class ContainerTest extends TestCase
         );
     }
 
+    public function test_a_reload_keeps_the_naming_context_keys_it_read(): void
+    {
+        $container = Container::forServer(new ServerOptions(TestServerOptions::database(
+            PdoConfig::forSqlite(':memory:'),
+        )));
+
+        self::assertSame(
+            $container->get(NamingContextKeys::class),
+            $container->get(ListenerContributorInterface::class)->reloadInstances()[NamingContextKeys::class] ?? null,
+        );
+    }
+
     public function test_a_reload_carries_no_change_journal_when_journaling_is_off(): void
     {
         $container = Container::forServer(new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())));
@@ -905,6 +920,45 @@ class ContainerTest extends TestCase
             $container->get(ServerInitialization::class)->start();
 
             self::assertTrue($container->get(ReadEntryInterface::class)->exists(new Dn('cn=config')));
+        } finally {
+            self::removeSqliteFiles($path);
+        }
+    }
+
+    public function test_starting_with_entries_under_a_context_no_longer_declared_is_refused(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $path = tempnam(
+            sys_get_temp_dir(),
+            'freedsx_container_test_',
+        );
+        self::assertIsString($path);
+        KeyedNamingContexts::in(Container::forServer(new ServerOptions(DatabaseConfig::forSqlite(
+            $path,
+            [
+                'dc=example,dc=com',
+                'o=other',
+            ],
+        ))))->get(WriteEntryInterface::class)->store(EntryFixture::withUuid(new Entry(
+            new Dn('cn=x,o=other'),
+            new Attribute(
+                'cn',
+                'x',
+            ),
+        )));
+        $narrowed = Container::forServer(new ServerOptions(DatabaseConfig::forSqlite(
+            $path,
+            ['dc=example,dc=com'],
+        )));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'Entries are stored under the naming context "o=other" that is no longer declared.',
+        );
+
+        try {
+            $narrowed->get(ServerInitialization::class)->start();
         } finally {
             self::removeSqliteFiles($path);
         }

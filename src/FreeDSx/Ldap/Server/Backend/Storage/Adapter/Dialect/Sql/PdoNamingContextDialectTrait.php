@@ -16,6 +16,9 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 
+use function array_fill;
+use function implode;
+
 /**
  * Cross-platform naming-context SQL shared by every PdoNamingContextDialectInterface implementation.
  *
@@ -23,21 +26,48 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
  */
 trait PdoNamingContextDialectTrait
 {
-    public function queryNamingContextIdByEntry(): string
+    public function queryNamingContextKeys(): string
     {
         return <<<SQL
-            SELECT naming_context_id
-            FROM entries
-            WHERE lc_dn = ?
+            SELECT naming_context_id, lc_suffix
+            FROM naming_contexts
         SQL;
     }
 
-    public function queryNamingContextIdBySuffix(): string
+    public function queryUndeclaredInUse(int $declared): string
     {
+        $undeclared = self::undeclared(
+            'nc.naming_context_id',
+            $declared,
+        );
+
         return <<<SQL
-            SELECT naming_context_id
-            FROM naming_contexts
-            WHERE lc_suffix = ?
+            SELECT suffix
+            FROM naming_contexts nc
+            WHERE $undeclared
+              EXISTS (
+                  SELECT 1
+                  FROM entries e
+                  WHERE e.naming_context_id = nc.naming_context_id
+              )
+        SQL;
+    }
+
+    public function queryDeleteUnused(int $declared): string
+    {
+        $undeclared = self::undeclared(
+            'naming_context_id',
+            $declared,
+        );
+
+        return <<<SQL
+            DELETE FROM naming_contexts
+            WHERE $undeclared
+              NOT EXISTS (
+                  SELECT 1
+                  FROM entries e
+                  WHERE e.naming_context_id = naming_contexts.naming_context_id
+              )
         SQL;
     }
 
@@ -135,4 +165,26 @@ trait PdoNamingContextDialectTrait
      * Keys of the entries a scope finds beneath a DN outside a naming context, supplied by the entry-write dialect.
      */
     abstract protected function descendantsOutsideContext(DescendantScope $scope): string;
+
+    /**
+     * The condition leaving out the declared keys, joined to what follows; with none declared, every key is undeclared.
+     */
+    private static function undeclared(
+        string $column,
+        int $declared,
+    ): string {
+        if ($declared === 0) {
+            return '';
+        }
+        $keys = implode(
+            ', ',
+            array_fill(
+                0,
+                $declared,
+                '?',
+            ),
+        );
+
+        return "$column NOT IN ($keys) AND";
+    }
 }

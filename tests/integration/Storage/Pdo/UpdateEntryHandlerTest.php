@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class UpdateEntryHandlerTest extends TestCase
 {
@@ -40,7 +41,7 @@ final class UpdateEntryHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::sqlite());
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
         $this->subject = $container->get(UpdateEntryHandler::class);
         $this->reader = $container->get(ReadEntryInterface::class);
 

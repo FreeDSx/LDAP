@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Socket\Socket;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 /**
  * Resolves real collaborators from the production wiring, so tests do not restate what the providers already build.
@@ -74,10 +75,10 @@ trait ServerContainerTrait
         ?ServerOptions $options = null,
     ): object {
         if ($sharedInstances !== [] || $options !== null) {
-            return Container::forServer(
+            return KeyedNamingContexts::in(Container::forServer(
                 $options ?? $this->serverOptions(),
                 $sharedInstances,
-            )->get($className);
+            ))->get($className);
         }
 
         return $this->container()->get($className);
@@ -139,9 +140,9 @@ trait ServerContainerTrait
      */
     private function container(): Container
     {
-        return $this->container ??= Container::forServer(
+        return $this->container ??= KeyedNamingContexts::in(Container::forServer(
             $this->serverOptions(),
             $this->containerOverrides(),
-        );
+        ));
     }
 }

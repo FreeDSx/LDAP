@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 use FreeDSx\Ldap\Sync\Provider\SyncCookie;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 /**
  * A replica's storage and checkpoint, which outlive the consumers a restart replaces.
@@ -54,10 +55,10 @@ final class ConvergenceReplica
 
     public static function on(StorageConfigInterface $storage): self
     {
-        $container = Container::forServer(new ServerOptions(new DatabaseConfig(
+        $container = KeyedNamingContexts::in(Container::forServer(new ServerOptions(new DatabaseConfig(
             $storage,
             [ConvergenceProvider::BASE],
-        )));
+        ))));
 
         return new self(
             $container->get(ListEntryInterface::class),

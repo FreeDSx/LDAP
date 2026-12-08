@@ -9,6 +9,7 @@ how to manage it yourself.
 * [Managing the Schema Yourself](#managing-the-schema-yourself)
 * [Versioning](#versioning)
 * [Rebuilding the Indexes](#rebuilding-the-indexes)
+* [Changing the Naming Contexts](#changing-the-naming-contexts)
 * [The Linked Attribute Tables](#the-linked-attribute-tables)
 * [The Change Journal Tables](#the-change-journal-tables)
 
@@ -83,6 +84,16 @@ changes nothing until one of them is renamed. Every server with its own database
 
 Run it while no other server process writes to the same database. SQLite holds other writers off for the whole run;
 MySQL does not.
+
+## Changing the Naming Contexts
+
+Entries stored under a [naming context](Configuration.md#setnamingcontexts) that is no longer declared refuse the start
+and offline writes.
+
+* **Widened** (`dc=example,dc=com` to `dc=com`): run `reindex()` to move the entries into the context their DN now falls
+  in.
+* **Narrowed or removed**: entries left outside every declared context cannot be moved, and `reindex()` stops on the
+  first one. Dump each context you keep, with its base DN, and seed it into a new database.
 
 ## The Linked Attribute Tables
 

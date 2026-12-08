@@ -52,6 +52,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryIdentityStorageContractTests;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 use Tests\Support\FreeDSx\Ldap\Storage\LinkedUidStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeRenameStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
@@ -87,10 +88,10 @@ final class EntryWriterTest extends TestCase
         $this->pdo = new RecordingPdo('sqlite::memory:');
         (new PdoSchema(new SqliteDialect()))->apply($this->pdo);
 
-        $container = Container::forServer(
+        $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::sqlite(),
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($this->pdo)],
-        );
+        ));
         $this->subject = $container->get(EntryWriter::class);
         $this->reader = $container->get(EntryReader::class);
         $this->lister = $container->get(EntryLister::class);
@@ -788,10 +789,10 @@ final class EntryWriterTest extends TestCase
 
         $pdo = new RecordingPdo('sqlite::memory:');
         (new PdoSchema(new SqliteDialect()))->apply($pdo);
-        $container = Container::forServer(
+        $container = KeyedNamingContexts::in(Container::forServer(
             $options,
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($pdo)],
-        );
+        ));
 
         $container->get(EntryWriter::class)->store(EntryFixture::withUuid(new Entry(
             new Dn('cn=stamped,dc=example,dc=com'),
@@ -1051,10 +1052,10 @@ final class EntryWriterTest extends TestCase
         $pdo = new RecordingPdo('sqlite::memory:');
         (new PdoSchema(new SqliteDialect()))->apply($pdo);
 
-        $container = Container::forServer(
+        $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::sqlite(),
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($pdo)],
-        );
+        ));
         $writer = $container->get(EntryWriter::class);
 
         foreach (EntryFixture::allWithUuid(...$entries) as $entry) {
@@ -1209,10 +1210,10 @@ final class EntryWriterTest extends TestCase
      */
     private function indexedWith(SubstringIndexMode $mode): array
     {
-        $container = Container::forServer(TestServerOptions::forStorage(
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::forStorage(
             PdoConfig::forSqlite(':memory:')
                 ->setSubstringIndexMode($mode),
-        ));
+        )));
 
         return [
             $container->get(EntryWriter::class),

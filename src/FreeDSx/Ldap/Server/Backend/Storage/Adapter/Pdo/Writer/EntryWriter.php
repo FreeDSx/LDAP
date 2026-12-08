@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\LockableTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
@@ -34,6 +35,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\PartialValuesException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -65,6 +67,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
         private EntryRowCodec $codec,
         private PdoErrorFactory $errors,
         private DescendantScope $renameScope,
+        private NamingContextKeys $keys,
     ) {}
 
     /**
@@ -73,6 +76,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
      * @throws DnTooLongException when the DN exceeds what the database can store
      * @throws PartialValuesException when an attribute holds only a range of its values
      * @throws MissingEntryUuidException when the entry carries no entryUUID
+     * @throws OutsideNamingContextException when no declared naming context holds the DN
      */
     public function insert(Entry $entry): void
     {
@@ -115,6 +119,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
      * @throws DnTooLongException when the DN exceeds what the database can store
      * @throws PartialValuesException when an attribute holds only a range of its values
      * @throws MissingEntryUuidException when the entry carries no entryUUID
+     * @throws OutsideNamingContextException when no declared naming context holds the DN
      */
     public function store(
         Entry $entry,
@@ -195,6 +200,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
      *
      * @throws EntryAlreadyExistsException when the new DN is already taken
      * @throws DnTooLongException when a resulting DN exceeds what the database can store
+     * @throws OutsideNamingContextException when no declared naming context holds the new DN
      */
     public function renameSubtree(
         Dn $from,
@@ -219,11 +225,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
             $landsOn = $to->normalize();
             $destParentLcDn = $landsOn->getParent()?->toString() ?? '';
             // A move can cross naming contexts, placing the whole subtree in the context of where it lands.
-            $destNamingContextId = $this->inheritedOrNewNamingContext(
-                $landsOn,
-                $rename->lcTo,
-                $rename->toDisplay,
-            );
+            $destNamingContextId = $this->keys->keyOf($landsOn);
             $this->restampMovedIndexes(
                 $rename,
                 $destNamingContextId,
@@ -405,80 +407,13 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
     }
 
     /**
-     * The naming context a written entry belongs to: its nearest stored ancestor's, or one minted for a new root.
+     * The key of the declared naming context the entry's DN falls in.
+     *
+     * @throws OutsideNamingContextException when no declared naming context holds the DN
      */
     private function namingContextIdFor(StoredDn $stored): int
     {
-        return $this->inheritedOrNewNamingContext(
-            $stored->normalized,
-            $stored->lcDn,
-            $stored->dn,
-        );
-    }
-
-    /**
-     * The nearest stored ancestor's context, which a DN-descendant shares across an unstored ancestor, or a new root minted for the entry's own DN.
-     */
-    private function inheritedOrNewNamingContext(
-        Dn $normalized,
-        string $ownLcDn,
-        string $ownDn,
-    ): int {
-        for ($ancestor = $normalized->getParent(); $ancestor !== null; $ancestor = $ancestor->getParent()) {
-            $ancestorLcDn = $ancestor->toString();
-
-            if ($ancestorLcDn === '') {
-                break;
-            }
-            $inherited = $this->connection
-                ->execute(
-                    $this->dialect->queryNamingContextIdByEntry(),
-                    [$ancestorLcDn],
-                )
-                ->fetchIntColumn();
-
-            if ($inherited !== null) {
-                return $inherited;
-            }
-        }
-
-        return $this->resolveOrCreateNamingContext(
-            $ownLcDn,
-            $ownDn,
-        );
-    }
-
-    /**
-     * The id of the naming context at the suffix, recording it first when no row holds it yet.
-     *
-     * @throws RuntimeException when the row written in this transaction cannot be read back
-     */
-    private function resolveOrCreateNamingContext(
-        string $lcSuffix,
-        string $suffix,
-    ): int {
-        $this->connection->execute(
-            $this->dialect->queryInsertNamingContext(),
-            [
-                $lcSuffix,
-                $suffix,
-            ],
-        );
-        $id = $this->connection
-            ->execute(
-                $this->dialect->queryNamingContextIdBySuffix(),
-                [$lcSuffix],
-            )
-            ->fetchIntColumn();
-
-        if ($id === null) {
-            throw new RuntimeException(sprintf(
-                'The naming context "%s" has no storage key.',
-                $suffix,
-            ));
-        }
-
-        return $id;
+        return $this->keys->keyOf($stored->normalized);
     }
 
     /**

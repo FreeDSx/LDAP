@@ -682,12 +682,15 @@ $databaseConfig = DatabaseConfig::forSqlite(
 );
 ```
 
-* Adds outside every context are refused with `unwillingToPerform`.
-* A suffix's root entry needs no parent.
-* Moves into another context, or outside every one, are refused with `affectsMultipleDSAs`.
-* A suffix's root cannot be deleted or renamed.
-* Suffixes may not overlap each other, `cn=config`, `cn=Subschema`, `cn=monitor` or the root DSE.
-* Changing them requires a restart.
+Suffixes may not overlap each other, `cn=config`, `cn=Subschema`, `cn=monitor` or the root DSE. Changing them requires
+a restart; see [Changing the Naming Contexts](Database-Schema.md#changing-the-naming-contexts).
+
+| Write | Result |
+|---|---|
+| Add outside every context | `unwillingToPerform` |
+| Add a suffix's root entry | Allowed without a parent |
+| Move into another context, or outside every one | `affectsMultipleDSAs` |
+| Delete or rename a suffix's root | `unwillingToPerform` |
 
 **Default**: none, at least one must be declared.
 

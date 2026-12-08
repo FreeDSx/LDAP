@@ -70,13 +70,10 @@ final class PdoStorageContainerProviderTest extends TestCase
 
     public function test_disabling_schema_setup_leaves_the_database_empty(): void
     {
-        $connection = $this->fromContainer(
-            PdoConnection::class,
-            options: TestServerOptions::forStorage(
-                PdoConfig::forSqlite($this->path)
-                    ->setInitializeSchema(false),
-            ),
-        );
+        $connection = Container::forServer(TestServerOptions::forStorage(
+            PdoConfig::forSqlite($this->path)
+                ->setInitializeSchema(false),
+        ))->get(PdoConnection::class);
 
         self::assertSame(
             [],

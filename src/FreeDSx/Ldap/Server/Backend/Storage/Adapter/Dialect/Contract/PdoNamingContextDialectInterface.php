@@ -24,19 +24,24 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 interface PdoNamingContextDialectInterface
 {
     /**
-     * The naming context of the entry at the DN, which a descendant inherits. Parameters: [lc_dn]
+     * Every recorded naming context's key and normalized suffix. Parameters: []
      */
-    public function queryNamingContextIdByEntry(): string;
-
-    /**
-     * The naming context holding a suffix. Parameters: [lc_suffix]
-     */
-    public function queryNamingContextIdBySuffix(): string;
+    public function queryNamingContextKeys(): string;
 
     /**
      * Record a naming context, leaving an existing one untouched. Parameters: [lc_suffix, suffix]
      */
     public function queryInsertNamingContext(): string;
+
+    /**
+     * The suffix of each naming context outside the given keys that an entry is stored under. Parameters: the keys
+     */
+    public function queryUndeclaredInUse(int $declared): string;
+
+    /**
+     * Remove each naming context outside the given keys that no entry is stored under. Parameters: the keys
+     */
+    public function queryDeleteUnused(int $declared): string;
 
     /**
      * Restamp every entry beneath a parent with a naming context, for a subtree that changed context. Parameters: [naming_context_id, lc_parent_dn]

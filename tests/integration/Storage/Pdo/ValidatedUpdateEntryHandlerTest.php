@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class ValidatedUpdateEntryHandlerTest extends TestCase
 {
@@ -40,11 +41,11 @@ final class ValidatedUpdateEntryHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::validatedSqlite(
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::validatedSqlite(
             SchemaValidationMode::Strict,
             SchemaResource::Core,
             SchemaResource::PasswordPolicy,
-        ));
+        )));
         $this->subject = $container->get(UpdateEntryHandler::class);
 
         $container->get(LdapImporter::class)->importEntries([

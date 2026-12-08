@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class LdapImporterTest extends TestCase
 {
@@ -37,7 +38,7 @@ final class LdapImporterTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::sqlite());
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
         $this->subject = $container->get(LdapImporter::class);
         $this->reader = $container->get(ReadEntryInterface::class);
     }

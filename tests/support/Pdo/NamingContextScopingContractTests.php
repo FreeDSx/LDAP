@@ -159,7 +159,7 @@ trait NamingContextScopingContractTests
         );
     }
 
-    public function test_an_entry_stored_before_its_root_is_found_once_the_root_adopts_it(): void
+    public function test_an_entry_stored_before_its_root_is_found_under_its_declared_context(): void
     {
         $this->store(
             'cn=early,o=acme',
@@ -239,7 +239,7 @@ trait NamingContextScopingContractTests
         );
     }
 
-    public function test_an_entry_a_write_moves_to_another_context_takes_its_subtree_with_it(): void
+    public function test_entries_stored_before_their_root_are_found_under_it_after_a_rewrite(): void
     {
         $this->storeNamed(
             'cn=x,ou=mid,o=top',
@@ -285,7 +285,7 @@ trait NamingContextScopingContractTests
         );
     }
 
-    public function test_a_reindex_carries_entries_stored_before_their_ancestors_into_the_ancestors_context(): void
+    public function test_a_reindex_keeps_entries_stored_before_their_ancestors_in_their_declared_context(): void
     {
         $this->storeNamed(
             'cn=d,ou=gap,cn=x,ou=mid,o=top',
@@ -340,6 +340,29 @@ trait NamingContextScopingContractTests
         self::assertCount(
             $restamps,
             $this->pdo->runsMatching('SET naming_context_id'),
+        );
+    }
+
+    public function test_writes_and_scoped_searches_read_the_naming_context_keys_no_further(): void
+    {
+        $this->search(
+            'dc=example,dc=com',
+            Filters::present('cn'),
+        );
+        $reads = count($this->pdo->runsMatching('FROM naming_contexts'));
+
+        $this->storeNamed(
+            'cn=y,dc=example,dc=com',
+            'y',
+        );
+        $this->search(
+            'dc=example,dc=com',
+            Filters::present('cn'),
+        );
+
+        self::assertCount(
+            $reads,
+            $this->pdo->runsMatching('FROM naming_contexts'),
         );
     }
 
@@ -792,7 +815,7 @@ trait NamingContextScopingContractTests
         );
     }
 
-    public function test_a_negated_search_after_an_adoption_leaves_out_the_adopted_holder(): void
+    public function test_a_negated_search_leaves_out_a_holder_stored_before_its_root(): void
     {
         $this->storeNamed(
             'cn=early,o=acme',
@@ -829,7 +852,7 @@ trait NamingContextScopingContractTests
         );
     }
 
-    public function test_a_negated_search_after_a_write_moves_an_entrys_context_leaves_out_the_moved_holders(): void
+    public function test_a_negated_search_leaves_out_holders_stored_before_their_root_after_a_rewrite(): void
     {
         $this->storeNamed(
             'cn=x,ou=mid,o=top',

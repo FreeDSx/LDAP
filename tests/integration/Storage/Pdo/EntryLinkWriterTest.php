@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class EntryLinkWriterTest extends TestCase
 {
@@ -42,7 +43,7 @@ final class EntryLinkWriterTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::sqlite());
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
         $this->subject = $container->get(EntryLinkWriter::class);
         $this->storage = $container->get(WriteEntryInterface::class);
         $this->linked = $container->get(LinkedAttributes::class);

@@ -34,6 +34,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class LinkReaderTest extends TestCase
 {
@@ -62,10 +63,10 @@ final class LinkReaderTest extends TestCase
         $pdo = new PDO('sqlite::memory:');
         (new PdoSchema(new SqliteDialect()))->apply($pdo);
 
-        $container = Container::forServer(
+        $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::sqlite(),
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($pdo)],
-        );
+        ));
         $this->storage = $container->get(EntryWriter::class);
         $this->connection = $container->get(PdoConnection::class);
         $dialect = $container->get(PdoDialectInterface::class);

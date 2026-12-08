@@ -440,7 +440,7 @@ trait LinkedUidStorageContractTests
      */
     private function uidLinkContainer(): Container
     {
-        $container = Container::forServer(UidLinkSchema::options($this->uidLinkStorage()));
+        $container = KeyedNamingContexts::in(Container::forServer(UidLinkSchema::options($this->uidLinkStorage())));
         $writer = $container->get(WriteEntryInterface::class);
 
         foreach (['dc=example,dc=com' => 'dc', 'cn=Alice,dc=example,dc=com' => 'cn', 'cn=Bob,dc=example,dc=com' => 'cn'] as $dn => $rdn) {

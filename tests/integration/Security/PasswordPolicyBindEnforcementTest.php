@@ -63,6 +63,7 @@ use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 /**
  * In-process integration of the real bind-enforcement stack against a writable backend.
@@ -1330,10 +1331,10 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $options = TestServerOptions::replicaOn(PdoConfig::forSqlite(':memory:'))
             ->setLogger($this->logger)
             ->setPasswordConfig((new PasswordConfig())->setPolicy($policy));
-        $container = Container::forServer(
+        $container = KeyedNamingContexts::in(Container::forServer(
             $options,
             [ClockInterface::class => $this->clock],
-        );
+        ));
         $writes = $container->get(WriteEntryInterface::class);
 
         foreach ($this->directoryHolding($this->user()) as $entry) {

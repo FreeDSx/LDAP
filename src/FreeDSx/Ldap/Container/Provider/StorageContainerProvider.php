@@ -28,11 +28,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DnKeyRebuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DnKeyRebuilderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoDeferredLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoDnKeyRebuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoNamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
@@ -86,6 +89,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             LinkedChanges::class => $this->makeLinkedChanges(...),
             LinkedChangeReplay::class => $this->makeLinkedChangeReplay(...),
             DnKeyRebuilderInterface::class => $this->makeDnKeyRebuilder(...),
+            NamingContextKeyStoreInterface::class => $this->makeNamingContextKeys(...),
             EntryIndexReindexer::class => $this->makeEntryIndexReindexer(...),
             ChangeJournalInterface::class => $this->makeChangeJournal(...),
         ];
@@ -140,6 +144,13 @@ final class StorageContainerProvider implements ContainerProviderInterface
         return $this->isPdo($container)
             ? $container->get(DnKeyRebuilder::class)
             : new NoDnKeyRebuilder();
+    }
+
+    private function makeNamingContextKeys(Container $container): NamingContextKeyStoreInterface
+    {
+        return $this->isPdo($container)
+            ? $container->get(NamingContextKeyStore::class)
+            : new NoNamingContextKeys();
     }
 
     /**
@@ -204,6 +215,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             $container->get(WriteEntryInterface::class),
             $container->get(TransactionalWriteInterface::class),
             $container->get(DnKeyRebuilderInterface::class),
+            $container->get(NamingContextKeyStoreInterface::class),
         );
     }
 

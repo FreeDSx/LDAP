@@ -36,6 +36,7 @@ use Tests\Support\FreeDSx\Ldap\Pdo\EntryLinkFixtureTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\PdoListFixtureTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class EntryListerTest extends TestCase
 {
@@ -619,10 +620,10 @@ final class EntryListerTest extends TestCase
      */
     private function indexed(SubstringIndexMode $mode): array
     {
-        $container = Container::forServer(TestServerOptions::forStorage(
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::forStorage(
             PdoConfig::forSqlite(':memory:')
                 ->setSubstringIndexMode($mode),
-        ));
+        )));
         $storage = $container->get(EntryWriter::class);
         $storage->store(EntryFixture::withUuid(new Entry(
             new Dn(self::BASE),
