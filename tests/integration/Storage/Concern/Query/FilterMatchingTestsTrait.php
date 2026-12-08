@@ -369,4 +369,211 @@ trait FilterMatchingTestsTrait
         // Under ou=people only alice exists in the seed; NOT-equal alice leaves zero matches.
         self::assertCount(0, $entries);
     }
+
+    public function testListEqualityMatchesComponentByComponentOnPostalAndRegisteredAddress(): void
+    {
+        $dn = 'cn=list-equality,dc=foo,dc=bar';
+        $this->asAdmin(static fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'list-equality',
+                'sn' => 'List',
+                'postalAddress' => [
+                    '1 Main St$Springfield',
+                    '\241,000,000 Sweepstakes$PO Box 1',
+                    'Box\5C42$Annex',
+                ],
+                'registeredAddress' => [
+                    '1 Main St$Springfield',
+                    '\241,000,000 Sweepstakes$PO Box 1',
+                    'Box\5C42$Annex',
+                ],
+            ],
+        )));
+
+        try {
+            $this->authenticateUser();
+
+            foreach (['postalAddress', 'registeredAddress'] as $attribute) {
+                $matches = fn(string $value): array => array_map(
+                    static fn(Entry $entry): string => $entry->getDn()->toString(),
+                    $this->ldapClient()->search(
+                        Operations::search(Filters::equal(
+                            $attribute,
+                            $value,
+                        ))
+                            ->base('dc=foo,dc=bar')
+                            ->useSubtreeScope(),
+                    )->toArray(),
+                );
+
+                self::assertSame(
+                    [$dn],
+                    $matches('1 Main St $ Springfield'),
+                    $attribute,
+                );
+                self::assertSame(
+                    [$dn],
+                    $matches('  1  main  st $ SPRINGFIELD '),
+                    $attribute,
+                );
+                self::assertSame(
+                    [$dn],
+                    $matches('\241,000,000 sweepstakes $ PO Box 1'),
+                    $attribute,
+                );
+                self::assertSame(
+                    [$dn],
+                    $matches('Box\5c42 $ Annex'),
+                    $attribute,
+                );
+                self::assertSame(
+                    [],
+                    $matches('1 Main St'),
+                    $attribute,
+                );
+                self::assertSame(
+                    [],
+                    $matches('1 Main St\24Springfield'),
+                    $attribute,
+                );
+                self::assertTrue(
+                    $this->ldapClient()->compare(
+                        $dn,
+                        $attribute,
+                        '1 Main St $ Springfield',
+                    ),
+                    $attribute,
+                );
+                self::assertTrue(
+                    $this->ldapClient()->compare(
+                        $dn,
+                        $attribute,
+                        'Box\5c42 $ Annex',
+                    ),
+                    $attribute,
+                );
+                self::assertFalse(
+                    $this->ldapClient()->compare(
+                        $dn,
+                        $attribute,
+                        '1 Main St\24Springfield',
+                    ),
+                    $attribute,
+                );
+            }
+        } finally {
+            $this->asAdmin(static fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    public function testListSubstringsStayWithinLinesAndMatchUnescapedSpecials(): void
+    {
+        $dn = 'cn=list-substrings,dc=foo,dc=bar';
+        $this->asAdmin(static fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'list-substrings',
+                'sn' => 'ListSub',
+                'postalAddress' => [
+                    '1 Main St$Springfield',
+                    '\241,000,000 Sweepstakes$PO Box 1',
+                    'Box\5C42$Annex',
+                ],
+                'registeredAddress' => [
+                    '1 Main St$Springfield',
+                    '\241,000,000 Sweepstakes$PO Box 1',
+                    'Box\5C42$Annex',
+                ],
+            ],
+        )));
+
+        try {
+            $this->authenticateUser();
+
+            foreach (['postalAddress', 'registeredAddress'] as $attribute) {
+                $search = fn(
+                    ?string $startsWith,
+                    ?string $endsWith,
+                    string ...$contains,
+                ): array => array_map(
+                    static fn(Entry $entry): string => $entry->getDn()->toString(),
+                    $this->ldapClient()->search(
+                        Operations::search(Filters::substring(
+                            $attribute,
+                            $startsWith,
+                            $endsWith,
+                            ...$contains,
+                        ))
+                            ->base('dc=foo,dc=bar')
+                            ->useSubtreeScope(),
+                    )->toArray(),
+                );
+
+                self::assertSame(
+                    [$dn],
+                    $search(
+                        '1 Main St',
+                        'Springfield',
+                    ),
+                    $attribute,
+                );
+                self::assertSame(
+                    [$dn],
+                    $search(
+                        '$1,000',
+                        null,
+                    ),
+                    $attribute,
+                );
+                self::assertSame(
+                    [$dn],
+                    $search(
+                        null,
+                        null,
+                        '$1,000',
+                    ),
+                    $attribute,
+                );
+                self::assertSame(
+                    [$dn],
+                    $search(
+                        'box\\42',
+                        null,
+                    ),
+                    $attribute,
+                );
+                self::assertSame(
+                    [],
+                    $search(
+                        null,
+                        null,
+                        'StSpringfield',
+                    ),
+                    $attribute,
+                );
+                self::assertSame(
+                    [],
+                    $search(
+                        null,
+                        null,
+                        'St$Springfield',
+                    ),
+                    $attribute,
+                );
+                self::assertSame(
+                    [],
+                    $search(
+                        '1 Main St$',
+                        null,
+                    ),
+                    $attribute,
+                );
+            }
+        } finally {
+            $this->asAdmin(static fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
 }

@@ -97,4 +97,37 @@ final class AttributeIndexFormsTest extends TestCase
             'cn=a',
         ));
     }
+
+    public function test_a_list_attribute_keys_each_line_and_escapes_dollars_in_fragments(): void
+    {
+        self::assertTrue($this->subject->hasCanonicalEqualityKey('registeredAddress'));
+        self::assertSame(
+            '1 main st$springfield',
+            $this->subject->key(
+                'registeredAddress',
+                '1 Main St $ Springfield',
+            ),
+        );
+        self::assertSame(
+            '\241,000$po box 1',
+            $this->subject->key(
+                'postalAddress',
+                '\241,000 $ PO Box 1',
+            ),
+        );
+        self::assertSame(
+            '\241,000',
+            $this->subject->fragment(
+                'registeredAddress',
+                '$1,000',
+            ),
+        );
+        self::assertSame(
+            '1 main st\24s',
+            $this->subject->substringFragment(
+                'registeredAddress',
+                '1 Main St$S',
+            ),
+        );
+    }
 }

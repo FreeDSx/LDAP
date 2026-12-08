@@ -260,4 +260,100 @@ trait ValueMatchingWriteTestsTrait
 
         $this->asAdmin(fn(LdapClient $admin) => $admin->delete('cn=spacedel,dc=foo,dc=bar'));
     }
+
+    public function testAddRejectsEquivalentPostalAddressValuesDifferingOnlyAroundSeparators(): void
+    {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ATTRIBUTE_OR_VALUE_EXISTS);
+
+        $this->ldapClient()->create(Entry::fromArray(
+            'cn=listdupe,dc=foo,dc=bar',
+            [
+                'cn' => 'listdupe',
+                'sn' => 'ListDupe',
+                'postalAddress' => [
+                    '1 Main St$Springfield',
+                    '1 Main St $ Springfield',
+                ],
+                'objectClass' => 'inetOrgPerson',
+            ],
+        ));
+    }
+
+    public function testAddKeepsEscapedDollarDistinctFromSeparatorOnPostalAddress(): void
+    {
+        $dn = 'cn=listescape,dc=foo,dc=bar';
+        $this->asAdmin(static fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'cn' => 'listescape',
+                'sn' => 'ListEscape',
+                'postalAddress' => [
+                    'a\24b',
+                    'a$b',
+                ],
+                'objectClass' => 'inetOrgPerson',
+            ],
+        )));
+
+        try {
+            $found = $this->ldapClient()->search(
+                Operations::search(
+                    Filters::present('objectClass'),
+                    'postalAddress',
+                )
+                    ->base($dn)
+                    ->useBaseScope(),
+            );
+            self::assertSame(
+                ['a\24b', 'a$b'],
+                $found->first()?->get('postalAddress')?->getValues(),
+            );
+        } finally {
+            $this->asAdmin(static fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    public function testModifyDeleteMatchesPostalAddressAcrossSpacesAroundSeparators(): void
+    {
+        $dn = 'cn=listdel,dc=foo,dc=bar';
+        $this->asAdmin(static function (LdapClient $admin) use ($dn): void {
+            $admin->create(Entry::fromArray(
+                $dn,
+                [
+                    'cn' => 'listdel',
+                    'sn' => 'ListDel',
+                    'postalAddress' => [
+                        '1 Main St$Springfield',
+                        'Box\5c42$Annex',
+                    ],
+                    'objectClass' => 'inetOrgPerson',
+                ],
+            ));
+            $admin->send(Operations::modify(
+                $dn,
+                Change::delete(new Attribute(
+                    'postalAddress',
+                    '1 Main St $ Springfield',
+                    'Box\5C42 $ Annex',
+                )),
+            ));
+        });
+
+        try {
+            $found = $this->ldapClient()->search(
+                Operations::search(
+                    Filters::present('objectClass'),
+                    'postalAddress',
+                )
+                    ->base($dn)
+                    ->useBaseScope(),
+            );
+            self::assertNull($found->first()?->get('postalAddress'));
+        } finally {
+            $this->asAdmin(static fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
 }

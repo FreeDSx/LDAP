@@ -23,9 +23,9 @@ use FreeDSx\Ldap\Schema\Text;
 final class PostalAddressSyntaxValidator implements SyntaxValidatorInterface
 {
     /**
-     * §3.3.28 line-char admits any character but the separator and the escape, which are spelled \24 and \5C.
+     * §3.3.28 line-char admits any character but the separator and the escape, spelled \24 and \5C (case-insensitive).
      */
-    private const LINE = '(?:[^$\\\\]|\\\\24|\\\\5C)*';
+    private const LINE = '(?:[^$\\\\]|\\\\24|\\\\5[Cc])*';
 
     /**
      * The grammar makes a line at least one character, but common implementations store an empty one.

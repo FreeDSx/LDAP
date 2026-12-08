@@ -56,6 +56,9 @@ final class PostalAddressSyntaxValidatorTest extends TestCase
             'an escaped backslash' => [
                 'a\5Cb',
             ],
+            'an escaped backslash in lowercase' => [
+                'a\5cb',
+            ],
             'non ascii' => [
                 "caf\u{00e9} street\$Paris",
             ],
