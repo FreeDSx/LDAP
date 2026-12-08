@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
@@ -779,12 +780,60 @@ final class StorageReadBackendTest extends TestCase
 
     public function test_compare_refuses_an_unrecognized_attribute_type(): void
     {
+        $subject = $this->backendFor(
+            EntryFixture::inMemoryStorage($this->alice),
+            TestServerOptions::validatedCore(SchemaValidationMode::Strict),
+        );
+
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::UNDEFINED_ATTRIBUTE_TYPE);
 
-        $this->subject->compare(
+        $subject->compare(
             $this->alice,
             new EqualityFilter('shoeSize', '9'),
+        );
+    }
+
+    public function test_compare_answers_an_unrecognized_attribute_type_by_its_octets_outside_strict(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Carol,dc=example,dc=com'),
+            new Attribute(
+                'objectClass',
+                'person',
+            ),
+            new Attribute(
+                'cn',
+                'Carol',
+            ),
+            new Attribute(
+                'shoeSize',
+                'Nine',
+            ),
+        );
+        $subject = $this->backendFor(
+            EntryFixture::inMemoryStorage($entry),
+            TestServerOptions::validatedCore(SchemaValidationMode::Lenient),
+        );
+
+        self::assertSame(
+            [true, false],
+            [
+                $subject->compare(
+                    $entry,
+                    new EqualityFilter(
+                        'shoeSize',
+                        'Nine',
+                    ),
+                ),
+                $subject->compare(
+                    $entry,
+                    new EqualityFilter(
+                        'shoeSize',
+                        'nine',
+                    ),
+                ),
+            ],
         );
     }
 

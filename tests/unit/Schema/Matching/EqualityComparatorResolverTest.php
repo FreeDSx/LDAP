@@ -15,7 +15,9 @@ namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching;
 
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\ObjectIdentifierComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\OctetStringComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use PHPUnit\Framework\TestCase;
 
@@ -23,14 +25,18 @@ final class EqualityComparatorResolverTest extends TestCase
 {
     private CaseIgnoreComparator $default;
 
+    private OctetStringComparator $undefined;
+
     private EqualityComparatorResolver $subject;
 
     protected function setUp(): void
     {
         $this->default = new CaseIgnoreComparator();
+        $this->undefined = new OctetStringComparator();
         $this->subject = new EqualityComparatorResolver(
             SchemaResource::Core->load(),
             $this->default,
+            $this->undefined,
         );
     }
 
@@ -50,11 +56,36 @@ final class EqualityComparatorResolverTest extends TestCase
         );
     }
 
-    public function test_an_undefined_type_falls_back_to_the_default(): void
+    public function test_a_type_with_no_equality_rule_falls_back_to_the_default(): void
     {
         self::assertSame(
             $this->default,
-            $this->subject->for('undefinedType'),
+            $this->subject->for('telexNumber'),
+        );
+    }
+
+    public function test_an_undefined_type_compares_by_its_octets(): void
+    {
+        self::assertSame(
+            $this->undefined,
+            $this->subject->for('undefinedType;x-tag'),
+        );
+    }
+
+    public function test_a_derived_type_the_schema_omits_falls_back_to_the_default(): void
+    {
+        $subject = new EqualityComparatorResolver(
+            new Schema(),
+            $this->default,
+            $this->undefined,
+        );
+
+        self::assertSame(
+            [$this->default, $this->default],
+            [
+                $subject->for('entryDN'),
+                $subject->for('hasSubordinates'),
+            ],
         );
     }
 
@@ -67,7 +98,7 @@ final class EqualityComparatorResolverTest extends TestCase
 
         for ($i = 0; $i < 1100; $i++) {
             self::assertSame(
-                $this->default,
+                $this->undefined,
                 $this->subject->for("undefinedType{$i}"),
             );
         }

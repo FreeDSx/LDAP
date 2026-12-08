@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\UndefinedCause;
 use Generator;
@@ -55,7 +56,8 @@ final class FilterEvaluatorTest extends TestCase
         // NIS is merged in for uidNumber: an unrecognized type is Undefined, so the fixture must define what it asserts on.
         $this->subject = $this->fromContainer(
             FilterEvaluatorInterface::class,
-            options: TestServerOptions::unvalidated(
+            options: TestServerOptions::validated(
+                SchemaValidationMode::Strict,
                 SchemaResource::Core,
                 SchemaResource::Nis,
             ),
@@ -2321,6 +2323,144 @@ final class FilterEvaluatorTest extends TestCase
         self::assertSame(
             $expected,
             $this->subject->undefinedCause($filter),
+        );
+    }
+
+    public function test_an_ordering_item_on_a_description_with_options_orders_by_its_type(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Test,dc=example,dc=com'),
+            new Attribute(
+                'uidNumber;x-tag',
+                '1001',
+            ),
+        );
+
+        self::assertSame(
+            [true, false],
+            [
+                $this->subject->evaluate(
+                    $entry,
+                    Filters::greaterThanOrEqual(
+                        'uidNumber;x-tag',
+                        '200',
+                    ),
+                ),
+                $this->subject->evaluate(
+                    $entry,
+                    Filters::lessThanOrEqual(
+                        'uidNumber;x-tag',
+                        '200',
+                    ),
+                ),
+            ],
+        );
+    }
+
+    #[DataProvider('undefinedDescriptorProvider')]
+    public function test_an_extensible_match_on_an_undefined_descriptor_is_undefined_as_equality_is(
+        MatchingRuleFilter $filter,
+    ): void {
+        $entry = new Entry(
+            new Dn('cn=Test,dc=example,dc=com'),
+            new Attribute(
+                'objectClass',
+                'person',
+                'top',
+            ),
+        );
+
+        self::assertSame(
+            [false, false],
+            [
+                $this->subject->evaluate(
+                    $entry,
+                    $filter,
+                ),
+                $this->subject->evaluate(
+                    $entry,
+                    Filters::not($filter),
+                ),
+            ],
+        );
+    }
+
+    public static function undefinedDescriptorProvider(): Generator
+    {
+        yield 'no rule' => [
+            Filters::extensible(
+                'objectClass',
+                'bogusClass',
+                null,
+            ),
+        ];
+        yield 'objectIdentifierMatch by oid' => [
+            Filters::extensible(
+                'objectClass',
+                'bogusClass',
+                MatchingRuleOid::OID_OBJECT_IDENTIFIER_MATCH,
+            ),
+        ];
+        yield 'objectIdentifierMatch by name' => [
+            Filters::extensible(
+                'objectClass',
+                'bogusClass',
+                'objectIdentifierMatch',
+            ),
+        ];
+    }
+
+    public function test_an_undefined_type_outside_strict_matches_presence_and_equality_by_its_octets(): void
+    {
+        $subject = $this->fromContainer(
+            FilterEvaluatorInterface::class,
+            options: TestServerOptions::validated(
+                SchemaValidationMode::Lenient,
+                SchemaResource::Core,
+            ),
+        );
+        $entry = new Entry(
+            new Dn('cn=Test,dc=example,dc=com'),
+            new Attribute(
+                'shoeSize',
+                'Nine',
+            ),
+        );
+        $substring = Filters::startsWith(
+            'shoeSize',
+            'Ni',
+        );
+
+        self::assertSame(
+            [true, false, true, false, false],
+            [
+                $subject->evaluate(
+                    $entry,
+                    Filters::equal(
+                        'shoeSize',
+                        'Nine',
+                    ),
+                ),
+                $subject->evaluate(
+                    $entry,
+                    Filters::equal(
+                        'shoeSize',
+                        'nine',
+                    ),
+                ),
+                $subject->evaluate(
+                    $entry,
+                    Filters::present('shoeSize'),
+                ),
+                $subject->evaluate(
+                    $entry,
+                    $substring,
+                ),
+                $subject->evaluate(
+                    $entry,
+                    Filters::not($substring),
+                ),
+            ],
         );
     }
 

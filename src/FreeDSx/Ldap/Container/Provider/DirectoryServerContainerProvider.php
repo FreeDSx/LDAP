@@ -66,6 +66,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
@@ -235,6 +236,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             PasswordAuthenticatableInterface::class => $this->makePasswordAuthenticator(...),
             FilterEvaluatorInterface::class => $this->makeFilterEvaluator(...),
             AssertionPreconditions::class => $this->makeAssertionPreconditions(...),
+            UndefinedAttributeTypes::class => $this->makeUndefinedAttributeTypes(...),
             ItemRules::class => $this->makeItemRules(...),
             EntryValueSelector::class => $this->makeEntryValueSelector(...),
             FilterPlanner::class => $this->makeFilterPlanner(...),
@@ -416,6 +418,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new AssertionPreconditions(
             $container->get(ServerOptions::class)->getSchema(),
             $container->get(AttributeSyntaxResolver::class),
+            $container->get(UndefinedAttributeTypes::class),
+        );
+    }
+
+    private function makeUndefinedAttributeTypes(Container $container): UndefinedAttributeTypes
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new UndefinedAttributeTypes(
+            $options->getSchema(),
+            $options->getSchemaValidationMode(),
         );
     }
 

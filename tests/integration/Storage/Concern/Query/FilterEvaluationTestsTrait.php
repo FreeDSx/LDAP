@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
@@ -1338,6 +1339,194 @@ trait FilterEvaluationTestsTrait
             Filters::not(Filters::present('objectClass')),
             0,
         ];
+    }
+
+    public function testOrderingFiltersOnADescriptionWithOptionsOrderByItsType(): void
+    {
+        $this->authenticateUser();
+
+        // Bytewise, '99' would be at or above '100'.
+        self::assertSame(
+            [
+                ['cn=Smith\, John,dc=foo,dc=bar'],
+                ['cn=Smith\, John,dc=foo,dc=bar', 'cn=alice,ou=people,dc=foo,dc=bar'],
+            ],
+            [
+                $this->dnsMatching(Filters::greaterThanOrEqual(
+                    'uidNumber;x-tag',
+                    '100',
+                )),
+                $this->dnsMatching(Filters::lessThanOrEqual(
+                    'uidNumber;x-tag',
+                    '100',
+                )),
+            ],
+        );
+    }
+
+    public function testAnExtensibleMatchOnAnUndefinedDescriptorIsUndefinedAsEqualityIs(): void
+    {
+        $this->authenticateUser();
+
+        self::assertSame(
+            [[], [], [], []],
+            [
+                $this->dnsMatching(Filters::not(Filters::equal(
+                    'objectClass',
+                    'bogusClass',
+                ))),
+                $this->dnsMatching(Filters::not(Filters::extensible(
+                    'objectClass',
+                    'bogusClass',
+                    null,
+                ))),
+                $this->dnsMatching(Filters::not(Filters::extensible(
+                    'objectClass',
+                    'bogusClass',
+                    '2.5.13.0',
+                ))),
+                $this->dnsMatching(Filters::not(Filters::extensible(
+                    'objectClass',
+                    'bogusClass',
+                    'objectIdentifierMatch',
+                ))),
+            ],
+        );
+    }
+
+    public function testARawExtensibleFilterOnADescriptionWithOptionsIsParsedAndMatched(): void
+    {
+        $this->authenticateUser();
+
+        self::assertSame(
+            [
+                ['cn=alice,ou=people,dc=foo,dc=bar'],
+                ['cn=Smith\, John,dc=foo,dc=bar'],
+            ],
+            [
+                $this->dnsMatching(Filters::raw('(uidNumber;x-tag:=99)')),
+                $this->dnsMatching(Filters::raw('(uidNumber;x-tag:integerMatch:=100)')),
+            ],
+        );
+    }
+
+    #[DataProvider('modesStoringUndefinedTypes')]
+    public function testAnAttributeOutsideTheSchemaIsMatchedByItsOctetsOutsideStrict(string $mode): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                "--validation-mode={$mode}",
+            ],
+        );
+        $dn = 'cn=octets,dc=foo,dc=bar';
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'octets',
+                'sn' => 'Octets',
+                'shoeSize' => ['Nine', 'NINE'],
+                'shoeSize;x-tag' => 'Ten',
+            ],
+        )));
+        $undefined = static fn(FilterInterface $filter): FilterInterface => Filters::and(
+            Filters::equal(
+                'cn',
+                'octets',
+            ),
+            Filters::not($filter),
+        );
+
+        try {
+            self::assertSame(
+                [
+                    'matched' => [[$dn], [$dn], [$dn], [$dn], [$dn], [$dn]],
+                    'missed' => [[], [], []],
+                    'undefined' => [[], [], []],
+                    'compared' => [true, false],
+                ],
+                [
+                    'matched' => [
+                        $this->dnsMatching(Filters::equal(
+                            'shoeSize',
+                            'Nine',
+                        )),
+                        $this->dnsMatching(Filters::present('shoeSize')),
+                        $this->dnsMatching(Filters::approximate(
+                            'shoeSize',
+                            'NINE',
+                        )),
+                        $this->dnsMatching(Filters::extensible(
+                            'shoeSize',
+                            'Nine',
+                            null,
+                        )),
+                        $this->dnsMatching(Filters::equal(
+                            'shoeSize;x-tag',
+                            'Ten',
+                        )),
+                        $this->dnsMatching(Filters::equal(
+                            'shoeSize',
+                            'Ten',
+                        )),
+                    ],
+                    'missed' => [
+                        $this->dnsMatching(Filters::equal(
+                            'shoeSize',
+                            'nine',
+                        )),
+                        $this->dnsMatching(Filters::equal(
+                            'shoeSize;x-tag',
+                            'Nine',
+                        )),
+                        $this->dnsMatching(Filters::startsWith(
+                            'shoeSize',
+                            'Ni',
+                        )),
+                    ],
+                    'undefined' => [
+                        $this->dnsMatching($undefined(Filters::startsWith(
+                            'shoeSize',
+                            'Ni',
+                        ))),
+                        $this->dnsMatching($undefined(Filters::greaterThanOrEqual(
+                            'shoeSize',
+                            'A',
+                        ))),
+                        $this->dnsMatching($undefined(Filters::extensible(
+                            'shoeSize',
+                            'Nine',
+                            'caseIgnoreMatch',
+                        ))),
+                    ],
+                    'compared' => [
+                        $this->ldapClient()->compare(
+                            $dn,
+                            'shoeSize',
+                            'NINE',
+                        ),
+                        $this->ldapClient()->compare(
+                            $dn,
+                            'shoeSize',
+                            'nine',
+                        ),
+                    ],
+                ],
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function modesStoringUndefinedTypes(): iterable
+    {
+        yield 'lenient' => ['lenient'];
+        yield 'off' => ['off'];
     }
 
     /**

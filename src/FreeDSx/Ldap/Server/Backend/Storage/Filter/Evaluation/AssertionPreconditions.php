@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filter\MatchingRuleFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\UndefinedCause;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
 use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
 use Closure;
@@ -79,6 +80,7 @@ readonly class AssertionPreconditions
     public function __construct(
         private Schema $schema,
         private AttributeSyntaxResolver $syntaxResolver,
+        private UndefinedAttributeTypes $undefinedTypes,
     ) {
         $this->recognizedDescriptions = new BoundedMemo(
             self::MAX_REMEMBERED_DESCRIPTIONS,
@@ -108,15 +110,17 @@ readonly class AssertionPreconditions
     }
 
     /**
-     * An attribute description the schema does not define makes the item Undefined (RFC 4511 4.5.1.7), whether or
-     * not an entry happens to carry values under that name.
+     * An attribute description the schema does not define makes the item Undefined (RFC 4511 4.5.1.7), unless the
+     * server stores such types and the item only asks for a present or equal value.
      */
     public function attributeIsRecognized(FilterAttributeInterface $filter): bool
     {
         $description = $filter->getAttribute();
 
         // An extensibleMatch may name no type at all.
-        return $description === null || $this->recognizedDescriptions->for($description);
+        return $description === null
+            || $this->recognizedDescriptions->for($description)
+            || $this->undefinedTypes->matchesByOctets($filter);
     }
 
     /**
@@ -128,7 +132,7 @@ readonly class AssertionPreconditions
     }
 
     /**
-     * RFC 4511 4.5.1.7.7: the rule determines the assertion syntax, and a value that does not conform is Undefined.
+     * RFC 4511 4.5.1.7.7: the rule determines the assertion syntax, and naming none makes the item an equality match.
      */
     public function ruleAssertionIsValid(MatchingRuleFilter $filter): bool
     {
@@ -139,7 +143,7 @@ readonly class AssertionPreconditions
             return $this->ruleConformingValues->for($rule)->for($filter->getValue());
         }
 
-        return $attribute === null || $this->conformingValues->for($attribute)->for($filter->getValue());
+        return $attribute === null || $this->validAssertions->for($attribute)->for($filter->getValue());
     }
 
     /**
@@ -166,12 +170,20 @@ readonly class AssertionPreconditions
         string $rule,
         string $value,
     ): bool {
-        $syntaxOid = $this->schema->getMatchingRule($rule)?->syntaxOid;
+        $matchingRule = $this->schema->getMatchingRule($rule);
+        $syntaxOid = $matchingRule?->syntaxOid;
 
-        return $syntaxOid === null || $this->syntaxResolver->conformsToSyntax(
+        $conforms = $syntaxOid === null || $this->syntaxResolver->conformsToSyntax(
             $syntaxOid,
             $value,
         );
+        if (!$conforms) {
+            return false;
+        }
+
+        // RFC 4517 §4.2.26 holds for the rule however the item names it, as it does for equality.
+        return $matchingRule?->oid !== MatchingRuleOid::OID_OBJECT_IDENTIFIER_MATCH
+            || $this->namesKnownOid($value);
     }
 
     private function assertionValueIsValid(
@@ -193,9 +205,6 @@ readonly class AssertionPreconditions
         );
     }
 
-    /**
-     * Only the descr form has to be recognized; a numeric OID names itself whether the schema defines it or not.
-     */
     private function descriptorIsResolvable(
         string $attribute,
         string $value,
@@ -206,6 +215,14 @@ readonly class AssertionPreconditions
             return true;
         }
 
+        return $this->namesKnownOid($value);
+    }
+
+    /**
+     * Only the descr form has to be recognized; a numeric OID names itself whether the schema defines it or not.
+     */
+    private function namesKnownOid(string $value): bool
+    {
         return OidSyntaxValidator::isNumericForm($value)
             || $this->schema->oidFor($value) !== null;
     }

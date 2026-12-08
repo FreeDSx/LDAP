@@ -52,6 +52,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContext;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -215,6 +216,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
         return new AttributeContext(
             $container->get(ServerOptions::class)->getSchema(),
             $container->get(AttributeSyntaxResolver::class),
+            $container->get(UndefinedAttributeTypes::class),
         );
     }
 

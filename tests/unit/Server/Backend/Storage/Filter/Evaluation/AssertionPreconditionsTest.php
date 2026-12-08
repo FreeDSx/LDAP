@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Search\Filter\AttributeValueAssertionInterface;
 use FreeDSx\Ldap\Search\Filter\FilterAttributeInterface;
@@ -23,6 +24,7 @@ use FreeDSx\Ldap\Search\Filter\MatchingRuleFilter;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\AssertionPreconditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\UndefinedCause;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -36,6 +38,8 @@ final class AssertionPreconditionsTest extends TestCase
 
     private AssertionPreconditions $subject;
 
+    private AssertionPreconditions $lenient;
+
     protected function setUp(): void
     {
         $schema = $this->fromContainer(ServerOptions::class)->getSchema();
@@ -43,7 +47,89 @@ final class AssertionPreconditionsTest extends TestCase
         $this->subject = new AssertionPreconditions(
             $schema,
             new AttributeSyntaxResolver($schema),
+            new UndefinedAttributeTypes(
+                $schema,
+                SchemaValidationMode::Strict,
+            ),
         );
+        $this->lenient = new AssertionPreconditions(
+            $schema,
+            new AttributeSyntaxResolver($schema),
+            new UndefinedAttributeTypes(
+                $schema,
+                SchemaValidationMode::Lenient,
+            ),
+        );
+    }
+
+    #[DataProvider('undefinedTypeItemProvider')]
+    public function test_an_undefined_type_is_recognized_outside_strict_only_for_presence_and_equality(
+        FilterAttributeInterface $filter,
+        bool $expected,
+    ): void {
+        self::assertSame(
+            [false, $expected],
+            [
+                $this->subject->attributeIsRecognized($filter),
+                $this->lenient->attributeIsRecognized($filter),
+            ],
+        );
+    }
+
+    public static function undefinedTypeItemProvider(): Generator
+    {
+        yield 'presence' => [
+            Filters::present('shoeSize'),
+            true,
+        ];
+        yield 'equality' => [
+            Filters::equal(
+                'shoeSize',
+                '9',
+            ),
+            true,
+        ];
+        yield 'approximate' => [
+            Filters::approximate(
+                'shoeSize',
+                '9',
+            ),
+            true,
+        ];
+        yield 'an extensible match naming no rule' => [
+            Filters::extensible(
+                'shoeSize',
+                '9',
+                null,
+            ),
+            true,
+        ];
+        yield 'an extensible match naming a rule' => [
+            Filters::extensible(
+                'shoeSize',
+                '9',
+                MatchingRuleOid::OID_CASE_IGNORE_MATCH,
+            ),
+            false,
+        ];
+        yield 'substring' => [
+            Filters::startsWith(
+                'shoeSize',
+                '9',
+            ),
+            false,
+        ];
+        yield 'ordering' => [
+            Filters::greaterThanOrEqual(
+                'shoeSize',
+                '9',
+            ),
+            false,
+        ];
+        yield 'a malformed description' => [
+            Filters::present('shoe_size'),
+            false,
+        ];
     }
 
     #[DataProvider('recognitionProvider')]
@@ -210,6 +296,46 @@ final class AssertionPreconditionsTest extends TestCase
                 null,
             ),
             false,
+        ];
+        yield 'no rule and an unknown descriptor' => [
+            Filters::extensible(
+                'objectClass',
+                'bogusClass',
+                null,
+            ),
+            false,
+        ];
+        yield 'objectIdentifierMatch by oid and an unknown descriptor' => [
+            Filters::extensible(
+                'objectClass',
+                'bogusClass',
+                MatchingRuleOid::OID_OBJECT_IDENTIFIER_MATCH,
+            ),
+            false,
+        ];
+        yield 'objectIdentifierMatch by name and an unknown descriptor' => [
+            Filters::extensible(
+                'objectClass',
+                'bogusClass',
+                'objectIdentifierMatch',
+            ),
+            false,
+        ];
+        yield 'objectIdentifierMatch by oid and a numeric oid the schema does not define' => [
+            Filters::extensible(
+                'objectClass',
+                '1.2.3.4.5',
+                MatchingRuleOid::OID_OBJECT_IDENTIFIER_MATCH,
+            ),
+            true,
+        ];
+        yield 'objectIdentifierMatch by name and a known descriptor' => [
+            Filters::extensible(
+                'objectClass',
+                'person',
+                'objectIdentifierMatch',
+            ),
+            true,
         ];
         yield 'no rule and no type' => [
             Filters::extensible(
