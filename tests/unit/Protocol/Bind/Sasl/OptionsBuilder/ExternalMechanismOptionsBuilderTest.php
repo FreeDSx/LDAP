@@ -166,7 +166,7 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
         return new ExternalMechanismOptionsBuilder(
             $queue,
             new ServerOptions(
-                TestServerOptions::transientStorage(),
+                TestServerOptions::database(TestServerOptions::transientStorage()),
                 networkConfig: (new NetworkConfig())->setSslValidateCert($validateCert),
             ),
             $mapper,

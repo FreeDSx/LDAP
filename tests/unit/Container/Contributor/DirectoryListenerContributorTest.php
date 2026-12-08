@@ -55,7 +55,7 @@ final class DirectoryListenerContributorTest extends TestCase
         $this->subject = new DirectoryListenerContributor(
             new NonResettable(),
             [],
-            $this->options->getStorageConfig(),
+            $this->options->getDatabaseConfig()->getStorageConfig(),
             $this->accessControl,
             new AclRuleNames(
                 $this->options->getSchema(),

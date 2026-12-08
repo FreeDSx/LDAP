@@ -490,7 +490,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
 
     private function requirePdoConfig(Container $container): PdoConfig
     {
-        $config = $container->get(ServerOptions::class)->getStorageConfig();
+        $config = $container->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig();
 
         if (!$config instanceof PdoConfig) {
             throw new RuntimeException('The PDO storage backend requires a PdoConfig storage config.');

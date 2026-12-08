@@ -32,7 +32,7 @@ readonly class CoroutineSafeStorageRequirement implements RequirementInterface
 
     public function assertMet(): void
     {
-        $storageConfig = $this->options->getStorageConfig();
+        $storageConfig = $this->options->getDatabaseConfig()->getStorageConfig();
 
         if (!$this->options->isRunnerMode(RunnerMode::Swoole) || !$storageConfig instanceof PdoConfig) {
             return;

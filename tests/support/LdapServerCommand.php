@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
@@ -474,7 +475,13 @@ final class LdapServerCommand extends Command
             $network->setMaxRequestElements((int) $maxRequestElements);
         }
 
-        $options = (new ServerOptions($this->createStorageConfig($storageType, $keepDb), $network))
+        $options = (new ServerOptions(
+            new DatabaseConfig($this->createStorageConfig(
+                $storageType,
+                $keepDb,
+            )),
+            $network,
+        ))
             ->setRunnerConfig(new RunnerConfig(
                 $runner === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl,
                 (int) $this->getStringOption($input, 'workers'),

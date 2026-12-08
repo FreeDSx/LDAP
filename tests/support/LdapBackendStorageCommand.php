@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
@@ -444,10 +445,10 @@ final class LdapBackendStorageCommand extends Command
             ->setSocketAcceptTimeout(0.1);
 
         $serverOptions = (new ServerOptions(
-            $this->createStorageConfig(
+            new DatabaseConfig($this->createStorageConfig(
                 $storage,
                 $keepStorage,
-            ),
+            )),
             networkConfig: $network,
             schemaConfig: $this->buildSchemaConfig(
                 $validationMode,

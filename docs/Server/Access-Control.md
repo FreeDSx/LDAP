@@ -153,10 +153,10 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 
 $server = new LdapServer(
-    (new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
+    (new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
         ->setAclRules(
             AclRules::fromEmpty()
                 ->replaceOperationRules(

@@ -32,7 +32,7 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -46,11 +46,11 @@ $syncGrant = ControlRule::allow(
 // Add that grant to your directory's AclRules (see the Access Control page for the rest).
 $aclRules = $myAclRules->appendControlRules($syncGrant);
 
-// A storage config that is visible across connections (see Storage and Runner Requirements below).
-$storageConfig = PdoConfig::forSqlite('/var/lib/freedsx/directory.sqlite');
+// A database whose storage is visible across connections (see Storage and Runner Requirements below).
+$databaseConfig = DatabaseConfig::forSqlite('/var/lib/freedsx/directory.sqlite');
 
 $options = (new ServerOptions(
-    storageConfig: $storageConfig,
+    databaseConfig: $databaseConfig,
     replicationConfig: ReplicationConfig::forProvider(),
 ))
     ->setAclRules($aclRules);
@@ -213,7 +213,7 @@ server options. The replica's own listener and storage are configured as usual.
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Operations;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
@@ -235,7 +235,7 @@ $consumerConfig = new ConsumerConfig(
 $consumerConfig->setBind(Operations::bind('cn=replica,dc=example,dc=com', 'secret'));
 
 $options = new ServerOptions(
-    storageConfig: PdoConfig::forSqlite('/var/lib/freedsx/replica.sqlite'),
+    databaseConfig: DatabaseConfig::forSqlite('/var/lib/freedsx/replica.sqlite'),
     replicationConfig: ReplicationConfig::forReplica($consumerConfig),
 );
 

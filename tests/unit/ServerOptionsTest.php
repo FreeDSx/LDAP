@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\Nis\AttributeTypeOid as NisAttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -28,7 +29,6 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
@@ -65,7 +65,7 @@ final class ServerOptionsTest extends TestCase
     {
         $config = new ConsumerConfig(new ClientOptions());
         $options = new ServerOptions(
-            storageConfig: PdoConfig::forSqlite(':memory:'),
+            databaseConfig: TestServerOptions::database(PdoConfig::forSqlite(':memory:')),
             replicationConfig: ReplicationConfig::forReplica($config),
         );
 
@@ -315,33 +315,25 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_storage_defaults_to_an_in_memory_config(): void
+    public function test_it_can_set_a_database_config(): void
     {
-        self::assertInstanceOf(
-            InMemoryStorageConfig::class,
-            $this->subject->getStorageConfig(),
-        );
-    }
+        $config = new DatabaseConfig(PdoConfig::forSqlite(':memory:'));
 
-    public function test_it_can_set_a_storage_config(): void
-    {
-        $config = PdoConfig::forSqlite(':memory:');
-
-        $this->subject->setStorageConfig($config);
+        $this->subject->setDatabaseConfig($config);
 
         self::assertSame(
             $config,
-            $this->subject->getStorageConfig(),
+            $this->subject->getDatabaseConfig(),
         );
     }
 
-    public function test_it_can_be_constructed_with_a_storage_config(): void
+    public function test_it_can_be_constructed_with_a_database_config(): void
     {
-        $config = PdoConfig::forSqlite(':memory:');
+        $config = new DatabaseConfig(PdoConfig::forSqlite(':memory:'));
 
         self::assertSame(
             $config,
-            (new ServerOptions($config))->getStorageConfig(),
+            (new ServerOptions($config))->getDatabaseConfig(),
         );
     }
 

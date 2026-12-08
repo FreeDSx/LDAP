@@ -44,7 +44,7 @@ final class CoroutineSafeStorageRequirementTest extends TestCase
 
     public function test_a_sqlite_file_is_met_under_swoole(): void
     {
-        $this->options->setStorageConfig(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
+        $this->options->getDatabaseConfig()->setStorageConfig(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
 
         $this->expectNotToPerformAssertions();
 
@@ -53,7 +53,7 @@ final class CoroutineSafeStorageRequirementTest extends TestCase
 
     public function test_in_memory_storage_is_met_under_swoole(): void
     {
-        $this->options->setStorageConfig(new InMemoryStorageConfig());
+        $this->options->getDatabaseConfig()->setStorageConfig(new InMemoryStorageConfig());
 
         $this->expectNotToPerformAssertions();
 

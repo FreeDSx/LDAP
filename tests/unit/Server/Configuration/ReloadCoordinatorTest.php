@@ -43,7 +43,7 @@ final class ReloadCoordinatorTest extends TestCase
     public function test_reload_returns_the_new_options_and_a_factory_rebuilt_from_them(): void
     {
         $newOptions = new ServerOptions(
-            TestServerOptions::transientStorage(),
+            TestServerOptions::database(TestServerOptions::transientStorage()),
             networkConfig: (new NetworkConfig())->setMaxConnections(123),
         );
         $reloader = $this->createMock(ConfigReloaderInterface::class);

@@ -33,7 +33,7 @@ readonly class ForkSafeStorageRequirement implements RequirementInterface
 
     public function assertMet(): void
     {
-        $storageConfig = $this->options->getStorageConfig();
+        $storageConfig = $this->options->getDatabaseConfig()->getStorageConfig();
 
         // Swoole is exempt, since its workers share memory.
         if ($this->options->isRunnerMode(RunnerMode::Swoole) || $storageConfig->isMultiProcessSafe()) {

@@ -267,7 +267,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
      */
     private function makeInMemoryStorage(Container $container): InMemoryStorage
     {
-        $config = $container->get(ServerOptions::class)->getStorageConfig();
+        $config = $container->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig();
 
         if (!$config instanceof InMemoryStorageConfig) {
             throw new RuntimeException(sprintf(
@@ -284,7 +284,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
 
     private function isPdo(Container $container): bool
     {
-        return $container->get(ServerOptions::class)->getStorageConfig() instanceof PdoConfig;
+        return $container->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig;
     }
 
     /**
@@ -299,7 +299,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             ?? throw new RuntimeException('No change journal is configured.');
 
         return AuditingChangeJournal::wrap(
-            $options->getStorageConfig() instanceof PdoConfig
+            $options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig
                 ? $container->get(PdoChangeJournal::class)
                 : new InMemoryChangeJournal($options->getReplicationConfig()->getId()),
             $journalConfig,

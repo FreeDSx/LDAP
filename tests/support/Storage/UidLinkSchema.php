@@ -39,6 +39,6 @@ final class UidLinkSchema
         return TestServerOptions::unvalidated(
             SchemaResource::Core,
             new LdifSchemaSource(self::LDIF),
-        )->setStorageConfig($storage);
+        )->setDatabaseConfig(TestServerOptions::database($storage));
     }
 }

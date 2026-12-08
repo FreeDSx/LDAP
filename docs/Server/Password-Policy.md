@@ -40,7 +40,6 @@ Policy is **opt-in**: nothing is enforced until a policy source is configured.
 Configure a policy on `ServerOptions`, either in memory or by pointing at a policy entry in the directory:
 
 ```php
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -58,7 +57,10 @@ $passwordConfig = (new PasswordConfig())
         ),
     ));
 
-$ldap = new LdapServer(new ServerOptions(passwordConfig: $passwordConfig));
+$ldap = new LdapServer(new ServerOptions(
+    $databaseConfig,
+    passwordConfig: $passwordConfig,
+));
 ```
 
 Password policy is active when either `setPolicy()` or `setDefaultPolicyDn()` has been set on the `PasswordConfig`.
@@ -144,7 +146,10 @@ use FreeDSx\Ldap\ServerOptions;
 $passwordConfig = (new PasswordConfig())
     ->setDefaultPolicyDn(new Dn('cn=default,ou=policies,dc=example,dc=com'));
 
-$options = new ServerOptions(passwordConfig: $passwordConfig);
+$options = new ServerOptions(
+    $databaseConfig,
+    passwordConfig: $passwordConfig,
+);
 ```
 
 Per-user policies are supported by setting `pwdPolicySubentry` on the user entry to the DN of a `pwdPolicy` entry.
@@ -370,8 +375,10 @@ to deny, or `null` to accept:
 
 ```php
 use FreeDSx\Ldap\Control\PwdPolicyError;
+use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\PasswordQualityCheckerInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
+use FreeDSx\Ldap\ServerOptions;
 use SensitiveParameter;
 
 final class ContainsDigitChecker implements PasswordQualityCheckerInterface
@@ -390,7 +397,10 @@ final class ContainsDigitChecker implements PasswordQualityCheckerInterface
 $passwordConfig = (new PasswordConfig())
     ->setQualityChecker(new ContainsDigitChecker());
 
-$options = new ServerOptions(passwordConfig: $passwordConfig);
+$options = new ServerOptions(
+    $databaseConfig,
+    passwordConfig: $passwordConfig,
+);
 ```
 
 The default checker (`DefaultPasswordQualityChecker`) enforces `pwdMinLength` / `pwdMaxLength` and honours

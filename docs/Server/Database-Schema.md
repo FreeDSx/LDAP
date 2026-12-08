@@ -40,13 +40,16 @@ file_put_contents('schema.sql', $server->schemaDdl());
 
 For a managed database you usually want to apply schema changes with your own tooling rather than have the library issue
 DDL on startup. Turn automatic setup off with the `initializeSchema` flag on the `PdoConfig`, then pass the config to
-`setStorageConfig()` or the `ServerOptions` constructor:
+the `DatabaseConfig` given to `ServerOptions`:
 
 ```php
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 
-$storageConfig = PdoConfig::forSqlite('/var/lib/freedsx/directory.sqlite')
-    ->setInitializeSchema(false);
+$databaseConfig = new DatabaseConfig(
+    PdoConfig::forSqlite('/var/lib/freedsx/directory.sqlite')
+        ->setInitializeSchema(false),
+);
 ```
 
 With it off, the adapter never runs any DDL. Creating and updating the tables is entirely up to you, using

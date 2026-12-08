@@ -108,7 +108,7 @@ class LdapServerTest extends TestCase
         $this->mockServerRunner = $this->createMock(ServerRunnerInterface::class);
 
         $this->options = new ServerOptions(
-            TestServerOptions::transientStorage(),
+            TestServerOptions::database(TestServerOptions::transientStorage()),
             networkConfig: NetworkConfig::withPort(33389),
         );
 
@@ -136,10 +136,10 @@ class LdapServerTest extends TestCase
 
     public function test_the_schema_ddl_includes_the_substring_index_the_server_is_configured_with(): void
     {
-        $server = new LdapServer(new ServerOptions(
+        $server = new LdapServer(new ServerOptions(TestServerOptions::database(
             PdoConfig::forSqlite(':memory:')
                 ->setSubstringIndexMode(SubstringIndexMode::Trigram),
-        ));
+        )));
 
         $ddl = $server->schemaDdl();
 
@@ -203,7 +203,7 @@ class LdapServerTest extends TestCase
     ): void {
         $this->requireRunnerExtensions($runner);
         $options = (new ServerOptions(
-            $storageConfig,
+            TestServerOptions::database($storageConfig),
             networkConfig: NetworkConfig::withPort(33389),
         ))
             ->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())))
@@ -221,7 +221,7 @@ class LdapServerTest extends TestCase
     ): void {
         $this->requireRunnerExtensions(RunnerMode::Pcntl);
         $options = (new ServerOptions(
-            $storageConfig,
+            TestServerOptions::database($storageConfig),
             networkConfig: NetworkConfig::withPort(33389),
         ))->setRunnerConfig(new RunnerConfig(RunnerMode::Pcntl));
 
@@ -561,7 +561,7 @@ class LdapServerTest extends TestCase
     public function test_it_should_refuse_to_seed_a_read_only_replica(): void
     {
         $options = (new ServerOptions(
-            PdoConfig::forSqlite(':memory:'),
+            TestServerOptions::database(PdoConfig::forSqlite(':memory:')),
             networkConfig: NetworkConfig::withPort(33389),
         ))->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())));
 

@@ -128,7 +128,7 @@ abstract class LdapReindexTestCase extends TestCase
     {
         $this->inRuntime(function () use ($body): void {
             $options = (TestServerOptions::defaults())
-                ->setStorageConfig($this->storageConfig())
+                ->setDatabaseConfig(TestServerOptions::database($this->storageConfig()))
                 ->setRunnerConfig(new RunnerConfig($this->runnerMode()));
             $container = Container::forServer($options);
 

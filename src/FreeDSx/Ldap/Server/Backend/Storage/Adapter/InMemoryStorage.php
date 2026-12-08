@@ -39,7 +39,7 @@ use Throwable;
 /**
  * Array-backed storage; safe under Swoole or as a pre-seeded read-only fixture under PCNTL (child writes are not shared).
  *
- * @internal built from InMemoryStorageConfig via ServerOptions::setStorageConfig()
+ * @internal built from InMemoryStorageConfig via DatabaseConfig
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

@@ -13,8 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap;
 
-use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\SchemaParseException;
 use FreeDSx\Ldap\Schema\Schema;
@@ -27,13 +25,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
-use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -99,8 +97,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     private ?string $dseVendorVersion = null;
 
-    private StorageConfigInterface $storageConfig;
-
     private ?PasswordAuthenticatableInterface $passwordAuthenticator = null;
 
     private ?ManagerIdentity $manager = null;
@@ -144,22 +140,20 @@ final class ServerOptions implements ServerListenerOptionsInterface
     private array $saslMechanisms = [];
 
     /**
-     * @param StorageConfigInterface $storageConfig Where the directory lives.
+     * @param DatabaseConfig $databaseConfig The directory database and where it is stored.
      * @param NetworkConfig $networkConfig Listener and TLS settings; defaults to a plaintext listener on 0.0.0.0:389.
      * @param SchemaConfig $schemaConfig Schema sources and validation; defaults to the schemas this package ships.
      * @param ReplicationConfig $replicationConfig Replication role; defaults to playing none.
      * @param PasswordConfig $passwordConfig How passwords are governed and stored; defaults to enforcing no policy.
      */
     public function __construct(
-        StorageConfigInterface $storageConfig,
+        private DatabaseConfig $databaseConfig,
         private NetworkConfig $networkConfig = new NetworkConfig(),
         private RunnerConfig $runnerConfig = new RunnerConfig(),
         private SchemaConfig $schemaConfig = new SchemaConfig(),
         private ReplicationConfig $replicationConfig = new ReplicationConfig(),
         private PasswordConfig $passwordConfig = new PasswordConfig(),
-    ) {
-        $this->storageConfig = $storageConfig;
-    }
+    ) {}
 
     public function getDseAltServer(): ?string
     {
@@ -197,14 +191,14 @@ final class ServerOptions implements ServerListenerOptionsInterface
         return $this;
     }
 
-    public function getStorageConfig(): StorageConfigInterface
+    public function getDatabaseConfig(): DatabaseConfig
     {
-        return $this->storageConfig;
+        return $this->databaseConfig;
     }
 
-    public function setStorageConfig(StorageConfigInterface $storageConfig): self
+    public function setDatabaseConfig(DatabaseConfig $databaseConfig): self
     {
-        $this->storageConfig = $storageConfig;
+        $this->databaseConfig = $databaseConfig;
 
         return $this;
     }

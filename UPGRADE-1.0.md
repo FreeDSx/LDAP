@@ -136,12 +136,15 @@ $ldap = new LdapServer([
 
 ```php
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $ldap = new LdapServer(
-    (new ServerOptions)
-        ->setDseAltServer('dc2.local')
-        ->setPort(33389)
+    (new ServerOptions(
+        DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+        NetworkConfig::withPort(33389),
+    ))->setDseAltServer('dc2.local'),
 );
 ```
 
@@ -227,12 +230,12 @@ $ldap = new LdapServer(
 
 ```php
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $ldap = new LdapServer(
-    (new ServerOptions(new InMemoryStorageConfig()))->setRunnerConfig(RunnerConfig::forSwoole(workers: 1)),
+    (new ServerOptions(DatabaseConfig::inMemory()))->setRunnerConfig(RunnerConfig::forSwoole(workers: 1)),
 );
 ```
 
