@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\SchemaLoadMode;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
-use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -106,10 +105,10 @@ final class SchemaConfigTest extends TestCase
         ];
     }
 
-    public function test_it_defaults_the_attribute_value_limit_to_the_validators_default(): void
+    public function test_it_defaults_the_attribute_value_limit(): void
     {
         self::assertSame(
-            SchemaValidator::DEFAULT_MAX_VALUES,
+            SchemaConfig::DEFAULT_MAX_ATTRIBUTE_VALUES,
             $this->subject->getMaxAttributeValues(),
         );
     }

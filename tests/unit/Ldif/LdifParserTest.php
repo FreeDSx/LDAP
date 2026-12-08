@@ -201,6 +201,16 @@ final class LdifParserTest extends TestCase
         );
     }
 
+    public function test_a_fold_inside_the_dn_key_is_joined(): void
+    {
+        $entry = LdifChanges::fromString("d\n n: cn=foo,dc=x\ncn: foo\n")->entries()[0];
+
+        self::assertSame(
+            'cn=foo,dc=x',
+            $entry->getDn()->toString(),
+        );
+    }
+
     public function test_a_fold_inside_an_attribute_name_is_joined(): void
     {
         $entry = LdifChanges::fromString(
@@ -263,6 +273,19 @@ final class LdifParserTest extends TestCase
         $this->expectException(LdifParseException::class);
 
         LdifChanges::fromString("version: 2\ndn: cn=foo,dc=x\ncn: foo\n");
+    }
+
+    public function test_a_folded_unsupported_version_is_reported_at_its_first_line(): void
+    {
+        try {
+            LdifChanges::fromString("vers\n ion: 2\ndn: cn=foo,dc=x\ncn: foo\n");
+            self::fail('The unsupported version should have been refused.');
+        } catch (LdifParseException $e) {
+            self::assertSame(
+                [1, 'vers'],
+                [$e->getLineNumber(), $e->getSourceLine()],
+            );
+        }
     }
 
     public function test_it_rejects_a_version_after_a_record(): void

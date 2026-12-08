@@ -63,3 +63,11 @@ sn: Engels
 dn: ou=team,dc=foo,dc=bar
 control: 1.2.840.113556.1.4.805 true
 changetype: delete
+
+# RFC 2849 note 2 lets a fold land anywhere in a line, here inside the changetype key.
+dn: cn=grace,dc=foo,dc=bar
+change
+ type: add
+objectClass: inetOrgPerson
+cn: grace
+sn: Folded

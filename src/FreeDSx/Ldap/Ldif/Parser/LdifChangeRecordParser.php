@@ -94,7 +94,7 @@ final class LdifChangeRecordParser
 
         while (!$cursor->atEnd()) {
             if ($cursor->isComment($cursor->current())) {
-                $cursor->skipComment();
+                $cursor->advance();
 
                 continue;
             }
@@ -173,7 +173,7 @@ final class LdifChangeRecordParser
     private function readChangetype(LdifLineCursor $cursor): LdifDirective
     {
         while (!$cursor->atEnd() && $cursor->isComment($cursor->current())) {
-            $cursor->skipComment();
+            $cursor->advance();
         }
 
         if ($cursor->atEnd() || $cursor->current() === '') {
@@ -292,7 +292,7 @@ final class LdifChangeRecordParser
                 return $values;
             }
             if ($cursor->isComment($line)) {
-                $cursor->skipComment();
+                $cursor->advance();
                 continue;
             }
             if ($line === '' || $cursor->keyOf($line) === self::DN) {
@@ -462,7 +462,7 @@ final class LdifChangeRecordParser
                 return;
             }
             if ($cursor->isComment($line)) {
-                $cursor->skipComment();
+                $cursor->advance();
                 continue;
             }
             if ($cursor->keyOf($line) === self::DN) {
@@ -490,7 +490,7 @@ final class LdifChangeRecordParser
                 return null;
             }
             if ($cursor->isComment($line)) {
-                $cursor->skipComment();
+                $cursor->advance();
                 continue;
             }
             if ($cursor->keyOf($line) === self::DN) {

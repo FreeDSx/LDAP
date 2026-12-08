@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -639,6 +640,230 @@ final class LdapSchemaConstraintTest extends ServerTestCase
         self::assertSame(
             'cn=admin,dc=foo,dc=bar',
             $entries->first()?->get('roleOccupant')?->firstValue(),
+        );
+    }
+
+    public function test_the_published_subschema_declares_the_ia5_substrings_rule_on_mail(): void
+    {
+        $this->authenticateUser();
+
+        $subschema = $this->ldapClient()->read(
+            'cn=Subschema',
+            ['attributeTypes'],
+        );
+        $mail = array_values(array_filter(
+            $subschema?->get('attributeTypes')?->getValues() ?? [],
+            static fn(string $definition): bool => str_contains(
+                $definition,
+                "NAME ( 'mail'",
+            ),
+        ));
+
+        self::assertCount(
+            1,
+            $mail,
+        );
+        self::assertStringContainsString(
+            'SUBSTR 1.3.6.1.4.1.1466.109.114.3',
+            $mail[0],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>}>
+     */
+    public static function classesTheRfcsLeaveCountryOff(): iterable
+    {
+        yield 'organizationalPerson' => [
+            'cn=country-person,dc=foo,dc=bar',
+            [
+                'cn' => 'country-person',
+                'sn' => 'Smith',
+                'objectClass' => 'organizationalPerson',
+                'c' => 'US',
+            ],
+        ];
+        yield 'organization' => [
+            'o=country-org,dc=foo,dc=bar',
+            [
+                'o' => 'country-org',
+                'objectClass' => 'organization',
+                'c' => 'US',
+            ],
+        ];
+        yield 'domain' => [
+            'dc=country-domain,dc=foo,dc=bar',
+            [
+                'dc' => 'country-domain',
+                'objectClass' => 'domain',
+                'c' => 'US',
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, string> $attributes
+     */
+    #[DataProvider('classesTheRfcsLeaveCountryOff')]
+    public function test_country_is_refused_on_a_class_the_rfcs_leave_it_off(
+        string $dn,
+        array $attributes,
+    ): void {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::OBJECT_CLASS_VIOLATION);
+
+        $this->ldapClient()->create(Entry::fromArray(
+            $dn,
+            $attributes,
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>}>
+     */
+    public static function attributesTheRfcsPermit(): iterable
+    {
+        $person = [
+            'sn' => 'Smith',
+            'objectClass' => 'inetOrgPerson',
+        ];
+        yield 'inetOrgPerson businessCategory' => [
+            'cn=iop-category,dc=foo,dc=bar',
+            $person + [
+                'cn' => 'iop-category',
+                'businessCategory' => 'Retail',
+            ],
+        ];
+        yield 'inetOrgPerson o' => [
+            'cn=iop-org,dc=foo,dc=bar',
+            $person + [
+                'cn' => 'iop-org',
+                'o' => 'Acme',
+            ],
+        ];
+        yield 'inetOrgPerson x500UniqueIdentifier' => [
+            'cn=iop-unique,dc=foo,dc=bar',
+            $person + [
+                'cn' => 'iop-unique',
+                'x500UniqueIdentifier' => "'0101'B",
+            ],
+        ];
+        yield 'domain telephoneNumber' => [
+            'dc=domain-phone,dc=foo,dc=bar',
+            [
+                'dc' => 'domain-phone',
+                'objectClass' => 'domain',
+                'telephoneNumber' => '+1 555 555 0100',
+            ],
+        ];
+        yield 'domain street' => [
+            'dc=domain-street,dc=foo,dc=bar',
+            [
+                'dc' => 'domain-street',
+                'objectClass' => 'domain',
+                'street' => '1 Main St',
+            ],
+        ];
+        yield 'domain postalAddress' => [
+            'dc=domain-postal,dc=foo,dc=bar',
+            [
+                'dc' => 'domain-postal',
+                'objectClass' => 'domain',
+                'postalAddress' => '1 Main St$Springfield',
+            ],
+        ];
+        yield 'domain userPassword' => [
+            'dc=domain-password,dc=foo,dc=bar',
+            [
+                'dc' => 'domain-password',
+                'objectClass' => 'domain',
+                'userPassword' => 'secret',
+            ],
+        ];
+        yield 'domain associatedName' => [
+            'dc=domain-associated,dc=foo,dc=bar',
+            [
+                'dc' => 'domain-associated',
+                'objectClass' => 'domain',
+                'associatedName' => 'cn=admin,dc=foo,dc=bar',
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, string> $attributes
+     */
+    #[DataProvider('attributesTheRfcsPermit')]
+    public function test_an_attribute_the_rfcs_permit_on_the_class_is_accepted(
+        string $dn,
+        array $attributes,
+    ): void {
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            $attributes,
+        )));
+
+        self::assertNotNull($this->ldapClient()->read($dn));
+    }
+
+    public function test_substring_filters_match_gecos_ignoring_case_and_member_uid_exactly(): void
+    {
+        $this->asAdmin(function (LdapClient $admin): void {
+            $admin->create(Entry::fromArray(
+                'uid=gecos-user,dc=foo,dc=bar',
+                [
+                    'objectClass' => ['inetOrgPerson', 'posixAccount'],
+                    'cn' => 'gecos-user',
+                    'sn' => 'Doe',
+                    'uid' => 'gecos-user',
+                    'uidNumber' => '6001',
+                    'gidNumber' => '6001',
+                    'homeDirectory' => '/home/gecos-user',
+                    'gecos' => 'John Doe',
+                ],
+            ));
+            $admin->create(Entry::fromArray(
+                'cn=member-uid-group,dc=foo,dc=bar',
+                [
+                    'objectClass' => 'posixGroup',
+                    'cn' => 'member-uid-group',
+                    'gidNumber' => '6001',
+                    'memberUid' => ['jdoe', 'alice'],
+                ],
+            ));
+        });
+
+        $matching = fn(FilterInterface $filter): array => array_map(
+            static fn(Entry $entry): string => $entry->getDn()->toString(),
+            $this->ldapClient()->search(
+                Operations::search($filter)
+                    ->base('dc=foo,dc=bar')
+                    ->useSubtreeScope(),
+            )->toArray(),
+        );
+
+        self::assertSame(
+            [
+                ['uid=gecos-user,dc=foo,dc=bar'],
+                ['cn=member-uid-group,dc=foo,dc=bar'],
+                [],
+            ],
+            [
+                $matching(Filters::contains(
+                    'gecos',
+                    'JOHN',
+                )),
+                $matching(Filters::startsWith(
+                    'memberUid',
+                    'jd',
+                )),
+                $matching(Filters::startsWith(
+                    'memberUid',
+                    'JD',
+                )),
+            ],
         );
     }
 

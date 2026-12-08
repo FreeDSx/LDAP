@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\DeleteRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class LdifChangeRecordParserTest extends TestCase
@@ -66,6 +67,66 @@ final class LdifChangeRecordParserTest extends TestCase
         self::assertSame(
             'cn=bob,dc=x',
             $request->getDn()->toString(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function keysFoldedAcrossLines(): iterable
+    {
+        yield 'dn' => [
+            "d\n n: cn=x,dc=foo,dc=bar\nchangetype: delete\n",
+            ['delete cn=x,dc=foo,dc=bar'],
+        ];
+        yield 'the dn of a second record' => [
+            "dn: cn=a,dc=foo,dc=bar\nchangetype: delete\n\nd\n n: cn=b,dc=foo,dc=bar\nchangetype: delete\n",
+            ['delete cn=a,dc=foo,dc=bar', 'delete cn=b,dc=foo,dc=bar'],
+        ];
+        yield 'changetype' => [
+            "dn: cn=x,dc=foo,dc=bar\nchange\n type: delete\n",
+            ['delete cn=x,dc=foo,dc=bar'],
+        ];
+        yield 'control' => [
+            "dn: cn=x,dc=foo,dc=bar\ncont\n rol: 1.2.840.113556.1.4.805 true\nchangetype: delete\n",
+            ['delete cn=x,dc=foo,dc=bar 1.2.840.113556.1.4.805'],
+        ];
+        yield 'a mod-spec operation' => [
+            "dn: cn=x,dc=foo,dc=bar\nchangetype: modify\nad\n d: description\ndescription: a\n-\n",
+            ['modify cn=x,dc=foo,dc=bar 1'],
+        ];
+        yield 'a mod-spec separator followed by an empty continuation' => [
+            "dn: cn=x,dc=foo,dc=bar\nchangetype: modify\nadd: description\ndescription: a\n-\n \n"
+            . "replace: sn\nsn: b\n-\n",
+            ['modify cn=x,dc=foo,dc=bar 2'],
+        ];
+        yield 'version' => [
+            "vers\n ion: 1\n\ndn: cn=x,dc=foo,dc=bar\nchangetype: delete\n",
+            ['delete cn=x,dc=foo,dc=bar'],
+        ];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('keysFoldedAcrossLines')]
+    public function test_a_fold_inside_a_key_is_joined_before_the_key_is_read(
+        string $ldif,
+        array $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            self::summaryOf(LdifChanges::fromString($ldif)),
+        );
+    }
+
+    public function test_a_folded_key_reports_an_error_at_the_first_line_of_its_logical_line(): void
+    {
+        $this->assertParseFails(
+            "dn: cn=x,dc=foo,dc=bar\nchange\n type: frobnicate\n",
+            'Unsupported changetype "frobnicate"',
+            2,
+            'change',
         );
     }
 
@@ -425,5 +486,30 @@ final class LdifChangeRecordParserTest extends TestCase
                 $e->getSourceLine(),
             );
         }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function summaryOf(LdifChanges $changes): array
+    {
+        $summary = [];
+
+        foreach ($changes as $record) {
+            $request = $record->request;
+            $line = match (true) {
+                $request instanceof DeleteRequest => 'delete ' . $request->getDn()->toString(),
+                $request instanceof ModifyRequest => 'modify ' . $request->getDn()->toString()
+                    . ' ' . count($request->getChanges()),
+                default => $request::class,
+            };
+
+            foreach ($record->controls as $control) {
+                $line .= ' ' . $control->getTypeOid();
+            }
+            $summary[] = $line;
+        }
+
+        return $summary;
     }
 }

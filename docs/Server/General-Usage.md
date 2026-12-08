@@ -610,7 +610,7 @@ The optional second argument is a `SeedOptions`:
 | `setCreatorDn()` | Stamped as `creatorsName`/`modifiersName` on entries carrying neither. Defaults to the empty DN. |
 | `setIgnoreValidation()` | Waives the schema rules `Lenient` validation waives, for this load. See [Validation Mode](Schema.md#validation-mode). |
 | `setSkipExisting()` | Leaves an entry already at its DN untouched, which is otherwise refused with `entryAlreadyExists`. |
-| `setUrlResolver()` | Enables RFC 2849 URL values. |
+| `setUrlResolver()` | Enables RFC 2849 URL values. `FileUrlResolver` reads any file the server process can read. Use it only for trusted LDIF. |
 
 Seeding never overwrites an existing entry. To change one, modify it, or delete it and seed it again. Each skipped entry
 is logged, with a record of the counts once the import commits.

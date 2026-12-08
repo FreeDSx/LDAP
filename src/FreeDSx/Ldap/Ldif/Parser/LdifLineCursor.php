@@ -42,9 +42,24 @@ final class LdifLineCursor
 
     private const URL_MARKER = '<';
 
+    private const CONTINUATION = ' ';
+
+    /**
+     * The logical line at the cursor, its folded continuation lines joined.
+     */
     private ?string $current = null;
 
+    /**
+     * The first physical line of the logical line, which errors quote.
+     */
+    private ?string $sourceLine = null;
+
+    /**
+     * The number of the logical line's first physical line.
+     */
     private int $lineNumber = 0;
+
+    private int $linesRead = 0;
 
     /**
      * @param Generator<int, string> $source
@@ -102,38 +117,47 @@ final class LdifLineCursor
         return $this->current ?? '';
     }
 
-    public function position(): int
-    {
-        return $this->lineNumber;
-    }
-
+    /**
+     * Moves to the next logical line, joining the continuation lines folded into it.
+     */
     public function advance(): void
     {
         if (!$this->source->valid()) {
             $this->current = null;
+            $this->sourceLine = null;
 
             return;
         }
+        $line = $this->nextPhysicalLine();
+        $this->lineNumber = $this->linesRead;
+        $this->sourceLine = $line;
 
-        $this->current = $this->source->current();
-        $this->lineNumber++;
-        $this->source->next();
+        // A comment is discarded whole, and its folded lines are read past rather than held.
+        $keepsFolds = !$this->isComment($line);
+
+        // RFC 2849 note 2: a fold may land anywhere, a key included.
+        while ($line !== '' && $this->isContinuation()) {
+            $folded = substr(
+                $this->nextPhysicalLine(),
+                1,
+            );
+            $line .= $keepsFolds ? $folded : '';
+        }
+        $this->current = $line;
     }
 
     /**
-     * Reads the directive at the cursor, consuming any folded continuation lines.
+     * Reads the directive at the cursor.
      *
      * @throws LdifParseException
      */
     public function readDirective(): LdifDirective
     {
         $startLine = $this->lineNumber;
-        $startSource = $this->current;
+        $startSource = $this->sourceLine;
+        $line = $this->current();
         $this->advance();
 
-        // RFC 2849 note 2: a fold may land anywhere.
-        // The logical line is joined before any of it is parsed.
-        $line = $this->readFolded($startSource ?? '');
         $colon = strpos($line, self::SEPARATOR);
 
         if ($colon === false || $colon === 0) {
@@ -180,41 +204,9 @@ final class LdifLineCursor
         );
     }
 
-    /**
-     * Appends any continuation lines (those beginning with a single space) to the value.
-     */
-    public function readFolded(string $value): string
-    {
-        while ($this->isAtContinuation()) {
-            $value .= substr($this->current(), 1);
-            $this->advance();
-        }
-
-        return $value;
-    }
-
-    public function skipComment(): void
-    {
-        $this->advance();
-
-        while ($this->isAtContinuation()) {
-            $this->advance();
-        }
-    }
-
     public function isComment(string $line): bool
     {
         return ($line[0] ?? '') === self::COMMENT;
-    }
-
-    /**
-     * A continuation line (RFC 2849 §2): a non-empty current line that begins with a single space.
-     */
-    public function isAtContinuation(): bool
-    {
-        return !$this->atEnd()
-            && $this->current() !== ''
-            && $this->current()[0] === ' ';
     }
 
     /**
@@ -265,7 +257,7 @@ final class LdifLineCursor
     {
         $this->errorAt(
             $this->lineNumber,
-            $this->current,
+            $this->sourceLine,
             $message,
         );
     }
@@ -310,6 +302,24 @@ final class LdifLineCursor
             substr($spec, $offset),
             ' ',
         );
+    }
+
+    private function nextPhysicalLine(): string
+    {
+        $line = $this->source->current();
+        $this->linesRead++;
+        $this->source->next();
+
+        return $line;
+    }
+
+    /**
+     * A continuation line (RFC 2849 §2) begins with a single space.
+     */
+    private function isContinuation(): bool
+    {
+        return $this->source->valid()
+            && ($this->source->current()[0] ?? '') === self::CONTINUATION;
     }
 
     /**

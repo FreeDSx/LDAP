@@ -441,7 +441,6 @@ trait WriteSchemaTestsTrait
                 'ou' => 'people',
                 'st' => 'CA',
                 'l' => 'Anytown',
-                'c' => 'US',
             ],
         )));
 
@@ -472,7 +471,7 @@ trait WriteSchemaTestsTrait
             [
                 'o' => 'badcountry',
                 'c' => 'UnitedStates',
-                'objectClass' => 'organization',
+                'objectClass' => ['organization', 'extensibleObject'],
             ],
         ));
     }
@@ -480,22 +479,24 @@ trait WriteSchemaTestsTrait
     public function testAddAcceptsATwoCharacterCountryCode(): void
     {
         $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
-            'o=goodcountry,dc=foo,dc=bar',
+            'c=US,dc=foo,dc=bar',
             [
-                'o' => 'goodcountry',
                 'c' => 'US',
-                'objectClass' => 'organization',
+                'objectClass' => 'country',
             ],
         )));
 
-        $found = $this->ldapClient()->read('o=goodcountry,dc=foo,dc=bar', ['c']);
+        $found = $this->ldapClient()->read(
+            'c=US,dc=foo,dc=bar',
+            ['c'],
+        );
 
         self::assertSame(
             ['US'],
             $found?->get('c')?->getValues(),
         );
 
-        $this->asAdmin(fn(LdapClient $admin) => $admin->delete('o=goodcountry,dc=foo,dc=bar'));
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete('c=US,dc=foo,dc=bar'));
     }
 
     public function testModifyDeletingTheLastValueOfARequiredAttributeIsRefused(): void
