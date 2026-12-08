@@ -131,6 +131,17 @@ final class LdapApplyChangesServerTest extends ServerTestCase
         );
     }
 
+    public function test_a_record_whose_changetype_key_is_folded_is_applied(): void
+    {
+        $grace = $this->ldapClient()->read('cn=grace,dc=foo,dc=bar');
+
+        $this->assertNotNull($grace);
+        $this->assertSame(
+            'Folded',
+            $grace->get('sn')?->firstValue(),
+        );
+    }
+
     public function test_an_added_entry_groups_descriptions_that_differ_only_in_case(): void
     {
         $dave = $this->ldapClient()->read('cn=dave,dc=foo,dc=bar');

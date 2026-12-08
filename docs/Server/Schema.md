@@ -349,8 +349,8 @@ attributeTypes: ( 2.5.4.31 NAME 'member' SUP 2.5.4.49 EQUALITY 2.5.13.1
   SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 X-LINKED 'TRUE' )
 ```
 
-The shipped schema declares `member`, `uniqueMember`, `owner`, `seeAlso`, `roleOccupant` and `pwdPolicySubentry` this
-way. The point is that a group no longer has to be rewritten to add one member, and that a reference cannot outlive the
+The shipped schema declares `member`, `uniqueMember`, `owner`, `seeAlso`, `roleOccupant`, `associatedName` and
+`pwdPolicySubentry` this way. The point is that a group no longer has to be rewritten to add one member, and that a reference cannot outlive the
 entry it names.
 
 An object class may not require a linked attribute. Removing an entry takes every reference to it along, which would

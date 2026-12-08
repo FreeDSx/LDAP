@@ -124,6 +124,13 @@ final class MatchingRuleOid
 
     public const NAME_CASE_IGNORE_IA5_SUBSTRINGS_MATCH = 'caseIgnoreIA5SubstringsMatch';
 
+    /**
+     * RFC 2307 names this rule without an OID; this is the one OpenLDAP assigns it.
+     */
+    public const OID_CASE_EXACT_IA5_SUBSTRINGS_MATCH = '1.3.6.1.4.1.4203.1.2.1';
+
+    public const NAME_CASE_EXACT_IA5_SUBSTRINGS_MATCH = 'caseExactIA5SubstringsMatch';
+
     public const OID_UUID_MATCH = '1.3.6.1.1.16.2';
 
     public const NAME_UUID_MATCH = 'uuidMatch';

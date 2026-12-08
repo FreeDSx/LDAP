@@ -28,6 +28,8 @@ use function substr;
 /**
  * Resolves only the file scheme, so enabling URL values cannot reach the network.
  *
+ * Note: Use it only for trusted LDIF, as it reads any file the process can read.
+ *
  * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>

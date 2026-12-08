@@ -119,7 +119,7 @@ final class CoreSchemaResourceTest extends TestCase
     public function test_has_expected_matching_rule_count(): void
     {
         self::assertCount(
-            32,
+            33,
             $this->schema->getMatchingRules(),
         );
     }
@@ -127,7 +127,7 @@ final class CoreSchemaResourceTest extends TestCase
     public function test_has_expected_attribute_type_count(): void
     {
         self::assertCount(
-            80,
+            81,
             $this->schema->getAttributeTypes(),
         );
     }
@@ -232,15 +232,30 @@ final class CoreSchemaResourceTest extends TestCase
         );
     }
 
-    public function test_the_attributes_device_permits_are_all_defined(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function classesWithLongMayLists(): iterable
     {
-        $device = $this->schema->getObjectClass('device');
-        self::assertNotNull($device);
+        yield 'device' => ['device'];
+        yield 'domain' => ['domain'];
+        yield 'inetOrgPerson' => ['inetOrgPerson'];
+    }
 
-        foreach ($device->may as $attribute) {
+    #[DataProvider('classesWithLongMayLists')]
+    public function test_the_attributes_a_class_permits_are_all_defined(string $name): void
+    {
+        $objectClass = $this->schema->getObjectClass($name);
+        self::assertNotNull($objectClass);
+
+        foreach ($objectClass->may as $attribute) {
             self::assertNotNull(
                 $this->schema->getAttributeType($attribute),
-                sprintf('device MAY %s, which the schema does not define.', $attribute),
+                sprintf(
+                    '%s MAY %s, which the schema does not define.',
+                    $name,
+                    $attribute,
+                ),
             );
         }
     }
@@ -256,6 +271,15 @@ final class CoreSchemaResourceTest extends TestCase
     {
         self::assertNotNull(
             $this->schema->getMatchingRule(MatchingRuleOid::NAME_CASE_IGNORE_MATCH),
+        );
+    }
+
+    public function test_case_exact_ia5_substrings_match_is_a_substring_rule_on_the_case_exact_ia5_comparator(): void
+    {
+        self::assertTrue($this->schema->isSubstringRule(MatchingRuleOid::NAME_CASE_EXACT_IA5_SUBSTRINGS_MATCH));
+        self::assertSame(
+            $this->schema->getComparator(MatchingRuleOid::OID_CASE_EXACT_IA5_MATCH),
+            $this->schema->getComparator(MatchingRuleOid::OID_CASE_EXACT_IA5_SUBSTRINGS_MATCH),
         );
     }
 

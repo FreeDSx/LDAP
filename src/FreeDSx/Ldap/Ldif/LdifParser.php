@@ -76,7 +76,7 @@ final class LdifParser
                 continue;
             }
             if ($cursor->isComment($line)) {
-                $cursor->skipComment();
+                $cursor->advance();
                 continue;
             }
 
@@ -144,7 +144,7 @@ final class LdifParser
                 break;
             }
             if ($cursor->isComment($line)) {
-                $cursor->skipComment();
+                $cursor->advance();
                 continue;
             }
             if ($cursor->keyOf($line) === self::DN) {
@@ -175,7 +175,7 @@ final class LdifParser
     private function isAtChangeRecord(LdifLineCursor $cursor): bool
     {
         while (!$cursor->atEnd() && $cursor->isComment($cursor->current())) {
-            $cursor->skipComment();
+            $cursor->advance();
         }
 
         if ($cursor->atEnd() || $cursor->current() === '') {
@@ -194,26 +194,20 @@ final class LdifParser
         LdifLineCursor $cursor,
         int $recordsSeen,
     ): void {
-        $at = $cursor->position();
-        $sourceLine = $cursor->current();
+        $directive = $cursor->readDirective();
 
         if ($recordsSeen !== 0) {
-            $cursor->errorAt(
-                $at,
-                $sourceLine,
+            $cursor->errorFor(
+                $directive,
                 'The version directive must appear before any records',
             );
         }
-
-        $version = $cursor->readDirective()->value;
-
-        if ($version !== '1') {
-            $cursor->errorAt(
-                $at,
-                $sourceLine,
+        if ($directive->value !== '1') {
+            $cursor->errorFor(
+                $directive,
                 sprintf(
                     'Unsupported LDIF version "%s"',
-                    $version,
+                    $directive->value,
                 ),
             );
         }

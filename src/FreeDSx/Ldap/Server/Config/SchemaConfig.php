@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\SchemaReferenceValidator;
-use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 
@@ -35,6 +34,11 @@ use FreeDSx\Ldap\Server\Clock\SystemClock;
  */
 final class SchemaConfig
 {
+    /**
+     * What an attribute may hold when its type declares no cap of its own.
+     */
+    public const DEFAULT_MAX_ATTRIBUTE_VALUES = 10000;
+
     /**
      * Sources merge in order, so a later one overrides an earlier one on OID or name collision. Vendor extensions
      * an overriding definition omits are carried forward, so protections such as X-CONFIDENTIAL survive.
@@ -52,7 +56,7 @@ final class SchemaConfig
 
     private SchemaLoadMode $loadMode = SchemaLoadMode::Strict;
 
-    private int $maxAttributeValues = SchemaValidator::DEFAULT_MAX_VALUES;
+    private int $maxAttributeValues = self::DEFAULT_MAX_ATTRIBUTE_VALUES;
 
     private ?Schema $resolved = null;
 

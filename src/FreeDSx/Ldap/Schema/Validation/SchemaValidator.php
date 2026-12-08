@@ -32,13 +32,6 @@ use function sprintf;
 final readonly class SchemaValidator
 {
     /**
-     * What an attribute may hold when its type declares no cap of its own.
-     *
-     * Enough for any reasonable entry, and well below the size at which a single entry becomes expensive to read and write.
-     */
-    public const DEFAULT_MAX_VALUES = 10000;
-
-    /**
      * @param list<SchemaCheckInterface> $checks Run in this order, so the first violation decides a write's result code.
      */
     public function __construct(

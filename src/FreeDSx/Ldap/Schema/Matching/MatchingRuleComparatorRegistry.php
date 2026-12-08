@@ -72,6 +72,7 @@ final readonly class MatchingRuleComparatorRegistry
             MatchingRuleOid::OID_CASE_EXACT_ORDERING_MATCH => $caseExact,
             MatchingRuleOid::OID_CASE_EXACT_SUBSTRINGS_MATCH => $caseExact,
             MatchingRuleOid::OID_CASE_EXACT_IA5_MATCH => $caseExact,
+            MatchingRuleOid::OID_CASE_EXACT_IA5_SUBSTRINGS_MATCH => $caseExact,
             MatchingRuleOid::OID_CASE_IGNORE_IA5_MATCH => $caseIgnoreIa5,
             MatchingRuleOid::OID_CASE_IGNORE_IA5_SUBSTRINGS_MATCH => $caseIgnoreIa5,
             MatchingRuleOid::OID_BOOLEAN_MATCH => new BooleanComparator(),

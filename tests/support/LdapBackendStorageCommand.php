@@ -27,7 +27,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
-use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -222,7 +221,7 @@ final class LdapBackendStorageCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'How many values an attribute may hold when its type declares no cap of its own',
-                (string) SchemaValidator::DEFAULT_MAX_VALUES,
+                (string) SchemaConfig::DEFAULT_MAX_ATTRIBUTE_VALUES,
             )
             ->addOption(
                 'max-password-values',
