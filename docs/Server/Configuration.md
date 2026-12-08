@@ -690,7 +690,8 @@ a restart; see [Changing the Naming Contexts](Database-Schema.md#changing-the-na
 | Add outside every context | `unwillingToPerform` |
 | Add a suffix's root entry | Allowed without a parent |
 | Move into another context, or outside every one | `affectsMultipleDSAs` |
-| Delete or rename a suffix's root | `unwillingToPerform` |
+| Delete a suffix's root | Allowed once it has no children (`notAllowedOnNonLeaf` before); the context stays declared |
+| Rename a suffix's root, or subtree-delete it | `unwillingToPerform` |
 
 **Default**: none, at least one must be declared.
 

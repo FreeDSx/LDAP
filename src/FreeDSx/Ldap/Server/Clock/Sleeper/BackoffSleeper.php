@@ -50,6 +50,14 @@ class BackoffSleeper
     }
 
     /**
+     * Sleep a fixed time no backoff widens, ended early by {@see stop()} like any wait.
+     */
+    public function pause(float $seconds): void
+    {
+        $this->sleeper->sleep($seconds);
+    }
+
+    /**
      * The delay the next {@see wait()} will sleep.
      */
     public function delay(): float

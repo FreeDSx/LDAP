@@ -157,19 +157,18 @@ final class DeleteEntryHandlerTest extends TestCase
         );
     }
 
-    public function test_it_refuses_a_naming_context(): void
+    public function test_it_removes_a_naming_contexts_root_once_it_holds_no_entries(): void
     {
         $this->writeGraph(EntryFixture::inMemoryStorage(
             new Entry(new Dn('dc=example,dc=com'), new Attribute('dc', 'example')),
         ));
 
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
-
         $this->deletes()->handle(
             new DeleteCommand(new Dn('dc=example,dc=com')),
             $this->context(),
         );
+
+        self::assertNull($this->find('dc=example,dc=com'));
     }
 
     public function test_it_allows_an_entry_whose_parent_is_present(): void

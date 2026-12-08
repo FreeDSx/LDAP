@@ -97,6 +97,11 @@ readonly class ReconcilingChangeApplier implements ChangeApplierInterface
         $this->baseApplier->completeRefresh();
     }
 
+    public function linkHeldValues(): void
+    {
+        $this->baseApplier->linkHeldValues();
+    }
+
     public function settle(): void
     {
         $this->baseApplier->settle();

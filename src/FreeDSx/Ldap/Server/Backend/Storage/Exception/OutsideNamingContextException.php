@@ -25,7 +25,7 @@ use function sprintf;
  */
 final class OutsideNamingContextException extends RuntimeException
 {
-    public function __construct(Dn $dn)
+    public function __construct(public readonly Dn $dn)
     {
         parent::__construct(sprintf(
             'The entry "%s" lies outside every declared naming context.',

@@ -69,4 +69,9 @@ interface ChangeApplierInterface
      * Link the values held back during the refresh, once its entries are placed and reconciled.
      */
     public function completeRefresh(): void;
+
+    /**
+     * Link the values held back during a refresh that will not finish, leaving its stale entries in place.
+     */
+    public function linkHeldValues(): void;
 }

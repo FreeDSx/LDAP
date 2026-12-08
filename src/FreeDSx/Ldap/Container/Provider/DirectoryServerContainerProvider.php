@@ -1207,12 +1207,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container->get(ReadEntryInterface::class),
                 $container->get(ListEntryInterface::class),
                 $container->get(WriteEntryInterface::class),
+                $container->get(NamingContextRegistry::class),
+                $container->get(AttributeTypeSpelling::class),
             ),
             $container->get(DeferredLinksInterface::class),
             new LinkedValueFilter(
                 $container->get(LinkedAttributes::class),
                 $options->getLogger(),
             ),
+            $container->get(NamingContextRegistry::class),
             new EventLogger(
                 $options->getLogger(),
                 $options->getEventLogPolicy(),

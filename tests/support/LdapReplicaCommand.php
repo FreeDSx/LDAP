@@ -93,6 +93,13 @@ final class LdapReplicaCommand extends Command
                 '',
             )
             ->addOption(
+                'sync-base',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The base DN the replica syncs from; empty syncs from the root.',
+                'dc=foo,dc=bar',
+            )
+            ->addOption(
                 'provider-down',
                 null,
                 InputOption::VALUE_NONE,
@@ -184,7 +191,10 @@ final class LdapReplicaCommand extends Command
             (new ClientOptions())
                 ->setServers(['127.0.0.1'])
                 ->setPort($providerPort)
-                ->setBaseDn('dc=foo,dc=bar'),
+                ->setBaseDn($this->getStringOption(
+                    $input,
+                    'sync-base',
+                )),
         );
         $consumerConfig->setBind(Operations::bind(
             'cn=user,dc=foo,dc=bar',

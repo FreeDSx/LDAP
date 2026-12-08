@@ -134,6 +134,19 @@ class ReplicaConsumer
     }
 
     /**
+     * Ends a refresh that will not finish, linking what it held back so the entries placed so far read whole.
+     */
+    public function abandonRefresh(): void
+    {
+        if (!$this->refreshing) {
+            return;
+        }
+
+        $this->applier->linkHeldValues();
+        $this->refreshing = false;
+    }
+
+    /**
      * Entries moved aside are checked before the checkpoint moves past them.
      *
      * @throws UnresolvedReplicaMovesException

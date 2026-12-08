@@ -14,8 +14,11 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
 use Closure;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
@@ -39,12 +42,16 @@ use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use FreeDSx\Ldap\Sync\SyncRepl;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Throwable;
+
+use function count;
 
 final class LdapReplicaTest extends TestCase
 {
@@ -1118,6 +1125,116 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
+    #[DataProvider('haltProvider')]
+    public function test_an_entry_the_replica_cannot_hold_halts_the_sync_until_shutdown(
+        Throwable $refusal,
+        string $reason,
+        string $dn,
+    ): void {
+        $this->subject = $this->replica(backoff: new ReconnectBackoff(
+            0.0,
+            0.0,
+        ));
+        $listens = 0;
+        $pauses = [];
+        $stateWhileHalted = null;
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(static function () use (&$listens, $refusal): void {
+                $listens++;
+
+                throw $refusal;
+            });
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (float $seconds) use (&$pauses, &$stateWhileHalted): void {
+                $pauses[] = $seconds;
+                $stateWhileHalted = $this->replicaMetrics()?->state;
+                if (count($pauses) === 2) {
+                    ($this->shutdown)();
+                }
+            });
+        $this->applier->expects(self::once())
+            ->method('linkHeldValues');
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                1,
+                [
+                    1.0,
+                    1.0,
+                ],
+                ReplicaState::Stopped,
+                [
+                    ServerEvent::ReplicaSyncStarted->value,
+                    ServerEvent::ReplicaSyncHalted->value,
+                    ServerEvent::ReplicaSyncStopped->value,
+                ],
+                [$dn],
+                [$reason],
+                [ReplicaState::Refreshing->value],
+            ],
+            [
+                $listens,
+                $pauses,
+                $stateWhileHalted,
+                $this->eventLog->events(),
+                $this->eventLog->valuesOf(
+                    ServerEvent::ReplicaSyncHalted,
+                    EventContext::DN,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::ReplicaSyncHalted,
+                    EventContext::REASON,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::ReplicaSyncHalted,
+                    EventContext::STATE,
+                ),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Throwable, string, string}>
+     */
+    public static function haltProvider(): iterable
+    {
+        yield 'outside every declared naming context' => [
+            new OutsideNamingContextException(new Dn('cn=x,o=elsewhere')),
+            'outside_naming_context',
+            'cn=x,o=elsewhere',
+        ];
+        yield 'within a naming context the server owns' => [
+            new ServerOwnedContextException(new Dn('cn=x,cn=config')),
+            'server_owned_context',
+            'cn=x,cn=config',
+        ];
+    }
+
+    public function test_a_halt_while_persisting_links_nothing_more(): void
+    {
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function (): void {
+                ($this->refreshDoneHandler)(new Session(
+                    Session::MODE_LISTEN,
+                    null,
+                ));
+
+                throw new OutsideNamingContextException(new Dn('cn=x,o=elsewhere'));
+            });
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+        $this->applier->expects(self::once())
+            ->method('completeRefresh');
+        $this->applier->expects(self::never())
+            ->method('linkHeldValues');
+
+        $this->subject->run();
+    }
+
     public function test_an_idle_timeout_while_persisting_reconnects_at_once_without_counting_a_failure(): void
     {
         $session = new Session(
@@ -1348,8 +1465,10 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
-    private function replica(?LoggerInterface $logger = null): LdapReplica
-    {
+    private function replica(
+        ?LoggerInterface $logger = null,
+        ReconnectBackoff $backoff = new ReconnectBackoff(),
+    ): LdapReplica {
         return new LdapReplica(
             connectionFactory: $this->connectionFactory,
             consumer: new ReplicaConsumer(
@@ -1358,7 +1477,7 @@ final class LdapReplicaTest extends TestCase
                 $logger,
             ),
             backoff: new BackoffSleeper(
-                new ReconnectBackoff(),
+                $backoff,
                 $this->sleeper,
             ),
             status: new ReplicaStatusTracker(

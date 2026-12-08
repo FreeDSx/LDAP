@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -25,7 +26,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -74,6 +77,7 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
         private readonly ReplicaMoves $moves,
         private readonly DeferredLinksInterface $links,
         private readonly LinkedValueFilter $linkedValues,
+        private readonly NamingContextRegistry $namingContexts,
         private readonly EventLogger $eventLogger = new EventLogger(null),
     ) {}
 
@@ -190,12 +194,17 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
         }
         $this->leftOut = [];
 
+        // Reconciling has removed the stale entries by now, leaving each parked DN to the entry the refresh placed.
+        $this->linkHeldValues();
+    }
+
+    public function linkHeldValues(): void
+    {
         // Each batch commits on its own, and one cut short is linked at the end of the next refresh.
         do {
             $more = $this->transaction->atomic(fn(): bool => $this->links->linkDeferred());
         } while ($more);
 
-        // Reconciling has removed the stale entries by now, leaving each parked DN to the entry the refresh placed.
         $this->transaction->atomic(function (): void {
             $this->links->releaseParkedValues();
         });
@@ -304,9 +313,14 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
      */
     private function scan(): array
     {
-        $options = StorageListOptions::matchAll(
-            new Dn(''),
-            subtree: true,
+        // The server builds its own contexts itself, and no primary ever announces them.
+        $options = new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(''),
+                subtree: true,
+                excludedSuffixes: $this->namingContexts->serverInternalSuffixes(),
+            ),
+            filter: new AndFilter(),
             projection: $this->uuidOnly(),
         );
 

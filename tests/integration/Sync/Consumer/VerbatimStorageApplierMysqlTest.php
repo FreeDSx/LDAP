@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -20,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
@@ -63,9 +65,12 @@ final class VerbatimStorageApplierMysqlTest extends TestCase
                 $this->reader,
                 $lister,
                 $this->writer,
+                $this->fromContainer(NamingContextRegistry::class),
+                $this->fromContainer(AttributeTypeSpelling::class),
             ),
             $this->fromContainer(DeferredLinksInterface::class),
             new LinkedValueFilter($this->fromContainer(LinkedAttributes::class)),
+            $this->fromContainer(NamingContextRegistry::class),
             $this->recordingEventLogger(),
         );
     }

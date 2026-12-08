@@ -111,6 +111,7 @@ final readonly class EventLogPolicy
             ServerEvent::ReplicaSyncStarted,
             ServerEvent::ReplicaSyncStopped,
             ServerEvent::ReplicaSyncFailed,
+            ServerEvent::ReplicaSyncHalted,
             ServerEvent::ReplicaIdleReconnect,
             ServerEvent::ReplicaForwardFailed,
             ServerEvent::TaskFailed,

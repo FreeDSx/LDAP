@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoDeferredLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
@@ -29,8 +32,10 @@ final class VerbatimStorageApplierTest extends TestCase
 
     protected function setUp(): void
     {
-        $linked = new LinkedAttributes(SchemaResource::Core->load());
+        $schema = SchemaResource::Core->load();
+        $linked = new LinkedAttributes($schema);
         $storage = new InMemoryStorage(linkedAttributes: $linked);
+        $namingContexts = NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]);
         $this->reader = $storage;
         $this->writer = $storage;
         $this->subject = new VerbatimStorageApplier(
@@ -42,9 +47,12 @@ final class VerbatimStorageApplierTest extends TestCase
                 $storage,
                 $storage,
                 $storage,
+                $namingContexts,
+                new AttributeTypeSpelling($schema),
             ),
             new NoDeferredLinks(),
             new LinkedValueFilter($linked),
+            $namingContexts,
             $this->recordingEventLogger(),
         );
     }

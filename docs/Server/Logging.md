@@ -126,6 +126,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.replica.sync_started`        | on      | info    | A replica's sync daemon started                           |
 | `server.replica.sync_stopped`        | on      | info    | A replica's sync daemon stopped                           |
 | `server.replica.sync_failed`         | on      | warning | A replica's sync attempt failed; it is retried, after a backoff unless it is reloading the content |
+| `server.replica.sync_halted`         | on      | error   | A replica stopped syncing until a restart: its primary sent an entry it cannot hold |
 | `server.replica.idle_reconnect`      | on      | info    | A persisting replica heard nothing from its primary for the idle timeout and is reconnecting; not counted as a failure |
 | `server.replica.forward_failed`      | on      | warning | A replica could not forward password policy state to its primary; it is retried after a backoff |
 | `server.socket.unusable`             | on      | error   | A file already at the unix socket path could not be removed, so the server did not start |
@@ -159,6 +160,7 @@ Every event carries a structured `context` array with a stable shape:
 | `primary`                                                  | `server.replica.*` events                                          | The primary the replica syncs from: each configured server with its port, or the socket path for a unix socket. |
 | `reason`, `dns`                                            | `server.replica.sync_failed`                                       | `error` when the attempt threw, with the exception context, or `unplaced_entries` when replicated entries could not be placed and the content is reloaded, with their DNs in `dns`. |
 | `state`, `consecutive_failures`                            | `server.replica.sync_failed`                                       | The state the sync failed in (`connecting`, `refreshing` or `persisting`), and the failures since it last made progress, this one included. |
+| `reason`, `dn`, `state`                                    | `server.replica.sync_halted`                                       | `outside_naming_context` for an entry outside every naming context the replica declares, or `server_owned_context` for one within a context the server owns such as `cn=config`; with the entry's DN in `dn` and the state the sync halted in. |
 | `backoff_seconds`                                          | `server.replica.sync_failed`, `server.replica.forward_failed`      | How long the daemon waits before trying again.                                                     |
 | `socket`, `requested_workers`                              | `server.socket.unusable`, `server.concurrency_limited`             | The unix socket path, and the worker count that was configured.                                    |
 | `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Swoole worker, the PCNTL client process, and the signal that caused the event.                 |

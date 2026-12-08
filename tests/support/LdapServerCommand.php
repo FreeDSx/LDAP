@@ -291,7 +291,7 @@ final class LdapServerCommand extends Command
                 'allow-sync',
                 null,
                 InputOption::VALUE_NONE,
-                'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar and dc=other,dc=test',
+                'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar, dc=other,dc=test and the root',
             )
             ->addOption(
                 'no-provider',
@@ -590,6 +590,11 @@ final class LdapServerCommand extends Command
                     ControlRule::allow(
                         Subject::dn('cn=user,dc=foo,dc=bar'),
                         Target::subtree('dc=other,dc=test'),
+                        Control::OID_SYNC_REQUEST,
+                    ),
+                    ControlRule::allow(
+                        Subject::dn('cn=user,dc=foo,dc=bar'),
+                        Target::dn(''),
                         Control::OID_SYNC_REQUEST,
                     ),
                 ),

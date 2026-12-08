@@ -322,6 +322,68 @@ final class LdapServerTest extends ServerTestCase
         );
     }
 
+    public function testAnAdministratorCanDeleteTheRootOfANamingContextOnceItHoldsNothing(): void
+    {
+        $this->createServerProcess('tcp');
+        $this->asAdmin(static function (LdapClient $admin): void {
+            $admin->create(self::addedRoot());
+            $admin->delete('o=added');
+        });
+
+        try {
+            $this->ldapClient()->sendAndReceive(Operations::read('o=added'));
+            $this->fail('The deleted root should no longer be found.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                [
+                    ResultCode::NO_SUCH_OBJECT,
+                    true,
+                ],
+                [
+                    $e->getCode(),
+                    $this->ldapClient()
+                        ->read(
+                            '',
+                            ['namingContexts'],
+                        )
+                        ?->get('namingContexts')
+                        ?->has('o=added'),
+                ],
+            );
+        }
+
+        $this->asAdmin(static function (LdapClient $admin): void {
+            $admin->create(self::addedRoot());
+        });
+        $this->assertSame(
+            'o=added',
+            $this->ldapClient()->read('o=added')?->getDn()->toString(),
+        );
+    }
+
+    public function testDeletingTheRootOfANamingContextThatStillHoldsEntriesIsRefused(): void
+    {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::NOT_ALLOWED_ON_NON_LEAF);
+
+        $this->ldapClient()->delete('dc=foo,dc=bar');
+    }
+
+    public function testAnIdentityWithoutWriteRightsCannotDeleteTheRootOfANamingContext(): void
+    {
+        $this->createServerProcess('tcp');
+        $this->asAdmin(static function (LdapClient $admin): void {
+            $admin->create(self::addedRoot());
+        });
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->ldapClient()->delete('o=added');
+    }
+
     public function testItCanRetrieveTheRootDSE(): void
     {
         $rootDse = $this->ldapClient()->read('', ['*', '+']);
@@ -1965,6 +2027,17 @@ final class LdapServerTest extends ServerTestCase
             $this->monitorEntry()
                 ->get($attribute)
                 ?->getValues() ?? [],
+        );
+    }
+
+    private static function addedRoot(): Entry
+    {
+        return Entry::fromArray(
+            'o=added',
+            [
+                'o' => 'added',
+                'objectClass' => 'organization',
+            ],
         );
     }
 

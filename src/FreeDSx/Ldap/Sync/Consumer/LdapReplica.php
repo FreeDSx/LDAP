@@ -13,9 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -40,7 +43,17 @@ final class LdapReplica
 {
     public const TASK_NAME = 'replica-sync';
 
+    /**
+     * How long a halted daemon sleeps between checks for shutdown, whatever the reconnect backoff.
+     */
+    private const HALTED_PAUSE_SECONDS = 1.0;
+
     private bool $stopping = false;
+
+    /**
+     * Set once the primary sends what the replica cannot hold; no retry would change that.
+     */
+    private bool $halted = false;
 
     private ?SyncRepl $activeSync = null;
 
@@ -87,10 +100,29 @@ final class LdapReplica
 
     private function attemptSync(): void
     {
+        // A halted daemon stays up until shutdown, as the process supervising it treats an early exit as a failure.
+        if ($this->halted) {
+            $this->backoff->pause(self::HALTED_PAUSE_SECONDS);
+
+            return;
+        }
+
         try {
             $this->sync();
         } catch (CancelRequestException) {
             // A shutdown was requested; listen() was cancelled cleanly by the entry handler.
+        } catch (OutsideNamingContextException $e) {
+            $this->halt(
+                'outside_naming_context',
+                $e->dn,
+                $e,
+            );
+        } catch (ServerOwnedContextException $e) {
+            $this->halt(
+                'server_owned_context',
+                $e->dn,
+                $e,
+            );
         } catch (UnresolvedReplicaMovesException $e) {
             // The content is reloaded at once, as waiting would not place the entries.
             $this->recordFailure([
@@ -169,6 +201,30 @@ final class LdapReplica
             $e,
         );
         $this->backoff->wait();
+    }
+
+    /**
+     * Stops consuming for good once the primary sends an entry the replica cannot hold under any context it may write.
+     */
+    private function halt(
+        string $reason,
+        Dn $dn,
+        Throwable $cause,
+    ): void {
+        $state = $this->status->state();
+        $this->halted = true;
+        $this->status->stopped();
+        $this->events->record(
+            ServerEvent::ReplicaSyncHalted,
+            [
+                EventContext::REASON => $reason,
+                EventContext::DN => $dn->toString(),
+                EventContext::STATE => $state->value,
+            ],
+            cause: $cause,
+        );
+        // No later refresh will link what this one held back; its groups would otherwise read without members.
+        $this->consumer->abandonRefresh();
     }
 
     /**
