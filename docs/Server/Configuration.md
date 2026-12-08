@@ -36,7 +36,7 @@ LDAP Server Configuration
 * [Access Control](#access-control)
     * [ServerOptions:setAclRules](#setaclrules)
 * [Storage](#storage)
-    * [ServerOptions:setStorageConfig](#setstorageconfig)
+    * [ServerOptions:setDatabaseConfig](#setdatabaseconfig)
 * [Authentication](#authentication)
     * [ServerOptions:setPasswordAuthenticator](#setpasswordauthenticator)
     * [ServerOptions:setIdentityResolver](#setidentityresolver)
@@ -83,9 +83,13 @@ on construction:
 ```php
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 
-$options = (new ServerOptions(network: NetworkConfig::withPort(33389)))
+$options = (new ServerOptions(
+    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+    NetworkConfig::withPort(33389),
+))
   ->setDseAltServer('dc2.local');
 
 $ldap = new LdapServer($options);
@@ -125,7 +129,7 @@ on `ldap.session.disconnect_notice` events are also opt-in via `withExceptionTra
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 
-$options = (new ServerOptions($storageConfig))
+$options = (new ServerOptions($databaseConfig))
     ->setEventLogPolicy(EventLogPolicy::default()->withAuditTrail());
 ```
 
@@ -188,7 +192,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 
 $options = new ServerOptions(
-    $storageConfig,
+    $databaseConfig,
     $networkConfig,
     // One worker per available CPU. Pass a count for a fixed number, or 1 for a single process.
     RunnerConfig::forSwoole(),
@@ -221,8 +225,8 @@ process. Anything else is clamped back to a single worker with a logged warning.
 
 | Storage | Multiple workers | Why |
 | --- | --- | --- |
-| PDO (`PdoConfig`) | Yes | The database is the shared state |
-| In-memory (`InMemoryStorageConfig`) | No | Entries never leave the process that holds them |
+| SQLite or MySQL (`DatabaseConfig::forSqlite()`, `forMysql()`) | Yes | The database is the shared state |
+| In-memory (`DatabaseConfig::inMemory()`) | No | Entries never leave the process that holds them |
 
 A proxy has no local directory. Only a unix socket limits its workers.
 
@@ -263,7 +267,7 @@ kill -HUP -$(ps -o pgid= -p "$MASTER_PID" | tr -d ' ')
 ## Network Configuration
 
 The listen socket, timeouts, and TLS settings live on `FreeDSx\Ldap\Server\Config\NetworkConfig`, not on
-`ServerOptions`. Reach it either by passing a `NetworkConfig` as the second constructor argument (the storage config is
+`ServerOptions`. Reach it either by passing a `NetworkConfig` as the second constructor argument (the database config is
 first), or through `getNetworkConfig()` on an existing options instance. `ProxyServerOptions` exposes the same
 `getNetworkConfig()` accessor and `new ProxyServerOptions(NetworkConfig)` constructor.
 
@@ -273,7 +277,8 @@ use FreeDSx\Ldap\Server\Config\NetworkConfig;
 
 // On construction, as the second argument.
 $options = new ServerOptions(
-    network: (new NetworkConfig())
+    $databaseConfig,
+    networkConfig: (new NetworkConfig())
         ->setPort(636)
         ->setUseSsl(true),
 );
@@ -283,7 +288,7 @@ $options->getNetworkConfig()->setPort(636);
 ```
 
 `NetworkConfig::withPort(int $port): self` is a shortcut for the common port-only case:
-`new ServerOptions(network: NetworkConfig::withPort(10389))`.
+`new ServerOptions($databaseConfig, NetworkConfig::withPort(10389))`.
 
 ------------------
 #### setIp
@@ -465,7 +470,8 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 
 $options = new ServerOptions(
-    network: (new NetworkConfig())
+    $databaseConfig,
+    networkConfig: (new NetworkConfig())
         ->setUseSsl(true)
         ->setSslCert('/path/to/cert.pem')
         ->setSslCertKey('/path/to/key.pem'),
@@ -613,7 +619,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 
 $server = new LdapServer(
-    (new ServerOptions($storageConfig))
+    (new ServerOptions($databaseConfig))
         ->setAclRules(
             AclRules::fromEmpty()->replaceOperationRules(
                 OperationRule::allow(Subject::authenticated()),
@@ -631,22 +637,22 @@ control-rule grants for privileged controls (e.g. Relax Rules).
 ## Storage
 
 ------------------
-#### setStorageConfig
+#### setDatabaseConfig
 
-Where directory data lives, set with `setStorageConfig()` or by passing the config to the `ServerOptions` constructor.
-All directory operations are dispatched to the resulting storage.
+The directory database and where it is stored, passed as the first `ServerOptions` constructor argument or set with
+`setDatabaseConfig()`. Use `DatabaseConfig::forSqlite()`, `forMysql()` or `inMemory()`, or pass a tuned storage config
+to the constructor.
 
 ```php
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
 ```
 
-A config is required, as no default suits every runner. For the available configs see
-[Built-In Storage Implementations](General-Usage.md#built-in-storage-implementations), and for the options each one
-carries see [Tuning a PDO config](General-Usage.md#tuning-a-pdo-config).
+For the available storage see [Built-In Storage Implementations](General-Usage.md#built-in-storage-implementations),
+and for its options see [Tuning a PDO config](General-Usage.md#tuning-a-pdo-config).
 
 **Default**: none, a config must be provided.
 
@@ -708,7 +714,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\LdapServer;
 
 $server = new LdapServer(
-    (new ServerOptions)
+    (new ServerOptions($databaseConfig))
         ->setPasswordAuthenticator(new ExternalAuthenticator())
 );
 ```
@@ -745,7 +751,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\LdapServer;
 
 $server = new LdapServer(
-    (new ServerOptions)
+    (new ServerOptions($databaseConfig))
         ->setIdentityResolver(
             new AttributeSearchBindNameResolver(
                 baseDn: 'ou=People,dc=example,dc=com',
@@ -865,13 +871,16 @@ use FreeDSx\Ldap\ServerOptions;
 
 $schemaConfig = new SchemaConfig();
 
-$options = new ServerOptions(schemaConfig: $schemaConfig);
+$options = new ServerOptions(
+    $databaseConfig,
+    schemaConfig: $schemaConfig,
+);
 ```
 
 `getSchemaConfig()` returns the config in use, so the defaults can be adjusted without constructing one:
 
 ```php
-$options = new ServerOptions($storageConfig);
+$options = new ServerOptions($databaseConfig);
 
 $options->getSchemaConfig()
     ->addSource(new LdifSchemaSource('/path/to/schema.ldif'));
@@ -1131,7 +1140,7 @@ background daemon keeps the local storage in step with the provider. A replica r
 
 ```php
 $options = new ServerOptions(
-    storageConfig: PdoConfig::forSqlite('/var/lib/freedsx/replica.sqlite'),
+    databaseConfig: DatabaseConfig::forSqlite('/var/lib/freedsx/replica.sqlite'),
     replicationConfig: ReplicationConfig::forReplica($consumerConfig),
 );
 ```
@@ -1260,7 +1269,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\LdapServer;
 
 $server = new LdapServer(
-    (new ServerOptions)
+    (new ServerOptions($databaseConfig))
         ->setSaslMechanisms(
             ServerOptions::SASL_PLAIN,
             ServerOptions::SASL_SCRAM_SHA_256,

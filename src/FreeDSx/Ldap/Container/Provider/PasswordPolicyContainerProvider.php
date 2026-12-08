@@ -142,7 +142,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
      */
     private function makeReplicaPasswordStateStore(Container $container): ReplicaPasswordStateStoreInterface
     {
-        $storageConfig = $container->get(ServerOptions::class)->getStorageConfig();
+        $storageConfig = $container->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig();
 
         if (!$storageConfig instanceof PdoConfig) {
             throw new RuntimeException(sprintf(

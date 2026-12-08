@@ -21,7 +21,7 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\ServerOptions;
 
 $server = new LdapServer(
-    (new ServerOptions($storageConfig))
+    (new ServerOptions($databaseConfig))
         ->setMonitorEnabled(true),
 );
 ```

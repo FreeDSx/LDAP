@@ -450,7 +450,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeHeldRequestSize(Container $container): HeldRequestSize
     {
-        $translatesFilters = $container->get(ServerOptions::class)->getStorageConfig() instanceof PdoConfig;
+        $translatesFilters = $container->get(ServerOptions::class)
+            ->getDatabaseConfig()
+            ->getStorageConfig() instanceof PdoConfig;
 
         return new HeldRequestSize(bytesPerSearchLeaf: $translatesFilters
             ? HeldRequestSize::SQL_BYTES_PER_SEARCH_LEAF
@@ -848,9 +850,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         // Only a connection is held across a fork; in-memory storage lives in the process either way.
         $resettable = new NonResettable();
+        $storageConfig = $container->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig();
 
         // On the PDO path, share the connection and writer so a reloaded generation never opens or starts another.
-        if ($container->get(ServerOptions::class)->getStorageConfig() instanceof PdoConfig) {
+        if ($storageConfig instanceof PdoConfig) {
             $resettable = $container->get(PdoConnection::class);
             $instances[PdoConnection::class] = $resettable;
             $instances[WriterQueueInterface::class] = $container->get(WriterQueueInterface::class);
@@ -874,7 +877,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new DirectoryListenerContributor(
             $resettable,
             $instances,
-            $container->get(ServerOptions::class)->getStorageConfig(),
+            $storageConfig,
             $accessControl,
             $container->get(AclRuleNames::class),
             $this->makeRequirements($container),

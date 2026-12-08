@@ -33,7 +33,7 @@ readonly class ReplicaStorageRequirement implements RequirementInterface
 
     public function assertMet(): void
     {
-        $storageConfig = $this->options->getStorageConfig();
+        $storageConfig = $this->options->getDatabaseConfig()->getStorageConfig();
 
         if ($this->options->getConsumerConfig() === null || $storageConfig instanceof PdoConfig) {
             return;

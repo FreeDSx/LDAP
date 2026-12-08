@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\InMemoryReplicationCheckpoint;
@@ -53,7 +54,7 @@ final class ConvergenceReplica
 
     public static function on(StorageConfigInterface $storage): self
     {
-        $container = Container::forServer(new ServerOptions($storage));
+        $container = Container::forServer(new ServerOptions(new DatabaseConfig($storage)));
 
         return new self(
             $container->get(ListEntryInterface::class),

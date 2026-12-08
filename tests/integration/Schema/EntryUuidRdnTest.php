@@ -52,7 +52,8 @@ final class EntryUuidRdnTest extends TestCase
         $this->path = TestWorker::path('entry-uuid-rdn.sqlite');
         $this->removeDatabase();
 
-        $options = TestServerOptions::defaults()->setStorageConfig(PdoConfig::forSqlite($this->path));
+        $options = TestServerOptions::defaults()
+            ->setDatabaseConfig(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
         $this->container = Container::forServer($options);
         $this->server = new LdapServer(
             $options,

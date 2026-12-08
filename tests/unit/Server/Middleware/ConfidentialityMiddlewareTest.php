@@ -219,7 +219,7 @@ final class ConfidentialityMiddlewareTest extends TestCase
         ?NetworkConfig $networkConfig = null,
     ): ConfidentialityMiddleware {
         $options = new ServerOptions(
-            TestServerOptions::transientStorage(),
+            TestServerOptions::database(TestServerOptions::transientStorage()),
             networkConfig: $networkConfig ?? new NetworkConfig(),
         );
         $options->setRequireConfidentiality($requirement);

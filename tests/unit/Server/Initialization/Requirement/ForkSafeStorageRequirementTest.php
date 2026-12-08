@@ -51,7 +51,7 @@ final class ForkSafeStorageRequirementTest extends TestCase
     public function test_storage_one_process_holds_is_refused_under_the_forking_runner(
         StorageConfigInterface $storageConfig,
     ): void {
-        $this->options->setStorageConfig($storageConfig);
+        $this->options->getDatabaseConfig()->setStorageConfig($storageConfig);
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('The Pcntl runner forks per connection');
@@ -61,7 +61,7 @@ final class ForkSafeStorageRequirementTest extends TestCase
 
     public function test_storage_every_process_shares_is_met_under_the_forking_runner(): void
     {
-        $this->options->setStorageConfig(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
+        $this->options->getDatabaseConfig()->setStorageConfig(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
 
         $this->expectNotToPerformAssertions();
 

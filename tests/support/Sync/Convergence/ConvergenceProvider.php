@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
@@ -273,7 +274,7 @@ final class ConvergenceProvider
 
     private static function options(StorageConfigInterface $storage): ServerOptions
     {
-        $options = (new ServerOptions($storage))
+        $options = (new ServerOptions(new DatabaseConfig($storage)))
             ->setReplicationConfig(ReplicationConfig::forProvider(new ProviderConfig()));
 
         return $options->setAclRules($options->getAclRules()->prependOperationRules(OperationRule::deny(

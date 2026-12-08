@@ -232,7 +232,7 @@ class ContainerTest extends TestCase
     public function test_every_storage_contract_resolves_to_one_in_memory_store(): void
     {
         $container = Container::forServer(
-            new ServerOptions(new InMemoryStorageConfig()),
+            new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())),
         );
         $storage = $container->get(InMemoryStorage::class);
 
@@ -257,7 +257,7 @@ class ContainerTest extends TestCase
     #[DataProvider('otherPolicySpellingProvider')]
     public function test_a_default_policy_dn_naming_a_type_another_way_resolves_the_policy(string $dn): void
     {
-        $options = (new ServerOptions(new InMemoryStorageConfig()))
+        $options = (new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())))
             ->setPasswordConfig((new PasswordConfig())->setDefaultPolicyDn(new Dn($dn)));
         $container = Container::forServer($options);
         (new LdapServer(
@@ -353,7 +353,7 @@ class ContainerTest extends TestCase
     public function test_a_pdo_config_reads_and_lists_in_place_but_writes_through_the_serializing_writer(): void
     {
         $container = Container::forServer(
-            new ServerOptions(PdoConfig::forSqlite(':memory:')),
+            new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))),
         );
 
         self::assertInstanceOf(
@@ -377,7 +377,7 @@ class ContainerTest extends TestCase
     public function test_pdo_storage_writes_in_place_outside_the_swoole_runner(): void
     {
         $container = Container::forServer(
-            new ServerOptions(PdoConfig::forSqlite(':memory:')),
+            new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))),
         );
 
         self::assertInstanceOf(
@@ -396,10 +396,10 @@ class ContainerTest extends TestCase
         );
         self::assertIsString($path);
         $container = Container::forServer(
-            (new ServerOptions(
+            (new ServerOptions(TestServerOptions::database(
                 PdoConfig::forSqlite($path)
                     ->setSerializeSwooleWrites(true),
-            ))->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+            )))->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
         );
 
         try {
@@ -415,10 +415,10 @@ class ContainerTest extends TestCase
     public function test_pdo_storage_writes_in_place_under_the_swoole_runner_when_not_serializing(): void
     {
         $container = Container::forServer(
-            (new ServerOptions(
+            (new ServerOptions(TestServerOptions::database(
                 PdoConfig::forSqlite('/tmp/unused.sqlite')
                     ->setSerializeSwooleWrites(false),
-            ))->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+            )))->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
         );
 
         self::assertInstanceOf(
@@ -701,7 +701,7 @@ class ContainerTest extends TestCase
     public function test_a_reload_keeps_the_change_journal_so_in_memory_records_survive(): void
     {
         $container = Container::forServer(
-            (new ServerOptions(new InMemoryStorageConfig()))
+            (new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())))
                 ->setChangeJournalConfig(new ChangeJournalConfig()),
         );
 
@@ -713,7 +713,7 @@ class ContainerTest extends TestCase
 
     public function test_a_reload_carries_no_change_journal_when_journaling_is_off(): void
     {
-        $container = Container::forServer(new ServerOptions(new InMemoryStorageConfig()));
+        $container = Container::forServer(new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())));
 
         self::assertArrayNotHasKey(
             ChangeJournalInterface::class,
@@ -724,7 +724,7 @@ class ContainerTest extends TestCase
     public function test_a_fork_resets_the_pdo_connection_so_no_child_keeps_one_opened_before_it(): void
     {
         $container = Container::forServer(
-            new ServerOptions(PdoConfig::forSqlite(':memory:')),
+            new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))),
         );
 
         self::assertSame(
@@ -736,7 +736,7 @@ class ContainerTest extends TestCase
     public function test_a_fork_resets_nothing_for_in_memory_storage(): void
     {
         $container = Container::forServer(
-            new ServerOptions(new InMemoryStorageConfig()),
+            new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())),
         );
 
         self::assertInstanceOf(
@@ -747,10 +747,10 @@ class ContainerTest extends TestCase
 
     public function test_a_pdo_config_without_substring_indexing_resolves_the_null_index(): void
     {
-        $container = Container::forServer(new ServerOptions(
+        $container = Container::forServer(new ServerOptions(TestServerOptions::database(
             PdoConfig::forSqlite(':memory:')
                 ->setSubstringIndexMode(SubstringIndexMode::None),
-        ));
+        )));
 
         self::assertInstanceOf(
             NoSubstringIndex::class,
@@ -761,7 +761,7 @@ class ContainerTest extends TestCase
     public function test_the_replica_password_store_is_pdo_backed_for_a_pdo_config(): void
     {
         $container = Container::forServer(
-            new ServerOptions(PdoConfig::forSqlite(':memory:')),
+            new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))),
         );
 
         self::assertInstanceOf(
@@ -902,8 +902,8 @@ class ContainerTest extends TestCase
             ),
             [
                 Container::forProxy(new ProxyOptions(new ProxyServerOptions())),
-                Container::forServer(new ServerOptions(new InMemoryStorageConfig())),
-                Container::forServer(new ServerOptions(PdoConfig::forSqlite(':memory:'))),
+                Container::forServer(new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig()))),
+                Container::forServer(new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:')))),
             ],
         );
 
@@ -1152,7 +1152,7 @@ class ContainerTest extends TestCase
         return [
             'defaults' => [TestServerOptions::defaults()],
             'password policy' => [new ServerOptions(
-                storageConfig: TestServerOptions::transientStorage(),
+                databaseConfig: TestServerOptions::database(TestServerOptions::transientStorage()),
                 passwordConfig: (new PasswordConfig())->setPolicy(new PasswordPolicy()),
             )],
             'sasl plain' => [TestServerOptions::defaults()->setSaslMechanisms(ServerOptions::SASL_PLAIN)],
@@ -1162,9 +1162,8 @@ class ContainerTest extends TestCase
                 '{SHA}aGFzaA==',
             ))],
             'monitor' => [TestServerOptions::defaults()->setMonitorEnabled(true)],
-            'replica' => [(new ServerOptions(PdoConfig::forSqlite(':memory:')))->setReplicationConfig(
-                ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())),
-            )],
+            'replica' => [(new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))))
+                ->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())))],
         ];
     }
 
@@ -1468,7 +1467,7 @@ class ContainerTest extends TestCase
         $this->requireSwoole();
 
         $container = $this->containerFor(
-            (new ServerOptions($this->sharedStorage()))
+            (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
                 ->setRunnerConfig(new RunnerConfig(
                     RunnerMode::Swoole,
                     4,
@@ -1487,7 +1486,7 @@ class ContainerTest extends TestCase
         $logger = new RecordingLogger();
 
         $this->containerFor(
-            (new ServerOptions($this->sharedStorage()))
+            (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
                 ->setRunnerConfig(RunnerConfig::forSwoole(4))
                 ->setLogger($logger),
             osFamily: 'Darwin',
@@ -1508,7 +1507,7 @@ class ContainerTest extends TestCase
         $logger = new RecordingLogger();
 
         $this->containerFor(
-            (new ServerOptions($this->sharedStorage()))
+            (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
                 ->setRunnerConfig(RunnerConfig::forSwoole(4))
                 ->setLogger($logger),
             osFamily: 'Linux',
@@ -1560,7 +1559,7 @@ class ContainerTest extends TestCase
 
         $container = $this->containerFor(
             new ServerOptions(
-                $this->sharedStorage(),
+                TestServerOptions::database($this->sharedStorage()),
                 (new NetworkConfig())->setTransport('unix'),
                 runnerConfig: RunnerConfig::forSwoole(4),
             ),
@@ -1901,7 +1900,7 @@ class ContainerTest extends TestCase
         self::assertIsString($path);
 
         try {
-            $this->containerFor((new ServerOptions(PdoConfig::forSqlite($path)))
+            $this->containerFor((new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path))))
                 ->setReplicationConfig(ReplicationConfig::forReplica($consumer))
                 ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)))
                 ->get(BackgroundTasksInterface::class);
@@ -1985,7 +1984,7 @@ class ContainerTest extends TestCase
 
         try {
             $this->containerFor(
-                (new ServerOptions(PdoConfig::forSqlite($path)))
+                (new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path))))
                     ->setRunnerConfig($runnerConfig)
                     ->setLogger($logger),
             )->get(ServerInitialization::class)->start();

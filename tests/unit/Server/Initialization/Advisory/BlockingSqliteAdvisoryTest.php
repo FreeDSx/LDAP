@@ -62,7 +62,7 @@ final class BlockingSqliteAdvisoryTest extends TestCase
 
     public function test_it_does_not_warn_for_mysql(): void
     {
-        $this->options->setStorageConfig(PdoConfig::forMysql(
+        $this->options->getDatabaseConfig()->setStorageConfig(PdoConfig::forMysql(
             'mysql:host=localhost;dbname=ldap',
             'ldap',
             'secret',
@@ -76,7 +76,7 @@ final class BlockingSqliteAdvisoryTest extends TestCase
 
     public function test_it_does_not_warn_for_in_memory_storage(): void
     {
-        $this->options->setStorageConfig(new InMemoryStorageConfig());
+        $this->options->getDatabaseConfig()->setStorageConfig(new InMemoryStorageConfig());
 
         self::assertSame(
             [],

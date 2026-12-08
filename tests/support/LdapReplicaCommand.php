@@ -10,6 +10,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -228,7 +229,9 @@ final class LdapReplicaCommand extends Command
         );
 
         $options = (new ServerOptions(
-            storageConfig: $this->createReplicaStorageConfig($input->getOption('keep-replica-db') === true),
+            databaseConfig: new DatabaseConfig(
+                $this->createReplicaStorageConfig($input->getOption('keep-replica-db') === true),
+            ),
             networkConfig: $network,
             runnerConfig: new RunnerConfig(
                 $runner === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl,

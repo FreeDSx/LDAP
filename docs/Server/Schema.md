@@ -30,12 +30,10 @@ Configuring backend storage automatically enables schema validation using the bu
 
 ```php
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(
-    PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
-));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
 ```
 
 ## What Gets Validated
@@ -150,7 +148,10 @@ use FreeDSx\Ldap\ServerOptions;
 $schemaConfig = (new SchemaConfig())
     ->setValidationMode(SchemaValidationMode::Lenient);
 
-$server = new LdapServer(new ServerOptions(schemaConfig: $schemaConfig));
+$server = new LdapServer(new ServerOptions(
+    $databaseConfig,
+    schemaConfig: $schemaConfig,
+));
 ```
 
 Beyond the server-wide mode, an authorized client can relax validation for a single Add, Modify or ModifyDN with the
@@ -221,7 +222,7 @@ $schemaConfig = (new SchemaConfig())
     ->addSource(new LdifSchemaSource('/path/to/schema.ldif'));
 
 $options = new ServerOptions(
-    $storageConfig,
+    $databaseConfig,
     schemaConfig: $schemaConfig,
 );
 ```
@@ -229,7 +230,7 @@ $options = new ServerOptions(
 `ServerOptions::getSchemaConfig()` returns the config in use, so the same can be done without constructing one:
 
 ```php
-$options = new ServerOptions($storageConfig);
+$options = new ServerOptions($databaseConfig);
 
 $options->getSchemaConfig()
     ->addSource(new LdifSchemaSource('/path/to/schema.ldif'));

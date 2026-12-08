@@ -53,6 +53,7 @@ final class ReplicaStorageRequirementTest extends TestCase
     {
         $this->options
             ->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())))
+            ->getDatabaseConfig()
             ->setStorageConfig(PdoConfig::forSqlite(':memory:'));
 
         $this->expectNotToPerformAssertions();

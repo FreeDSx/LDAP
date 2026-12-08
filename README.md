@@ -132,8 +132,8 @@ Use the LdapServer class with a storage backend. This seeds a SQLite database wi
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $passwordHash = '{BCRYPT}' . password_hash(
@@ -143,7 +143,7 @@ $passwordHash = '{BCRYPT}' . password_hash(
 
 $server = new LdapServer(new ServerOptions(
     # Entries are persisted to a SQLite file
-    PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
     # Listen on a custom port (defaults to 389)
     NetworkConfig::withPort(3389),
 ));

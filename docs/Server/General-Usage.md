@@ -49,9 +49,9 @@ using a forking method (PCNTL) for handling client connections, which is not ava
 > than a FreeDSx issue. If you hit it, try running with `opcache.jit=off`. The single-process Swoole runner has not shown
 > this.
 
-Entries are persisted by a storage config you pass to `ServerOptions`, chosen from the built-in SQLite, MySQL, and
-in-memory implementations. Authentication is a separate, independently configurable concern. See
-[Providing a Backend](#providing-a-backend) and [Authentication](#authentication) for details.
+Entries are persisted by the storage config on the `DatabaseConfig` you pass to `ServerOptions`, chosen from the
+built-in SQLite, MySQL, and in-memory implementations. Authentication is a separate, independently configurable concern.
+See [Providing a Backend](#providing-a-backend) and [Authentication](#authentication) for details.
 
 ## Quick Start Scenarios
 
@@ -68,13 +68,13 @@ from entries and verifies credentials against it. Supported hash schemes: `{SSHA
 ```php
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $passwordHash = '{SHA}' . base64_encode(sha1('secret', true));
 
 $server = new LdapServer(new ServerOptions(
-    PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
 ));
 
 $server->seed(new StringLdifLoader(<<<LDIF
@@ -94,7 +94,7 @@ $server->run();
 
 Clients bind as `cn=admin,dc=example,dc=com` with password `secret`. No further configuration needed.
 
-For a transient server that should leave nothing behind, swap in `new InMemoryStorageConfig()` and the Swoole runner,
+For a transient server that should leave nothing behind, swap in `DatabaseConfig::inMemory()` and the Swoole runner,
 and seed it the same way. See [InMemoryStorage](#inmemorystorage).
 
 ---
@@ -106,10 +106,10 @@ If the bind name is not a valid DN, it falls back to searching for an entry wher
 
 ```php
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$options = (new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
+$options = (new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
     ->setSaslMechanisms(ServerOptions::SASL_PLAIN);
 
 $server = new LdapServer($options);
@@ -133,7 +133,7 @@ For full control over credential storage, such as delegating to an external user
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Sasl\Mechanism\MechanismName;
@@ -164,7 +164,7 @@ class MyAuthenticator implements PasswordAuthenticatableInterface
     }
 }
 
-$options = (new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
+$options = (new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')))
     ->setSaslMechanisms(
         ServerOptions::SASL_PLAIN,
         ServerOptions::SASL_SCRAM_SHA_256,
@@ -182,16 +182,15 @@ about the other.
 
 ## Running The Server
 
-In its simplest form you construct the server with a storage config and call `run()`. The config is required, as no
-default suits every runner.
+Construct the server with a database config and call `run()`.
 
 ```php
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $server = new LdapServer(new ServerOptions(
-    PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
 ));
 $server->run();
 ```
@@ -233,7 +232,7 @@ final class FileConfigReloader implements ConfigReloaderInterface
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\ServerOptions;
 
-$options = (new ServerOptions($storageConfig))
+$options = (new ServerOptions($databaseConfig))
     ->setConfigReloader(new FileConfigReloader('/etc/myapp/ldap.json'));
 
 $server = new LdapServer($options);
@@ -319,31 +318,21 @@ uses LDAPS or StartTLS.
 
 ## Providing a Backend
 
-Configure backend storage via `setStorageConfig()` or pass a config to the `ServerOptions` constructor
-(`new ServerOptions(StorageConfigInterface $config)`). Pick the config that matches your persistence needs: PDO-SQLite,
-PDO-MySQL, or in-memory. A config is required, as no default suits every runner.
+Storage is set by the `DatabaseConfig` given to `ServerOptions`: `DatabaseConfig::forSqlite()`, `forMysql()` or
+`inMemory()`, or `new DatabaseConfig()` with a tuned storage config.
 
 ```php
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\ServerOptions;
 
 $server = new LdapServer(new ServerOptions(
-    PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
+    DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite'),
 ));
 $server->run();
 ```
 
-Each config is a value object. The container builds the runner-appropriate storage for the runner set on
-`ServerOptions`. A forking runner needs storage that every process can see, so pairing it with in-memory storage is
-refused at startup.
-
-```php
-use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-
-$server = new LdapServer(new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
-$server->run();
-```
+A forking runner needs storage that every process can see. Pairing it with in-memory storage is refused at startup.
 
 All client LDAP operations (search, add, delete, modify, rename, compare) are routed to the backend.
 Paging is handled automatically: the connection keeps where each unfinished paged search stopped and resumes it from
@@ -356,11 +345,11 @@ Authentication is a separate concern handled by `PasswordAuthenticatableInterfac
 
 ### Built-In Storage Implementations
 
-Three storage backends are included, each selected via a config object passed to `setStorageConfig()`:
+Three storage backends are included, each selected with a `DatabaseConfig` factory:
 
-- **SQLite** (`PdoConfig::forSqlite()`): recommended for most deployments. It is the most optimized backend and gives durable persistence with concurrent access.
-- **MySQL** (`PdoConfig::forMysql()`): durable persistence backed by a shared MySQL/MariaDB server.
-- **InMemoryStorage** (`new InMemoryStorageConfig()`): non-persistent, for transient servers under the Swoole runner.
+- **SQLite** (`DatabaseConfig::forSqlite()`): recommended for most deployments. It is the most optimized backend and gives durable persistence with concurrent access.
+- **MySQL** (`DatabaseConfig::forMysql()`): durable persistence backed by a shared MySQL/MariaDB server.
+- **InMemoryStorage** (`DatabaseConfig::inMemory()`): non-persistent, for transient servers under the Swoole runner.
 
 #### InMemoryStorage
 
@@ -368,22 +357,22 @@ An in-memory, array-backed storage implementation. Entries live in the process t
 Swoole runner, where all connections share one process and every client sees the same reads and writes.
 
 The forking runner gives each connection its own copy of the store at fork time, so writes made on one connection would
-be invisible to the rest and lost when it closes. That pairing is refused at startup. Use a SQLite or MySQL `PdoConfig`
-under the forking runner.
+be invisible to the rest and lost when it closes. That pairing is refused at startup. Use `DatabaseConfig::forSqlite()`
+or `forMysql()` under the forking runner.
 
 It starts empty and is seeded like any other storage, here with `seedEntries()` for entries built in code.
 
 ```php
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $passwordHash = '{SHA}' . base64_encode(sha1('secret', true));
 
 $server = new LdapServer(
-    (new ServerOptions(new InMemoryStorageConfig()))->setRunnerConfig(RunnerConfig::forSwoole()),
+    (new ServerOptions(DatabaseConfig::inMemory()))->setRunnerConfig(RunnerConfig::forSwoole()),
 );
 
 $server->seedEntries([
@@ -410,43 +399,41 @@ use cases that need durable persistence across restarts with support for concurr
 - **PCNTL**: a single shared PDO connection is inherited by all forked child processes. SQLite WAL mode handles concurrent access at the OS level.
 - **Swoole**: each coroutine gets its own PDO connection to avoid blocking (swoole must be compiled with `--enable-swoole-sqlite` for this to fully work).
 
-Pass a `PdoConfig::forSqlite()` to the `ServerOptions` constructor. The container builds the shared-connection
-(PCNTL) or per-coroutine (Swoole) storage to match the configured runner, both using WAL journal mode:
+Pass a `DatabaseConfig::forSqlite()` to `ServerOptions`. The container builds the shared-connection (PCNTL) or
+per-coroutine (Swoole) storage to match the configured runner, both using WAL journal mode:
 
 ```php
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')));
 $server->run();
 ```
 
 Use `:memory:` as the path to run a non-persistent, in-process SQLite database (useful for testing):
 
 ```php
-$server = new LdapServer(new ServerOptions(PdoConfig::forSqlite(':memory:')));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(':memory:')));
 ```
 
 #### MySQL
 
 A MySQL/MariaDB-backed `PdoStorage`. Requires MySQL 8.0+ or MariaDB 10.6+.
 
-Pass a `PdoConfig::forMysql()` to the `ServerOptions` constructor. The container builds the shared-connection (PCNTL)
-or per-coroutine (Swoole) storage to match the configured runner:
+Pass a `DatabaseConfig::forMysql()` to `ServerOptions`. The container builds the shared-connection (PCNTL) or
+per-coroutine (Swoole) storage to match the configured runner:
 
 ```php
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions(
-    PdoConfig::forMysql(
-        'mysql:host=localhost;dbname=ldap',
-        'user',
-        'secret',
-    ),
-));
+$server = new LdapServer(new ServerOptions(DatabaseConfig::forMysql(
+    'mysql:host=localhost;dbname=ldap',
+    'user',
+    'secret',
+)));
 $server->run();
 ```
 
@@ -455,28 +442,28 @@ and the time zone to UTC on each connection.
 
 #### Tuning a PDO config
 
-`forSqlite()` and `forMysql()` pick the database engine and everything that follows from it. The PDO options, the
-per-connection session statements, and whether writes are serialized under Swoole all come from the driver. Override
-any of them with the setters below. Each returns the config, so calls chain:
+`DatabaseConfig::forSqlite($path)` is the same as `new DatabaseConfig(PdoConfig::forSqlite($path))`, and likewise for
+`forMysql()`. To tune it, override the driver defaults on a `PdoConfig` with the setters below and pass it to the
+`DatabaseConfig` constructor:
 
 ```php
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 
-$config = PdoConfig::forMysql(
-    'mysql:host=localhost;dbname=ldap',
-    'user',
-    'secret',
-)
-    ->setSessionStatements([
-        'SET NAMES utf8mb4',
-        "SET time_zone = '+00:00'",
-        "SET SESSION sql_mode = 'STRICT_ALL_TABLES'",
-    ])
-    ->setSerializeSwooleWrites(true);
+$databaseConfig = new DatabaseConfig(
+    PdoConfig::forMysql(
+        'mysql:host=localhost;dbname=ldap',
+        'user',
+        'secret',
+    )
+        ->setSessionStatements([
+            'SET NAMES utf8mb4',
+            "SET time_zone = '+00:00'",
+            "SET SESSION sql_mode = 'STRICT_ALL_TABLES'",
+        ])
+        ->setSerializeSwooleWrites(true),
+);
 ```
-
-`PdoConfig` implements `StorageConfigInterface`, so pass `$config` to `setStorageConfig()` or the `ServerOptions`
-constructor like any other storage config.
 
 ##### setDsn
 
@@ -542,11 +529,14 @@ Which index narrows substring filters such as `(cn=*smith*)`, maintained by the 
 | `SubstringIndexMode::None` | No index. Substring filters scan instead. |
 
 ```php
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 
-$config = PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')
-    ->setSubstringIndexMode(SubstringIndexMode::None);
+$databaseConfig = new DatabaseConfig(
+    PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')
+        ->setSubstringIndexMode(SubstringIndexMode::None),
+);
 ```
 
 The index adds write cost and disk, so turn it off for a directory that never runs substring filters. Changing
@@ -566,21 +556,21 @@ other source (database, remote URL, gzip stream, etc.). LDIF output uses the par
 
 ### Seeding Initial Entries
 
-`LdapServer::seed()` bulk-imports RFC 2849 LDIF content records into the storage configured via
-`ServerOptions::setStorageConfig()` in one atomic transaction. Each entry runs through the same add operation a
-client write uses, minus the ACL, message controls and event auditing that need a connection. Use it to populate
-a persistent storage backend before `$server->run()`.
+`LdapServer::seed()` bulk-imports RFC 2849 LDIF content records into the storage configured on the `DatabaseConfig`
+in one atomic transaction. Each entry runs through the same add operation a client write uses, minus the ACL, message
+controls and event auditing that need a connection. Use it to populate a persistent storage backend before
+`$server->run()`.
 
 ```php
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $server = new LdapServer(
-    new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')),
+    new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')),
 );
 $server->seed(
     new FileLdifLoader('/etc/myapp/initial-data.ldif'),
@@ -652,7 +642,7 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\ServerOptions;
 
-$server = new LdapServer(new ServerOptions($storageConfig));
+$server = new LdapServer(new ServerOptions($databaseConfig));
 $server->seed(new FileLdifLoader('/etc/myapp/initial-data.ldif'))
     ->applyChanges(new FileLdifLoader('/etc/myapp/changes-today.ldif'))
     ->run();
@@ -677,11 +667,11 @@ skip or repeat part of a subtree.
 ```php
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Output\FileLdifOutput;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
 $server = new LdapServer(
-    new ServerOptions(PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')),
+    new ServerOptions(DatabaseConfig::forSqlite('/var/lib/myapp/ldap.sqlite')),
 );
 $server->dump(new FileLdifOutput('/var/backups/ldap-snapshot.ldif'));
 ```
@@ -788,7 +778,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\LdapServer;
 
 $server = new LdapServer(
-    (new ServerOptions)->setIdentityResolver(
+    (new ServerOptions($databaseConfig))->setIdentityResolver(
         new AttributeSearchBindNameResolver(
             baseDn: 'ou=People,dc=example,dc=com',
             attribute: 'mail',
@@ -834,7 +824,7 @@ class MyAuthenticator implements PasswordAuthenticatableInterface
 }
 
 $server = new LdapServer(
-    (new ServerOptions($storageConfig))->setPasswordAuthenticator(new MyAuthenticator()),
+    (new ServerOptions($databaseConfig))->setPasswordAuthenticator(new MyAuthenticator()),
 );
 ```
 
@@ -887,7 +877,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\LdapServer;
 
 $server = new LdapServer(
-    (new ServerOptions)->setSaslMechanisms(
+    (new ServerOptions($databaseConfig))->setSaslMechanisms(
         ServerOptions::SASL_PLAIN,
         ServerOptions::SASL_SCRAM_SHA_256,
     )
@@ -935,7 +925,7 @@ search base:
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\ServerOptions;
 
-$options = (new ServerOptions)
+$options = (new ServerOptions($databaseConfig))
     ->setIdentityResolver(
         new AttributeSearchBindNameResolver(
             baseDn: 'ou=People,dc=example,dc=com',
@@ -970,7 +960,7 @@ Adding the generated certs and keys on construction:
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\LdapServer;
 
-$options = new ServerOptions($storageConfig);
+$options = new ServerOptions($databaseConfig);
 $options->getNetworkConfig()
     # The key can also be bundled in this cert
     ->setSslCert('/path/to/cert.pem')

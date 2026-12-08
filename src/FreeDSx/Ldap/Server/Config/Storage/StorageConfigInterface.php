@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config\Storage;
 
 /**
- * Configures the storage backend for the server; pass one to ServerOptions::setStorageConfig().
+ * Configures the storage backend for the server; pass one to a DatabaseConfig.
  *
  * @api
  *

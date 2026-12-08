@@ -17,6 +17,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -86,7 +87,7 @@ final class TestServerOptions
     public static function unvalidated(SchemaSourceInterface ...$sources): ServerOptions
     {
         return new ServerOptions(
-            self::transientStorage(),
+            self::database(self::transientStorage()),
             schemaConfig: self::unvalidatedCoreSchema()
                 ->setSources(...$sources),
         );
@@ -105,7 +106,7 @@ final class TestServerOptions
      */
     public static function defaults(): ServerOptions
     {
-        return new ServerOptions(self::transientStorage());
+        return new ServerOptions(self::database(self::transientStorage()));
     }
 
     /**
@@ -135,12 +136,20 @@ final class TestServerOptions
     }
 
     /**
+     * The database every test server holds, on the given storage.
+     */
+    public static function database(StorageConfigInterface $storageConfig): DatabaseConfig
+    {
+        return new DatabaseConfig($storageConfig);
+    }
+
+    /**
      * The given storage, for a test that has to configure the adapter itself.
      */
     public static function forStorage(StorageConfigInterface $storageConfig): ServerOptions
     {
         return new ServerOptions(
-            $storageConfig,
+            self::database($storageConfig),
             schemaConfig: self::unvalidatedCoreSchema(),
         );
     }
@@ -151,7 +160,7 @@ final class TestServerOptions
     public static function cheaplyHashed(): ServerOptions
     {
         return new ServerOptions(
-            self::transientStorage(),
+            self::database(self::transientStorage()),
             schemaConfig: self::unvalidatedCoreSchema(),
             passwordConfig: (new PasswordConfig())->setStorage(self::cheapHashing()),
         );
@@ -174,7 +183,7 @@ final class TestServerOptions
         SchemaSourceInterface ...$sources,
     ): ServerOptions {
         return new ServerOptions(
-            $storageConfig,
+            self::database($storageConfig),
             schemaConfig: (new SchemaConfig())
                 ->setSources(...$sources)
                 ->setValidationMode($mode),

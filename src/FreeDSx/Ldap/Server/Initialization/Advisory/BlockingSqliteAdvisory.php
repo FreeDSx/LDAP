@@ -36,7 +36,7 @@ readonly class BlockingSqliteAdvisory implements AdvisoryInterface
 
     public function warnings(): array
     {
-        $storageConfig = $this->options->getStorageConfig();
+        $storageConfig = $this->options->getDatabaseConfig()->getStorageConfig();
 
         if (!$this->options->isRunnerMode(RunnerMode::Swoole) || !$storageConfig instanceof PdoConfig) {
             return [];
