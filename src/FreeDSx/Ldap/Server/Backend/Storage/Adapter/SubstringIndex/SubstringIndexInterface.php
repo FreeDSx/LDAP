@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ContextTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 
@@ -66,11 +65,4 @@ interface SubstringIndexInterface
         array $fragments,
         ?int $namingContextId,
     ): ?SqlFilterResult;
-
-    /**
-     * The tables this strategy keeps whose rows carry their owning entry's naming context.
-     *
-     * @return list<ContextTable>
-     */
-    public function contextTables(): array;
 }

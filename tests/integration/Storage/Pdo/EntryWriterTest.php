@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\PartialValuesException;
@@ -339,6 +340,23 @@ final class EntryWriterTest extends TestCase
         self::assertNotNull($this->reader->find(new Dn('cn=outsider,ou=missing,ou=staxff,dc=example,dc=com')));
     }
 
+    public function test_a_replica_rename_into_another_naming_context_is_refused(): void
+    {
+        $writer = $this->replicaWriter();
+        $this->storeAll(
+            $writer,
+            'ou=Staff,dc=example,dc=com',
+            'o=acme',
+        );
+
+        $this->expectException(CrossContextMoveException::class);
+
+        $writer->renameSubtree(
+            new Dn('ou=Staff,dc=example,dc=com'),
+            new Dn('ou=Staff,o=acme'),
+        );
+    }
+
     public function test_remove_deletes_the_entry(): void
     {
         $this->storeNamed('Alice');
@@ -627,7 +645,7 @@ final class EntryWriterTest extends TestCase
         );
     }
 
-    public function test_every_index_row_follows_its_entry_into_the_naming_context_a_write_moves_it_to(): void
+    public function test_every_index_row_keeps_its_entrys_naming_context_through_writes_and_renames(): void
     {
         [$subject, $pdo] = $this->indexedWith(SubstringIndexMode::Trigram);
         $store = static function (
@@ -652,7 +670,7 @@ final class EntryWriterTest extends TestCase
 
         $subject->renameSubtree(
             new Dn('ou=movable,dc=example,dc=com'),
-            new Dn('ou=movable,o=acme'),
+            new Dn('ou=moved,dc=example,dc=com'),
         );
         $store(
             'cn=x,ou=mid,o=top',
@@ -663,8 +681,16 @@ final class EntryWriterTest extends TestCase
             [
                 0,
                 0,
+                0,
             ],
             [
+                $this->intQuery(
+                    $pdo,
+                    "SELECT COUNT(*) FROM entries e
+                     LEFT JOIN naming_contexts nc ON nc.naming_context_id = e.naming_context_id
+                     WHERE nc.lc_suffix IS NULL
+                        OR (e.lc_dn <> nc.lc_suffix AND e.lc_dn NOT LIKE '%,' || nc.lc_suffix)",
+                ),
                 $this->intQuery(
                     $pdo,
                     'SELECT COUNT(*) FROM entry_attribute_values s JOIN entries e ON e.entry_id = s.owner_entry_id

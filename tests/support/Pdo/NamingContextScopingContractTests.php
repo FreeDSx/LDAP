@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Pdo;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
@@ -21,12 +20,10 @@ use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
-use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 
 use function array_map;
 use function array_unique;
@@ -185,57 +182,49 @@ trait NamingContextScopingContractTests
         );
     }
 
-    public function test_a_subtree_moved_across_contexts_is_found_under_its_new_context(): void
+    public function test_a_move_into_another_naming_context_is_refused_and_moves_nothing(): void
     {
-        $this->store(
+        $this->storeNamed(
             'ou=movable,dc=example,dc=com',
-            new Attribute(
-                'ou',
-                'movable',
-            ),
+            'movable',
         );
-        $this->store(
+        $this->storeNamed(
             'cn=leaf,ou=movable,dc=example,dc=com',
-            new Attribute(
-                'cn',
-                'leaf',
-            ),
+            'leaf',
         );
-        $this->store(
-            'o=acme',
-            new Attribute(
-                'o',
-                'acme',
-            ),
-        );
+        $this->storeOther();
 
-        $this->storage->renameSubtree(
-            new Dn('ou=movable,dc=example,dc=com'),
-            new Dn('ou=movable,o=acme'),
-        );
+        try {
+            $this->storage->renameSubtree(
+                new Dn('ou=movable,dc=example,dc=com'),
+                new Dn('ou=movable,o=other'),
+            );
+            self::fail('A move into another naming context should have been refused.');
+        } catch (CrossContextMoveException $e) {
+            self::assertSame(
+                'ou=movable,o=other',
+                $e->dn->toString(),
+            );
+        }
 
         self::assertSame(
             [
-                'ou=movable,o=acme',
-                'cn=leaf,ou=movable,o=acme',
+                [
+                    'ou=movable,dc=example,dc=com',
+                    'cn=leaf,ou=movable,dc=example,dc=com',
+                ],
+                [],
             ],
-            $this->search(
-                'o=acme',
-                Filters::or(
-                    Filters::present('ou'),
-                    Filters::present('cn'),
+            [
+                $this->search(
+                    'dc=example,dc=com',
+                    Filters::present('uid'),
                 ),
-            ),
-        );
-        self::assertSame(
-            [],
-            $this->search(
-                'dc=example,dc=com',
-                Filters::equal(
-                    'ou',
-                    'movable',
+                $this->search(
+                    'ou=movable,o=other',
+                    Filters::present('uid'),
                 ),
-            ),
+            ],
         );
     }
 
@@ -313,33 +302,6 @@ trait NamingContextScopingContractTests
                 'o=top',
                 Filters::present('uid'),
             ),
-        );
-    }
-
-    public function test_a_write_that_keeps_an_entrys_context_moves_nothing_beneath_it(): void
-    {
-        $this->storeNamed(
-            'cn=x,dc=example,dc=com',
-            'x',
-        );
-        $this->storeNamed(
-            'cn=c,cn=x,dc=example,dc=com',
-            'c',
-        );
-        $restamps = count($this->pdo->runsMatching('SET naming_context_id'));
-
-        $this->storeNamed(
-            'cn=x,dc=example,dc=com',
-            'x',
-            new Attribute(
-                'description',
-                'changed',
-            ),
-        );
-
-        self::assertCount(
-            $restamps,
-            $this->pdo->runsMatching('SET naming_context_id'),
         );
     }
 
@@ -462,79 +424,6 @@ trait NamingContextScopingContractTests
                 $this->pdo->runsMatching('s.naming_context_id'),
                 $this->valueSetScoping(),
             ],
-        );
-    }
-
-    public function test_a_subtree_moved_across_contexts_is_found_by_its_values_under_its_new_context(): void
-    {
-        $this->storeNamed(
-            'ou=movable,dc=example,dc=com',
-            'movable',
-        );
-        $this->storeNamed(
-            'cn=leaf,ou=movable,dc=example,dc=com',
-            'leaf',
-        );
-        $this->storeNamed(
-            'cn=deep,cn=leaf,ou=movable,dc=example,dc=com',
-            'deep',
-        );
-        $this->storeOther();
-
-        $this->storage->renameSubtree(
-            new Dn('ou=movable,dc=example,dc=com'),
-            new Dn('ou=movable,o=other'),
-        );
-
-        self::assertSame(
-            [
-                'ou=movable,o=other',
-                'cn=leaf,ou=movable,o=other',
-                'cn=deep,cn=leaf,ou=movable,o=other',
-            ],
-            $this->search(
-                'ou=movable,o=other',
-                Filters::present('uid'),
-            ),
-        );
-        self::assertSame(
-            [],
-            $this->search(
-                'dc=example,dc=com',
-                Filters::present('uid'),
-            ),
-        );
-    }
-
-    public function test_a_replica_moving_a_subtree_across_contexts_takes_entries_beneath_an_unstored_one_along(): void
-    {
-        $this->storeNamed(
-            'ou=movable,dc=example,dc=com',
-            'movable',
-        );
-        $this->storeNamed(
-            'cn=d,ou=gap,ou=movable,dc=example,dc=com',
-            'd',
-        );
-        $this->storeOther();
-        $replica = $this->listContainer(replication: ReplicationConfig::forReplica(
-            new ConsumerConfig(new ClientOptions()),
-        ));
-
-        $replica->get(EntryWriter::class)->renameSubtree(
-            new Dn('ou=movable,dc=example,dc=com'),
-            new Dn('ou=movable,o=other'),
-        );
-
-        self::assertSame(
-            [
-                'ou=movable,o=other',
-                'cn=d,ou=gap,ou=movable,o=other',
-            ],
-            $this->search(
-                'ou=movable,o=other',
-                Filters::present('uid'),
-            ),
         );
     }
 
@@ -762,53 +651,6 @@ trait NamingContextScopingContractTests
                         'held',
                     )),
                     'z',
-                ),
-                $this->valueSetScoping(),
-            ],
-        );
-    }
-
-    public function test_a_negated_search_after_a_move_across_contexts_leaves_out_the_moved_holder(): void
-    {
-        $this->storeNamed(
-            'ou=movable,dc=example,dc=com',
-            'movable',
-            self::held(),
-        );
-        $this->storeNamed(
-            'cn=leaf,ou=movable,dc=example,dc=com',
-            'leaf',
-            self::held(),
-        );
-        $this->storeNamed(
-            'cn=keep,ou=movable,dc=example,dc=com',
-            'keep',
-        );
-        $this->store(
-            'o=acme',
-            new Attribute(
-                'o',
-                'acme',
-            ),
-        );
-
-        $this->storage->renameSubtree(
-            new Dn('ou=movable,dc=example,dc=com'),
-            new Dn('ou=movable,o=acme'),
-        );
-
-        self::assertSame(
-            [
-                [
-                    'cn=keep,ou=movable,o=acme',
-                    'o=acme',
-                ],
-                [$this->scopesValueSets()],
-            ],
-            [
-                $this->search(
-                    'o=acme',
-                    self::lacksHeld(),
                 ),
                 $this->valueSetScoping(),
             ],
