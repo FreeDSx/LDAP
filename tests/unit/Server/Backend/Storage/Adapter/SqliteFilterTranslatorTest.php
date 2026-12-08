@@ -2189,6 +2189,42 @@ final class SqliteFilterTranslatorTest extends TestCase
         );
     }
 
+    public function test_list_equality_binds_the_per_line_key_for_registered_address(): void
+    {
+        $result = $this->translateWith(
+            new EqualityFilter(
+                'registeredAddress',
+                '1 Main St $ Springfield',
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertSame(
+            ['1 main st$springfield'],
+            $result->params,
+        );
+    }
+
+    public function test_list_prefix_substring_escapes_dollars_and_stays_inexact(): void
+    {
+        $result = $this->translateWith(
+            new SubstringFilter(
+                'registeredAddress',
+                '$1,000',
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertSame(
+            '\241,000',
+            $result->params[0],
+        );
+    }
+
     /**
      * @return Generator<string, array{SubstringIndexInterface}>
      */

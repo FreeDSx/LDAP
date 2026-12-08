@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Schema\Matching\Comparator\BooleanComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreIa5Comparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreListComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\DistinguishedNameComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\FirstComponentComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\GeneralizedTimeComparator;
@@ -56,6 +57,7 @@ final readonly class MatchingRuleComparatorRegistry
         $generalizedTime = new GeneralizedTimeComparator();
         $distinguishedName = new DistinguishedNameComparator();
         $caseIgnoreIa5 = new CaseIgnoreIa5Comparator();
+        $caseIgnoreList = new CaseIgnoreListComparator();
         $telephoneNumber = new TelephoneNumberComparator();
         $numericString = new NumericStringComparator();
         $octetString = new OctetStringComparator();
@@ -86,9 +88,8 @@ final readonly class MatchingRuleComparatorRegistry
             MatchingRuleOid::OID_NUMERIC_STRING_MATCH => $numericString,
             MatchingRuleOid::OID_NUMERIC_STRING_ORDERING_MATCH => $numericString,
             MatchingRuleOid::OID_NUMERIC_STRING_SUBSTRINGS_MATCH => $numericString,
-            // A list is a single DirectoryString here, so caseIgnore covers it without sequence-aware matching.
-            MatchingRuleOid::OID_CASE_IGNORE_LIST_MATCH => $caseIgnore,
-            MatchingRuleOid::OID_CASE_IGNORE_LIST_SUBSTRINGS_MATCH => $caseIgnore,
+            MatchingRuleOid::OID_CASE_IGNORE_LIST_MATCH => $caseIgnoreList,
+            MatchingRuleOid::OID_CASE_IGNORE_LIST_SUBSTRINGS_MATCH => $caseIgnoreList,
             MatchingRuleOid::OID_BIT_STRING_MATCH => new BitStringComparator(),
             MatchingRuleOid::OID_UUID_MATCH => $uuid,
             MatchingRuleOid::OID_UUID_ORDERING_MATCH => $uuid,
