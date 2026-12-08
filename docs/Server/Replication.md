@@ -248,10 +248,17 @@ $options = new ServerOptions(
 (new LdapServer($options))->run();
 ```
 
-The base DN on the primary `ClientOptions` is the subtree the replica mirrors; it must fall within the sync grant the
-provider gives the replica's bind identity. The base must be the root (an empty base) or exactly one of the replica's
-declared naming context suffixes, never a subtree beneath one; the replica refuses to start otherwise. A replica syncing
-from the root stores whatever the provider sends; declare each of the provider's naming contexts on it too.
+The base DN on the primary `ClientOptions` is the subtree the replica mirrors. It must fall within the provider's sync
+grant for the replica's bind identity, and be the root (an empty base) or exactly one of the replica's declared naming
+context suffixes. The replica refuses to start otherwise.
+
+A replica syncing from the root must also declare each of the provider's naming contexts. Its sync stops until a
+restart, logged as `server.replica.sync_halted` with the entry's DN, when the provider sends:
+
+* an entry outside every naming context the replica declares;
+* an entry within a context the server owns, such as `cn=config` (only a foreign provider sends one).
+
+A halted replica keeps serving what it already holds.
 
 ### How It Works
 
@@ -268,7 +275,8 @@ entryUUID: a provider with new ones looks like a new directory to them, and thei
 
 With [cn=monitor](Monitoring.md) enabled, a replica reports where its sync stands in `replicaState`, alongside
 `replicaLastSuccessTime`, `replicaLastFailureTime` and `replicaConsecutiveFailures`. A healthy replica reads `persisting`
-with 0 consecutive failures. The success time moves when a refresh completes or a change arrives.
+with 0 consecutive failures. The success time moves when a refresh completes or a change arrives. A replica whose sync
+halted (`server.replica.sync_halted`) reads `stopped` until it is restarted.
 
 A replica that hears nothing from its provider for the [idle timeout](Configuration.md#setidletimeout-1) reconnects,
 which catches a connection that went silent without being closed. A provider that sends nothing while idle is

@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
+use Tests\Support\FreeDSx\Ldap\LdapServerCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
@@ -70,6 +71,18 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
             $monitor->get('replicaConsecutiveFailures')?->firstValue(),
         );
         self::assertNotNull($monitor->get('replicaLastSuccessTime'));
+    }
+
+    public function test_a_full_refresh_keeps_the_replicas_own_configuration_tree(): void
+    {
+        $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
+        $client = $this->buildClient('tcp');
+        $client->bind(
+            LdapServerCommand::MANAGER_DN,
+            LdapServerCommand::MANAGER_PASSWORD,
+        );
+
+        self::assertNotNull($client->read('cn=server,cn=config'));
     }
 
     /**
@@ -808,6 +821,53 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         self::assertStringNotContainsString(
             ServerEvent::ReplicaSyncFailed->messageTemplate(),
             $output,
+        );
+    }
+
+    public function test_a_replica_sent_an_entry_outside_its_naming_contexts_halts_its_sync_and_keeps_serving(): void
+    {
+        // The provider holds dc=other,dc=test; this replica does not declare it.
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--sync-base=',
+                '--reconnect-backoff=0.1',
+                '--monitor',
+                '--log',
+            ],
+        );
+        $this->waitForReplicaMonitor(self::replicaStateIs('stopped'));
+        // Long enough for a daemon that retried, or ended, to show it in the log.
+        usleep(1_500_000);
+        $replicated = $this->tryReadFromReplica('dc=foo,dc=bar');
+
+        $this->sendServerSignal(SIGTERM);
+        $output = $this->waitForServerExit(10.0);
+
+        self::assertSame(
+            [
+                true,
+                true,
+                false,
+                false,
+            ],
+            [
+                $replicated !== null,
+                // The halt itself may be logged before the ready marker, whose output the harness discards.
+                substr_count(
+                    $output,
+                    ServerEvent::ReplicaSyncHalted->messageTemplate(),
+                ) <= 1,
+                str_contains(
+                    $output,
+                    ServerEvent::ReplicaSyncFailed->messageTemplate(),
+                ),
+                str_contains(
+                    $output,
+                    ServerEvent::TaskFailed->messageTemplate(),
+                ),
+            ],
         );
     }
 

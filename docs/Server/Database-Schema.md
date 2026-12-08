@@ -92,8 +92,10 @@ and offline writes.
 
 * **Widened** (`dc=example,dc=com` to `dc=com`): run `reindex()` to move the entries into the context their DN now falls
   in.
-* **Narrowed or removed**: entries left outside every declared context cannot be moved, and `reindex()` stops on the
-  first one. Dump each context you keep, with its base DN, and seed it into a new database.
+* **Removed**: delete the context's entries over LDAP before dropping it from the declaration. A subtree delete at the
+  root is refused: subtree-delete each entry beneath it, then delete the root.
+* **Narrowed**: entries left outside every declared context cannot be moved, and `reindex()` stops on the first one.
+  Dump each context you keep, with its base DN, and seed it into a new database.
 
 ## The Linked Attribute Tables
 

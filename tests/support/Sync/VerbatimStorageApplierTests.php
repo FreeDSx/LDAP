@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
@@ -350,6 +351,42 @@ trait VerbatimStorageApplierTests
         self::assertSame(
             self::UUID_A,
             $this->value($this->slot(self::UUID_A), 'entryUUID'),
+        );
+    }
+
+    public function test_an_add_replacing_a_naming_contexts_root_swaps_it_in_place_and_keeps_what_sits_beneath(): void
+    {
+        $this->writer->store($this->entry(
+            'dc=example,dc=com',
+            self::UUID_A,
+        ));
+        $this->writer->store($this->entry(
+            'cn=carol,dc=example,dc=com',
+            self::UUID_C,
+        ));
+
+        $this->applyAdd(
+            'dc=example,dc=com',
+            self::UUID_B,
+        );
+
+        self::assertSame(
+            [
+                self::UUID_B,
+                self::UUID_C,
+                null,
+            ],
+            [
+                $this->value(
+                    'dc=example,dc=com',
+                    'entryUUID',
+                ),
+                $this->value(
+                    'cn=carol,dc=example,dc=com',
+                    'entryUUID',
+                ),
+                $this->reader->findByUuid(self::UUID_A),
+            ],
         );
     }
 
@@ -1388,6 +1425,141 @@ trait VerbatimStorageApplierTests
         self::assertSame(
             ['cn=alice,dc=example,dc=com'],
             $this->members('cn=team,dc=example,dc=com'),
+        );
+    }
+
+    public function test_a_refresh_that_will_not_finish_links_what_it_held_back_and_keeps_its_stale_entries(): void
+    {
+        $this->writer->store($this->entry(
+            'cn=stale,dc=example,dc=com',
+            self::UUID_D,
+        ));
+        $this->subject->beginRefresh();
+        $this->applyAll(
+            $this->refreshSession(),
+            $this->entry(
+                'cn=alice,dc=example,dc=com',
+                self::UUID_A,
+            ),
+            $this->group(
+                'cn=team,dc=example,dc=com',
+                self::UUID_C,
+                'cn=alice,dc=example,dc=com',
+            ),
+        );
+
+        $this->subject->linkHeldValues();
+
+        self::assertSame(
+            [
+                ['cn=alice,dc=example,dc=com'],
+                true,
+            ],
+            [
+                $this->members('cn=team,dc=example,dc=com'),
+                $this->exists('cn=stale,dc=example,dc=com'),
+            ],
+        );
+    }
+
+    public function test_an_add_replacing_a_root_spelled_with_an_attribute_alias_swaps_it_in_place(): void
+    {
+        $this->writer->store($this->entry(
+            'domainComponent=example,dc=com',
+            self::UUID_A,
+        ));
+        $this->writer->store($this->entry(
+            'cn=carol,domainComponent=example,dc=com',
+            self::UUID_C,
+        ));
+
+        $this->applyAdd(
+            'domainComponent=example,dc=com',
+            self::UUID_B,
+        );
+
+        self::assertSame(
+            [
+                self::UUID_B,
+                self::UUID_C,
+                null,
+            ],
+            [
+                $this->value(
+                    'domainComponent=example,dc=com',
+                    'entryUUID',
+                ),
+                $this->value(
+                    'cn=carol,domainComponent=example,dc=com',
+                    'entryUUID',
+                ),
+                $this->reader->findByUuid(self::UUID_A),
+            ],
+        );
+    }
+
+    public function test_an_entry_within_a_naming_context_the_server_owns_is_refused(): void
+    {
+        $this->expectException(ServerOwnedContextException::class);
+
+        $this->applyAdd(
+            'cn=server,cn=config',
+            self::UUID_B,
+        );
+    }
+
+    public function test_an_entry_within_a_naming_context_the_server_owns_spelled_with_an_alias_is_refused(): void
+    {
+        $this->expectException(ServerOwnedContextException::class);
+
+        $this->applyAdd(
+            'cn=server,commonName=config',
+            self::UUID_B,
+        );
+    }
+
+    public function test_moving_an_entry_back_into_a_naming_context_the_server_owns_is_refused(): void
+    {
+        $this->writer->store($this->entry(
+            'cn=x,dc=example,dc=com',
+            self::UUID_A,
+        ));
+        $this->subject->beginRefresh();
+        $this->announcePresent(
+            'cn=x,cn=config',
+            self::UUID_A,
+        );
+
+        $this->expectException(ServerOwnedContextException::class);
+
+        $this->subject->reconcile();
+    }
+
+    public function test_a_full_refresh_keeps_the_servers_own_configuration_tree(): void
+    {
+        $this->writer->store($this->entry(
+            'cn=config',
+            self::UUID_D,
+        ));
+        $this->writer->store($this->entry(
+            'cn=server,cn=config',
+            self::UUID_A,
+        ));
+
+        $this->refresh($this->entry(
+            'cn=alice,dc=example,dc=com',
+            self::UUID_B,
+        ));
+
+        self::assertSame(
+            [
+                true,
+                true,
+            ],
+            [
+                $this->exists('cn=config'),
+                $this->exists('cn=server,cn=config'),
+            ],
         );
     }
 

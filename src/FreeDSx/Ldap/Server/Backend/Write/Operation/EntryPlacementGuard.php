@@ -133,12 +133,13 @@ readonly class EntryPlacementGuard
     }
 
     /**
+     * A naming context's root may go once nothing is stored beneath it; the context itself stays declared.
+     *
      * @throws OperationException
      */
     public function assertDeletePlacement(Dn $dn): void
     {
         $this->assertIsLeaf($dn);
-        $this->assertNotNamingContext($dn);
     }
 
     /**
@@ -292,7 +293,7 @@ readonly class EntryPlacementGuard
 
         throw new OperationException(
             sprintf(
-                'Entry "%s" is a naming context and cannot be deleted or renamed.',
+                'Entry "%s" is a naming context and cannot be renamed or deleted with its subtree.',
                 $dn->toString(),
             ),
             ResultCode::UNWILLING_TO_PERFORM,

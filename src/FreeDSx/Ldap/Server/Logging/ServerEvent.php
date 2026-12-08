@@ -99,6 +99,7 @@ enum ServerEvent: string
     case ReplicaSyncStarted             = 'server.replica.sync_started';
     case ReplicaSyncStopped             = 'server.replica.sync_stopped';
     case ReplicaSyncFailed              = 'server.replica.sync_failed';
+    case ReplicaSyncHalted              = 'server.replica.sync_halted';
     case ReplicaIdleReconnect           = 'server.replica.idle_reconnect';
     case ReplicaForwardFailed           = 'server.replica.forward_failed';
     case SocketUnusable                 = 'server.socket.unusable';
@@ -112,6 +113,7 @@ enum ServerEvent: string
             self::ReloadFailed,
             self::ReloadNotAdopted,
             self::TaskFailed,
+            self::ReplicaSyncHalted,
             self::SocketUnusable => LogLevel::ERROR,
             self::PasswordPolicyAccountLocked,
             self::StartTlsBufferDiscarded,
@@ -236,6 +238,7 @@ enum ServerEvent: string
             self::ReplicaSyncStarted => 'The replica started syncing with its primary.',
             self::ReplicaSyncStopped => 'The replica stopped syncing with its primary.',
             self::ReplicaSyncFailed => 'The replica\'s sync with its primary failed and will be retried.',
+            self::ReplicaSyncHalted => 'The replica stopped syncing with its primary until it is restarted.',
             self::ReplicaIdleReconnect => 'The replica is reconnecting to a primary silent for the idle timeout.',
             self::ReplicaForwardFailed => 'Forwarding password policy state to the primary failed and will be retried.',
             self::SocketUnusable => 'The existing socket cannot be used. To run the LDAP server, you must remove the existing socket.',

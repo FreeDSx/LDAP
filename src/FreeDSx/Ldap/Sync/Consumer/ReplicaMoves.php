@@ -15,7 +15,9 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
@@ -25,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 use function ksort;
 use function strtolower;
@@ -52,18 +55,22 @@ class ReplicaMoves
         private readonly ReadEntryInterface $reader,
         private readonly ListEntryInterface $lister,
         private readonly WriteEntryInterface $writer,
+        private readonly NamingContextRegistry $namingContexts,
+        private readonly AttributeTypeSpelling $spelling,
     ) {}
 
     /**
      * Writes the entry at its DN, renaming the subtree it already heads there when it held another DN.
      *
      * @throws UnresolvedReplicaMovesException when an entry in the way cannot be moved aside
+     * @throws ServerOwnedContextException when the entry lies within a naming context the server owns
      */
     public function place(
         string $uuid,
         Entry $entry,
         LinkDelta $links = new LinkDelta(),
     ): void {
+        $this->assertNotServerOwned($entry->getDn());
         $heldAt = $this->heldAt($uuid);
 
         if ($heldAt === null) {
@@ -92,11 +99,13 @@ class ReplicaMoves
      * Moves the entry and the subtree it heads to the DN, when something carried it elsewhere after it was placed.
      *
      * @throws UnresolvedReplicaMovesException when an entry in the way cannot be moved aside
+     * @throws ServerOwnedContextException when the DN lies within a naming context the server owns
      */
     public function relocate(
         string $uuid,
         Dn $target,
     ): void {
+        $this->assertNotServerOwned($target);
         $heldAt = $this->heldAt($uuid);
 
         if ($heldAt === null || $heldAt->toString() === $target->toString()) {
@@ -249,6 +258,13 @@ class ReplicaMoves
         $occupant = $this->occupantOf($dn);
         if ($occupant === null) {
             return false;
+        }
+
+        // A naming context's root has no slot inside its context; only its row goes, and what sits beneath stays put.
+        if ($this->namingContexts->isRoot($this->spelledForContexts($dn))) {
+            $this->writer->remove($dn);
+
+            return true;
         }
 
         $this->park(
@@ -428,5 +444,27 @@ class ReplicaMoves
             [strtolower(AttributeTypeOid::NAME_ENTRY_UUID)],
             linkCap: 0,
         );
+    }
+
+    /**
+     * @throws ServerOwnedContextException when the DN lies within a naming context the server owns
+     */
+    private function assertNotServerOwned(Dn $dn): void
+    {
+        if (!$this->namingContexts->isWithinServerInternal($this->spelledForContexts($dn))) {
+            return;
+        }
+
+        throw new ServerOwnedContextException($dn);
+    }
+
+    /**
+     * The DN as written when a naming context holds it, otherwise spelled in the schema's primary type names.
+     */
+    private function spelledForContexts(Dn $dn): Dn
+    {
+        return $this->namingContexts->contextOf($dn) !== null
+            ? $dn
+            : $this->spelling->dn($dn);
     }
 }

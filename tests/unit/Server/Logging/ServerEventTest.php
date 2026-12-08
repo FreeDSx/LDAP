@@ -127,7 +127,7 @@ final class ServerEventTest extends TestCase
         );
     }
 
-    public function test_a_replica_failure_is_a_warning_and_its_start_and_stop_are_informational(): void
+    public function test_a_replica_failure_is_a_warning_a_halt_an_error_and_its_start_and_stop_are_informational(): void
     {
         self::assertSame(
             [
@@ -135,12 +135,14 @@ final class ServerEventTest extends TestCase
                 LogLevel::INFO,
                 LogLevel::WARNING,
                 LogLevel::WARNING,
+                LogLevel::ERROR,
             ],
             [
                 ServerEvent::ReplicaSyncStarted->level(),
                 ServerEvent::ReplicaSyncStopped->level(),
                 ServerEvent::ReplicaSyncFailed->level(),
                 ServerEvent::ReplicaForwardFailed->level(),
+                ServerEvent::ReplicaSyncHalted->level(),
             ],
         );
     }

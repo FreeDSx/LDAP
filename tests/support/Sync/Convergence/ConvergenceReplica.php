@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Sync\Convergence;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -22,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\InMemoryReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
@@ -48,6 +50,8 @@ final class ConvergenceReplica
         private readonly TransactionalWriteInterface $transaction,
         private readonly DeferredLinksInterface $links,
         private readonly LinkedAttributes $linked,
+        private readonly NamingContextRegistry $namingContexts,
+        private readonly AttributeTypeSpelling $spelling,
     ) {
         $this->checkpoint = new InMemoryReplicationCheckpoint();
         $this->logger = new RecordingLogger();
@@ -67,6 +71,8 @@ final class ConvergenceReplica
             $container->get(TransactionalWriteInterface::class),
             $container->get(DeferredLinksInterface::class),
             $container->get(LinkedAttributes::class),
+            $container->get(NamingContextRegistry::class),
+            $container->get(AttributeTypeSpelling::class),
         );
     }
 
@@ -85,12 +91,15 @@ final class ConvergenceReplica
                     $this->reader,
                     $this->lister,
                     $this->writer,
+                    $this->namingContexts,
+                    $this->spelling,
                 ),
                 $this->links,
                 new LinkedValueFilter(
                     $this->linked,
                     $this->logger,
                 ),
+                $this->namingContexts,
             ),
             $this->checkpoint,
             $this->logger,
