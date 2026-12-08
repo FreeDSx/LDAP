@@ -55,12 +55,14 @@ use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -169,6 +171,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextKeyInitializer;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
@@ -894,6 +897,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $instances[EntryReader::class] = $container->get(EntryReader::class);
             $instances[EntryLister::class] = $container->get(EntryLister::class);
             $instances[SerializedEntryWriter::class] = $container->get(SerializedEntryWriter::class);
+            $instances[NamingContextKeys::class] = $container->get(NamingContextKeys::class);
         } else {
             // The entries live in this instance, so a reloaded generation must keep it or lose them.
             $instances[InMemoryStorage::class] = $container->get(InMemoryStorage::class);
@@ -940,7 +944,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 ),
             ],
             [new PasswordHashingRequirement($options->getPasswordConfig()->getStorage())],
-            [],
+            [new NamingContextKeyInitializer($container->get(NamingContextKeyStoreInterface::class))],
             [$container->get(ConfigContextInitializer::class)],
             $container->get(StartupTaskRunnerInterface::class),
         );

@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Container\Provider;
 use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
@@ -37,6 +38,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\LinkReader;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
@@ -73,6 +76,7 @@ use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
@@ -149,6 +153,19 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             ),
             EntryLister::class => $this->makeLister(...),
             EntryWriter::class => $this->makeWriter(...),
+            NamingContextKeys::class => static fn(Container $container): NamingContextKeys => new NamingContextKeys(
+                $container->get(PdoConnection::class),
+                $container->get(PdoDialectInterface::class),
+                $container->get(NamingContextRegistry::class),
+                $container->get(AttributeTypeSpelling::class),
+            ),
+            NamingContextKeyStore::class => static fn(Container $container): NamingContextKeyStore
+                => new NamingContextKeyStore(
+                    $container->get(PdoConnection::class),
+                    $container->get(PdoDialectInterface::class),
+                    $container->get(NamingContextRegistry::class),
+                    $container->get(NamingContextKeys::class),
+                ),
             PdoChangeJournal::class => $this->makeChangeJournal(...),
             SerializedEntryWriter::class => $this->makeSerializedEntryWriter(...),
             PdoReplicaPasswordStateStore::class => $this->makeReplicaPasswordStateStore(...),
@@ -419,6 +436,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(EntryRows::class),
             $container->get(PdoConnection::class),
             $container->get(PdoListQueryBuilder::class),
+            $container->get(NamingContextKeys::class),
         );
     }
 
@@ -450,6 +468,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(EntryRowCodec::class),
             $container->get(PdoErrorFactory::class),
             $this->subtreeScope($container),
+            $container->get(NamingContextKeys::class),
         );
     }
 

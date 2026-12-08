@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnKeyCollisionException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Ldif\LdifChangeRecord;
 use FreeDSx\Ldap\Ldif\LdifParser;
@@ -185,13 +186,14 @@ class LdapServer
     /**
      * Rebuilds the configured backend's stored DN keys and secondary indexes from the entries themselves.
      *
-     * Needed after changing substring indexing or an attribute's matching rules, or after upgrading to a release that
-     * changes how DNs or values are normalized.
+     * Needed after changing substring indexing, an attribute's matching rules or the declared naming contexts, or after
+     * upgrading to a release that changes how DNs or values are normalized.
      *
      * @throws RuntimeException when the configuration is refused
      * @throws DnKeyCollisionException when two entries' DNs now share one key
      * @throws DnTooLongException when a rebuilt DN key exceeds what the storage holds
      * @throws InvalidDnSyntaxException when a stored DN no longer parses
+     * @throws OutsideNamingContextException when a stored entry lies outside every declared naming context
      */
     public function reindex(): self
     {

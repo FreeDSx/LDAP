@@ -222,7 +222,7 @@ trait NamingContextSubstringContractTests
         );
     }
 
-    public function test_a_substring_search_after_an_adoption_finds_the_adopted_entry(): void
+    public function test_a_substring_search_finds_an_entry_stored_before_its_root(): void
     {
         $this->storeNamed(
             'cn=earlyheld,o=acme',
@@ -258,7 +258,7 @@ trait NamingContextSubstringContractTests
         );
     }
 
-    public function test_a_substring_search_after_a_write_moves_an_entrys_context_finds_it_and_what_it_carries(): void
+    public function test_a_substring_search_finds_entries_stored_before_their_root_after_a_rewrite(): void
     {
         $this->storeNamed(
             'cn=xheld,ou=mid,o=top',
@@ -340,7 +340,7 @@ trait NamingContextSubstringContractTests
         );
     }
 
-    public function test_a_substring_search_after_a_write_moves_an_entry_and_changes_its_indexed_value_finds_it(): void
+    public function test_a_substring_search_finds_an_entry_stored_before_its_root_by_a_value_it_gained_later(): void
     {
         $this->storeNamed(
             'cn=x,ou=mid,o=top',

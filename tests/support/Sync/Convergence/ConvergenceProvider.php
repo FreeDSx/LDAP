@@ -53,6 +53,7 @@ use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
 use Generator;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 use function strtolower;
 
@@ -95,7 +96,7 @@ final class ConvergenceProvider
     public static function on(StorageConfigInterface $storage): self
     {
         $options = self::options($storage);
-        $container = Container::forServer($options);
+        $container = KeyedNamingContexts::in(Container::forServer($options));
         $reader = new DriftingEntryReader($container->get(ReadEntryInterface::class));
         $journal = new ChangeStream($container->get(ChangeJournalInterface::class));
 

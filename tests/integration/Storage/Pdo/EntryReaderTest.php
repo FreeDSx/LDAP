@@ -155,11 +155,11 @@ final class EntryReaderTest extends TestCase
         self::assertFalse($this->subject->hasChildren(new Dn('cn=alice,dc=example,dc=com')));
     }
 
-    public function test_naming_contexts_are_the_entries_whose_parent_is_not_stored(): void
+    public function test_root_dns_are_the_entries_whose_parent_is_not_stored(): void
     {
         $this->store('dc=example,dc=com');
         $this->store('cn=Alice,dc=example,dc=com');
-        $this->store('dc=other,dc=org');
+        $this->store('o=other');
 
         $contexts = array_map(
             static fn(Dn $dn): string => $dn->toString(),
@@ -168,7 +168,7 @@ final class EntryReaderTest extends TestCase
         sort($contexts);
 
         self::assertSame(
-            ['dc=example,dc=com', 'dc=other,dc=org'],
+            ['dc=example,dc=com', 'o=other'],
             $contexts,
         );
     }

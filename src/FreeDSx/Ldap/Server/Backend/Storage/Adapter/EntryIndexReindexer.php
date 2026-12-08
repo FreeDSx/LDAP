@@ -16,18 +16,20 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DnKeyRebuilderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnKeyCollisionException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 
 /**
- * Rebuilds every stored DN key and secondary index; run it after enabling substring indexing on an existing directory, changing the indexed attributes, changing an attribute's matching rules, or upgrading to a release that changes how DNs or values are normalized.
+ * Rebuilds every stored DN key and secondary index; run it after enabling substring indexing on an existing directory, changing the indexed attributes, changing an attribute's matching rules, changing the declared naming contexts, or upgrading to a release that changes how DNs or values are normalized.
  *
  * @api
  *
@@ -41,6 +43,7 @@ final readonly class EntryIndexReindexer
         private WriteEntryInterface $writer,
         private TransactionalWriteInterface $transaction,
         private DnKeyRebuilderInterface $dnKeys,
+        private NamingContextKeyStoreInterface $contextKeys,
     ) {}
 
     /**
@@ -49,12 +52,15 @@ final readonly class EntryIndexReindexer
      * @throws DnKeyCollisionException when two entries' DNs now share one key
      * @throws DnTooLongException when a rebuilt DN key exceeds what the storage holds
      * @throws InvalidDnSyntaxException when a stored DN no longer parses
+     * @throws OutsideNamingContextException when a stored entry lies outside every declared naming context
      */
     public function reindex(): void
     {
         $this->transaction->atomic(function (): void {
             // Rebuilt first: every entry below is listed and read by its DN key.
             $this->dnKeys->rebuild();
+            // Each re-stored entry takes the key of the declared context its DN falls in.
+            $this->contextKeys->mint();
 
             foreach ($this->collectDns() as $dn) {
                 // re-indexing leaves links alone and never has to read them.
@@ -72,6 +78,8 @@ final readonly class EntryIndexReindexer
                     links: LinkDelta::untouched(),
                 );
             }
+
+            $this->contextKeys->dropUnused();
         });
     }
 
@@ -83,16 +91,15 @@ final readonly class EntryIndexReindexer
     private function collectDns(): array
     {
         $dns = [];
-        foreach ($this->reader->rootDnList() as $root) {
-            $stream = $this->lister->list(StorageListOptions::matchAll(
-                $root,
-                subtree: true,
-                projection: new EntryProjection([]),
-            ));
+        // A list from the root carries no naming-context key and reaches an entry still under a context's former key.
+        $stream = $this->lister->list(StorageListOptions::matchAll(
+            new Dn(''),
+            subtree: true,
+            projection: new EntryProjection([]),
+        ));
 
-            foreach ($stream->entries() as $entry) {
-                $dns[] = $entry->getDn();
-            }
+        foreach ($stream->entries() as $entry) {
+            $dns[] = $entry->getDn();
         }
 
         return $dns;

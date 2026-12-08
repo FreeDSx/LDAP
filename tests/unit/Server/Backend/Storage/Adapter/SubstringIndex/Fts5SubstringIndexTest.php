@@ -34,6 +34,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class Fts5SubstringIndexTest extends TestCase
 {
@@ -156,7 +157,7 @@ final class Fts5SubstringIndexTest extends TestCase
         ))->apply($pdo);
 
         // Auto resolves to FTS5 on a build that has it, which the skip above has already established.
-        $container = Container::forServer(
+        $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::forStorage(
                 PdoConfig::forSqlite(':memory:')
                     ->setSubstringIndexMode(SubstringIndexMode::Auto),
@@ -165,7 +166,7 @@ final class Fts5SubstringIndexTest extends TestCase
                 $pdo,
                 fn(): PDO => $pdo,
             )],
-        );
+        ));
         $writer = $container->get(WriteEntryInterface::class);
 
         $writer->store(EntryFixture::withUuid(new Entry(

@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 /**
  * A store with its base entry to list from, recording the statements run against it.
@@ -91,7 +92,7 @@ trait PdoListFixtureTrait
             ['Abbott'],
             ['5'],
         ],
-        'cn=Ivy,dc=other' => [
+        'cn=Ivy,o=other' => [
             'Ivy',
             ['Aaron'],
             ['1'],
@@ -134,6 +135,7 @@ trait PdoListFixtureTrait
         $this->listStorage = $storage;
         $this->container = $this->listContainer();
         $this->container->get(PdoSchema::class)->apply($this->pdo);
+        KeyedNamingContexts::in($this->container);
         $this->storage = $this->container->get(EntryWriter::class);
 
         $this->store(
@@ -194,9 +196,9 @@ trait PdoListFixtureTrait
             ),
         );
         $this->store(
-            'dc=other',
+            'o=other',
             new Attribute(
-                'dc',
+                'o',
                 'other',
             ),
         );

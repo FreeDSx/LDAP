@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 use function array_values;
 
@@ -49,7 +50,7 @@ final class DeferredLinkWriterTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::sqlite());
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
         $this->writer = $container->get(WriteEntryInterface::class);
         $this->reader = $container->get(ReadEntryInterface::class);
         $this->subject = new DeferredLinkWriter(

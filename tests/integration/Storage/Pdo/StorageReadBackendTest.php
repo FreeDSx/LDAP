@@ -35,6 +35,7 @@ use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class StorageReadBackendTest extends TestCase
 {
@@ -46,7 +47,7 @@ final class StorageReadBackendTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::sqlite());
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
         $this->subject = $container->get(StorageReadBackend::class);
         $this->importer = $container->get(LdapImporter::class);
 
@@ -534,7 +535,7 @@ final class StorageReadBackendTest extends TestCase
         ServerOptions $options,
         Entry ...$entries,
     ): StorageReadBackend {
-        $container = Container::forServer($options);
+        $container = KeyedNamingContexts::in(Container::forServer($options));
         $container->get(LdapImporter::class)->importEntries($entries);
 
         return $container->get(StorageReadBackend::class);

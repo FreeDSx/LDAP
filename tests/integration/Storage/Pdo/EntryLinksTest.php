@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class EntryLinksTest extends TestCase
 {
@@ -37,7 +38,7 @@ final class EntryLinksTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::sqlite());
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
         $this->subject = $container->get(EntryLinks::class);
 
         $container->get(LdapImporter::class)->importEntries([

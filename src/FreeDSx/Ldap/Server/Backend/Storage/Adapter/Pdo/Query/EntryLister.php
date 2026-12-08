@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -45,6 +46,7 @@ readonly class EntryLister implements ListEntryInterface
         private EntryRows $rows,
         private PdoConnection $connection,
         private PdoListQueryBuilder $queryBuilder,
+        private NamingContextKeys $keys,
     ) {}
 
     public function list(StorageListOptions $options): EntryStream
@@ -133,19 +135,8 @@ readonly class EntryLister implements ListEntryInterface
         if (!$options->scope->subtree) {
             return null;
         }
-        $base = $options->scope->baseDn->normalizedString();
 
-        if ($base === '') {
-            return null;
-        }
-        $query = $this->queryBuilder->buildNamingContextLookup($base);
-
-        return $this->connection
-            ->execute(
-                $query->sql,
-                $query->params,
-            )
-            ->fetchIntColumn();
+        return $this->keys->scopeOf($options->scope->baseDn);
     }
 
     /**

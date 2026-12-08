@@ -640,7 +640,7 @@ class LdapServerTest extends TestCase
     public static function preparationProvider(): iterable
     {
         yield 'seed' => [
-            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader(self::SEED_LDIF)),
+            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader('')),
             'prepareToWrite',
             'prepareToRead',
         ];
