@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
+use FreeDSx\Ldap\Search\Filter\FilterAttributeInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 
@@ -34,6 +35,7 @@ final readonly class AttributeContext implements AttributeContextInterface
     public function __construct(
         private Schema $schema,
         private AttributeSyntaxResolver $syntax,
+        private UndefinedAttributeTypes $undefinedTypes,
     ) {}
 
     public function assertionValueConforms(
@@ -75,9 +77,15 @@ final readonly class AttributeContext implements AttributeContextInterface
             : AttributeFilterSupport::Exact;
     }
 
+    public function matchesByOctets(FilterAttributeInterface $filter): bool
+    {
+        return $this->undefinedTypes->matchesByOctets($filter);
+    }
+
     public function isIntegerOrdered(string $attribute): ?bool
     {
-        return $this->schema->isIntegerOrdered($attribute);
+        // The schema answers for the type, and options are not part of it.
+        return $this->schema->isIntegerOrdered(Attribute::normalizeName($attribute));
     }
 
     public function isCaseInsensitive(string $attribute): ?bool

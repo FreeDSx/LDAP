@@ -28,9 +28,15 @@ use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 class FilterParser
 {
     /**
-     * ABNF string literals are case-insensitive (RFC 5234 2.3), so ":dn" may be given in any case.
+     * RFC 4515 3, with ":dn" matched in any case as ABNF literals are (RFC 5234 2.3).
      */
-    private const MATCHING_RULE = '/^([a-zA-Z0-9\.]+)?(\:dn)?(\:([a-zA-Z0-9\.]+))?$/i';
+    private const MATCHING_RULE = <<<'REGEX'
+        /^
+        ([a-zA-Z0-9.\-]+(?:;[a-zA-Z0-9\-]+)*)?  # attribute description and its options
+        (:dn)?                                  # dnattrs
+        (:([a-zA-Z0-9.\-]+))?                   # matching rule OID or name
+        $/ix
+        REGEX;
 
     private string $filter;
 

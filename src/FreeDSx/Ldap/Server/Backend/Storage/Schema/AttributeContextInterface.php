@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Schema;
 
+use FreeDSx\Ldap\Search\Filter\FilterAttributeInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 
 /**
@@ -44,6 +45,11 @@ interface AttributeContextInterface
      * How faithfully SQL alone can answer an assertion on the attribute.
      */
     public function filterSupport(string $attribute): AttributeFilterSupport;
+
+    /**
+     * Whether the item names a stored type outside the schema that presence and equality match by its octets.
+     */
+    public function matchesByOctets(FilterAttributeInterface $filter): bool;
 
     /**
      * Whether a value conforms to the attribute's syntax (false makes the item Undefined per RFC 4511 4.5.1.7).

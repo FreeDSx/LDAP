@@ -15,9 +15,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Schema;
 
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContext;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use PHPUnit\Framework\TestCase;
 
 final class AttributeContextTest extends TestCase
@@ -32,6 +35,32 @@ final class AttributeContextTest extends TestCase
         $this->subject = new AttributeContext(
             $this->schema,
             new AttributeSyntaxResolver($this->schema),
+            new UndefinedAttributeTypes(
+                $this->schema,
+                SchemaValidationMode::Lenient,
+            ),
+        );
+    }
+
+    public function test_an_ordering_on_a_description_with_options_orders_by_its_type(): void
+    {
+        self::assertTrue($this->subject->isIntegerOrdered('supportedLDAPVersion;x-tag'));
+    }
+
+    public function test_an_undefined_type_outside_strict_is_matched_by_octets_for_equality_only(): void
+    {
+        self::assertSame(
+            [true, false],
+            [
+                $this->subject->matchesByOctets(Filters::equal(
+                    'shoeSize',
+                    '9',
+                )),
+                $this->subject->matchesByOctets(Filters::greaterThanOrEqual(
+                    'shoeSize',
+                    '9',
+                )),
+            ],
         );
     }
 

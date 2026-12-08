@@ -122,6 +122,70 @@ final class FilterParserTest extends TestCase
         );
     }
 
+    #[DataProvider('extensibleDescriptionProvider')]
+    public function test_it_parses_an_extensible_match_on_a_description_with_options_or_hyphens(
+        string $filter,
+        MatchingRuleFilter $expected,
+    ): void {
+        self::assertEquals(
+            $expected,
+            FilterParser::parse($filter),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, MatchingRuleFilter}>
+     */
+    public static function extensibleDescriptionProvider(): iterable
+    {
+        yield 'an attribute with options' => [
+            '(cn;lang-en:=foo)',
+            Filters::extensible(
+                'cn;lang-en',
+                'foo',
+                null,
+            ),
+        ];
+        yield 'a hyphenated attribute and a numeric rule' => [
+            '(msDS-SupportedEncryptionTypes:1.2.840.113556.1.4.803:=4)',
+            Filters::extensible(
+                'msDS-SupportedEncryptionTypes',
+                '4',
+                '1.2.840.113556.1.4.803',
+            ),
+        ];
+        yield 'a hyphenated rule name' => [
+            '(cn:case-exact-match:=foo)',
+            Filters::extensible(
+                'cn',
+                'foo',
+                'case-exact-match',
+            ),
+        ];
+        yield 'options, dn attributes and a rule' => [
+            '(cn;lang-en:dn:2.5.13.2:=foo)',
+            Filters::extensible(
+                'cn;lang-en',
+                'foo',
+                '2.5.13.2',
+            )->setUseDnAttributes(true),
+        ];
+    }
+
+    public function test_it_reads_back_an_extensible_match_it_writes_for_a_description_with_options(): void
+    {
+        $filter = Filters::extensible(
+            'uidNumber;x-tag',
+            '1001',
+            null,
+        );
+
+        self::assertEquals(
+            $filter,
+            FilterParser::parse($filter->toString()),
+        );
+    }
+
     #[DataProvider('invalidMatchingRuleDataProvider')]
     public function test_it_should_error_on_invalid_matching_rule_syntax(string $filter): void
     {
@@ -501,6 +565,8 @@ final class FilterParserTest extends TestCase
             [':dn::=Chad'],
             ['&^]:=Chad'],
             ['?:=Chad'],
+            ['cn;:=Chad'],
+            ['cn;lang_en:=Chad'],
         ];
     }
 }

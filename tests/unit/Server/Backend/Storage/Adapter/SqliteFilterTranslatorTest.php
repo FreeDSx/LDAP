@@ -33,11 +33,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringI
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContext;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -59,6 +61,10 @@ final class SqliteFilterTranslatorTest extends TestCase
         $this->schemaContext = new AttributeContext(
             $schema,
             new AttributeSyntaxResolver($schema),
+            new UndefinedAttributeTypes(
+                $schema,
+                SchemaValidationMode::Strict,
+            ),
         );
         $this->indexForms = new AttributeIndexForms(
             $schema,
@@ -467,6 +473,52 @@ final class SqliteFilterTranslatorTest extends TestCase
         );
         // Undefined only behaves like false until a negation is layered over it, so the evaluator must still run.
         self::assertFalse($result->isExact);
+    }
+
+    public function test_an_attribute_outside_the_schema_is_answered_by_its_octets_outside_strict(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $lenient = new AttributeContext(
+            $schema,
+            new AttributeSyntaxResolver($schema),
+            new UndefinedAttributeTypes(
+                $schema,
+                SchemaValidationMode::Lenient,
+            ),
+        );
+
+        $equality = $this->translateWith(
+            new EqualityFilter(
+                'shoeSize',
+                'Nine',
+            ),
+            $lenient,
+        );
+        $ordering = $this->translateWith(
+            new GreaterThanOrEqualFilter(
+                'shoeSize',
+                'Nine',
+            ),
+            $lenient,
+        );
+
+        self::assertSame(
+            [
+                [true, ['Nine'], false],
+                '1 = 0',
+            ],
+            [
+                [
+                    str_contains(
+                        (string) $equality?->sql,
+                        "s.attr_name_lower = 'shoesize'",
+                    ),
+                    $equality?->params,
+                    $equality?->isExact,
+                ],
+                $ordering?->sql,
+            ],
+        );
     }
 
     public function test_an_and_holding_a_part_that_matches_nothing_matches_nothing(): void

@@ -422,6 +422,8 @@ trait ServerSearchTrait
 
         foreach ($sortControl->getSortKeys() as $sortKey) {
             $attribute = $sortKey->getAttribute();
+
+            // A key with options stays unrecognized, as the SQL stores keep no options to pick its values out by.
             $attributeType = $schema->getAttributeType($attribute);
 
             // RFC 2891 §1.1: an attribute type should occur in the key list only once.

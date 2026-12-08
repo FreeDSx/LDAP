@@ -142,6 +142,10 @@ $entry = Entry::fromArray(
 [Server Logging](Logging.md)). Useful for migrations or editing legacy entries a changed schema would
 otherwise make unmodifiable.
 
+`Lenient` and `Off` also store attribute types the schema does not define. Searches and Compare match their values
+exactly as stored: presence, equality, approximate and extensible assertions naming no rule work, while substring,
+ordering and extensible assertions naming a rule are Undefined.
+
 ```php
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;

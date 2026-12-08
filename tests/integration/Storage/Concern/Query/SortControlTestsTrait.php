@@ -429,6 +429,34 @@ trait SortControlTestsTrait
         );
     }
 
+    public function testSortControlRefusesAKeyWithOptions(): void
+    {
+        $this->authenticateUser();
+
+        $response = $this->ldapClient()->send(
+            Operations::search(
+                Filters::present('uidNumber;x-tag'),
+                SearchRequest::ATTRIBUTES_NONE,
+            )
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+            new SortingControl(SortKey::ascending('uidNumber;x-tag')),
+        );
+        $sortResponse = $response?->controls()->get(Control::OID_SORTING_RESPONSE);
+
+        self::assertInstanceOf(
+            SortingResponseControl::class,
+            $sortResponse,
+        );
+        self::assertSame(
+            [ResultCode::NO_SUCH_ATTRIBUTE, 'uidNumber;x-tag'],
+            [
+                $sortResponse->getResult(),
+                $sortResponse->getAttribute(),
+            ],
+        );
+    }
+
     public function testSortControlRefusesATypeWithNoOrderingRule(): void
     {
         $this->authenticateUser();

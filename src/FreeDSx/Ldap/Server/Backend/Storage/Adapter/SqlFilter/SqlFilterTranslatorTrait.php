@@ -119,6 +119,11 @@ trait SqlFilterTranslatorTrait
             return AttributeFilterSupport::NeverMatches;
         }
 
+        // The rows of a stored type outside the schema answer presence and equality, keyed by the value's octets.
+        if ($filter instanceof FilterAttributeInterface && $this->attributeContext->matchesByOctets($filter)) {
+            return AttributeFilterSupport::Exact;
+        }
+
         return $attribute === null
             ? AttributeFilterSupport::Exact
             : $this->attributeContext->filterSupport($attribute);

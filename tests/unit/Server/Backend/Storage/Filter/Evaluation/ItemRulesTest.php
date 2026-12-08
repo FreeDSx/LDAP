@@ -256,6 +256,10 @@ final class ItemRulesTest extends TestCase
             'shoeSize',
             false,
         ];
+        yield 'a description with options' => [
+            'uidNumber;x-tag',
+            true,
+        ];
     }
 
     #[DataProvider('substringRuleProvider')]

@@ -118,14 +118,17 @@ readonly class ItemRules
     /**
      * Implementations disagree on whether a missing rule is undefined, so the permissive reading is taken.
      */
-    public function orderingComparator(string $attrName): MatchingRuleComparatorInterface
+    public function orderingComparator(string $description): MatchingRuleComparatorInterface
     {
-        if ($this->schema->getAttributeType($attrName) === null) {
+        // The schema answers for the type, and options are not part of it.
+        $type = Attribute::normalizeName($description);
+
+        if ($this->schema->getAttributeType($type) === null) {
             return $this->defaultComparator;
         }
 
         // An explicit, registered ordering rule wins
-        $orderingOid = $this->schema->getOrderingRuleOid($attrName);
+        $orderingOid = $this->schema->getOrderingRuleOid($type);
         $comparator = $orderingOid !== null
             ? $this->schema->getComparator($orderingOid)
             : null;
@@ -135,7 +138,7 @@ readonly class ItemRules
         }
 
         // Otherwise infer numeric ordering from an INTEGER syntax, else order as a string.
-        return $this->schema->getSyntaxOid($attrName) === SyntaxOid::OID_INTEGER
+        return $this->schema->getSyntaxOid($type) === SyntaxOid::OID_INTEGER
             ? $this->integerComparator
             : $this->defaultComparator;
     }
