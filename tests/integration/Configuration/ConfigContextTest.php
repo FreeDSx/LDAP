@@ -28,6 +28,8 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
+use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -103,6 +105,26 @@ final class ConfigContextTest extends TestCase
         self::assertSame(
             'Acme',
             $storage->find(new Dn(self::SERVER_DN))?->get('freeDSxVendorName')?->firstValue(),
+        );
+    }
+
+    public function test_a_dump_with_no_base_leaves_out_the_configuration_tree(): void
+    {
+        $ldif = implode(
+            '',
+            iterator_to_array(
+                $this->graph->get(DirectoryDumper::class)->dump(new DumpOptions()),
+                false,
+            ),
+        );
+
+        self::assertStringContainsString(
+            'dn: ' . self::USER_DN,
+            $ldif,
+        );
+        self::assertStringNotContainsString(
+            'dn: ' . self::CONFIG_DN,
+            $ldif,
         );
     }
 

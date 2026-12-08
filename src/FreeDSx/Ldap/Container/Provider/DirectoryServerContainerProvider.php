@@ -146,6 +146,8 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
@@ -155,8 +157,11 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequi
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaUpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
+use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
@@ -171,7 +176,6 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuditMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
-use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
@@ -245,6 +249,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             LdapImporter::class => $this->makeLdapImporter(...),
             LdifParser::class => static fn(): LdifParser => new LdifParser(),
             NamingContextRegistry::class => $this->makeNamingContextRegistry(...),
+            WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
+                reservedContexts: new ReservedContextWriteGuard($c->get(NamingContextRegistry::class)),
+            ),
             ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
                 $c->get(ServerOptions::class),
             ),
@@ -324,6 +331,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ClockInterface::class => static fn(): ClockInterface => new SystemClock(),
             BackgroundTasksInterface::class => $this->makeBackgroundTasks(...),
             ListenerContributorInterface::class => $this->makeListenerContributor(...),
+            DirectoryPreparationInterface::class => $this->makeDirectoryPreparation(...),
         ];
     }
 
@@ -475,7 +483,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeWriteRequestReplayer(Container $container): WriteRequestReplayer
     {
         $options = $container->get(ServerOptions::class);
-        $consumerConfig = $options->getConsumerConfig();
+        $this->refuseOfflineWritesOnReplica($options);
 
         return new WriteRequestReplayer(new MiddlewareChain(
             [
@@ -487,13 +495,13 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     (new ConnectionContext())->toLogContext(),
                 ))),
                 new TargetDnSyntaxMiddleware(),
-                ...($consumerConfig !== null
-                    ? [new ReadOnlyMiddleware($consumerConfig)]
-                    : []),
                 $container->get(CriticalControlMiddleware::class),
             ],
             new ReplayWriteHandler(
-                new WriteRequestRouter($container->get(WriteOperationDispatcher::class)),
+                new WriteRequestRouter(
+                    $container->get(WriteOperationDispatcher::class),
+                    $container->get(WriteCommandFactory::class),
+                ),
                 $container->get(AssertionEvaluator::class),
             ),
         ));
@@ -514,7 +522,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         return new DirectoryDumper(
             $container->get(SubtreeEnumerator::class),
-            $container->get(ReadEntryInterface::class)->rootDnList(),
+            $container->get(ReadEntryInterface::class),
+            $container->get(NamingContextRegistry::class),
             $container->get(FilterEvaluatorInterface::class),
             $container->get(LinkedLeafWitness::class),
             $container->get(AttributeTypeSpelling::class),
@@ -699,12 +708,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeLdapImporter(Container $container): LdapImporter
     {
         $options = $container->get(ServerOptions::class);
-        $this->refuseBulkImportOnReplica($options);
+        $this->refuseOfflineWritesOnReplica($options);
 
         return new LdapImporter(
             $container->get(ReadEntryInterface::class),
             $container->get(TransactionalWriteInterface::class),
-            new WriteRequestRouter($container->get(WriteOperationDispatcher::class)),
+            new WriteRequestRouter(
+                $container->get(WriteOperationDispatcher::class),
+                $container->get(WriteCommandFactory::class),
+            ),
             $container->get(AttributeTypeSpelling::class),
             new ReferenceGuard($container->get(ReferenceIntegrityInterface::class)),
             new EventLogger(
@@ -838,16 +850,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * @throws RuntimeException when a replica would be seeded locally
+     * @throws RuntimeException when a replica would be written locally
      */
-    private function refuseBulkImportOnReplica(ServerOptions $options): void
+    private function refuseOfflineWritesOnReplica(ServerOptions $options): void
     {
         if (!$options->isReadOnly()) {
             return;
         }
 
-        // The provider owns a replica's content, so the next refresh would sweep away whatever was imported here.
-        throw new RuntimeException('A read-only replica cannot be seeded locally; seed the provider instead.');
+        // The provider owns a replica's content: its next refresh would sweep away whatever was written here.
+        throw new RuntimeException('A read-only replica cannot be written locally; write to the provider instead.');
     }
 
     private function makeListenerContributor(Container $container): ListenerContributorInterface
@@ -897,13 +909,33 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 ),
                 new CleartextBindAdvisory($container->get(ServerOptions::class)),
             ],
-            [
-                $container->get(ConfigContextInitializer::class),
-            ],
         );
     }
 
     /**
+     * The server-owned cn=config tree is built only when serving, as an offline seed or replay must not rewrite it.
+     */
+    private function makeDirectoryPreparation(Container $container): DirectoryPreparation
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new DirectoryPreparation(
+            [
+                new NamingContextDeclarationRequirement(
+                    $options->getDatabaseConfig()->getNamingContexts(),
+                    $container->get(AttributeTypeSpelling::class),
+                ),
+            ],
+            [new PasswordHashingRequirement($options->getPasswordConfig()->getStorage())],
+            [],
+            [$container->get(ConfigContextInitializer::class)],
+            $container->get(StartupTaskRunnerInterface::class),
+        );
+    }
+
+    /**
+     * What serving connections needs of the configuration, beyond what the directory itself does.
+     *
      * @return list<RequirementInterface>
      */
     private function makeRequirements(Container $container): array
@@ -911,7 +943,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
 
         $requirements = [
-            new PasswordHashingRequirement($options->getPasswordConfig()->getStorage()),
             new ManagerPasswordRequirement(
                 $options->getManager(),
                 $container->get(PasswordStorageService::class),
@@ -919,10 +950,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             new ReplicaStorageRequirement($options),
             new ForkSafeStorageRequirement($options),
             new CoroutineSafeStorageRequirement($options),
-            new NamingContextDeclarationRequirement(
-                $options->getDatabaseConfig()->getNamingContexts(),
-                $container->get(AttributeTypeSpelling::class),
-            ),
         ];
 
         $consumer = $options->getConsumerConfig();

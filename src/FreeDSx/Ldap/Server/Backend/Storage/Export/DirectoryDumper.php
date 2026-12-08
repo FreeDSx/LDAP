@@ -19,10 +19,15 @@ use FreeDSx\Ldap\Ldif\LdifWriter;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\SubtreeEnumerator;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use Generator;
+
+use function array_filter;
+use function array_values;
 
 /**
  * Streams the entries of a storage backend as LDIF content-record chunks for backup/export.
@@ -31,12 +36,10 @@ use Generator;
  */
 final readonly class DirectoryDumper
 {
-    /**
-     * @param list<Dn> $namingContexts dump roots when DumpOptions::baseDn is not set
-     */
     public function __construct(
         private SubtreeEnumerator $subtree,
-        private array $namingContexts,
+        private ReadEntryInterface $storage,
+        private NamingContextRegistry $namingContexts,
         private FilterEvaluatorInterface $filterEvaluator,
         private LinkedLeafWitness $linkedLeaves,
         private AttributeTypeSpelling $spelling,
@@ -71,6 +74,8 @@ final readonly class DirectoryDumper
     }
 
     /**
+     * The given base, or every stored root but the server's own contexts.
+     *
      * @return list<Dn>
      */
     private function resolveBases(DumpOptions $options): array
@@ -79,7 +84,10 @@ final readonly class DirectoryDumper
             return [$this->spelling->dn($options->getBaseDn())];
         }
 
-        return $this->namingContexts;
+        return array_values(array_filter(
+            $this->storage->rootDnList(),
+            fn(Dn $root): bool => !$this->namingContexts->isWithinServerInternal($root),
+        ));
     }
 
     /**

@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Initialization\TaskRunner;
 use Closure;
 
 /**
- * Runs a task during startup in whatever runtime context the server's runner needs for it.
+ * Runs a directory preparation task in whatever runtime context the server's runner needs for it.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

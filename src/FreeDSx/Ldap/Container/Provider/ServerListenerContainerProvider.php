@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\OpenFileLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\WorkerClampAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SwooleClientCertificatesRequirement;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
@@ -216,8 +217,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ...$this->makeListenerAdvisories($container),
                 ...$contributor->advisories(),
             ],
-            $contributor->directoryInitializers(),
-            $container->get(StartupTaskRunnerInterface::class),
+            $container->get(DirectoryPreparationInterface::class),
             $this->makeEventLogger($options),
         );
     }

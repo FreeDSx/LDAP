@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
-use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
@@ -55,7 +54,7 @@ interface ListenerContributorInterface
     public function applyReload(ServerListenerOptionsInterface $reloaded): void;
 
     /**
-     * What this server type's configuration must meet for the server to start with it or adopt it on a reload.
+     * What serving connections needs of this server type's configuration, at startup and on a reload.
      *
      * @return list<RequirementInterface>
      */
@@ -67,11 +66,4 @@ interface ListenerContributorInterface
      * @return list<AdvisoryInterface>
      */
     public function advisories(): array;
-
-    /**
-     * What this server type builds into the directory when the server starts; a proxy builds nothing.
-     *
-     * @return list<DirectoryInitializerInterface>
-     */
-    public function directoryInitializers(): array;
 }

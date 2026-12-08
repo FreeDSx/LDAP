@@ -63,7 +63,6 @@ final class DirectoryListenerContributorTest extends TestCase
             ),
             [$this->requirement],
             [$this->advisory],
-            [],
         );
     }
 

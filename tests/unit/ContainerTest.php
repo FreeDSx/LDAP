@@ -217,11 +217,7 @@ class ContainerTest extends TestCase
             return;
         }
 
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($path . $suffix)) {
-                unlink($path . $suffix);
-            }
-        }
+        self::removeSqliteFiles($path);
     }
 
     protected function setUp(): void
@@ -410,7 +406,7 @@ class ContainerTest extends TestCase
                 $container->get(WriterQueueInterface::class),
             );
         } finally {
-            unlink($path);
+            self::removeSqliteFiles($path);
         }
     }
 
@@ -892,6 +888,26 @@ class ContainerTest extends TestCase
             ServerProtocolFactory::class,
             $container->get(ServerProtocolFactoryInterface::class),
         );
+    }
+
+    public function test_starting_builds_the_servers_own_configuration_tree(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $path = tempnam(
+            sys_get_temp_dir(),
+            'freedsx_container_test_',
+        );
+        self::assertIsString($path);
+        $container = $this->containerFor(TestServerOptions::forStorage(PdoConfig::forSqlite($path)));
+
+        try {
+            $container->get(ServerInitialization::class)->start();
+
+            self::assertTrue($container->get(ReadEntryInterface::class)->exists(new Dn('cn=config')));
+        } finally {
+            self::removeSqliteFiles($path);
+        }
     }
 
     public function test_a_directory_session_tears_down_its_own_paged_searches(): void
@@ -1950,7 +1966,7 @@ class ContainerTest extends TestCase
                 ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)))
                 ->get(BackgroundTasksInterface::class);
         } finally {
-            unlink($path);
+            self::removeSqliteFiles($path);
         }
     }
 
@@ -2034,7 +2050,16 @@ class ContainerTest extends TestCase
                     ->setLogger($logger),
             )->get(ServerInitialization::class)->start();
         } finally {
-            unlink($path);
+            self::removeSqliteFiles($path);
+        }
+    }
+
+    private static function removeSqliteFiles(string $path): void
+    {
+        foreach (['', '-wal', '-shm'] as $suffix) {
+            if (file_exists($path . $suffix)) {
+                unlink($path . $suffix);
+            }
         }
     }
 

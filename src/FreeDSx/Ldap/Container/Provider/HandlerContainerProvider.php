@@ -58,7 +58,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
-use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -296,11 +295,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new ServerDispatchHandler(
             router: new WriteRequestRouter(
                 $context->writeHandler,
-                new WriteCommandFactory(
-                    reservedContexts: new ReservedContextWriteGuard(
-                        $container->get(NamingContextRegistry::class),
-                    ),
-                ),
+                $container->get(WriteCommandFactory::class),
             ),
             assertions: $container->get(AssertionEvaluator::class),
             derived: $container->get(DerivedResolver::class),

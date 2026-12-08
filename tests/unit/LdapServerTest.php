@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap;
 
+use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -33,11 +34,13 @@ use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
@@ -558,17 +561,109 @@ class LdapServerTest extends TestCase
         self::assertNotNull($this->storage()->find(new Dn('cn=foo,dc=example,dc=com')));
     }
 
-    public function test_it_should_refuse_to_seed_a_read_only_replica(): void
-    {
+    /**
+     * @param Closure(LdapServer): mixed $write
+     */
+    #[DataProvider('replicaWriteProvider')]
+    public function test_a_read_only_replica_refuses_an_offline_write_before_preparing_its_directory(
+        Closure $write,
+    ): void {
         $options = (new ServerOptions(
             TestServerOptions::database(PdoConfig::forSqlite(':memory:')),
             networkConfig: NetworkConfig::withPort(33389),
         ))->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())));
+        $directory = $this->createMock(DirectoryPreparationInterface::class);
+        $directory
+            ->expects(self::never())
+            ->method('prepareToWrite');
 
         $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('A read-only replica cannot be written locally; write to the provider instead.');
 
-        (new LdapServer($options, Container::forServer($options)))
-            ->seed(new StringLdifLoader(self::SEED_LDIF));
+        $write(new LdapServer(
+            $options,
+            Container::forServer(
+                $options,
+                [DirectoryPreparationInterface::class => $directory],
+            ),
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LdapServer): mixed}>
+     */
+    public static function replicaWriteProvider(): iterable
+    {
+        yield 'seed' => [
+            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader(self::SEED_LDIF)),
+        ];
+        yield 'seed entries' => [
+            static fn(LdapServer $server): LdapServer => $server->seedEntries([]),
+        ];
+        yield 'an empty changelog' => [
+            static fn(LdapServer $server): LdapServer => $server->applyChanges(new StringLdifLoader('')),
+        ];
+    }
+
+    /**
+     * @param Closure(LdapServer): mixed $offline
+     */
+    #[DataProvider('preparationProvider')]
+    public function test_an_offline_entry_point_prepares_the_directory_for_what_it_does(
+        Closure $offline,
+        string $prepares,
+        string $skips,
+    ): void {
+        $options = new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:')));
+        $directory = $this->createMock(DirectoryPreparationInterface::class);
+        $directory
+            ->expects(self::once())
+            ->method($prepares);
+        foreach ([$skips, 'prepareToServe', 'assertRequirementsMet'] as $never) {
+            $directory
+                ->expects(self::never())
+                ->method($never);
+        }
+
+        $offline(new LdapServer(
+            $options,
+            Container::forServer(
+                $options,
+                [DirectoryPreparationInterface::class => $directory],
+            ),
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LdapServer): mixed, string, string}>
+     */
+    public static function preparationProvider(): iterable
+    {
+        yield 'seed' => [
+            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader(self::SEED_LDIF)),
+            'prepareToWrite',
+            'prepareToRead',
+        ];
+        yield 'seed entries' => [
+            static fn(LdapServer $server): LdapServer => $server->seedEntries([]),
+            'prepareToWrite',
+            'prepareToRead',
+        ];
+        yield 'apply changes' => [
+            static fn(LdapServer $server): LdapServer => $server->applyChanges(new StringLdifLoader('')),
+            'prepareToWrite',
+            'prepareToRead',
+        ];
+        yield 'dump' => [
+            static fn(LdapServer $server): LdapServer => $server->dump(new StringLdifOutput()),
+            'prepareToRead',
+            'prepareToWrite',
+        ];
+        yield 'reindex' => [
+            static fn(LdapServer $server): LdapServer => $server->reindex(),
+            'prepareToRead',
+            'prepareToWrite',
+        ];
     }
 
     public function test_it_should_dump_seeded_entries_to_the_given_output(): void
@@ -677,6 +772,114 @@ class LdapServerTest extends TestCase
             'dn: dc=example,dc=com',
             $output->getLdif(),
         );
+    }
+
+    /**
+     * @param Closure(LdapServer): mixed $offline
+     */
+    #[DataProvider('offlineEntryPointProvider')]
+    public function test_an_offline_entry_point_refuses_a_naming_context_the_server_reserves_before_writing(
+        Closure $offline,
+    ): void {
+        $options = new ServerOptions(new DatabaseConfig(
+            PdoConfig::forSqlite(':memory:'),
+            [
+                'dc=example,dc=com',
+                'commonName=config',
+            ],
+        ));
+        $container = Container::forServer($options);
+
+        try {
+            $offline(new LdapServer(
+                $options,
+                $container,
+            ));
+            self::fail('A reserved naming context should have been refused.');
+        } catch (RuntimeException $e) {
+            self::assertSame(
+                'The naming context "commonName=config" overlaps the server\'s own "cn=config".',
+                $e->getMessage(),
+            );
+        }
+
+        self::assertSame(
+            [],
+            $container->get(ReadEntryInterface::class)->rootDnList(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LdapServer): mixed}>
+     */
+    public static function offlineEntryPointProvider(): iterable
+    {
+        yield 'seed' => [
+            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader(self::SEED_LDIF)),
+        ];
+        yield 'seed entries' => [
+            static fn(LdapServer $server): LdapServer => $server->seedEntries([Entry::fromArray(
+                'dc=example,dc=com',
+                [
+                    'objectClass' => ['domain'],
+                    'dc' => ['example'],
+                ],
+            )]),
+        ];
+        yield 'apply changes' => [
+            static fn(LdapServer $server): LdapServer => $server->applyChanges(new StringLdifLoader(
+                "dn: dc=example,dc=com\nchangetype: add\nobjectClass: domain\ndc: example\n",
+            )),
+        ];
+        yield 'dump' => [
+            static fn(LdapServer $server): LdapServer => $server->dump(new StringLdifOutput()),
+        ];
+        yield 'reindex' => [
+            static fn(LdapServer $server): LdapServer => $server->reindex(),
+        ];
+    }
+
+    /**
+     * @param Closure(LdapServer): mixed $write
+     */
+    #[DataProvider('serverOwnedWriteProvider')]
+    public function test_an_offline_write_within_the_servers_own_context_is_refused(Closure $write): void
+    {
+        try {
+            $write($this->subject);
+            self::fail('A write within the server-owned context should have been refused.');
+        } catch (RecordRefusedException $e) {
+            self::assertSame(
+                ResultCode::UNWILLING_TO_PERFORM,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNull($this->storage()->find(new Dn('cn=config')));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LdapServer): mixed}>
+     */
+    public static function serverOwnedWriteProvider(): iterable
+    {
+        yield 'seed' => [
+            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader(
+                "dn: cn=config\nobjectClass: applicationProcess\ncn: config\n",
+            )),
+        ];
+        yield 'apply changes' => [
+            static fn(LdapServer $server): LdapServer => $server->applyChanges(new StringLdifLoader(
+                "dn: cn=config\nchangetype: add\nobjectClass: applicationProcess\ncn: config\n",
+            )),
+        ];
+    }
+
+    public function test_seeding_leaves_the_servers_own_context_to_the_server_to_build(): void
+    {
+        $this->subject->seed(new StringLdifLoader(self::SEED_LDIF));
+
+        self::assertNull($this->storage()->find(new Dn('cn=config')));
     }
 
     /**
