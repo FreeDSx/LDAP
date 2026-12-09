@@ -44,6 +44,7 @@ use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\ConfidentialAttributeAccessControl;
@@ -160,6 +161,7 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequi
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaUpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
+use FreeDSx\Ldap\Server\Initialization\StartupChecks;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
@@ -233,6 +235,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new RuleBasedAccessControl($c->get(AclRuleNames::class)->canonicalize(
                     $c->get(ServerOptions::class)->getAclRules(),
                 )),
+            ),
+            AccessControlReloader::class => static fn(Container $c): AccessControlReloader => new AccessControlReloader(
+                $c->get(ReloadableAccessControl::class),
             ),
             AccessControlInterface::class => $this->makeAccessControl(...),
             BindNameResolverInterface::class => $this->makeIdentityResolverChain(...),
@@ -909,23 +914,23 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $instances[ChangeJournalInterface::class] = $journal;
         }
 
-        $accessControl = $container->get(ReloadableAccessControl::class);
-        $instances[ReloadableAccessControl::class] = $accessControl;
+        $instances[ReloadableAccessControl::class] = $container->get(ReloadableAccessControl::class);
 
         return new DirectoryListenerContributor(
             $resettable,
             $instances,
             $storageConfig,
-            $accessControl,
-            $container->get(AclRuleNames::class),
-            $this->makeRequirements($container),
-            [
-                new BlockingSqliteAdvisory($container->get(ServerOptions::class)),
-                new CleartextPasswordStorageAdvisory(
-                    $container->get(ServerOptions::class)->getPasswordConfig()->getStorage(),
-                ),
-                new CleartextBindAdvisory($container->get(ServerOptions::class)),
-            ],
+            $container->get(AccessControlReloader::class),
+            new StartupChecks(
+                $this->makeRequirements($container),
+                [
+                    new BlockingSqliteAdvisory($container->get(ServerOptions::class)),
+                    new CleartextPasswordStorageAdvisory(
+                        $container->get(ServerOptions::class)->getPasswordConfig()->getStorage(),
+                    ),
+                    new CleartextBindAdvisory($container->get(ServerOptions::class)),
+                ],
+            ),
         );
     }
 

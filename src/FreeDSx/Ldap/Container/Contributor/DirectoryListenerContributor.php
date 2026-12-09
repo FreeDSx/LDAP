@@ -13,13 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Container\Contributor;
 
-use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
-use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
-use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
-use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
+use FreeDSx\Ldap\Server\Initialization\StartupChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -33,17 +30,13 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
     /**
      * @param ResettableInterface $resettable Dropped per fork, so no child keeps a connection opened before it.
      * @param array<class-string, object> $reloadInstances
-     * @param list<RequirementInterface> $requirements
-     * @param list<AdvisoryInterface> $advisories
      */
     public function __construct(
         private ResettableInterface $resettable,
         private array $reloadInstances,
         private StorageConfigInterface $storageConfig,
-        private ReloadableAccessControl $accessControl,
-        private AclRuleNames $aclRuleNames,
-        private array $requirements,
-        private array $advisories,
+        private AccessControlReloader $accessControlReloader,
+        private StartupChecks $checks,
     ) {}
 
     public function forkResettable(): ResettableInterface
@@ -72,18 +65,16 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
             return;
         }
 
-        $this->accessControl->replace(new RuleBasedAccessControl(
-            $this->aclRuleNames->canonicalize($reloaded->getAclRules()),
-        ));
+        $this->accessControlReloader->apply($reloaded);
     }
 
     public function requirements(): array
     {
-        return $this->requirements;
+        return $this->checks->requirements();
     }
 
     public function advisories(): array
     {
-        return $this->advisories;
+        return $this->checks->advisories();
     }
 }
