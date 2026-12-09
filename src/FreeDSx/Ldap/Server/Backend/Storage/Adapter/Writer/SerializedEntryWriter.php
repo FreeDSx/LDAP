@@ -18,8 +18,10 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 
 /**
@@ -29,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
  */
 final readonly class SerializedEntryWriter implements
     WriteEntryInterface,
+    WriteUpdateTargetInterface,
     TransactionalWriteInterface,
     RowLockableInterface,
     DrainableWritesInterface
@@ -69,6 +72,29 @@ final readonly class SerializedEntryWriter implements
             $from,
             $to,
         ));
+    }
+
+    public function storeUpdate(
+        EntryUpdateTarget $target,
+        Entry $entry,
+        LinkDelta $links,
+    ): bool {
+        return $this->submit(function () use ($target, $entry, $links): bool {
+            if ($this->writes instanceof WriteUpdateTargetInterface) {
+                return $this->writes->storeUpdate(
+                    $target,
+                    $entry,
+                    $links,
+                );
+            }
+
+            $this->writes->store(
+                $entry,
+                links: $links,
+            );
+
+            return !$links->isUntouched();
+        });
     }
 
     public function remove(Dn $dn): void

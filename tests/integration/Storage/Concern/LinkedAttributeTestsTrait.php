@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Concern;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ReadEntry\PostReadResponseControl;
+use FreeDSx\Ldap\Control\ReadEntry\PreReadResponseControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
@@ -79,6 +80,50 @@ trait LinkedAttributeTestsTrait
 
         self::assertSame(
             [self::LINKED_ADMIN],
+            $this->membersOf($group),
+        );
+    }
+
+    public function testModifyingAGroupDescriptionPreservesMembersAndReadEntryControls(): void
+    {
+        $group = $this->seedGroup(
+            'link-unchanged',
+            self::LINKED_ADMIN,
+        );
+        $this->authenticateAdmin();
+        $response = $this->ldapClient()->sendAndReceive(
+            Operations::modify(
+                $group,
+                Change::replace(
+                    'description',
+                    'Updated',
+                ),
+            ),
+            Controls::preRead('member'),
+            Controls::postRead('member'),
+        );
+
+        $before = $response->controls()->get(Control::OID_PRE_READ);
+        $after = $response->controls()->get(Control::OID_POST_READ);
+        self::assertInstanceOf(
+            PreReadResponseControl::class,
+            $before,
+        );
+        self::assertInstanceOf(
+            PostReadResponseControl::class,
+            $after,
+        );
+        $members = [self::LINKED_USER, self::LINKED_ADMIN];
+        self::assertEqualsCanonicalizing(
+            $members,
+            $before->getEntry()->get('member')?->getValues(),
+        );
+        self::assertEqualsCanonicalizing(
+            $members,
+            $after->getEntry()->get('member')?->getValues(),
+        );
+        self::assertEqualsCanonicalizing(
+            $members,
             $this->membersOf($group),
         );
     }

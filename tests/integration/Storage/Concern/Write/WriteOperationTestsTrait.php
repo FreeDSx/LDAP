@@ -23,6 +23,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 
 /**
@@ -143,6 +144,114 @@ trait WriteOperationTestsTrait
             'cn=alice,ou=people,dc=foo,dc=bar',
             Change::add(new Attribute('description')),
         ));
+    }
+
+    public function testModifyAddsAnotherNamingAttributeValueWithoutRenamingTheEntry(): void
+    {
+        $dn = $this->seedNamingPerson('modify-naming-value');
+
+        try {
+            $before = $this->ldapClient()->read(
+                $dn,
+                ['cn', 'entryUUID'],
+            );
+
+            $this->ldapClient()->send(Operations::modify(
+                $dn,
+                Change::add(
+                    'cn',
+                    'Additional Naming Value',
+                ),
+            ));
+            $after = $this->ldapClient()->read(
+                $dn,
+                ['cn', 'entryUUID'],
+            );
+
+            self::assertNotNull($before);
+            self::assertNotNull($after);
+            self::assertSame(
+                $before->getUuidOrFail(),
+                $after->getUuidOrFail(),
+            );
+            self::assertSame(
+                $dn,
+                $after->getDn()->toString(),
+            );
+            self::assertEqualsCanonicalizing(
+                ['modify-naming-value', 'Additional Naming Value'],
+                $after->get('cn')?->getValues(),
+            );
+        } finally {
+            $this->ldapClient()->delete($dn);
+        }
+    }
+
+    public function testModifyIndexesAnAddedNamingAttributeValueForEqualityAndSubstringSearches(): void
+    {
+        $dn = $this->seedNamingPerson('modify-naming-indexed');
+
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                $dn,
+                Change::add(
+                    'cn',
+                    'Additional Naming Value',
+                ),
+            ));
+
+            $filters = [
+                Filters::equal(
+                    'cn',
+                    'Additional Naming Value',
+                ),
+                Filters::contains(
+                    'cn',
+                    'Naming Value',
+                ),
+            ];
+
+            foreach ($filters as $filter) {
+                self::assertSame(
+                    $dn,
+                    $this->peopleSearch($filter)->first()?->getDn()->toString(),
+                );
+            }
+        } finally {
+            $this->ldapClient()->delete($dn);
+        }
+    }
+
+    public function testModifyRemovesAnAddedNamingAttributeValueFromTheEntryAndIndex(): void
+    {
+        $dn = $this->seedNamingPerson(
+            'modify-naming-removed',
+            ['Additional Naming Value'],
+        );
+
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                $dn,
+                Change::delete(
+                    'cn',
+                    'Additional Naming Value',
+                ),
+            ));
+
+            self::assertCount(
+                0,
+                $this->peopleSearch(Filters::equal(
+                    'cn',
+                    'Additional Naming Value',
+                )),
+            );
+            self::assertSame(
+                ['modify-naming-removed'],
+                $this->ldapClient()->read($dn)?->get('cn')?->getValues(),
+            );
+        } finally {
+            $this->ldapClient()->delete($dn);
+        }
     }
 
     public function testNothingCanBeAddedOrMovedBeneathAnAlias(): void
@@ -484,6 +593,37 @@ trait WriteOperationTestsTrait
         return $this->ldapClient()->search(
             Operations::search(Filters::equal('mail', $value))
                 ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+        );
+    }
+
+    /**
+     * @param list<string> $extraCn
+     */
+    private function seedNamingPerson(
+        string $cn,
+        array $extraCn = [],
+    ): string {
+        $this->authenticateAdmin();
+        $dn = "cn={$cn},ou=people,dc=foo,dc=bar";
+
+        $this->ldapClient()->create(Entry::fromArray(
+            $dn,
+            [
+                'cn' => [$cn, ...$extraCn],
+                'sn' => 'Naming',
+                'objectClass' => 'inetOrgPerson',
+            ],
+        ));
+
+        return $dn;
+    }
+
+    private function peopleSearch(FilterInterface $filter): Entries
+    {
+        return $this->ldapClient()->search(
+            Operations::search($filter)
+                ->base('ou=people,dc=foo,dc=bar')
                 ->useSubtreeScope(),
         );
     }

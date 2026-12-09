@@ -20,8 +20,14 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoEntryUpdateTarget;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
@@ -31,6 +37,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteControlEvaluator;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\SystemToken;
+use PHPUnit\Framework\Constraint\Constraint;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Backend\Storage\ReissuingTransaction;
@@ -227,6 +234,167 @@ final class TransactionalEntryWriteTest extends TestCase
         );
 
         self::assertFalse($this->capture->isStored());
+    }
+
+    public function test_an_update_reuses_the_update_target_and_hands_the_producer_a_copy(): void
+    {
+        $original = $this->userEntry();
+        $links = new LinkDelta();
+        $references = $this->createMock(ReferenceIntegrityInterface::class);
+        $references
+            ->expects(self::never())
+            ->method('unresolvedReferences');
+
+        $writes = $this->targetAwareWrites(
+            $original,
+            self::equalTo($links),
+            linksTouched: false,
+            references: $references,
+        );
+
+        $handed = null;
+        $writes->update(
+            new Dn(self::USER),
+            EntryProjection::unbounded(),
+            $this->capturing,
+            static function (Entry $current) use (&$handed, $links): ModifiedEntry {
+                $handed = $current;
+
+                return new ModifiedEntry(
+                    $current->set(
+                        'description',
+                        'stored',
+                    ),
+                    $links,
+                );
+            },
+        );
+
+        self::assertNotSame(
+            $original,
+            $handed,
+        );
+        self::assertSame(
+            ['found'],
+            $original->get('description')?->getValues(),
+        );
+    }
+
+    public function test_a_server_raised_update_reuses_the_update_target_and_skips_reference_checks(): void
+    {
+        $original = $this->userEntry();
+        $references = $this->createMock(ReferenceIntegrityInterface::class);
+        $references
+            ->expects(self::never())
+            ->method('unresolvedReferences');
+
+        $writes = $this->targetAwareWrites(
+            $original,
+            self::callback(static fn(LinkDelta $links): bool => $links->isUntouched()),
+            linksTouched: false,
+            expectedLinkCap: 0,
+            references: $references,
+        );
+
+        $handed = null;
+        $writes->updateIfPresent(
+            new Dn(self::USER),
+            $this->capturing,
+            static function (Entry $current) use (&$handed): Entry {
+                $handed = $current;
+
+                return $current->set(
+                    'description',
+                    'stored',
+                );
+            },
+        );
+
+        self::assertNotSame(
+            $original,
+            $handed,
+        );
+        self::assertSame(
+            ['found'],
+            $original->get('description')?->getValues(),
+        );
+    }
+
+    private function userEntry(): Entry
+    {
+        return Entry::fromArray(
+            self::USER,
+            [
+                'cn' => ['foo'],
+                'description' => ['found'],
+            ],
+        );
+    }
+
+    private function targetAwareWrites(
+        Entry $original,
+        Constraint $links,
+        bool $linksTouched = true,
+        ?int $expectedLinkCap = null,
+        ?ReferenceIntegrityInterface $references = null,
+    ): TransactionalEntryWrite {
+        $target = new PdoEntryUpdateTarget(
+            $original,
+            42,
+            1,
+            'uuid-42',
+            null,
+            false,
+        );
+        $reader = $this->createMockForIntersectionOfInterfaces([
+            ReadEntryInterface::class,
+            ReadUpdateTargetInterface::class,
+        ]);
+        $writer = $this->createMockForIntersectionOfInterfaces([
+            WriteEntryInterface::class,
+            WriteUpdateTargetInterface::class,
+            RowLockableInterface::class,
+        ]);
+
+        $find = $reader
+            ->expects(self::once())
+            ->method('findForUpdate')
+            ->willReturn($target);
+        if ($expectedLinkCap !== null) {
+            $find->with(
+                self::anything(),
+                self::callback(static fn(EntryProjection $projection): bool => $projection->linkCap === $expectedLinkCap),
+            );
+        }
+
+        $writer
+            ->expects(self::once())
+            ->method('storeUpdate')
+            ->with(
+                self::callback(static fn(mixed $received): bool => $received instanceof PdoEntryUpdateTarget
+                    && $received->entryId === 42
+                    && $received->entry->get('description')?->getValues() === ['found']),
+                self::callback(static fn(Entry $stored): bool => $stored->get('description')?->getValues() === ['stored']),
+                $links,
+            )
+            ->willReturn($linksTouched);
+        $writer
+            ->expects(self::never())
+            ->method('store');
+
+        $overrides = [
+            ReadEntryInterface::class => $reader,
+            WriteEntryInterface::class => $writer,
+            RowLockableInterface::class => $writer,
+        ];
+        if ($references !== null) {
+            $overrides[ReferenceIntegrityInterface::class] = $references;
+        }
+
+        return $this->fromContainer(
+            TransactionalEntryWrite::class,
+            $overrides,
+        );
     }
 
     /**

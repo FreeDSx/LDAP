@@ -92,6 +92,33 @@ final class PdoEntryWriteDialectTest extends TestCase
         );
     }
 
+    public function test_each_dialect_updates_only_attributes_by_entry_id(): void
+    {
+        foreach ([new SqliteDialect(), new MysqlDialect()] as $dialect) {
+            $sql = $dialect->queryUpdateAttributes();
+
+            self::assertSame(
+                2,
+                substr_count(
+                    $sql,
+                    '?',
+                ),
+            );
+            self::assertStringContainsString(
+                'SET attributes = ?',
+                $sql,
+            );
+            self::assertStringContainsString(
+                'WHERE entry_id = ?',
+                $sql,
+            );
+            self::assertStringNotContainsString(
+                'naming_context_id',
+                $sql,
+            );
+        }
+    }
+
     /**
      * @return Generator<string, array{callable(PdoDialectInterface): string}>
      */

@@ -52,6 +52,15 @@ trait PdoEntryWriteDialectTrait
         SQL;
     }
 
+    public function queryUpdateAttributes(): string
+    {
+        return <<<SQL
+            UPDATE entries
+            SET attributes = ?
+            WHERE entry_id = ?
+        SQL;
+    }
+
     public function queryEntryUuid(): string
     {
         return <<<SQL

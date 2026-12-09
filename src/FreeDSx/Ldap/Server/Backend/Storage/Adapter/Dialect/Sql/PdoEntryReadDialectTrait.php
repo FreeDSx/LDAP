@@ -48,6 +48,29 @@ trait PdoEntryReadDialectTrait
         SQL;
     }
 
+    public function queryFetchEntryForUpdate(bool $withLinkState = true): string
+    {
+        if (!$withLinkState) {
+            return <<<SQL
+                SELECT entry_id, dn, attributes, entry_uuid, naming_context_id
+                FROM entries
+                WHERE lc_dn = ?
+            SQL;
+        }
+
+        return <<<SQL
+            SELECT entry_id, dn, attributes, entry_uuid, naming_context_id,
+                EXISTS (
+                    SELECT 1 FROM entry_attribute_links l WHERE l.owner_entry_id = entries.entry_id
+                ) AS has_links,
+                EXISTS (
+                    SELECT 1 FROM entry_link_pending p WHERE p.owner_entry_id = entries.entry_id
+                ) AS has_pending_links
+            FROM entries
+            WHERE lc_dn = ?
+        SQL;
+    }
+
     public function queryHasChildren(): string
     {
         return <<<SQL

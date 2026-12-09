@@ -48,6 +48,11 @@ interface PdoEntryWriteDialectInterface
     public function queryUpdate(): string;
 
     /**
+     * Rewrite the attributes of an existing row. Parameters: [attributes, entry_id]
+     */
+    public function queryUpdateAttributes(): string;
+
+    /**
      * Re-key one entry in place. Parameters: [dn, lc_dn, lc_parent_dn, current lc_dn]
      */
     public function queryRenameEntry(): string;

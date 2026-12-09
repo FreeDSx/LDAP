@@ -17,8 +17,10 @@ use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -86,12 +88,12 @@ final readonly class TransactionalEntryWrite
     ): ?Entry {
         return $this->committed(
             $context,
-            $this->locked->withEntry(
+            $this->locked->withUpdateTarget(
                 $dn,
                 $context,
-                function (Entry $current) use ($produce, $context): ?Entry {
-                    $context->updateCapture()?->found($current);
-                    $modified = $produce($current);
+                function (EntryUpdateTarget $target) use ($produce, $context): ?Entry {
+                    $context->updateCapture()?->found($target->entry);
+                    $modified = $produce($target->entry->makeCopy());
 
                     return $modified === null
                         ? null
@@ -99,6 +101,7 @@ final readonly class TransactionalEntryWrite
                             $modified->entry,
                             $modified->links,
                             $context,
+                            $target,
                         );
                 },
                 $projection,
@@ -120,15 +123,16 @@ final readonly class TransactionalEntryWrite
     ): ?Entry {
         return $this->committed(
             $context,
-            $this->locked->withEntryIfPresent(
+            $this->locked->withUpdateTargetIfPresent(
                 $dn,
-                function (Entry $current) use ($produce, $context): ?Entry {
-                    $context->updateCapture()?->found($current);
+                function (EntryUpdateTarget $target) use ($produce, $context): ?Entry {
+                    $context->updateCapture()?->found($target->entry);
 
                     return $this->stored(
-                        $produce($current),
+                        $produce($target->entry->makeCopy()),
                         LinkDelta::untouched(),
                         $context,
+                        $target,
                     );
                 },
             ),
@@ -170,19 +174,18 @@ final readonly class TransactionalEntryWrite
         ?Entry $entry,
         LinkDelta $links,
         WriteContext $context,
+        EntryUpdateTarget $target,
     ): ?Entry {
         if ($entry === null) {
             return null;
         }
 
-        $this->writes->store(
-            $entry,
-            links: $links,
-        );
-        $this->resolved(
-            $entry,
-            $context,
-        );
+        if ($this->persist($entry, $links, $target)) {
+            $this->resolved(
+                $entry,
+                $context,
+            );
+        }
         $context->controlEvaluator()?->captureResult($entry);
         $context->updateCapture()?->stored($entry);
 
@@ -192,6 +195,27 @@ final readonly class TransactionalEntryWrite
         );
 
         return $entry;
+    }
+
+    private function persist(
+        Entry $entry,
+        LinkDelta $links,
+        EntryUpdateTarget $target,
+    ): bool {
+        if ($this->writes instanceof WriteUpdateTargetInterface) {
+            return $this->writes->storeUpdate(
+                $target,
+                $entry,
+                $links,
+            );
+        }
+
+        $this->writes->store(
+            $entry,
+            links: $links,
+        );
+
+        return !$links->isUntouched();
     }
 
     /**

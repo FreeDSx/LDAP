@@ -31,6 +31,11 @@ interface PdoEntryReadDialectInterface
     public function queryFetchEntry(): string;
 
     /**
+     * The entry, storage identity and optionally its link presence at the DN. Parameters: [lc_dn]
+     */
+    public function queryFetchEntryForUpdate(bool $withLinkState = true): string;
+
+    /**
      * The entry holding the lowercased entryUUID.
      *
      * Parameters: [entry_uuid]
