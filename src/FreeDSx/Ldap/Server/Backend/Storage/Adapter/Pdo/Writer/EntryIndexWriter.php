@@ -113,7 +113,7 @@ final readonly class EntryIndexWriter
             $wanted = $this->rowsByKey($name, $next[$name] ?? []);
             $held = $this->rowsByKey($name, $previous[$name] ?? []);
 
-            foreach (array_keys(array_diff_key($held, $wanted)) as $valueLower) {
+            foreach (array_diff_key($held, $wanted) as [$valueLower]) {
                 $removed[] = [$name, $valueLower];
             }
 

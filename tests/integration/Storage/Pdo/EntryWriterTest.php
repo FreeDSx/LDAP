@@ -245,6 +245,50 @@ final class EntryWriterTest extends TestCase
         );
     }
 
+    public function test_updating_an_entry_binds_deleted_numeric_sidecar_values_as_strings(): void
+    {
+        $entry = EntryFixture::withUuid(new Entry(
+            new Dn('cn=Numeric,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Numeric',
+            ),
+            new Attribute(
+                'description',
+                '0',
+                'alice',
+                '1000',
+                '01000',
+            ),
+        ));
+        $this->subject->insert($entry);
+
+        $updated = $entry->makeCopy();
+        $updated->set(
+            'description',
+            'alice',
+            '01000',
+        );
+        $this->subject->store($updated);
+
+        $deletes = $this->pdo->bindingsMatching('DELETE FROM entry_attribute_values');
+
+        self::assertCount(
+            1,
+            $deletes,
+        );
+        self::assertSame(
+            [
+                ['0', PDO::PARAM_STR],
+                ['1000', PDO::PARAM_STR],
+            ],
+            [
+                $deletes[0][3],
+                $deletes[0][5],
+            ],
+        );
+    }
+
     public function test_store_refuses_an_entry_without_an_entry_uuid(): void
     {
         $this->expectException(MissingEntryUuidException::class);
