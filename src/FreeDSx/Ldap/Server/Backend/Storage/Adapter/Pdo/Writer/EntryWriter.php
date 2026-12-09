@@ -96,7 +96,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
             );
 
             $entryId = $this->entryIdFor($stored->normalized);
-            $this->indexes->rewrite(
+            $this->indexes->writeNew(
                 $entryId,
                 $entry,
                 $namingContextId,
@@ -159,21 +159,13 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
 
             // Neither write reports the key, so it is read back before the index rows are written.
             $entryId = $this->entryIdFor($stored->normalized);
-
-            if ($current === null) {
-                $this->indexes->rewrite(
-                    $entryId,
-                    $entry,
-                    $namingContextId,
-                );
-            } else {
-                $this->indexes->update(
-                    $entryId,
-                    $entry,
-                    $current,
-                    $namingContextId,
-                );
-            }
+            $this->writeIndexes(
+                $entryId,
+                $entry,
+                $current,
+                $namingContextId,
+                isNew: !$held,
+            );
 
             $this->storeLinks(
                 $entryId,
@@ -537,6 +529,41 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
         }
 
         return (int) $row['entry_id'];
+    }
+
+    private function writeIndexes(
+        int $entryId,
+        Entry $entry,
+        ?Entry $current,
+        int $namingContextId,
+        bool $isNew,
+    ): void {
+        if ($isNew) {
+            $this->indexes->writeNew(
+                $entryId,
+                $entry,
+                $namingContextId,
+            );
+
+            return;
+        }
+
+        if ($current === null) {
+            $this->indexes->rewrite(
+                $entryId,
+                $entry,
+                $namingContextId,
+            );
+
+            return;
+        }
+
+        $this->indexes->update(
+            $entryId,
+            $entry,
+            $current,
+            $namingContextId,
+        );
     }
 
     /**

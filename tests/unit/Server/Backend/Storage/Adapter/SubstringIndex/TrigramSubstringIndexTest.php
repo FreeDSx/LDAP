@@ -73,6 +73,60 @@ final class TrigramSubstringIndexTest extends TestCase
         );
     }
 
+    public function test_write_new_inserts_trigrams_without_deleting_first(): void
+    {
+        $subject = new TrigramSubstringIndex(['cn']);
+        $subject->writeNew(
+            self::ENTRY_ID,
+            self::NAMING_CONTEXT_ID,
+            ['cn' => ['smith']],
+            function (
+                string $sql,
+                array $params,
+            ): void {
+                $this->executed[] = [$sql, $params];
+            },
+        );
+
+        self::assertCount(
+            1,
+            $this->executed,
+        );
+        self::assertStringContainsString(
+            'INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram, naming_context_id)',
+            $this->executed[0][0],
+        );
+        self::assertSame(
+            [
+                self::ENTRY_ID, 'cn', 'smi', self::NAMING_CONTEXT_ID,
+                self::ENTRY_ID, 'cn', 'mit', self::NAMING_CONTEXT_ID,
+                self::ENTRY_ID, 'cn', 'ith', self::NAMING_CONTEXT_ID,
+            ],
+            $this->executed[0][1],
+        );
+    }
+
+    public function test_write_new_runs_no_statements_when_no_indexed_values_exist(): void
+    {
+        $subject = new TrigramSubstringIndex(['cn']);
+        $subject->writeNew(
+            self::ENTRY_ID,
+            self::NAMING_CONTEXT_ID,
+            ['uid' => ['smith']],
+            function (
+                string $sql,
+                array $params,
+            ): void {
+                $this->executed[] = [$sql, $params];
+            },
+        );
+
+        self::assertSame(
+            [],
+            $this->executed,
+        );
+    }
+
     public function test_maintain_indexes_only_configured_attributes(): void
     {
         $this->maintain([

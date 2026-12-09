@@ -56,6 +56,19 @@ interface SubstringIndexInterface
     ): void;
 
     /**
+     * Index a newly inserted entry that holds no existing index rows to clear.
+     *
+     * @param array<string, list<string|null>> $values Prepared values by lowercased attribute, null if the rule cannot.
+     * @param callable(string $sql, list<string|int> $params): void $execute
+     */
+    public function writeNew(
+        int $entryId,
+        int $namingContextId,
+        array $values,
+        callable $execute,
+    ): void;
+
+    /**
      * A WHERE fragment narrowing a substring filter's candidates within any context given, or null to decline.
      *
      * @param list<string> $fragments Each as the attribute's SUBSTR rule prepares an assertion fragment.
