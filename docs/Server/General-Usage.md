@@ -578,10 +578,13 @@ The most native memory, in bytes, SQLite may hold in each server process. Every 
 and PHP's `memory_limit` does not count it. An operation that needs more than SQLite has left is answered `busy`, and
 the next one runs normally. Seeding, dumping and reindexing run under the same limit.
 
+Each connection a process holds needs its page cache plus about 1.25 MiB, a little over 3 MiB with the default cache
+size. Size the limit for the most connections one process serves at once.
+
 SQLite only ever lowers the limit within a process. A lower limit already in place, from a session statement or
 another configuration, is kept, and raising it needs a restart. Pages the database maps into memory are not counted.
 
-A limit below one connection's page cache logs a [`sqlite_heap_limit`](Configuration.md#concurrency-limits) warning at
+A limit below what one connection needs logs a [`sqlite_heap_limit`](Configuration.md#concurrency-limits) warning at
 startup. A limit needs SQLite 3.31 or later built with memory counting; the server refuses to start without them.
 
 ```php

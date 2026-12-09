@@ -58,8 +58,20 @@ final class SqliteHeapTest extends TestCase
         ))->assertEnforceable();
     }
 
+    public function test_one_connection_needs_its_page_cache_plus_working_memory(): void
+    {
+        self::assertSame(
+            3_358_720,
+            (new SqliteHeap(
+                0,
+                true,
+                2_048_000,
+            ))->connectionMinimum(),
+        );
+    }
+
     #[DataProvider('limitProvider')]
-    public function test_only_a_limit_smaller_than_the_page_cache_is_below_it(
+    public function test_only_a_limit_smaller_than_what_one_connection_needs_is_below_it(
         ?int $limit,
         bool $isBelow,
     ): void {
@@ -69,7 +81,7 @@ final class SqliteHeapTest extends TestCase
                 $limit,
                 true,
                 2_048_000,
-            ))->isBelowPageCache(),
+            ))->isBelowConnectionMinimum(),
         );
     }
 
@@ -78,12 +90,20 @@ final class SqliteHeapTest extends TestCase
      */
     public static function limitProvider(): iterable
     {
-        yield 'a smaller limit' => [
+        yield 'a limit smaller than the cache' => [
             1_048_576,
             true,
         ];
         yield 'a limit the size of the cache' => [
             2_048_000,
+            true,
+        ];
+        yield 'a limit just short of what a connection needs' => [
+            3_358_719,
+            true,
+        ];
+        yield 'a limit of what a connection needs' => [
+            3_358_720,
             false,
         ];
         yield 'no limit' => [

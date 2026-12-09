@@ -260,8 +260,8 @@ once. The `reason` says which of these applies.
 * `held_request_size`: [setMaxHeldRequestSize](#setmaxheldrequestsize) is smaller than the largest request allowed,
   or requests have no size limit.
 * `no_memory_limit`: `memory_limit` is `-1`, leaving the held request size at a fixed 512 MiB.
-* `sqlite_heap_limit`: the [SQLite heap limit](General-Usage.md#setsqliteheaplimit) is smaller than one connection's
-  page cache.
+* `sqlite_heap_limit`: the [SQLite heap limit](General-Usage.md#setsqliteheaplimit) is smaller than what one
+  connection needs, its page cache plus about 1.25 MiB.
 
 ### Signals
 

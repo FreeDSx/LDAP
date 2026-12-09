@@ -32,10 +32,10 @@ final class SqliteHeapLimitAdvisoryTest extends TestCase
         $this->subject = new SqliteHeapLimitAdvisory($this->reading);
     }
 
-    public function test_it_warns_when_the_recorded_heap_limit_is_below_one_connections_page_cache(): void
+    public function test_it_warns_when_the_recorded_heap_limit_is_below_what_one_connection_needs(): void
     {
         $this->reading->record(new SqliteHeap(
-            1_048_576,
+            3_000_000,
             true,
             2_048_000,
         ));
@@ -45,8 +45,8 @@ final class SqliteHeapLimitAdvisoryTest extends TestCase
                 InitializationWarning::concurrencyLimited(
                     ConcurrencyLimitReason::SqliteHeapLimit,
                     [
-                        'sqlite_heap_limit' => 1_048_576,
-                        'page_cache_size' => 2_048_000,
+                        'sqlite_heap_limit' => 3_000_000,
+                        'connection_minimum' => 3_358_720,
                     ],
                 ),
             ],

@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 
 /**
- * A SQLite heap limit below one connection's page cache leaves queries too little memory to work in.
+ * A SQLite heap limit below what one connection needs leaves queries too little memory to work in.
  *
  * @internal
  *
@@ -32,7 +32,7 @@ readonly class SqliteHeapLimitAdvisory implements AdvisoryInterface
     public function warnings(): array
     {
         $heap = $this->reading->heap();
-        if (!$heap->isBelowPageCache()) {
+        if (!$heap->isBelowConnectionMinimum()) {
             return [];
         }
 
@@ -41,7 +41,7 @@ readonly class SqliteHeapLimitAdvisory implements AdvisoryInterface
                 ConcurrencyLimitReason::SqliteHeapLimit,
                 [
                     'sqlite_heap_limit' => $heap->limit,
-                    'page_cache_size' => $heap->pageCacheSize,
+                    'connection_minimum' => $heap->connectionMinimum(),
                 ],
             ),
         ];
