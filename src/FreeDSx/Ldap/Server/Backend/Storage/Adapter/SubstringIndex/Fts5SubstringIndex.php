@@ -15,9 +15,12 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
 use FreeDSx\Ldap\Schema\Text;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\DriverErrorInfo;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\SqliteError;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use PDO;
-use Throwable;
+use PDOException;
 
 /**
  * Native SQLite substring index using an FTS5 trigram virtual table synced from the value sidecar by triggers.
@@ -113,8 +116,17 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
             $pdo->exec("CREATE VIRTUAL TABLE probe USING fts5(x, tokenize = 'trigram')");
 
             return self::$supported = true;
-        } catch (Throwable) {
-            return self::$supported = false;
+        } catch (PDOException $e) {
+            $error = new SqliteError(DriverErrorInfo::of($e));
+            if ($error->isResourceExhausted()) {
+                throw new StorageResourceExhaustedException($e);
+            }
+
+            if ($error->isFts5TrigramUnsupported()) {
+                return self::$supported = false;
+            }
+
+            throw $e;
         }
     }
 

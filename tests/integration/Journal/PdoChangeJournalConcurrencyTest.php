@@ -55,7 +55,10 @@ final class PdoChangeJournalConcurrencyTest extends JournalConcurrencyTestCase
 
         // Create the schema once, up front, then drop the connection before forking so no handle is inherited.
         $pdo = $this->connect();
-        (new PdoSchema(new SqliteDialect()))->apply($pdo);
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($pdo);
         unset($pdo);
     }
 

@@ -58,6 +58,8 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
@@ -80,6 +82,7 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -1717,6 +1720,61 @@ class ServerPagingHandlerTest extends TestCase
             [
                 $done->getResultCode(),
                 $this->entryDns(),
+                $this->pagingSessions->has('foo'),
+                $this->donePagingControl()->getCookie(),
+            ],
+        );
+    }
+
+    public function test_storage_memory_exhaustion_keeps_the_paging_session_and_cookie(): void
+    {
+        $this->mockBackend
+            ->method('search')
+            ->willThrowException(new StorageResourceExhaustedException(DriverFailure::of(7)));
+        $this->makeExistingSession();
+
+        $this->drive(
+            $this->makeHandler(),
+            $this->makeSearchMessage(cookie: 'foo'),
+        );
+        $done = $this->doneMessage()->getResponse();
+
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $done,
+        );
+        self::assertSame(
+            ResultCode::BUSY,
+            $done->getResultCode(),
+        );
+        self::assertTrue($this->pagingSessions->has('foo'));
+        self::assertSame(
+            'foo',
+            $this->donePagingControl()->getCookie(),
+        );
+    }
+
+    public function test_a_storage_outage_ends_the_paging_session_and_returns_an_empty_cookie(): void
+    {
+        $this->mockBackend
+            ->method('search')
+            ->willThrowException(new StorageIoException('The connection to the database was lost.'));
+        $this->makeExistingSession();
+
+        $this->drive(
+            $this->makeHandler(),
+            $this->makeSearchMessage(cookie: 'foo'),
+        );
+        $done = $this->doneMessage()->getResponse();
+
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $done,
+        );
+        self::assertSame(
+            [ResultCode::UNAVAILABLE, false, ''],
+            [
+                $done->getResultCode(),
                 $this->pagingSessions->has('foo'),
                 $this->donePagingControl()->getCookie(),
             ],

@@ -16,10 +16,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -28,11 +30,17 @@ final class PdoConnectorTest extends TestCase
 {
     private PdoSchema $schema;
 
+    private PdoErrorFactory $errors;
+
     private string $databasePath;
 
     protected function setUp(): void
     {
-        $this->schema = new PdoSchema(new SqliteDialect());
+        $this->errors = new PdoErrorFactory(PdoDriver::Sqlite);
+        $this->schema = new PdoSchema(
+            new SqliteDialect(),
+            $this->errors,
+        );
         $this->databasePath = sys_get_temp_dir() . '/freedsx-schema-' . uniqid() . '.sqlite';
     }
 
@@ -48,6 +56,7 @@ final class PdoConnectorTest extends TestCase
         $pdo = (new PdoConnector(
             PdoConfig::forSqlite(':memory:'),
             $this->schema,
+            $this->errors,
         ))->open();
 
         self::assertSame(
@@ -66,6 +75,7 @@ final class PdoConnectorTest extends TestCase
         $subject = new PdoConnector(
             $config,
             $this->schema,
+            $this->errors,
         );
         $subject->bootstrap();
         (new PDO('sqlite:' . $this->databasePath))->exec(sprintf(
@@ -83,6 +93,7 @@ final class PdoConnectorTest extends TestCase
         $subject = new PdoConnector(
             PdoConfig::forSqlite(sys_get_temp_dir() . '/freedsx-missing-' . uniqid() . '/storage.sqlite'),
             $this->schema,
+            $this->errors,
         );
 
         try {

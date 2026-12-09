@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use PDO;
 
 use function is_array;
 use function json_decode;
@@ -246,11 +247,11 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
 
     private function lockStateRow(string $uuid): void
     {
-        $this->dialect->lockRowForWrite(
-            $this->connection->pdo(),
+        $this->connection->usingPdo(fn(PDO $pdo): array => $this->dialect->lockRowForWrite(
+            $pdo,
             LockableTable::ReplicaPasswordState,
             [$uuid],
-        );
+        ));
     }
 
     private function encode(ReplicaPasswordState $state): string

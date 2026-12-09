@@ -26,6 +26,11 @@ interface PdoErrorInterface
     public function isRetryableConflict(): bool;
 
     /**
+     * Whether the storage exhausted its available native resources.
+     */
+    public function isResourceExhausted(): bool;
+
+    /**
      * Whether the unique key on lc_dn refused a second entry at one DN.
      */
     public function isDuplicateDn(): bool;
@@ -49,4 +54,9 @@ interface PdoErrorInterface
      * Whether the database refused a statement for binding more values, or holding more text, than it accepts.
      */
     public function isStatementTooLarge(): bool;
+
+    /**
+     * Whether a statement targeting the given table failed because the table was missing.
+     */
+    public function isMissingTable(string $table): bool;
 }

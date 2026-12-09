@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
@@ -33,6 +35,7 @@ readonly class PdoConnector
     public function __construct(
         private PdoConfig $config,
         private PdoSchema $schema,
+        private PdoErrorFactory $errors,
     ) {}
 
     /**
@@ -40,23 +43,31 @@ readonly class PdoConnector
      *
      * @throws RuntimeException when the driver's extension is not loaded
      * @throws UnsupportedSchemaVersionException when the database was written by a newer schema than this build
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function bootstrap(): PDO
     {
         $pdo = $this->open();
 
-        if ($this->config->getInitializeSchema()) {
-            $this->schema->apply($pdo);
+        try {
+            if ($this->config->getInitializeSchema()) {
+                $this->schema->apply($pdo);
+            }
+
+            $this->schema->assertCompatible($pdo);
+
+            return $pdo;
+        } catch (PDOException $e) {
+            $this->throwIfResourceExhausted($e);
+
+            throw $e;
         }
-
-        $this->schema->assertCompatible($pdo);
-
-        return $pdo;
     }
 
     /**
      * @throws RuntimeException when the driver's extension is not loaded
      * @throws StorageIoException when the database cannot be reached or refuses the connection
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function open(): PDO
     {
@@ -72,6 +83,8 @@ readonly class PdoConnector
         try {
             return $this->connect();
         } catch (PDOException $e) {
+            $this->throwIfResourceExhausted($e);
+
             throw new StorageIoException(
                 sprintf(
                     'Could not connect to the database: %s',
@@ -79,6 +92,14 @@ readonly class PdoConnector
                 ),
                 $e,
             );
+        }
+    }
+
+    private function throwIfResourceExhausted(PDOException $exception): void
+    {
+        $error = $this->errors->of($exception);
+        if ($error->isResourceExhausted()) {
+            throw new StorageResourceExhaustedException($exception);
         }
     }
 

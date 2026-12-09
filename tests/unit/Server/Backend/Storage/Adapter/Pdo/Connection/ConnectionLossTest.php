@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -81,6 +82,29 @@ final class ConnectionLossTest extends TestCase
         self::assertSame(
             $busy,
             $this->subject->translate($busy),
+        );
+        self::assertSame(
+            $this->first,
+            $this->provider->get(),
+        );
+    }
+
+    public function test_resource_exhaustion_outside_a_transaction_is_busy_and_keeps_the_connection(): void
+    {
+        $failure = DriverFailure::of(7);
+        $translated = $this->subject->translate($failure);
+
+        self::assertInstanceOf(
+            StorageResourceExhaustedException::class,
+            $translated,
+        );
+        self::assertSame(
+            ResultCode::BUSY,
+            $translated->getCode(),
+        );
+        self::assertSame(
+            $failure,
+            $translated->getPrevious(),
         );
         self::assertSame(
             $this->first,

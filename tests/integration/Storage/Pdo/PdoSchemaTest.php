@@ -15,12 +15,15 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteTableNamesTrait;
+use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 
 final class PdoSchemaTest extends TestCase
 {
@@ -46,7 +49,10 @@ final class PdoSchemaTest extends TestCase
     protected function setUp(): void
     {
         $this->pdo = new PDO('sqlite::memory:');
-        $this->subject = new PdoSchema(new SqliteDialect());
+        $this->subject = new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        );
     }
 
     public function test_applying_creates_the_baseline_tables(): void
@@ -122,10 +128,22 @@ final class PdoSchemaTest extends TestCase
         );
     }
 
+    public function test_memory_exhaustion_during_version_check_is_not_mistaken_for_an_unstamped_database(): void
+    {
+        $failure = DriverFailure::of(7);
+        $pdo = $this->createMock(PDO::class);
+        $pdo->method('query')->willThrowException($failure);
+
+        $this->expectExceptionObject($failure);
+
+        $this->subject->assertCompatible($pdo);
+    }
+
     public function test_applying_with_a_substring_index_creates_its_table(): void
     {
         $subject = new PdoSchema(
             new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
             new TrigramSubstringIndex(),
         );
 
@@ -141,6 +159,7 @@ final class PdoSchemaTest extends TestCase
     {
         (new PdoSchema(
             new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
             new TrigramSubstringIndex(),
         ))->apply($this->pdo);
 
@@ -167,13 +186,19 @@ final class PdoSchemaTest extends TestCase
 
         self::assertSame(
             $dialect->schemaSql(),
-            (new PdoSchema($dialect))->ddl(),
+            (new PdoSchema(
+                $dialect,
+                new PdoErrorFactory(PdoDriver::Sqlite),
+            ))->ddl(),
         );
     }
 
     public function test_the_mysql_ddl_is_the_mysql_baseline(): void
     {
-        $ddl = (new PdoSchema(new MysqlDialect()))->ddl();
+        $ddl = (new PdoSchema(
+            new MysqlDialect(),
+            new PdoErrorFactory(PdoDriver::Mysql),
+        ))->ddl();
 
         self::assertStringContainsString(
             'CREATE TABLE IF NOT EXISTS entries',
@@ -189,6 +214,7 @@ final class PdoSchemaTest extends TestCase
     {
         $ddl = (new PdoSchema(
             new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
             new TrigramSubstringIndex(),
         ))->ddl();
 
@@ -202,6 +228,7 @@ final class PdoSchemaTest extends TestCase
     {
         $subject = new PdoSchema(
             new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
             new TrigramSubstringIndex(),
         );
         $applied = new PDO('sqlite::memory:');

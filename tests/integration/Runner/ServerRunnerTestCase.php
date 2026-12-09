@@ -21,6 +21,7 @@ use Tests\Integration\FreeDSx\Ldap\Runner\Concern\ReloadTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RequestBudgetTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RequestLimitsTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SessionEndingLimitTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StorageMemoryTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\TlsTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -41,6 +42,7 @@ abstract class ServerRunnerTestCase extends ServerTestCase
     use SessionEndingLimitTestsTrait;
     use ConnectionTestsTrait;
     use ReloadTestsTrait;
+    use StorageMemoryTestsTrait;
     use RawClientQueueTrait;
 
     /**

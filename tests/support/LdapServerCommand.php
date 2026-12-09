@@ -120,6 +120,13 @@ final class LdapServerCommand extends Command
                 'sqlite',
             )
             ->addOption(
+                'sqlite-heap-limit',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Bytes of native memory SQLite may hold in the server process; no limit when omitted',
+                '',
+            )
+            ->addOption(
                 'entries',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -368,6 +375,7 @@ final class LdapServerCommand extends Command
         $transport = $this->getStringOption($input, 'transport');
         $port = (int) $this->getStringOption($input, 'port');
         $storageType = $this->getStringOption($input, 'storage');
+        $sqliteHeapLimit = $this->getStringOption($input, 'sqlite-heap-limit');
         $runner = $this->getStringOption($input, 'runner');
         $entryCount = (int) $this->getStringOption($input, 'entries');
         $sasl = $input->getOption('sasl') === true;
@@ -480,6 +488,7 @@ final class LdapServerCommand extends Command
                 $this->createStorageConfig(
                     $storageType,
                     $keepDb,
+                    $sqliteHeapLimit,
                 ),
                 [
                     'dc=foo,dc=bar',
@@ -735,9 +744,13 @@ final class LdapServerCommand extends Command
     private function createStorageConfig(
         string $storageType,
         bool $keepDb,
+        string $sqliteHeapLimit,
     ): StorageConfigInterface {
         if ($storageType === 'sqlite') {
-            return $this->createSqliteConfig($keepDb);
+            return $this->withSqliteHeapLimit(
+                $this->createSqliteConfig($keepDb),
+                $sqliteHeapLimit,
+            );
         }
 
         if ($storageType === 'mysql') {
@@ -784,5 +797,22 @@ final class LdapServerCommand extends Command
         }
 
         return PdoConfig::forSqlite($dbPath);
+    }
+
+    /**
+     * The limit applies to the whole server process, and SQLite lets no later statement raise it.
+     */
+    private function withSqliteHeapLimit(
+        PdoConfig $config,
+        string $heapLimit,
+    ): PdoConfig {
+        if ($heapLimit === '') {
+            return $config;
+        }
+
+        return $config->setSessionStatements([
+            ...$config->getSessionStatements(),
+            'PRAGMA hard_heap_limit = ' . (int) $heapLimit,
+        ]);
     }
 }

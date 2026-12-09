@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTransactor;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Utility\ExponentialBackoff;
@@ -87,6 +88,52 @@ final class PdoTransactorTest extends TestCase
             [0.001, 0.002],
             $this->sleeper->durations,
         );
+    }
+
+    public function test_memory_exhaustion_at_commit_is_not_retried_and_preserves_the_failure_if_rollback_fails(): void
+    {
+        $failure = DriverFailure::of(7);
+        $this->dialect->expects(self::once())->method('commit')->willThrowException($failure);
+        $this->dialect->expects(self::once())->method('rollBack')->willThrowException(new PDOException('No transaction'));
+
+        try {
+            $this->subject->atomic(static function (): void {});
+            self::fail('Expected resource exhaustion.');
+        } catch (StorageResourceExhaustedException $e) {
+            self::assertSame(
+                $failure,
+                $e->getPrevious(),
+            );
+        }
+
+        self::assertSame(
+            [],
+            $this->sleeper->durations,
+        );
+        self::assertTrue($this->provider->txState()->isReplaceable());
+    }
+
+    public function test_a_conflict_whose_rollback_runs_out_of_memory_fails_as_exhausted_without_a_retry(): void
+    {
+        $failure = DriverFailure::of(7);
+        $this->dialect->expects(self::once())->method('rollBack')->willThrowException($failure);
+
+        try {
+            $this->subject->atomic(static function (): void {
+                throw self::conflict();
+            });
+        } catch (StorageResourceExhaustedException $e) {
+            self::assertSame(
+                $failure,
+                $e->getPrevious(),
+            );
+        }
+
+        self::assertSame(
+            [],
+            $this->sleeper->durations,
+        );
+        self::assertTrue($this->provider->txState()->isReplaceable());
     }
 
     public function test_it_answers_busy_once_the_retry_budget_is_spent(): void

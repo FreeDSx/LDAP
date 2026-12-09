@@ -163,6 +163,25 @@ final class MysqlErrorTest extends TestCase
         ];
     }
 
+    public function test_a_missing_table_must_name_the_expected_table_in_any_language(): void
+    {
+        $missing = $this->errorWithDriverCode(
+            1146,
+            "Table 'ldap.ldap_schema_version' doesn't exist",
+        );
+
+        self::assertTrue($missing->isMissingTable('ldap_schema_version'));
+        self::assertFalse($missing->isMissingTable('entries'));
+        self::assertTrue($this->errorWithDriverCode(
+            1146,
+            "Tabelle 'ldap.ldap_schema_version' existiert nicht",
+        )->isMissingTable('ldap_schema_version'));
+        self::assertFalse($this->errorWithDriverCode(
+            1051,
+            "Unknown table 'ldap.ldap_schema_version'",
+        )->isMissingTable('ldap_schema_version'));
+    }
+
     private function errorWithDriverCode(
         int $driverCode,
         string $driverMessage = 'Database failure.',

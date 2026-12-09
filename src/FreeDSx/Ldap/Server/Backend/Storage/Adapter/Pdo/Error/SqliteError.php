@@ -38,6 +38,11 @@ readonly class SqliteError implements PdoErrorInterface
     private const ERROR_LOCKED = 6;
 
     /**
+     * A memory allocation failed, which can roll back the whole transaction it ran in.
+     */
+    private const ERROR_NOMEM = 7;
+
+    /**
      * A disk I/O error while reading or writing the database file.
      */
     private const ERROR_IO = 10;
@@ -80,6 +85,11 @@ readonly class SqliteError implements PdoErrorInterface
         return $this->isUniqueFailureOn('entries.lc_dn');
     }
 
+    public function isResourceExhausted(): bool
+    {
+        return $this->info->hasDriverCode(self::ERROR_NOMEM);
+    }
+
     public function isDuplicateEntryUuid(): bool
     {
         return $this->isUniqueFailureOn('entries.entry_uuid');
@@ -109,6 +119,20 @@ readonly class SqliteError implements PdoErrorInterface
         return $this->info->hasDriverCode(self::ERROR_TOO_BIG)
             || ($this->info->hasDriverCode(self::ERROR_GENERIC)
                 && $this->info->driverMessage() === self::TOO_MANY_VARIABLES);
+    }
+
+    public function isMissingTable(string $table): bool
+    {
+        return $this->info->hasDriverCode(self::ERROR_GENERIC)
+            && $this->info->driverMessage() === 'no such table: ' . $table;
+    }
+
+    /**
+     * A build lacking FTS5 or its trigram tokenizer refuses the table with the generic code, whatever its message.
+     */
+    public function isFts5TrigramUnsupported(): bool
+    {
+        return $this->info->hasDriverCode(self::ERROR_GENERIC);
     }
 
     /**

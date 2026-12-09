@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement;
 
 use Closure;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTxState;
 use Generator;
+use PDOException;
 use PDOStatement;
 use Throwable;
 
@@ -27,9 +29,16 @@ final class PooledStatement
 {
     private ?Closure $release;
 
+    private ?Throwable $failed = null;
+
+    /**
+     * @param Closure(PDOException, PdoTxState): Throwable $failure
+     */
     public function __construct(
         private readonly PDOStatement $statement,
         Closure $release,
+        private readonly Closure $failure,
+        private readonly PdoTxState $state,
     ) {
         $this->release = $release;
     }
@@ -52,7 +61,13 @@ final class PooledStatement
 
     public function fetch(): mixed
     {
-        return $this->statement->fetch();
+        $this->assertUsable();
+
+        try {
+            return $this->statement->fetch();
+        } catch (PDOException $e) {
+            $this->fail($e);
+        }
     }
 
     /**
@@ -60,7 +75,7 @@ final class PooledStatement
      */
     public function rows(): Generator
     {
-        while (($row = $this->statement->fetch()) !== false) {
+        while (($row = $this->fetch()) !== false) {
             yield $row;
         }
     }
@@ -70,7 +85,7 @@ final class PooledStatement
      */
     public function fetchIntColumn(): ?int
     {
-        $value = $this->statement->fetchColumn();
+        $value = $this->fetchColumn();
 
         return is_numeric($value)
             ? (int) $value
@@ -82,7 +97,7 @@ final class PooledStatement
      */
     public function fetchStringColumn(): ?string
     {
-        $value = $this->statement->fetchColumn();
+        $value = $this->fetchColumn();
 
         return $value !== false && is_scalar($value)
             ? (string) $value
@@ -91,6 +106,46 @@ final class PooledStatement
 
     public function rowCount(): int
     {
+        $this->assertUsable();
+
         return $this->statement->rowCount();
+    }
+
+    private function fetchColumn(): mixed
+    {
+        $this->assertUsable();
+
+        try {
+            return $this->statement->fetchColumn();
+        } catch (PDOException $e) {
+            $this->fail($e);
+        }
+    }
+
+    private function fail(PDOException $exception): never
+    {
+        $this->release = null;
+
+        $this->failed = ($this->failure)(
+            $exception,
+            $this->state,
+        );
+
+        try {
+            $this->statement->closeCursor();
+        } catch (Throwable) {
+            // Preserve the original failure even when releasing the cursor fails.
+        }
+
+        throw $this->failed;
+    }
+
+    private function assertUsable(): void
+    {
+        if ($this->failed !== null) {
+            throw $this->failed;
+        }
+
+        $this->state->assertUsable();
     }
 }

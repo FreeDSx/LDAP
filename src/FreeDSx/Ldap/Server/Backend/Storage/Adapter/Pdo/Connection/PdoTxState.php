@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use Throwable;
 
 /**
@@ -25,7 +27,7 @@ final class PdoTxState
     public int $depth = 0;
 
     /**
-     * Set when a nested savepoint fails before it is established.
+     * Set when the transaction cannot safely continue.
      */
     public bool $broken = false;
 
@@ -35,12 +37,12 @@ final class PdoTxState
     public ?Throwable $cause = null;
 
     /**
-     * Set when the database dropped the connection, which is replaced once no transaction is open on it.
+     * Set when the connection needs replacing once no transaction is open on it.
      */
     public bool $lost = false;
 
     /**
-     * Whether the connection is lost and nothing still runs inside a transaction on it.
+     * Whether the connection needs replacing and nothing still runs inside a transaction on it.
      */
     public function isReplaceable(): bool
     {
@@ -51,6 +53,23 @@ final class PdoTxState
     {
         $this->broken = true;
         $this->cause ??= $cause;
+    }
+
+    public function assertUsable(): void
+    {
+        if ($this->broken) {
+            throw $this->cause ?? new StorageIoException('The transaction was rolled back.');
+        }
+    }
+
+    public function exhaust(StorageResourceExhaustedException $cause): void
+    {
+        if ($this->depth === 0) {
+            return;
+        }
+
+        $this->markBroken($cause);
+        $this->lost = true;
     }
 
     public function clearBroken(): void

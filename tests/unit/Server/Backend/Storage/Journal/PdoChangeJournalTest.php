@@ -397,7 +397,10 @@ final class PdoChangeJournalTest extends TestCase
     {
         $pdo = new RecordingPdo('sqlite::memory:');
         $dialect = new SqliteDialect();
-        (new PdoSchema($dialect))->apply($pdo);
+        (new PdoSchema(
+            $dialect,
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($pdo);
         $connection = $this->connectionOn(
             $pdo,
             $dialect,
@@ -465,7 +468,10 @@ final class PdoChangeJournalTest extends TestCase
     private function journalOn(PDO $pdo): PdoChangeJournal
     {
         $dialect = new SqliteDialect();
-        (new PdoSchema($dialect))->apply($pdo);
+        (new PdoSchema(
+            $dialect,
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($pdo);
         $connection = $this->connectionOn(
             $pdo,
             $dialect,

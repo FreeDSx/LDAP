@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Control\Sorting\SortingResponseControl;
 use FreeDSx\Ldap\Entry\Entries;
+use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -33,6 +34,7 @@ use FreeDSx\Ldap\Server\Paging\PagingResponse;
 use FreeDSx\Ldap\Server\Paging\PagingSession;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
+use FreeDSx\Ldap\Server\Operation\FailureAnswerTrait;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
@@ -43,6 +45,7 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 class ServerPagingHandler implements ServerProtocolHandlerInterface
 {
     use ServerSearchTrait;
+    use FailureAnswerTrait;
 
     public function __construct(
         private readonly MatchedDnFilter $matchedDnFilter,
@@ -112,23 +115,23 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
                 );
             }
             $entriesReturned = $response->getEntries()->count();
-        } catch (OperationException $e) {
-            $failure = $e;
+        } catch (AnswerableExceptionInterface $e) {
+            $failure = $this->answerFor($e) ?? throw $e;
             $matchedDn = $this->matchedDnFilter->filter(
-                $e->getMatchedDn(),
+                $failure->getMatchedDn(),
                 $token,
             );
             $searchResult = SearchResult::makeErrorResult(
-                $e->getCode(),
+                $failure->getCode(),
                 $matchedDn !== null
                     ? $matchedDn->toString()
                     : '',
-                $e->getDiagnostic(),
+                $failure->getDiagnostic(),
             );
             $controls[] = new PagingControl(
                 0,
                 $this->cookieAfterFailure(
-                    $e,
+                    $failure,
                     $session,
                 ),
             );

@@ -53,6 +53,10 @@ final class CoroutinePdoConnectionProvider implements PdoConnectionProviderInter
             $this->release($cid);
         }
 
+        if (isset($this->txStates[$cid])) {
+            $this->txStates[$cid]->assertUsable();
+        }
+
         if (!isset($this->connections[$cid])) {
             $this->connections[$cid] = ($this->factory)();
             $this->txStates[$cid] = new PdoTxState();

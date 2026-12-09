@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
@@ -199,6 +200,40 @@ final class ResponseWriterMiddlewareTest extends TestCase
         self::assertInstanceOf(SearchResultDone::class, $done);
         self::assertSame(
             ResultCode::OPERATIONS_ERROR,
+            $done->getResultCode(),
+        );
+    }
+
+    public function test_memory_exhaustion_mid_stream_is_answered_as_busy_after_the_entries_already_written(): void
+    {
+        $entry = new LdapMessageResponse(
+            1,
+            new SearchResultEntry(Entry::create('cn=a,dc=bar')),
+        );
+
+        $this->subject->process(
+            $this->contextFor((new SearchRequest(Filters::present('cn')))->base('dc=bar')),
+            new StreamMiddlewareHandler(ResponseStream::streaming(
+                (static function () use ($entry): Generator {
+                    yield $entry;
+
+                    throw new StorageResourceExhaustedException(new \PDOException('out of memory'));
+                })(),
+                static fn(): SearchOperationResult => throw new OperationException('unreached'),
+            )),
+        );
+
+        self::assertSame(
+            $entry,
+            $this->sent[0] ?? null,
+        );
+        $done = $this->sent[1]->getResponse() ?? null;
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $done,
+        );
+        self::assertSame(
+            ResultCode::BUSY,
             $done->getResultCode(),
         );
     }
