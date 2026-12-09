@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\DeleteRequest;
@@ -325,6 +326,100 @@ final class AttributeTypeCanonicalizationMiddlewareTest extends TestCase
             $preRead->getAttributes(),
         );
         self::assertTrue($preRead->getCriticality());
+    }
+
+    public function test_an_oversized_search_base_dn_is_left_untouched(): void
+    {
+        $over = $this->oversizedDn();
+        $search = Operations::search(Filters::present('objectClass'))->base($over);
+
+        $this->subject->process(
+            $this->contextFor($search),
+            $this->next,
+        );
+
+        self::assertSame(
+            $over,
+            $search->getBaseDn()?->toString(),
+        );
+    }
+
+    public function test_an_oversized_bind_username_is_left_untouched(): void
+    {
+        $over = $this->oversizedDn();
+        $bind = Operations::bind(
+            $over,
+            'secret',
+        );
+
+        $this->subject->process(
+            $this->contextFor($bind),
+            $this->next,
+        );
+
+        self::assertSame(
+            $over,
+            $bind->getUsername(),
+        );
+    }
+
+    public function test_an_oversized_add_dn_is_left_untouched(): void
+    {
+        $over = $this->oversizedDn();
+        $add = new AddRequest(Entry::fromArray(
+            $over,
+            ['commonName' => 'Alice'],
+        ));
+
+        $this->subject->process(
+            $this->contextFor($add),
+            $this->next,
+        );
+
+        self::assertSame(
+            $over,
+            $add->getEntry()->getDn()->toString(),
+        );
+    }
+
+    public function test_oversized_modify_dn_targets_and_new_rdn_are_left_untouched(): void
+    {
+        $over = $this->oversizedDn();
+        $rename = new ModifyDnRequest(
+            $over,
+            'commonName=' . str_repeat(
+                'b',
+                Dn::MAX_LENGTH,
+            ),
+            true,
+            $over,
+        );
+
+        $this->subject->process(
+            $this->contextFor($rename),
+            $this->next,
+        );
+
+        self::assertSame(
+            $over,
+            $rename->getDn()->toString(),
+        );
+        self::assertStringStartsWith(
+            'commonName=',
+            $rename->getNewRdn()->toString(),
+        );
+        self::assertSame(
+            $over,
+            $rename->getNewParentDn()?->toString(),
+        );
+    }
+
+    private function oversizedDn(): string
+    {
+        return 'commonName=' . str_repeat(
+            'a',
+            Dn::MAX_LENGTH,
+        ) . ',dc=example,dc=com';
     }
 
     private function contextFor(

@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Entry;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Rdn;
+use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -41,9 +42,9 @@ class DnTest extends TestCase
 
     public function test_it_should_get_the_parent_dn(): void
     {
-        self::assertEquals(
-            new Dn('dc=local,dc=example'),
-            $this->subject->getParent(),
+        self::assertSame(
+            'dc=local,dc=example',
+            $this->subject->getParent()?->toString(),
         );
     }
 
@@ -508,5 +509,126 @@ class DnTest extends TestCase
         self::assertTrue(
             $entry->isDescendantOf(new Dn('dc=example,dc=com')),
         );
+    }
+
+    public function test_get_parent_walks_canonical_dns_including_escaped_commas_to_null(): void
+    {
+        $parents = [];
+        $dn = Dn::fromCanonical('cn=doe\,john,ou=people,dc=example,dc=com')->getParent();
+
+        while ($dn !== null) {
+            $parents[] = $dn->toString();
+            $dn = $dn->getParent();
+        }
+
+        self::assertSame(
+            [
+                'ou=people,dc=example,dc=com',
+                'dc=example,dc=com',
+                'dc=com',
+            ],
+            $parents,
+        );
+    }
+
+    public function test_get_parent_returns_null_for_an_empty_canonical_dn(): void
+    {
+        self::assertNull(Dn::fromCanonical('')->getParent());
+    }
+
+    public function test_get_parent_reuses_canonical_parent_after_normalize(): void
+    {
+        $mixed = new Dn('CN=Alice,ou=people,dc=example,dc=com');
+        $mixed->normalize();
+        $parent = $mixed->getParent();
+
+        self::assertNotNull($parent);
+        self::assertSame(
+            'ou=people,dc=example,dc=com',
+            $parent->toString(),
+        );
+        self::assertSame(
+            $parent,
+            $parent->normalize(),
+        );
+    }
+
+    public function test_get_parent_preserves_display_casing_and_canonical_parent_after_normalize(): void
+    {
+        $upper = new Dn('CN=Alice,OU=People,DC=Example,DC=Com');
+        $upper->normalize();
+        $parent = $upper->getParent();
+
+        self::assertNotNull($parent);
+        self::assertSame(
+            'OU=People,DC=Example,DC=Com',
+            $parent->toString(),
+        );
+        self::assertSame(
+            'ou=people,dc=example,dc=com',
+            $parent->normalizedString(),
+        );
+    }
+
+    #[DataProvider('fromStoredParentProvider')]
+    public function test_get_parent_handles_from_stored_dns(
+        string $dn,
+        string $canonical,
+        string $expectedDisplay,
+        string $expectedCanonical,
+    ): void {
+        $parent = Dn::fromStored(
+            $dn,
+            $canonical,
+        )->getParent();
+
+        self::assertNotNull($parent);
+        self::assertSame(
+            $expectedDisplay,
+            $parent->toString(),
+        );
+        self::assertSame(
+            $expectedCanonical,
+            $parent->normalizedString(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string}>
+     */
+    public static function fromStoredParentProvider(): iterable
+    {
+        yield 'stored form matches canonical' => [
+            'cn=alice,dc=example,dc=com',
+            'cn=alice,dc=example,dc=com',
+            'dc=example,dc=com',
+            'dc=example,dc=com',
+        ];
+        yield 'stored form differs from canonical' => [
+            'CN=Alice,DC=Example,DC=Com',
+            'cn=alice,dc=example,dc=com',
+            'DC=Example,DC=Com',
+            'dc=example,dc=com',
+        ];
+    }
+
+    public function test_get_parent_still_rejects_a_malformed_lowercase_dn_after_normalize(): void
+    {
+        $bad = new Dn('bad,dc=example,dc=com');
+        $bad->normalize();
+
+        $this->expectException(InvalidDnSyntaxException::class);
+
+        $bad->getParent();
+    }
+
+    public function test_get_parent_rejects_a_malformed_uppercase_dn_after_normalize(): void
+    {
+        $bad = new Dn('BAD,DC=Example,DC=Com');
+        $normalized = $bad->normalize();
+
+        $this->expectException(InvalidDnSyntaxException::class);
+
+        $normalized->getParent();
     }
 }

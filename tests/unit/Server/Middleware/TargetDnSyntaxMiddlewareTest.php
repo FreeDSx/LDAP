@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
@@ -96,6 +97,27 @@ final class TargetDnSyntaxMiddlewareTest extends TestCase
             ),
         ];
         yield 'a search base' => [Operations::search(Filters::present('objectClass'))->base('nonsense')];
+        yield 'a new rdn with an unescaped comma' => [
+            Operations::rename(
+                'cn=a,dc=foo,dc=bar',
+                'cn=x,ou=y',
+            ),
+        ];
+        yield 'a new rdn with an unescaped comma and invalid hexpair' => [
+            Operations::rename(
+                'cn=a,dc=foo,dc=bar',
+                'cn=x,bad\FF',
+            ),
+        ];
+        yield 'a new rdn with an unescaped comma and expanding escapes' => [
+            Operations::rename(
+                'cn=a,dc=foo,dc=bar',
+                'cn=x,' . str_repeat(
+                    '\"',
+                    3000,
+                ) . ',bad',
+            ),
+        ];
     }
 
     #[DataProvider('nonUtf8DnProvider')]
@@ -219,6 +241,134 @@ final class TargetDnSyntaxMiddlewareTest extends TestCase
         ];
         yield 'a search of the root DSE' => [Operations::search(Filters::present('objectClass'))->base('')];
         yield 'a request naming no DN' => [Operations::whoami()];
+        yield 'a search base at the exact length limit' => [
+            Operations::search(Filters::present('objectClass'))->base(
+                'cn=' . str_repeat(
+                    'a',
+                    Dn::MAX_LENGTH - 17,
+                ) . ',dc=foo,dc=bar',
+            ),
+        ];
+    }
+
+    #[DataProvider('oversizedDnProvider')]
+    public function test_a_request_naming_an_oversized_dn_is_refused_with_admin_limit_exceeded(
+        RequestInterface $request,
+    ): void {
+        try {
+            $this->subject->process(
+                $this->contextFor($request),
+                $this->next,
+            );
+            self::fail('A request naming an oversized DN should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNull($this->next->received);
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function oversizedDnProvider(): iterable
+    {
+        $over = 'cn=' . str_repeat(
+            'a',
+            Dn::MAX_LENGTH - 16,
+        ) . ',dc=foo,dc=bar';
+        $half = 'cn=' . str_repeat(
+            'a',
+            5000,
+        );
+        $expandingQuotes = 'cn=' . str_repeat(
+            '\"',
+            3000,
+        ) . ',dc=foo,dc=bar';
+        $expandingUnicode = 'cn=' . str_repeat(
+            "\u{FDFA}",
+            2000,
+        ) . ',dc=foo,dc=bar';
+
+        yield 'a search base past the byte limit' => [
+            Operations::search(Filters::present('objectClass'))->base($over),
+        ];
+        yield 'a compare target past the byte limit' => [
+            Operations::compare(
+                $over,
+                'cn',
+                'a',
+            ),
+        ];
+        yield 'an add target past the byte limit' => [
+            Operations::add(Entry::fromArray(
+                $over,
+                ['cn' => 'x'],
+            )),
+        ];
+        yield 'a modify target past the byte limit' => [
+            Operations::modify(
+                $over,
+                Change::replace(
+                    'description',
+                    'x',
+                ),
+            ),
+        ];
+        yield 'a delete target past the byte limit' => [Operations::delete($over)];
+        yield 'a rename target past the byte limit' => [
+            Operations::rename(
+                $over,
+                'cn=b',
+            ),
+        ];
+        yield 'a new superior past the byte limit' => [
+            Operations::move(
+                'cn=a,dc=foo,dc=bar',
+                $over,
+            ),
+        ];
+        yield 'a new rdn past the byte limit' => [
+            Operations::rename(
+                'cn=a,dc=foo,dc=bar',
+                'cn=' . str_repeat(
+                    'a',
+                    Dn::MAX_LENGTH,
+                ),
+            ),
+        ];
+        yield 'a rename whose resulting dn passes the byte limit' => [
+            new ModifyDnRequest(
+                'cn=a,dc=foo,dc=bar',
+                $half,
+                true,
+                $half . ',dc=foo,dc=bar',
+            ),
+        ];
+        yield 'a malformed dn past the byte limit rejected before parsing' => [
+            Operations::delete(str_repeat(
+                'x',
+                Dn::MAX_LENGTH + 1,
+            )),
+        ];
+        yield 'a dn expanding past the limit through escape normalization' => [
+            Operations::delete($expandingQuotes),
+        ];
+        yield 'a dn expanding past the limit through NFKC normalization' => [
+            Operations::delete($expandingUnicode),
+        ];
+        yield 'a new rdn expanding the resulting dn past the limit through NFKC' => [
+            Operations::rename(
+                'cn=a,dc=foo,dc=bar',
+                'cn=' . str_repeat(
+                    "\u{FDFA}",
+                    2000,
+                ),
+            ),
+        ];
     }
 
     private function contextFor(RequestInterface $request): ServerRequestContext

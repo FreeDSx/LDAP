@@ -23,8 +23,10 @@ use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 
+use function strlen;
+
 /**
- * Refuses with invalidDNSyntax a request naming a DN the grammar rejects or that is not UTF-8 (RFC 4511 4.1.2, A.2).
+ * Refuses requests naming an oversized, malformed, or non-UTF-8 target DN (RFC 4511 4.1.2, A.2).
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -43,8 +45,9 @@ final readonly class TargetDnSyntaxMiddleware implements MiddlewareInterface
         foreach (OperationTargetDn::named($request) as $dn) {
             self::assertUsable($dn);
         }
-        if ($request instanceof ModifyDnRequest && !OperationTargetDn::resultOf($request)->isUtf8()) {
-            self::refuse('The new RDN is not encoded as UTF-8.');
+
+        if ($request instanceof ModifyDnRequest) {
+            self::assertModifyDnResult($request);
         }
 
         return $next->handle($context);
@@ -53,15 +56,58 @@ final readonly class TargetDnSyntaxMiddleware implements MiddlewareInterface
     /**
      * @throws OperationException
      */
+    private static function assertModifyDnResult(ModifyDnRequest $request): void
+    {
+        $newRdn = $request->getNewRdn();
+
+        if (strlen($newRdn->toString()) > Dn::MAX_LENGTH) {
+            self::refuseLength();
+        }
+
+        if ($newRdn->hasUnescapedComma()) {
+            self::refuse('The new RDN contains an unescaped comma.');
+        }
+
+        $result = OperationTargetDn::resultOf($request);
+
+        if (strlen($result->toString()) > Dn::MAX_LENGTH) {
+            self::refuseLength();
+        }
+
+        if (!Dn::isValid($result)) {
+            self::refuse('The request names a DN that is not valid.');
+        }
+
+        if (!$result->isUtf8()) {
+            self::refuse('The new RDN is not encoded as UTF-8.');
+        }
+
+        if (strlen($result->normalizedString()) > Dn::MAX_LENGTH) {
+            self::refuseLength();
+        }
+    }
+
+    /**
+     * @throws OperationException
+     */
     private static function assertUsable(Dn $dn): void
     {
+        if (strlen($dn->toString()) > Dn::MAX_LENGTH) {
+            self::refuseLength();
+        }
+
         // An unparsed DN would otherwise fall back to a lowercased string and read as a missing entry.
         if (!Dn::isValid($dn)) {
             self::refuse('The request names a DN that is not valid.');
         }
+
         // Parsing alone accepts octets that are not UTF-8, whether sent raw or as hexpairs.
         if (!$dn->isUtf8()) {
             self::refuse('The request names a DN that is not encoded as UTF-8.');
+        }
+
+        if (strlen($dn->normalizedString()) > Dn::MAX_LENGTH) {
+            self::refuseLength();
         }
     }
 
@@ -73,6 +119,17 @@ final readonly class TargetDnSyntaxMiddleware implements MiddlewareInterface
         throw new OperationException(
             $message,
             ResultCode::INVALID_DN_SYNTAX,
+        );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private static function refuseLength(): never
+    {
+        throw new OperationException(
+            'The request names a DN that exceeds the maximum supported length.',
+            ResultCode::ADMIN_LIMIT_EXCEEDED,
         );
     }
 }

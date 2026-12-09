@@ -218,4 +218,17 @@ final class DnNormalizerTest extends TestCase
             DnNormalizer::canonicalize('Not-A-Valid-DN'),
         );
     }
+
+    public function test_try_canonicalize_returns_canonical_string_for_valid_and_null_for_malformed(): void
+    {
+        self::assertSame(
+            '',
+            DnNormalizer::tryCanonicalize(''),
+        );
+        self::assertSame(
+            'cn=alice,dc=example,dc=com',
+            DnNormalizer::tryCanonicalize('CN=Alice, DC=Example, DC=Com'),
+        );
+        self::assertNull(DnNormalizer::tryCanonicalize('Not-A-Valid-DN'));
+    }
 }

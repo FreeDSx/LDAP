@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -250,6 +251,7 @@ final class InMemoryStorage implements
 
     /**
      * @throws EntryAlreadyExistsException when the new DN, or one a descendant moves to, is already taken
+     * @throws DnTooLongException when a renamed entry exceeds the maximum supported DN length
      */
     public function renameSubtree(
         Dn $from,
@@ -272,6 +274,8 @@ final class InMemoryStorage implements
                 $to->normalizedString(),
             ));
         }
+
+        $this->assertRenamedSubtreeFits($rename);
 
         $this->entries = $rename->applyTo(
             $this->entries,
@@ -443,6 +447,30 @@ final class InMemoryStorage implements
         }
 
         return false;
+    }
+
+    /**
+     * @throws DnTooLongException when a renamed entry exceeds the maximum supported DN length
+     */
+    private function assertRenamedSubtreeFits(SubtreeRename $rename): void
+    {
+        foreach ($this->entries as $lcDn => $entry) {
+            $lcDn = (string) $lcDn;
+
+            if (!$rename->covers(Dn::fromCanonical($lcDn))) {
+                continue;
+            }
+
+            $newCanonical = $rename->canonicalFor($lcDn);
+            $newStored = $rename->storedFor($entry->getDn())->toString();
+
+            if (strlen($newCanonical) > Dn::MAX_LENGTH || strlen($newStored) > Dn::MAX_LENGTH) {
+                throw new DnTooLongException(sprintf(
+                    'The resulting DN exceeds the maximum supported length of %d bytes.',
+                    Dn::MAX_LENGTH,
+                ));
+            }
+        }
     }
 
     private static function parentOf(string $lcDn): ?string

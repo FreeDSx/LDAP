@@ -38,6 +38,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -817,7 +818,12 @@ final class MoveEntryHandlerTest extends TestCase
 
         $this->writeGraph(
             $this->storage,
-            sharedInstances: [EntryLocator::class => new EntryLocator($reader)],
+            sharedInstances: [
+                EntryLocator::class => new EntryLocator(
+                    $reader,
+                    NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]),
+                ),
+            ],
         );
     }
 

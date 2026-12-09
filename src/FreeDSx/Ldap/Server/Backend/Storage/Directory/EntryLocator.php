@@ -17,10 +17,15 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnexpectedValueException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
+use function array_slice;
+use function count;
+use function implode;
 use function sprintf;
 
 /**
@@ -30,7 +35,10 @@ use function sprintf;
  */
 final readonly class EntryLocator
 {
-    public function __construct(private ReadEntryInterface $storage) {}
+    public function __construct(
+        private ReadEntryInterface $storage,
+        private NamingContextRegistry $namingContexts,
+    ) {}
 
     /**
      * @throws OperationException
@@ -76,24 +84,56 @@ final readonly class EntryLocator
     }
 
     /**
-     * Walks up the parent chain to find the deepest ancestor that exists in the DIT (RFC 4511 §4.1.9).
+     * Walks down from the naming context root to find the deepest existing ancestor (RFC 4511 §4.1.9).
      */
     private function findMatchedDn(Dn $dn): ?Dn
     {
-        try {
-            $current = $dn->getParent();
+        $context = $this->namingContexts->contextOf($dn);
 
-            while ($current !== null) {
-                if ($this->storage->exists($current->normalize())) {
-                    return $current;
-                }
-
-                $current = $current->getParent();
-            }
-        } catch (InvalidArgumentException) {
-            // DN has malformed components — no matched ancestor can be determined.
+        if ($context === null) {
+            return null;
         }
 
-        return null;
+        try {
+            $rawPieces = $dn->toArray();
+            $normPieces = $dn->normalize()->toArray();
+            $suffix = $context->suffix()->normalize();
+            $suffixCount = count($suffix->toArray());
+        } catch (InvalidArgumentException|UnexpectedValueException) {
+            return null;
+        }
+
+        $depth = count($rawPieces);
+
+        if ($depth <= $suffixCount || count($normPieces) !== $depth) {
+            return null;
+        }
+
+        if (!$this->storage->exists($suffix)) {
+            return null;
+        }
+
+        $matchedCount = $suffixCount;
+        $candidateNorm = $suffix->toString();
+
+        for ($i = $depth - $suffixCount - 1; $i >= 1; $i--) {
+            $candidateNorm = $normPieces[$i]->toString() . ',' . $candidateNorm;
+
+            if (!$this->storage->exists(Dn::fromCanonical($candidateNorm))) {
+                break;
+            }
+
+            $matchedCount = $depth - $i;
+        }
+
+        $matchedPieces = array_slice(
+            $rawPieces,
+            $depth - $matchedCount,
+        );
+
+        return new Dn(implode(
+            ',',
+            $matchedPieces,
+        ));
     }
 }

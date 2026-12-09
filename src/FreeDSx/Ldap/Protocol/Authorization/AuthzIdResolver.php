@@ -32,6 +32,8 @@ use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
+use function strlen;
+
 /**
  * Resolves an authorization identity to an entry, and authorizes an identity to assume one (RFC 4370 grant).
  *
@@ -52,6 +54,10 @@ final readonly class AuthzIdResolver
      */
     public function resolve(AuthzId $authzId): ?Entry
     {
+        if ($authzId->isType(AuthzIdType::Dn) && strlen($authzId->getValue()) > Dn::MAX_LENGTH) {
+            return null;
+        }
+
         try {
             return match (true) {
                 $authzId->isType(AuthzIdType::Dn) => $this->backend->get($this->spelling->dn(new Dn($authzId->getValue()))),
@@ -203,6 +209,10 @@ final readonly class AuthzIdResolver
         string $candidate,
         Dn $resolvedDn,
     ): bool {
+        if (strlen($candidate) > Dn::MAX_LENGTH) {
+            return false;
+        }
+
         try {
             $normalized = $this->spelling->dn(new Dn($candidate))->normalizedString();
         } catch (InvalidArgumentException|UnexpectedValueException) {

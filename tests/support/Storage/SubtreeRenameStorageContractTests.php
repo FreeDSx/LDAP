@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 
@@ -296,6 +297,50 @@ trait SubtreeRenameStorageContractTests
                 $container,
                 'cn=x,ou=gone,ou=src,dc=foo,dc=bar',
                 'cn=x,ou=gone,ou=dest,dc=foo,dc=bar',
+            ),
+        );
+    }
+
+    public function test_renaming_a_subtree_with_an_oversized_descendant_is_refused_and_moves_nothing(): void
+    {
+        $half = str_repeat(
+            'é',
+            2500,
+        );
+        $childDn = "cn={$half},ou=src,dc=foo,dc=bar";
+        $longParentDn = "ou={$half},dc=foo,dc=bar";
+        $movedBaseDn = "ou=src,{$longParentDn}";
+        $container = $this->makeStorageContainer(
+            new Entry(new Dn('dc=foo,dc=bar')),
+            new Entry(new Dn('ou=src,dc=foo,dc=bar')),
+            new Entry(new Dn($childDn)),
+            new Entry(new Dn($longParentDn)),
+        );
+
+        try {
+            $container->get(WriteEntryInterface::class)->renameSubtree(
+                new Dn('ou=src,dc=foo,dc=bar'),
+                new Dn($movedBaseDn),
+            );
+            self::fail('Renaming a subtree with a descendant past the DN byte limit should have been refused.');
+        } catch (DnTooLongException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            [
+                'ou=src,dc=foo,dc=bar' => true,
+                $childDn => true,
+                $movedBaseDn => false,
+            ],
+            $this->presence(
+                $container,
+                'ou=src,dc=foo,dc=bar',
+                $childDn,
+                $movedBaseDn,
             ),
         );
     }

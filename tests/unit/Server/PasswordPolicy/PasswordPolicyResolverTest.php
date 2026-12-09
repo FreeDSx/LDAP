@@ -296,6 +296,36 @@ final class PasswordPolicyResolverTest extends TestCase
         self::assertNull($resolver->resolveFor($this->userEntry()));
     }
 
+    public function test_resolve_for_name_skips_subentry_lookup_for_an_oversized_dn(): void
+    {
+        $subentryBackend = $this->createMock(ReadBackendInterface::class);
+        $subentryBackend
+            ->expects(self::never())
+            ->method('get');
+        $subentries = new GoverningSubentryResolver(
+            $subentryBackend,
+            new SubtreeSpecificationEvaluator(
+                $this->fromContainer(FilterEvaluatorInterface::class),
+            ),
+            $this->fromContainer(AttributeTypeSpelling::class),
+        );
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: null,
+            subentries: $subentries,
+        );
+
+        $resolved = $resolver->resolveForUnknownName(
+            'cn=' . str_repeat(
+                'a',
+                Dn::MAX_LENGTH,
+            ) . ',dc=example,dc=com',
+        );
+
+        self::assertNull($resolved);
+    }
+
     public function test_a_pointer_to_an_entry_that_is_not_a_policy_is_unreadable(): void
     {
         $resolver = new PasswordPolicyResolver(

@@ -16,13 +16,16 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Concern\Write;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * What the storage holds at its edges: values that are binary or large, wide attributes, and long attribute types.
@@ -395,5 +398,108 @@ trait StorageBoundsTestsTrait
                 'value',
             ),
         ));
+    }
+
+    #[DataProvider('deepMissingBaseRequestProvider')]
+    public function testDeepMissingBaseReturnsMatchedDn(RequestInterface $request): void
+    {
+        $this->authenticateAdmin();
+
+        try {
+            $this->ldapClient()->send($request);
+            self::fail('A request against a missing deep base should fail with noSuchObject.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::NO_SUCH_OBJECT,
+                $e->getCode(),
+            );
+            self::assertSame(
+                'DC=Foo,DC=Bar',
+                $e->getMatchedDn()?->toString(),
+            );
+        }
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function deepMissingBaseRequestProvider(): iterable
+    {
+        $deepBase = str_repeat(
+            'a=1,',
+            500,
+        ) . 'DC=Foo,DC=Bar';
+
+        yield 'base-scope search' => [
+            Operations::search(Filters::present('objectClass'))
+                ->base($deepBase)
+                ->useBaseScope(),
+        ];
+        yield 'compare' => [
+            Operations::compare(
+                $deepBase,
+                'cn',
+                'x',
+            ),
+        ];
+    }
+
+    #[DataProvider('overLongTargetDnRequestProvider')]
+    public function testOverLongTargetDnIsRefusedAndSessionSurvives(RequestInterface $request): void
+    {
+        $this->authenticateAdmin();
+
+        try {
+            $this->ldapClient()->send($request);
+            self::fail('An oversized target DN should have been refused with adminLimitExceeded.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNotNull($this->ldapClient()->read('cn=admin,dc=foo,dc=bar'));
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function overLongTargetDnRequestProvider(): iterable
+    {
+        $overDn = 'cn=' . str_repeat(
+            'a',
+            Dn::MAX_LENGTH,
+        ) . ',dc=foo,dc=bar';
+
+        yield 'search base' => [
+            Operations::search(Filters::present('objectClass'))->base($overDn),
+        ];
+        yield 'compare target' => [
+            Operations::compare(
+                $overDn,
+                'cn',
+                'x',
+            ),
+        ];
+        yield 'add entry' => [
+            Operations::add(Entry::fromArray(
+                $overDn,
+                [
+                    'objectClass' => ['top', 'person'],
+                    'cn' => 'over',
+                    'sn' => 'Over',
+                ],
+            )),
+        ];
+        yield 'modify dn new rdn' => [
+            Operations::rename(
+                'cn=user,dc=foo,dc=bar',
+                'cn=' . str_repeat(
+                    'b',
+                    Dn::MAX_LENGTH,
+                ),
+            ),
+        ];
     }
 }

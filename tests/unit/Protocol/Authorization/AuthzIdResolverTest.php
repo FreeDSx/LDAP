@@ -350,4 +350,25 @@ final class AuthzIdResolverTest extends TestCase
             AuthzId::fromString('dn:' . self::PROXIED_DN),
         );
     }
+
+    public function test_resolve_and_assume_skip_oversized_dn_authz_ids_without_querying_backend(): void
+    {
+        $oversized = 'dn:cn=' . str_repeat(
+            'a',
+            Dn::MAX_LENGTH,
+        ) . ',dc=example,dc=com';
+        $this->backend
+            ->expects(self::never())
+            ->method('get');
+
+        self::assertNull($this->subject->resolve(AuthzId::fromString($oversized)));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
+
+        $this->subject->assume(
+            $this->boundToken,
+            AuthzId::fromString($oversized),
+        );
+    }
 }

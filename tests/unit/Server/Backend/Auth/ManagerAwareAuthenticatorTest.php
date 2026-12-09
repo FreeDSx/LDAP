@@ -112,4 +112,31 @@ final class ManagerAwareAuthenticatorTest extends TestCase
             $result,
         );
     }
+
+    public function test_oversized_bind_name_delegates_without_matching_manager(): void
+    {
+        $oversized = str_repeat(
+            ' ',
+            Dn::MAX_LENGTH,
+        ) . self::MANAGER_DN;
+        $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
+        $this->inner
+            ->expects(self::once())
+            ->method('authenticate')
+            ->with(
+                $oversized,
+                self::MANAGER_PASSWORD,
+            )
+            ->willReturn($token);
+
+        $result = $this->subject->authenticate(
+            $oversized,
+            self::MANAGER_PASSWORD,
+        );
+
+        self::assertSame(
+            $token,
+            $result,
+        );
+    }
 }

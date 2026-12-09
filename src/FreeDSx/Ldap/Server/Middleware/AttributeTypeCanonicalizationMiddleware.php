@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 
 use function array_map;
 use function array_values;
+use function strlen;
 
 /**
  * Spells the types a request and its controls name by their primary schema names, and asserted DNs canonically.
@@ -66,10 +67,10 @@ readonly class AttributeTypeCanonicalizationMiddleware implements MiddlewareInte
     private function rewriteRequest(RequestInterface $request): void
     {
         match (true) {
-            $request instanceof AddRequest => $request->setEntry($this->spelling->entry($request->getEntry())),
+            $request instanceof AddRequest => $this->rewriteAdd($request),
             $request instanceof ModifyRequest => $this->rewriteModify($request),
             $request instanceof ModifyDnRequest => $this->rewriteModifyDn($request),
-            $request instanceof DeleteRequest => $request->setDn($this->spelling->dn($request->getDn())),
+            $request instanceof DeleteRequest => $request->setDn($this->respellDn($request->getDn())),
             $request instanceof CompareRequest => $this->rewriteCompare($request),
             $request instanceof SearchRequest => $this->rewriteSearch($request),
             $request instanceof SimpleBindRequest => $this->rewriteBindName($request),
@@ -89,9 +90,18 @@ readonly class AttributeTypeCanonicalizationMiddleware implements MiddlewareInte
         }
     }
 
+    private function rewriteAdd(AddRequest $request): void
+    {
+        if (strlen($request->getEntry()->getDn()->toString()) > Dn::MAX_LENGTH) {
+            return;
+        }
+
+        $request->setEntry($this->spelling->entry($request->getEntry()));
+    }
+
     private function rewriteModify(ModifyRequest $request): void
     {
-        $request->setDn($this->spelling->dn($request->getDn()));
+        $request->setDn($this->respellDn($request->getDn()));
         $request->setChanges(...array_map(
             $this->spelling->change(...),
             $request->getChanges(),
@@ -100,19 +110,22 @@ readonly class AttributeTypeCanonicalizationMiddleware implements MiddlewareInte
 
     private function rewriteModifyDn(ModifyDnRequest $request): void
     {
-        $request->setDn($this->spelling->dn($request->getDn()));
-        $request->setNewRdn($this->spelling->rdn($request->getNewRdn()));
+        $request->setDn($this->respellDn($request->getDn()));
+
+        if (strlen($request->getNewRdn()->toString()) <= Dn::MAX_LENGTH) {
+            $request->setNewRdn($this->spelling->rdn($request->getNewRdn()));
+        }
 
         $newParent = $request->getNewParentDn();
 
         if ($newParent !== null) {
-            $request->setNewParentDn($this->spelling->dn($newParent));
+            $request->setNewParentDn($this->respellDn($newParent));
         }
     }
 
     private function rewriteCompare(CompareRequest $request): void
     {
-        $request->setDn($this->spelling->dn($request->getDn()));
+        $request->setDn($this->respellDn($request->getDn()));
         $this->spelling->rewriteFilter($request->getFilter());
     }
 
@@ -121,7 +134,7 @@ readonly class AttributeTypeCanonicalizationMiddleware implements MiddlewareInte
         $base = $request->getBaseDn();
 
         if ($base !== null) {
-            $request->setBaseDn($this->spelling->dn($base));
+            $request->setBaseDn($this->respellDn($base));
         }
 
         $this->spelling->rewriteFilter($request->getFilter());
@@ -136,12 +149,26 @@ readonly class AttributeTypeCanonicalizationMiddleware implements MiddlewareInte
      */
     private function rewriteBindName(SimpleBindRequest $request): void
     {
+        if (strlen($request->getUsername()) > Dn::MAX_LENGTH) {
+            return;
+        }
+
         $name = new Dn($request->getUsername());
         $respelled = $this->spelling->dn($name);
 
         if ($respelled !== $name) {
             $request->setUsername($respelled->toString());
         }
+    }
+
+    /**
+     * Leaves oversized target DNs untouched for TargetDnSyntaxMiddleware to refuse without parsing them.
+     */
+    private function respellDn(Dn $dn): Dn
+    {
+        return strlen($dn->toString()) > Dn::MAX_LENGTH
+            ? $dn
+            : $this->spelling->dn($dn);
     }
 
     private function rewriteSortKeys(SortingControl $control): void
