@@ -212,7 +212,7 @@ final class Worker
         } catch (Throwable $e) {
             $this->stats->recordError(
                 $op,
-                $e::class,
+                self::errorLabel($e),
             );
 
             return;
@@ -230,10 +230,32 @@ final class Worker
                 return;
             }
 
-            $this->stats->recordError($op, $e::class);
+            $this->stats->recordError(
+                $op,
+                self::errorLabel($e),
+            );
         } catch (Throwable $e) {
-            $this->stats->recordError($op, $e::class);
+            $this->stats->recordError(
+                $op,
+                self::errorLabel($e),
+            );
         }
+    }
+
+    /**
+     * The exception class, with the LDAP result code when the server answered with one.
+     */
+    private static function errorLabel(Throwable $e): string
+    {
+        if (!$e instanceof OperationException) {
+            return $e::class;
+        }
+
+        return sprintf(
+            '%s (%d)',
+            $e::class,
+            $e->getCode(),
+        );
     }
 
     /**

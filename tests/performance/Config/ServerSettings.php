@@ -42,6 +42,9 @@ final readonly class ServerSettings
         public bool $monitor = true,
         public bool $journal = false,
         public int $maxSearchLookthrough = self::DEFAULT_MAX_SEARCH_LOOKTHROUGH,
+        public bool $keepStorage = false,
+        public SubstringIndex $substringIndex = SubstringIndex::Auto,
+        public int $sqliteHeapLimit = 0,
     ) {
         self::assertPositive(
             'port',
@@ -55,6 +58,14 @@ final readonly class ServerSettings
             'max-search-lookthrough',
             $maxSearchLookthrough,
         );
+        self::assertNonNegative(
+            'sqlite-heap-limit',
+            $sqliteHeapLimit,
+        );
+
+        if ($backend !== Backend::Sqlite && $sqliteHeapLimit > 0) {
+            throw new InvalidArgumentException('The SQLite heap limit needs the sqlite backend.');
+        }
 
         if ($backend === Backend::Memory && $runner === RunnerMode::Pcntl) {
             throw new InvalidArgumentException(
