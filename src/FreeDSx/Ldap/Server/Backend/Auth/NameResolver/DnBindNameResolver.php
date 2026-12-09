@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 
+use function strlen;
+
 /**
  * Default resolver: treats the bind name as a DN and delegates to ReadBackendInterface::get().
  *
@@ -33,6 +35,10 @@ final readonly class DnBindNameResolver implements BindNameResolverInterface
         string $name,
         ReadBackendInterface $backend,
     ): ?Entry {
+        if (strlen($name) > Dn::MAX_LENGTH) {
+            return null;
+        }
+
         return $backend->get($this->spelling->dn(new Dn($name)));
     }
 }

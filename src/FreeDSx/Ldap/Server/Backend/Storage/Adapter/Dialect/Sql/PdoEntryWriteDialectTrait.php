@@ -91,6 +91,21 @@ trait PdoEntryWriteDialectTrait
         SQL;
     }
 
+    public function queryDescendantExceedsDnLength(DescendantScope $scope): string
+    {
+        $descendants = $this->descendantCondition($scope);
+        $storedBytes = $this->byteLength('dn');
+        $canonicalBytes = $this->byteLength('lc_dn');
+
+        return <<<SQL
+            SELECT 1
+            FROM entries
+            WHERE $descendants
+                AND ($storedBytes > ? OR $canonicalBytes > ?)
+            LIMIT 1
+        SQL;
+    }
+
     public function queryDelete(): string
     {
         return <<<SQL
@@ -150,6 +165,14 @@ trait PdoEntryWriteDialectTrait
     protected function textOf(string $column): string
     {
         return $column;
+    }
+
+    /**
+     * Byte length of a DN column; SQLite counts characters on TEXT unless cast to BLOB.
+     */
+    protected function byteLength(string $column): string
+    {
+        return "LENGTH(CAST($column AS BLOB))";
     }
 
     /**

@@ -46,10 +46,18 @@ final class DnNormalizer
      */
     public static function canonicalize(string $dn): string
     {
+        return self::tryCanonicalize($dn) ?? strtolower($dn);
+    }
+
+    /**
+     * Canonical DN form when the DN parses cleanly, or null on invalid syntax.
+     */
+    public static function tryCanonicalize(string $dn): ?string
+    {
         return (self::$instance ??= new self())->doCanonicalize($dn);
     }
 
-    private function doCanonicalize(string $dn): string
+    private function doCanonicalize(string $dn): ?string
     {
         if ($dn === '') {
             return '';
@@ -58,7 +66,7 @@ final class DnNormalizer
         try {
             $rdns = (new Dn($dn))->toArray();
         } catch (UnexpectedValueException|InvalidArgumentException) {
-            return strtolower($dn);
+            return null;
         }
 
         $ascii = Text::isAscii($dn);

@@ -58,6 +58,11 @@ interface PdoEntryWriteDialectInterface
     public function queryRenameDescendants(DescendantScope $scope): string;
 
     /**
+     * Find any entry beneath a DN whose stored or canonical DN exceeds a byte limit. Parameters: [scope, max, max]
+     */
+    public function queryDescendantExceedsDnLength(DescendantScope $scope): string;
+
+    /**
      * Delete the entry at the DN. Parameters: [lc_dn]
      */
     public function queryDelete(): string;

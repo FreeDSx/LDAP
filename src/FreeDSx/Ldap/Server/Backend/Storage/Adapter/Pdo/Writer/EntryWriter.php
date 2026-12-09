@@ -247,6 +247,12 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
                 $landsOn,
             );
 
+            $dialectMax = $this->dialect->maxDnLength();
+
+            if ($dialectMax === null || $dialectMax > Dn::MAX_LENGTH) {
+                $this->assertDescendantsFit($rename);
+            }
+
             // A moved subtree can put many DNs in place at once, so nothing narrows which parked values may settle.
             $this->pending->promote();
         });
@@ -562,14 +568,11 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
     /**
      * Both forms are stored, and normalising re-escapes, so the canonical form is not always the shorter of the two.
      *
-     * @throws DnTooLongException when either stored form exceeds the dialect's maximum supported length
+     * @throws DnTooLongException when either stored form exceeds the maximum supported length
      */
     private function assertDnFits(StoredDn $stored): void
     {
-        $max = $this->dialect->maxDnLength();
-        if ($max === null) {
-            return;
-        }
+        $max = $this->effectiveMaxDnLength();
 
         foreach ([$stored->dn, $stored->lcDn] as $dn) {
             $length = strlen($dn);
@@ -585,5 +588,41 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
                 ),
             );
         }
+    }
+
+    /**
+     * @throws DnTooLongException when a renamed descendant exceeds the maximum supported DN length
+     */
+    private function assertDescendantsFit(SubtreeRename $rename): void
+    {
+        $row = $this->connection
+            ->execute(
+                $this->dialect->queryDescendantExceedsDnLength($this->renameScope),
+                [
+                    $this->renameScope->bindingFor($rename->lcTo),
+                    Dn::MAX_LENGTH,
+                    Dn::MAX_LENGTH,
+                ],
+            )
+            ->fetch();
+
+        if ($row !== false) {
+            throw new DnTooLongException(sprintf(
+                'The resulting DN exceeds the maximum supported length of %d bytes.',
+                Dn::MAX_LENGTH,
+            ));
+        }
+    }
+
+    private function effectiveMaxDnLength(): int
+    {
+        $dialectMax = $this->dialect->maxDnLength();
+
+        return $dialectMax === null
+            ? Dn::MAX_LENGTH
+            : min(
+                $dialectMax,
+                Dn::MAX_LENGTH,
+            );
     }
 }

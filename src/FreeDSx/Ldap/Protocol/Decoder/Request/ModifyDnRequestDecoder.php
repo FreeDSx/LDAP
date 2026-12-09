@@ -19,6 +19,8 @@ use FreeDSx\Asn1\Type\BooleanType;
 use FreeDSx\Asn1\Type\IncompleteType;
 use FreeDSx\Asn1\Type\OctetStringType;
 use FreeDSx\Asn1\Type\SequenceType;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AdminLimitExceededException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Protocol\Decoder\DecodeContext;
@@ -26,6 +28,7 @@ use FreeDSx\Ldap\Protocol\Decoder\OperationDecoderInterface;
 
 use function count;
 use function is_string;
+use function strlen;
 
 /**
  * Decodes a modify DN request (RFC 4511 4.9).
@@ -38,6 +41,7 @@ readonly class ModifyDnRequestDecoder implements OperationDecoderInterface
 {
     /**
      * @param AbstractType<mixed> $type
+     * @throws AdminLimitExceededException
      * @throws ProtocolException
      * @throws EncoderException
      */
@@ -58,6 +62,10 @@ readonly class ModifyDnRequestDecoder implements OperationDecoderInterface
             && $deleteOldRdn instanceof BooleanType)
         ) {
             throw new ProtocolException('The modify dn request is malformed');
+        }
+
+        if (strlen($newRdn->getValue()) > Dn::MAX_LENGTH) {
+            throw new AdminLimitExceededException('The new RDN exceeds the maximum supported length.');
         }
 
         return new ModifyDnRequest(

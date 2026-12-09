@@ -22,6 +22,8 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use SensitiveParameter;
 use Throwable;
 
+use function strlen;
+
 /**
  * Recognizes the configured manager super-user at bind time, ahead of the backend and password policy.
  *
@@ -74,6 +76,10 @@ final readonly class ManagerAwareAuthenticator implements PasswordAuthenticatabl
 
     private function isManager(string $name): bool
     {
+        if (strlen($name) > Dn::MAX_LENGTH) {
+            return false;
+        }
+
         try {
             return $this->manager->matches(new Dn($name));
         } catch (Throwable) {

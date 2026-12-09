@@ -15,6 +15,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Decoder\Request;
 
 use FreeDSx\Asn1\Asn1;
 use FreeDSx\Asn1\Type\AbstractType;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AdminLimitExceededException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Protocol\Decoder\DecodeContext;
@@ -152,5 +154,47 @@ final class ModifyDnRequestDecoderTest extends TestCase
             'not a sequence' => [Asn1::octetString('foo')],
             'too few components' => [Asn1::sequence(Asn1::integer(1))],
         ];
+    }
+
+    public function testItRefusesAnOversizedNewRdnBeforeParsingIt(): void
+    {
+        $pdu = Asn1::sequence(
+            Asn1::octetString('cn=a,dc=example,dc=com'),
+            Asn1::octetString('cn=' . str_repeat(
+                'a',
+                Dn::MAX_LENGTH,
+            )),
+            Asn1::boolean(true),
+        );
+
+        $this->expectException(AdminLimitExceededException::class);
+
+        $this->subject->decode(
+            $pdu,
+            $this->context,
+        );
+    }
+
+    public function testItDecodesANewRdnAtTheExactLengthLimit(): void
+    {
+        $newRdn = 'cn=' . str_repeat(
+            'a',
+            Dn::MAX_LENGTH - 3,
+        );
+        $pdu = Asn1::sequence(
+            Asn1::octetString('cn=a,dc=example,dc=com'),
+            Asn1::octetString($newRdn),
+            Asn1::boolean(true),
+        );
+
+        $decoded = $this->subject->decode(
+            $pdu,
+            $this->context,
+        );
+
+        self::assertSame(
+            $newRdn,
+            $decoded->getNewRdn()->toString(),
+        );
     }
 }

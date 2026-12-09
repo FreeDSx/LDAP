@@ -86,4 +86,21 @@ final class DnBindNameResolverTest extends TestCase
 
         self::assertNull($result);
     }
+
+    public function test_resolve_returns_null_without_querying_backend_for_an_oversized_name(): void
+    {
+        $this->mockBackend
+            ->expects(self::never())
+            ->method('get');
+
+        $result = $this->subject->resolve(
+            'cn=' . str_repeat(
+                'a',
+                Dn::MAX_LENGTH,
+            ) . ',dc=example,dc=com',
+            $this->mockBackend,
+        );
+
+        self::assertNull($result);
+    }
 }

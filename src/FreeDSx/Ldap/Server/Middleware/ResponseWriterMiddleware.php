@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnexpectedValueException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
@@ -27,6 +29,10 @@ use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\FailedOperationResult;
 use FreeDSx\Ldap\Server\Operation\FailureAnswerTrait;
 use Throwable;
+
+use function array_slice;
+use function count;
+use function implode;
 
 /**
  * The single sink: drains the response stream to the queue, rendering any thrown failure as its response.
@@ -109,12 +115,20 @@ final readonly class ResponseWriterMiddleware implements MiddlewareInterface
         if ($matchedDn === null) {
             return null;
         }
+
         $matched = $matchedDn->normalizedString();
+
+        try {
+            $matchedCount = count($matchedDn->normalize()->toArray());
+        } catch (InvalidArgumentException|UnexpectedValueException) {
+            return $matchedDn;
+        }
 
         foreach (OperationTargetDn::named($request) as $provided) {
             $truncated = self::truncatedTo(
                 $provided,
                 $matched,
+                $matchedCount,
             );
 
             if ($truncated !== null) {
@@ -131,13 +145,42 @@ final readonly class ResponseWriterMiddleware implements MiddlewareInterface
     private static function truncatedTo(
         Dn $provided,
         string $matched,
+        int $matchedCount,
     ): ?Dn {
-        for ($candidate = $provided; $candidate !== null; $candidate = $candidate->getParent()) {
-            if ($candidate->normalizedString() === $matched) {
-                return $candidate;
-            }
+        if ($matchedCount === 0) {
+            return $provided->isRootDse()
+                ? $provided
+                : null;
         }
 
-        return null;
+        try {
+            $pieces = $provided->toArray();
+        } catch (InvalidArgumentException|UnexpectedValueException) {
+            return null;
+        }
+
+        $providedCount = count($pieces);
+
+        if ($providedCount < $matchedCount) {
+            return null;
+        }
+
+        if ($providedCount === $matchedCount) {
+            return $provided->normalizedString() === $matched
+                ? $provided
+                : null;
+        }
+
+        $candidate = new Dn(implode(
+            ',',
+            array_slice(
+                $pieces,
+                $providedCount - $matchedCount,
+            ),
+        ));
+
+        return $candidate->normalizedString() === $matched
+            ? $candidate
+            : null;
     }
 }

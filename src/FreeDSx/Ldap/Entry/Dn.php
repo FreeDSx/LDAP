@@ -30,6 +30,7 @@ use function ltrim;
 use function str_ends_with;
 use function strlen;
 use function strpos;
+use function strtolower;
 use function substr;
 
 /**
@@ -43,11 +44,18 @@ class Dn implements IteratorAggregate, Countable, Stringable
     use UnescapedSeparatorTrait;
 
     /**
+     * Maximum target DN length in bytes accepted by server request processing.
+     */
+    public const MAX_LENGTH = 8192;
+
+    /**
      * @var ?Rdn[]
      */
     private ?array $pieces = null;
 
     private ?Dn $normalized = null;
+
+    private bool $canonical = false;
 
     public function __construct(private readonly string $dn) {}
 
@@ -63,6 +71,7 @@ class Dn implements IteratorAggregate, Countable, Stringable
     {
         $dn = new self($canonical);
         $dn->normalized = $dn;
+        $dn->canonical = true;
 
         return $dn;
     }
@@ -79,9 +88,15 @@ class Dn implements IteratorAggregate, Countable, Stringable
         string $canonical,
     ): self {
         $stored = new self($dn);
-        $stored->normalized = $canonical === $dn
-            ? $stored
-            : self::fromCanonical($canonical);
+
+        if ($canonical === $dn) {
+            $stored->normalized = $stored;
+            $stored->canonical = true;
+
+            return $stored;
+        }
+
+        $stored->normalized = self::fromCanonical($canonical);
 
         return $stored;
     }
@@ -119,14 +134,50 @@ class Dn implements IteratorAggregate, Countable, Stringable
      */
     public function getParent(): ?Dn
     {
+        if ($this->pieces === null && $this->canonical) {
+            $parent = self::canonicalParent($this->dn);
+
+            return $parent === ''
+                ? null
+                : self::fromCanonical($parent);
+        }
+
         if ($this->pieces === null) {
             $this->parse();
         }
-        if (count((array) $this->pieces) < 2) {
+
+        $pieces = (array) $this->pieces;
+
+        if (count($pieces) < 2) {
             return null;
         }
 
-        return new Dn(implode(',', array_slice((array) $this->pieces, 1)));
+        $parentPieces = array_slice(
+            $pieces,
+            1,
+        );
+        $parent = new self(implode(
+            ',',
+            $parentPieces,
+        ));
+        $parent->pieces = $parentPieces;
+
+        if ($this->normalized === null || !$this->normalized->canonical) {
+            return $parent;
+        }
+
+        $parentCanonical = self::canonicalParent($this->normalized->toString());
+
+        if ($parentCanonical === $parent->dn) {
+            $parent->canonical = true;
+            $parent->normalized = $parent;
+
+            return $parent;
+        }
+
+        $parent->normalized = self::fromCanonical($parentCanonical);
+
+        return $parent;
     }
 
     /**
@@ -208,11 +259,29 @@ class Dn implements IteratorAggregate, Countable, Stringable
         if ($this->normalized !== null) {
             return $this->normalized;
         }
-        $canonical = DnNormalizer::canonicalize($this->dn);
 
-        return $this->normalized = $canonical === $this->dn
-            ? $this
-            : self::fromCanonical($canonical);
+        $canonical = DnNormalizer::tryCanonicalize($this->dn);
+
+        if ($canonical === $this->dn) {
+            $this->canonical = true;
+
+            return $this->normalized = $this;
+        }
+
+        if ($canonical !== null) {
+            return $this->normalized = self::fromCanonical($canonical);
+        }
+
+        $fallback = strtolower($this->dn);
+
+        if ($fallback === $this->dn) {
+            return $this->normalized = $this;
+        }
+
+        $unvalidated = new self($fallback);
+        $unvalidated->normalized = $unvalidated;
+
+        return $this->normalized = $unvalidated;
     }
 
     /**

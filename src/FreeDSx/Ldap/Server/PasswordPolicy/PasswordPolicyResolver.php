@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 
 use function array_map;
 use function sprintf;
+use function strlen;
 
 /**
  * Locates the {@see PasswordPolicy} that governs a given user entry.
@@ -144,7 +145,7 @@ final readonly class PasswordPolicyResolver
      */
     private function fromPosition(string $name): ?PasswordPolicy
     {
-        if ($this->subentries === null || !Dn::isValid($name)) {
+        if ($this->subentries === null || strlen($name) > Dn::MAX_LENGTH || !Dn::isValid($name)) {
             return null;
         }
 

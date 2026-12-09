@@ -268,6 +268,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
             EntryLocator::class => static fn(Container $c): EntryLocator => new EntryLocator(
                 $c->get(ReadEntryInterface::class),
+                $c->get(NamingContextRegistry::class),
             ),
             SubtreeEnumerator::class => static fn(Container $c): SubtreeEnumerator => new SubtreeEnumerator(
                 $c->get(ListEntryInterface::class),

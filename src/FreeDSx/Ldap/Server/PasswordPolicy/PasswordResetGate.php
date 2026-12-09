@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
@@ -20,6 +21,8 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
+
+use function strlen;
 
 /**
  * Decides which operations a pwdReset (must-change) identity may perform before changing its password.
@@ -65,6 +68,9 @@ final class PasswordResetGate
     ): bool {
         $changes = $request->getChanges();
         if ($changes === []) {
+            return false;
+        }
+        if (strlen($request->getDn()->toString()) > Dn::MAX_LENGTH) {
             return false;
         }
         if ($request->getDn()->normalizedString() !== $token->getResolvedDn()->normalizedString()) {

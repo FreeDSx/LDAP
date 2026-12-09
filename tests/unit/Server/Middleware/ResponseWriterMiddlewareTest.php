@@ -340,6 +340,54 @@ final class ResponseWriterMiddlewareTest extends TestCase
         );
     }
 
+    public function test_a_matched_dn_preserves_client_whitespace_on_exact_depth(): void
+    {
+        $this->givenTheMatchedEntryIsVisible();
+
+        $this->subject->process(
+            $this->contextFor(new DeleteRequest('OU=People, DC=Bar')),
+            new ThrowingMiddlewareHandler($this->noSuchObject(new Dn('ou=people,dc=bar'))),
+        );
+
+        $deleteResponse = $this->firstSent()?->getResponse();
+        self::assertInstanceOf(
+            DeleteResponse::class,
+            $deleteResponse,
+        );
+        self::assertSame(
+            'OU=People, DC=Bar',
+            $deleteResponse->getDn()->toString(),
+        );
+    }
+
+    public function test_a_matched_dn_handles_a_shorter_first_dn_on_modify_dn(): void
+    {
+        $this->givenTheMatchedEntryIsVisible();
+
+        $this->subject->process(
+            $this->contextFor(new ModifyDnRequest(
+                'dc=bar',
+                'dc=bar',
+                true,
+                str_repeat(
+                    'a=1,',
+                    200,
+                ) . 'OU=Moved,DC=Bar',
+            )),
+            new ThrowingMiddlewareHandler($this->noSuchObject(new Dn('ou=moved,dc=bar'))),
+        );
+
+        $moveResponse = $this->firstSent()?->getResponse();
+        self::assertInstanceOf(
+            ModifyDnResponse::class,
+            $moveResponse,
+        );
+        self::assertSame(
+            'OU=Moved,DC=Bar',
+            $moveResponse->getDn()->toString(),
+        );
+    }
+
     public function test_a_matched_dn_the_request_did_not_name_is_kept_as_given(): void
     {
         $this->givenTheMatchedEntryIsVisible();
@@ -353,6 +401,71 @@ final class ResponseWriterMiddlewareTest extends TestCase
         self::assertInstanceOf(DeleteResponse::class, $response);
         self::assertSame(
             'dc=elsewhere',
+            $response->getDn()->toString(),
+        );
+    }
+
+    public function test_an_empty_matched_dn_is_returned_without_throwing(): void
+    {
+        $this->givenTheMatchedEntryIsVisible();
+
+        $this->subject->process(
+            $this->contextFor(new DeleteRequest('cn=missing,dc=bar')),
+            new ThrowingMiddlewareHandler($this->noSuchObject(new Dn(''))),
+        );
+
+        $response = $this->firstSent()?->getResponse();
+        self::assertInstanceOf(
+            DeleteResponse::class,
+            $response,
+        );
+        self::assertSame(
+            '',
+            $response->getDn()->toString(),
+        );
+    }
+
+    public function test_a_malformed_matched_dn_is_kept_as_given_without_throwing(): void
+    {
+        $this->givenTheMatchedEntryIsVisible();
+
+        $this->subject->process(
+            $this->contextFor(new DeleteRequest('cn=missing,dc=bar')),
+            new ThrowingMiddlewareHandler($this->noSuchObject(new Dn('not-a-dn'))),
+        );
+
+        $response = $this->firstSent()?->getResponse();
+        self::assertInstanceOf(
+            DeleteResponse::class,
+            $response,
+        );
+        self::assertSame(
+            'not-a-dn',
+            $response->getDn()->toString(),
+        );
+    }
+
+    public function test_a_malformed_first_provided_dn_still_matches_the_new_superior(): void
+    {
+        $this->givenTheMatchedEntryIsVisible();
+
+        $this->subject->process(
+            $this->contextFor(new ModifyDnRequest(
+                'not-a-dn',
+                'cn=x',
+                true,
+                'OU=Missing,OU=Moved,DC=Bar',
+            )),
+            new ThrowingMiddlewareHandler($this->noSuchObject(new Dn('ou=moved,dc=bar'))),
+        );
+
+        $response = $this->firstSent()?->getResponse();
+        self::assertInstanceOf(
+            ModifyDnResponse::class,
+            $response,
+        );
+        self::assertSame(
+            'OU=Moved,DC=Bar',
             $response->getDn()->toString(),
         );
     }

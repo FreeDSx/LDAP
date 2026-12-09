@@ -224,6 +224,11 @@ final class MysqlDialect implements PdoDialectInterface
         return false;
     }
 
+    protected function byteLength(string $column): string
+    {
+        return "LENGTH($column)";
+    }
+
     protected function charLength(string $column): string
     {
         return "CHAR_LENGTH($column)";

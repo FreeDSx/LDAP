@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
@@ -147,6 +148,25 @@ final class PasswordResetGateTest extends TestCase
             new CompareRequest(
                 self::USER_DN,
                 Filters::equal('cn', 'user'),
+            ),
+            $this->token(),
+        ));
+    }
+
+    public function test_password_modify_on_oversized_dn_is_not_permitted(): void
+    {
+        $oversized = str_repeat(
+            ' ',
+            Dn::MAX_LENGTH,
+        ) . self::USER_DN;
+
+        self::assertFalse($this->subject->isPermitted(
+            new ModifyRequest(
+                $oversized,
+                Change::replace(
+                    'userPassword',
+                    'a-fresh-password',
+                ),
             ),
             $this->token(),
         ));
