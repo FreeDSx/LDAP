@@ -398,6 +398,32 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
+    public function testRenameCannotUseADanglingBackslashToEscapeItsContainer(): void
+    {
+        $this->bindDelegate();
+        $code = null;
+
+        try {
+            $this->ldapClient()->rename(
+                'uid=bob,ou=people,dc=foo,dc=bar',
+                new Rdn(
+                    'uid',
+                    'bob\\',
+                ),
+                true,
+            );
+        } catch (OperationException $e) {
+            $code = $e->getCode();
+        }
+
+        self::assertSame(
+            ResultCode::INVALID_DN_SYNTAX,
+            $code,
+        );
+        self::assertNotNull($this->ldapClient()->read('uid=bob,ou=people,dc=foo,dc=bar'));
+        self::assertNull($this->ldapClient()->read('uid=bob\\2cou=people,dc=foo,dc=bar'));
+    }
+
     public function testAnInvalidDnSyntaxRenameDoesNotEndTheSession(): void
     {
         $this->bindDelegate();

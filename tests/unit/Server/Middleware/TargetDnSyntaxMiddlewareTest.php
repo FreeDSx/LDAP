@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -116,6 +117,16 @@ final class TargetDnSyntaxMiddlewareTest extends TestCase
                     '\"',
                     3000,
                 ) . ',bad',
+            ),
+        ];
+        yield 'a new rdn ending in a dangling backslash' => [
+            new ModifyDnRequest(
+                'cn=a,ou=users,dc=foo,dc=bar',
+                new Rdn(
+                    'cn',
+                    'bob\\',
+                ),
+                true,
             ),
         ];
     }

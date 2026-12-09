@@ -15,6 +15,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Entry;
 
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class RdnTest extends TestCase
@@ -238,6 +240,35 @@ class RdnTest extends TestCase
         self::assertSame(
             'asmith',
             $rdn->getValueOf('uid'),
+        );
+    }
+
+    #[DataProvider('danglingBackslashRdnProvider')]
+    public function test_it_rejects_a_dangling_trailing_backslash(string $rdn): void
+    {
+        $this->expectException(InvalidDnSyntaxException::class);
+
+        Rdn::create($rdn);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function danglingBackslashRdnProvider(): iterable
+    {
+        yield 'single trailing backslash' => ['cn=bob\\'];
+        yield 'three trailing backslashes' => ['cn=bob\\\\\\'];
+        yield 'hex-escaped backslash followed by trailing backslash' => ['cn=bob\\5c\\'];
+        yield 'multivalued rdn with trailing backslash' => ['cn=alice\\\\+uid=bob\\'];
+    }
+
+    public function test_it_accepts_an_even_number_of_trailing_backslashes(): void
+    {
+        $rdn = Rdn::create('cn=bob\\\\');
+
+        self::assertSame(
+            'bob\\\\',
+            $rdn->getValue(),
         );
     }
 }
