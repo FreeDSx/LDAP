@@ -17,6 +17,24 @@ trait ConsoleOptionsTrait
     }
 
     /**
+     * A numeric option read as a count, where anything below zero reads as zero.
+     *
+     * @return non-negative-int
+     */
+    private function getCountOption(
+        InputInterface $input,
+        string $name,
+    ): int {
+        return max(
+            0,
+            (int) $this->getStringOption(
+                $input,
+                $name,
+            ),
+        );
+    }
+
+    /**
      * The values an enum-backed option accepts, as its help text and errors list them.
      *
      * @param list<BackedEnum> $cases

@@ -55,14 +55,15 @@ LDAP Server Configuration
     * [ServerOptions:setDseVendorName](#setdsevendorname)
     * [ServerOptions:setDseVendorVersion](#setdsevendorversion)
 * [Search Limits](#search-limits)
-    * [ServerOptions:setMaxSearchSize](#setmaxsearchsize)
-    * [ServerOptions:setMaxSearchTimeLimit](#setmaxsearchtimelimit)
-    * [ServerOptions:setMaxSearchPageSize](#setmaxsearchpagesize)
-    * [ServerOptions:setMaxSearchLookthrough](#setmaxsearchlookthrough)
-    * [ServerOptions:setMaxSearchPagedLookthrough](#setmaxsearchpagedlookthrough)
-    * [ServerOptions:setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)
-    * [ServerOptions:setMaxPagingSessions](#setmaxpagingsessions)
-    * [ServerOptions:setSearchLimitRules](#setsearchlimitrules)
+    * [SearchLimitsConfig:setMaxSearchSize](#setmaxsearchsize)
+    * [SearchLimitsConfig:setMaxSearchTimeLimit](#setmaxsearchtimelimit)
+    * [SearchLimitsConfig:setMaxSearchPageSize](#setmaxsearchpagesize)
+    * [SearchLimitsConfig:setMaxSearchLookthrough](#setmaxsearchlookthrough)
+    * [SearchLimitsConfig:setMaxSearchPagedLookthrough](#setmaxsearchpagedlookthrough)
+    * [SearchLimitsConfig:setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)
+    * [SearchLimitsConfig:setMaxPagingSessions](#setmaxpagingsessions)
+    * [SearchLimitsConfig:setMaxLinkedValues](#setmaxlinkedvalues)
+    * [SearchLimitsConfig:setSearchLimitRules](#setsearchlimitrules)
 * [Directory Synchronization](#directory-synchronization)
     * [ServerOptions:setReplicationConfig](#setreplicationconfig)
     * [ServerOptions:setChangeJournalConfig](#setchangejournalconfig)
@@ -982,10 +983,30 @@ The vendorVersion attribute for the RootDSE.
 ## Search Limits
 
 Server-side caps applied independently of what the client requests. When both the client and server specify a limit, the
-stricter value wins. A server value of `0` means no server-side cap.
+stricter value wins. A server value of `0` means no server-side cap, and a negative value is refused.
 
 Limits on the search request itself, such as how many items its filter may hold, are listed under
 [Request Limits](#request-limits).
+
+These caps live on `FreeDSx\Ldap\Server\Config\SearchLimitsConfig`, not on `ServerOptions`. Pass one to the
+`ServerOptions` constructor, or reach it through `getSearchLimitsConfig()` on an existing options instance.
+
+```php
+use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+
+// On construction.
+$options = new ServerOptions(
+    $databaseConfig,
+    searchLimitsConfig: new SearchLimitsConfig(
+        maxSearchSize: 500,
+        maxSearchLookthrough: 20000,
+    ),
+);
+
+// Or on an existing options instance.
+$options->getSearchLimitsConfig()->setMaxSearchSize(500);
+```
 
 ------------------
 #### setMaxSearchSize
@@ -1061,6 +1082,17 @@ removes the cap.
 **Default**: `25`
 
 ------------------
+#### setMaxLinkedValues
+
+How many values of a linked attribute, such as `member`, a read returns. Set `0` to remove the bound. An attribute
+cut short comes back under a ranged name such as `member;range=0-1499` (see
+[Linked Attributes](Schema.md#linked-attributes)).
+
+A search limit rule can set it per identity. The Pre-Read and Post-Read controls follow this server-wide value alone.
+
+**Default**: `(null)` (a bound of 1500 values)
+
+------------------
 #### setSearchLimitRules
 
 Per-identity search limits: an ordered list of `(subject, limits)` rules, evaluated first-match-wins. The first rule whose
@@ -1100,7 +1132,7 @@ $rules = new SearchLimitRules([
     ),
 ]);
 
-$options->setSearchLimitRules($rules);
+$options->getSearchLimitsConfig()->setSearchLimitRules($rules);
 ```
 
 > Subjects reuse the access-control matchers (`Subject::anonymous()`, `Subject::authenticated()`, `Subject::dn()`,

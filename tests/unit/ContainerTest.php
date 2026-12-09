@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
@@ -317,10 +318,12 @@ class ContainerTest extends TestCase
     public function test_a_search_limit_rule_naming_its_subject_a_type_another_way_applies(string $dn): void
     {
         $container = Container::forServer(
-            TestServerOptions::defaults()->setSearchLimitRules((new SearchLimitRules())->withRules(
-                SearchLimitRule::for(
-                    Subject::dn($dn),
-                    new SearchLimits(maxSearchSize: 3),
+            TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(
+                searchLimitRules: (new SearchLimitRules())->withRules(
+                    SearchLimitRule::for(
+                        Subject::dn($dn),
+                        new SearchLimits(maxSearchSize: 3),
+                    ),
                 ),
             )),
         );

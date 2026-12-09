@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -173,10 +174,12 @@ class LdapAclCommand extends Command
                         true,
                     )),
                 ))
-                ->setSearchLimitRules((new SearchLimitRules())->withRules(
-                    SearchLimitRule::for(
-                        Subject::dn('commonName=limited,dc=foo,dc=bar'),
-                        new SearchLimits(maxSearchSize: 1),
+                ->setSearchLimitsConfig(new SearchLimitsConfig(
+                    searchLimitRules: (new SearchLimitRules())->withRules(
+                        SearchLimitRule::for(
+                            Subject::dn('commonName=limited,dc=foo,dc=bar'),
+                            new SearchLimits(maxSearchSize: 1),
+                        ),
                     ),
                 ))
                 ->setAclRules(

@@ -302,7 +302,7 @@ final class ConvergenceProvider
         return new ServerSyncHandler(
             backend: $container->get(ReadBackendInterface::class),
             projector: $projector,
-            limits: $container->get(ServerOptions::class)->makeSearchLimits(),
+            limits: $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits(),
             changeStream: $journal,
             persistStreamer: new SyncPersistStreamer(
                 entries: $reader,

@@ -34,6 +34,16 @@ final class ReplicationConfig
         private ?ConsumerConfig $consumer = null,
     ) {}
 
+    public function __clone()
+    {
+        $this->provider = $this->provider === null
+            ? null
+            : clone $this->provider;
+        $this->consumer = $this->consumer === null
+            ? null
+            : clone $this->consumer;
+    }
+
     /**
      * A primary that serves sync to downstream consumers.
      */

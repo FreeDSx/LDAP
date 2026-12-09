@@ -131,6 +131,30 @@ final class ReloadCoordinatorTest extends TestCase
         self::assertNull($result);
     }
 
+    public function test_a_failed_reload_leaves_the_running_password_settings_as_they_were(): void
+    {
+        $current = TestServerOptions::defaults();
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturnCallback(static function (ServerOptions $running): ServerOptions {
+                (clone $running)->getPasswordConfig()
+                    ->setAllowPreHashedPasswords(true);
+
+                throw new RuntimeException('Bad configuration.');
+            });
+
+        $result = $this->subject->reload(
+            $current->setConfigReloader($reloader),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        );
+
+        self::assertSame(
+            [null, false],
+            [$result, $current->getPasswordConfig()->isAllowPreHashedPasswords()],
+        );
+    }
+
     public function test_a_reload_changing_the_naming_contexts_is_refused_and_logged(): void
     {
         $logger = $this->createMock(LoggerInterface::class);

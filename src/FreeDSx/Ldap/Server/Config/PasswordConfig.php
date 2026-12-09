@@ -51,6 +51,11 @@ final class PasswordConfig
         $this->storage = $storage ?? PasswordStorage::argon2id();
     }
 
+    public function __clone()
+    {
+        $this->hashLimits = clone $this->hashLimits;
+    }
+
     /**
      * In-memory fallback policy applied to users that do not resolve a pwdPolicy entry from the DIT.
      */
