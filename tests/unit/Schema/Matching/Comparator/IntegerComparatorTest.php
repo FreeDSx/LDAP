@@ -107,6 +107,41 @@ final class IntegerComparatorTest extends TestCase
         ));
     }
 
+    public function test_equals_and_compare_reject_a_value_with_a_trailing_newline(): void
+    {
+        self::assertFalse($this->subject->equals(
+            "42\n",
+            "42\n",
+        ));
+        self::assertGreaterThan(
+            0,
+            $this->subject->compare(
+                "0\n",
+                '0',
+            ),
+        );
+        self::assertLessThan(
+            0,
+            $this->subject->compare(
+                "10\n",
+                '99',
+            ),
+        );
+        self::assertPreparedAgrees(
+            $this->subject,
+            '0',
+            "0\n",
+            "42\n",
+            "10\n",
+        );
+        self::assertPreparedAgrees(
+            $this->subject,
+            "42\n",
+            "42\n",
+            '42',
+        );
+    }
+
     public function test_equals_rejects_a_non_numeric_value(): void
     {
         self::assertFalse($this->subject->equals(

@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Assertion;
 
-use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
+use FreeDSx\Ldap\Schema\Matching\CanonicalIntegerTrait;
 use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
 
 use function strcmp;
@@ -25,6 +25,8 @@ use function strcmp;
  */
 final readonly class IntegerAssertion implements PreparedAssertionInterface
 {
+    use CanonicalIntegerTrait;
+
     public function __construct(
         private string $assertion,
         private ?string $canonical,
@@ -32,7 +34,7 @@ final readonly class IntegerAssertion implements PreparedAssertionInterface
 
     public function compare(string $value): int
     {
-        $canonical = IntegerComparator::canonical($value);
+        $canonical = self::canonical($value);
 
         if ($canonical === null || $this->canonical === null) {
             return strcmp(
@@ -41,7 +43,7 @@ final readonly class IntegerAssertion implements PreparedAssertionInterface
             );
         }
 
-        return IntegerComparator::compareCanonical(
+        return self::compareCanonical(
             $canonical,
             $this->canonical,
         );
@@ -50,6 +52,6 @@ final readonly class IntegerAssertion implements PreparedAssertionInterface
     public function matches(string $value): bool
     {
         return $this->canonical !== null
-            && IntegerComparator::canonical($value) === $this->canonical;
+            && self::canonical($value) === $this->canonical;
     }
 }

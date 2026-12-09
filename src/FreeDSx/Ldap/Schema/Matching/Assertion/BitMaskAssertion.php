@@ -13,8 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Assertion;
 
-use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
+use FreeDSx\Ldap\Schema\Matching\BitMaskTrait;
 use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
+use FreeDSx\Ldap\Schema\Validation\Syntax\IntegerSyntaxValidator;
 
 /**
  * A bit mask read once: a value matches with every bit set (bitAnd), or with any bit set (bitOr).
@@ -23,11 +24,13 @@ use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
  */
 final readonly class BitMaskAssertion implements PreparedAssertionInterface
 {
+    use BitMaskTrait;
+
     /**
      * @param ?int $mask The mask, or null when the assertion is not one the rule can apply.
      */
     public function __construct(
-        private BitMaskComparator $rule,
+        private IntegerSyntaxValidator $integers,
         private bool $requireAllBits,
         private ?int $mask,
         private int $number,
@@ -43,7 +46,10 @@ final readonly class BitMaskAssertion implements PreparedAssertionInterface
      */
     public function matches(string $value): bool
     {
-        $integer = $this->rule->integerOf($value);
+        $integer = $this->integerOf(
+            $this->integers,
+            $value,
+        );
 
         if ($this->mask === null || $integer === null) {
             return false;
