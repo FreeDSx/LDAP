@@ -106,6 +106,14 @@ final class PdoConfigTest extends TestCase
         );
     }
 
+    public function test_sqlite_keeps_temporary_tables_and_indices_in_memory_for_every_session(): void
+    {
+        self::assertContains(
+            'PRAGMA temp_store = MEMORY',
+            PdoDriver::Sqlite->defaultSessionStatements(),
+        );
+    }
+
     public function test_it_takes_its_pdo_options_from_the_driver(): void
     {
         self::assertSame(

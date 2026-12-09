@@ -45,6 +45,7 @@ final readonly class ServerSettings
         public bool $keepStorage = false,
         public SubstringIndex $substringIndex = SubstringIndex::Auto,
         public int $sqliteHeapLimit = 0,
+        public SqliteTempStore $sqliteTempStore = SqliteTempStore::Default,
     ) {
         self::assertPositive(
             'port',
@@ -63,8 +64,8 @@ final readonly class ServerSettings
             $sqliteHeapLimit,
         );
 
-        if ($backend !== Backend::Sqlite && $sqliteHeapLimit > 0) {
-            throw new InvalidArgumentException('The SQLite heap limit needs the sqlite backend.');
+        if ($backend !== Backend::Sqlite && ($sqliteHeapLimit > 0 || $sqliteTempStore !== SqliteTempStore::Default)) {
+            throw new InvalidArgumentException('The SQLite heap limit and temp store need the sqlite backend.');
         }
 
         if ($backend === Backend::Memory && $runner === RunnerMode::Pcntl) {

@@ -34,6 +34,7 @@ use Tests\Performance\FreeDSx\Ldap\Config\SearchSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SeedSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerMode;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
+use Tests\Performance\FreeDSx\Ldap\Config\SqliteTempStore;
 use Tests\Performance\FreeDSx\Ldap\Config\SubstringIndex;
 use Tests\Performance\FreeDSx\Ldap\Report\Report;
 use Tests\Performance\FreeDSx\Ldap\Threshold\CiThresholds;
@@ -330,6 +331,14 @@ final class LoadTestCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'Bytes of native memory SQLite may hold in each spawned server process (0 = no limit).',
                 '0',
+            )
+            ->addOption(
+                'sqlite-temp-store',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Where the spawned SQLite server keeps temporary tables and indices: '
+                    . self::enumChoices(SqliteTempStore::cases()),
+                SqliteTempStore::Default->value,
             );
     }
 
@@ -582,6 +591,11 @@ final class LoadTestCommand extends Command
             sqliteHeapLimit: $this->requireInt(
                 $input,
                 'sqlite-heap-limit',
+            ),
+            sqliteTempStore: $this->requireEnum(
+                $input,
+                'sqlite-temp-store',
+                SqliteTempStore::class,
             ),
         );
     }
