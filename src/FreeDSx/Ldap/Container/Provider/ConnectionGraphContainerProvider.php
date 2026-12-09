@@ -91,9 +91,9 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
                     $names->subject($rule->subject),
                     $rule->limits,
                 ),
-                $options->getSearchLimitRules()->rules,
+                $options->getSearchLimitsConfig()->getSearchLimitRules()->rules,
             )),
-            $options->makeSearchLimits(),
+            $options->getSearchLimitsConfig()->toSearchLimits(),
         );
         $resolver->setBackend($container->get(ReadBackendInterface::class));
 

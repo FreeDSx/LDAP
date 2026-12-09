@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
 use FreeDSx\Ldap\ServerOptions;
@@ -73,7 +74,9 @@ final class GoverningSubentryResolverTest extends TestCase
 
     public function test_the_lookups_are_not_held_to_the_client_search_limits(): void
     {
-        $subject = $this->resolverOver($this->makeServerOptions()->setMaxSearchLookthrough(1));
+        $subject = $this->resolverOver(
+            $this->makeServerOptions()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 1)),
+        );
 
         self::assertSame(
             [

@@ -64,6 +64,7 @@ use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -1177,9 +1178,10 @@ final class ServerVlvHandlerTest extends TestCase
                 ReadBackendInterface::class => $this->mockBackend,
                 AccessControlInterface::class => $accessControl,
             ],
-            TestServerOptions::defaults()
-                ->setMaxSearchLookthrough(5000)
-                ->setMaxSearchVlvLookthrough(100000),
+            TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(
+                maxSearchLookthrough: 5000,
+                maxSearchVlvLookthrough: 100000,
+            )),
         )->make(
             HandlerId::Vlv,
             $this->handlerContext(),

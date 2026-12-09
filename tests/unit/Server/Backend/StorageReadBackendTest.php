@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
@@ -335,7 +336,7 @@ final class StorageReadBackendTest extends TestCase
                 $this->bob,
             ),
             TestServerOptions::unvalidatedCore()
-                ->setMaxSearchLookthrough(2),
+                ->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 2)),
         );
 
         self::expectException(OperationException::class);
@@ -356,7 +357,7 @@ final class StorageReadBackendTest extends TestCase
                 $this->bob,
             ),
             TestServerOptions::unvalidatedCore()
-                ->setMaxSearchLookthrough(100),
+                ->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 100)),
         );
 
         $request = (new SearchRequest(new PresentFilter('objectClass')))
@@ -475,11 +476,12 @@ final class StorageReadBackendTest extends TestCase
 
                 return EntryStream::of($this->makeGenerator());
             });
+        assert($serverMax >= 0);
 
         $subject = $this->backendOver(
             $lister,
             TestServerOptions::unvalidatedCore()
-                ->setMaxSearchTimeLimit($serverMax),
+                ->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchTimeLimit: $serverMax)),
         );
 
         $request = (new SearchRequest(new PresentFilter('objectClass')))

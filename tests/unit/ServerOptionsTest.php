@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap;
 
+use Closure;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
@@ -24,6 +25,7 @@ use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
@@ -34,12 +36,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
-use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -410,155 +410,103 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_max_search_size_defaults_to_1000(): void
+    public function test_the_search_limits_config_is_round_tripped(): void
     {
-        self::assertSame(
-            1000,
-            $this->subject->getMaxSearchSize(),
-        );
-    }
+        $config = new SearchLimitsConfig(maxSearchSize: 500);
 
-    public function test_it_can_set_max_search_size(): void
-    {
-        $this->subject->setMaxSearchSize(500);
+        $this->subject->setSearchLimitsConfig($config);
 
         self::assertSame(
-            500,
-            $this->subject->getMaxSearchSize(),
+            $config,
+            $this->subject->getSearchLimitsConfig(),
         );
     }
 
-    public function test_max_search_time_limit_defaults_to_120(): void
-    {
-        self::assertSame(
-            120,
-            $this->subject->getMaxSearchTimeLimit(),
-        );
-    }
+    /**
+     * @param Closure(ServerOptions): mixed $change
+     * @param Closure(ServerOptions): mixed $read
+     */
+    #[DataProvider('sectionChangeProvider')]
+    public function test_changing_a_section_of_a_clone_leaves_the_original_options_alone(
+        Closure $change,
+        Closure $read,
+    ): void {
+        $original = TestServerOptions::forStorage(PdoConfig::forSqlite(':memory:'))
+            ->setReplicationConfig(ReplicationConfig::forProvider());
+        $before = $read($original);
+        $clone = clone $original;
 
-    public function test_it_can_set_max_search_time_limit(): void
-    {
-        $this->subject->setMaxSearchTimeLimit(60);
-
-        self::assertSame(
-            60,
-            $this->subject->getMaxSearchTimeLimit(),
-        );
-    }
-
-    public function test_max_search_page_size_defaults_to_1000(): void
-    {
-        self::assertSame(
-            1000,
-            $this->subject->getMaxSearchPageSize(),
-        );
-    }
-
-    public function test_it_can_set_max_search_page_size(): void
-    {
-        $this->subject->setMaxSearchPageSize(250);
+        $change($clone);
 
         self::assertSame(
-            250,
-            $this->subject->getMaxSearchPageSize(),
+            [$before, false],
+            [$read($original), $read($clone) === $before],
         );
     }
 
-    public function test_max_search_lookthrough_defaults_to_5000(): void
+    /**
+     * @return iterable<string, array{Closure(ServerOptions): mixed, Closure(ServerOptions): mixed}>
+     */
+    public static function sectionChangeProvider(): iterable
     {
-        self::assertSame(
-            5000,
-            $this->subject->getMaxSearchLookthrough(),
-        );
-    }
+        yield 'search limits' => [
+            static fn(ServerOptions $options): mixed => $options->getSearchLimitsConfig()->setMaxSearchSize(5),
+            static fn(ServerOptions $options): mixed => $options->getSearchLimitsConfig()->getMaxSearchSize(),
+        ];
+        yield 'network' => [
+            static fn(ServerOptions $options): mixed => $options->getNetworkConfig()->setMaxConnections(5),
+            static fn(ServerOptions $options): mixed => $options->getNetworkConfig()->getMaxConnections(),
+        ];
+        yield 'runner' => [
+            static fn(ServerOptions $options): mixed => $options->getRunnerConfig()->setWorkers(7),
+            static fn(ServerOptions $options): mixed => $options->getRunnerConfig()->getWorkers(),
+        ];
+        yield 'schema' => [
+            static fn(ServerOptions $options): mixed => $options->getSchemaConfig()->setMaxAttributeValues(5),
+            static fn(ServerOptions $options): mixed => $options->getSchemaConfig()->getMaxAttributeValues(),
+        ];
+        yield 'password' => [
+            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()->setAllowPreHashedPasswords(true),
+            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()->isAllowPreHashedPasswords(),
+        ];
+        yield 'password hash limits' => [
+            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()
+                ->getHashLimits()
+                ->setBcryptCost(10),
+            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()
+                ->getHashLimits()
+                ->getBcryptCost(),
+        ];
+        yield 'replication provider' => [
+            static fn(ServerOptions $options): mixed => $options->getReplicationConfig()
+                ->getProvider()
+                ?->setPollInterval(9.0),
+            static fn(ServerOptions $options): mixed => $options->getReplicationConfig()
+                ->getProvider()
+                ?->getPollInterval(),
+        ];
+        yield 'naming contexts' => [
+            static fn(ServerOptions $options): mixed => $options->getDatabaseConfig()
+                ->setNamingContexts(['o=other']),
+            static fn(ServerOptions $options): mixed => (string) ($options->getDatabaseConfig()
+                ->getNamingContexts()[0] ?? ''),
+        ];
+        yield 'storage' => [
+            static function (ServerOptions $options): void {
+                $storage = $options->getDatabaseConfig()->getStorageConfig();
 
-    public function test_it_can_set_max_search_lookthrough(): void
-    {
-        $this->subject->setMaxSearchLookthrough(5000);
+                if ($storage instanceof PdoConfig) {
+                    $storage->setDsn('sqlite:/var/lib/other.sqlite');
+                }
+            },
+            static function (ServerOptions $options): ?string {
+                $storage = $options->getDatabaseConfig()->getStorageConfig();
 
-        self::assertSame(
-            5000,
-            $this->subject->getMaxSearchLookthrough(),
-        );
-    }
-
-    public function test_max_search_paged_lookthrough_defaults_to_0(): void
-    {
-        self::assertSame(
-            0,
-            $this->subject->getMaxSearchPagedLookthrough(),
-        );
-    }
-
-    public function test_it_can_set_max_search_paged_lookthrough(): void
-    {
-        $this->subject->setMaxSearchPagedLookthrough(100000);
-
-        self::assertSame(
-            100000,
-            $this->subject->getMaxSearchPagedLookthrough(),
-        );
-    }
-
-    public function test_max_search_vlv_lookthrough_defaults_to_0(): void
-    {
-        self::assertSame(
-            0,
-            $this->subject->getMaxSearchVlvLookthrough(),
-        );
-    }
-
-    public function test_it_can_set_max_search_vlv_lookthrough(): void
-    {
-        $this->subject->setMaxSearchVlvLookthrough(100000);
-
-        self::assertSame(
-            100000,
-            $this->subject->getMaxSearchVlvLookthrough(),
-        );
-    }
-
-    public function test_search_limit_rules_default_to_empty(): void
-    {
-        self::assertTrue($this->subject->getSearchLimitRules()->isEmpty());
-    }
-
-    public function test_it_can_set_search_limit_rules(): void
-    {
-        $rules = (new SearchLimitRules())->withRules(
-            SearchLimitRule::for(Subject::anonymous(), new SearchLimits(maxSearchSize: 10)),
-        );
-        $this->subject->setSearchLimitRules($rules);
-
-        self::assertSame(
-            $rules,
-            $this->subject->getSearchLimitRules(),
-        );
-    }
-
-    public function test_make_search_limits_reflects_current_options(): void
-    {
-        $this->subject
-            ->setMaxSearchSize(500)
-            ->setMaxSearchTimeLimit(60)
-            ->setMaxSearchPageSize(250)
-            ->setMaxSearchLookthrough(5000)
-            ->setMaxSearchPagedLookthrough(100000)
-            ->setMaxSearchVlvLookthrough(20000)
-            ->setMaxPagingSessions(5);
-
-        self::assertEquals(
-            new SearchLimits(
-                maxSearchSize: 500,
-                maxSearchTimeLimit: 60,
-                maxSearchPageSize: 250,
-                maxSearchLookthrough: 5000,
-                maxSearchPagedLookthrough: 100000,
-                maxPagingSessions: 5,
-                maxSearchVlvLookthrough: 20000,
-            ),
-            $this->subject->makeSearchLimits(),
-        );
+                return $storage instanceof PdoConfig
+                    ? $storage->getDsn()
+                    : null;
+            },
+        ];
     }
 
     public function test_the_password_config_is_round_tripped(): void

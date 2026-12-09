@@ -229,9 +229,12 @@ final class FileConfigReloader implements ConfigReloaderInterface
 
         // Clone the current options so the backend and other wiring carry forward,
         // then apply just the settings your config file controls.
-        return (clone $current)
-            ->setAllowAnonymous($config['allow_anonymous'] ?? false)
+        $options = (clone $current)
+            ->setAllowAnonymous($config['allow_anonymous'] ?? false);
+        $options->getSearchLimitsConfig()
             ->setMaxSearchSize($config['max_search_size'] ?? 1000);
+
+        return $options;
     }
 }
 ```
@@ -251,7 +254,8 @@ Trigger a reload by sending a signal to the server process, e.g. `kill -HUP <pid
 
 **Cloning the current options** (`clone $current`) is the simplest way to write a reloader. It preserves the backend
 and everything else already configured while you change only the settings you care about. Returning a brand-new
-`ServerOptions` would drop that wiring.
+`ServerOptions` would drop that wiring. The clone gets configuration sections of its own: changing one of them leaves
+the running options untouched until the reload succeeds.
 
 **What reloads.** Anything resolved per connection:
 

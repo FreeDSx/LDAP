@@ -494,7 +494,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new BacklinkReader(
             $container->get(ReadEntryInterface::class),
             $container->get(LinkedAttributes::class)->backlinks(),
-            EntryProjection::linkCapFor($container->get(ServerOptions::class)->makeSearchLimits()->maxLinkedValues()),
+            EntryProjection::linkCapFor(
+                $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits()->maxLinkedValues(),
+            ),
         );
     }
 
@@ -695,7 +697,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
 
         return new SearchStreamBuilder(
-            $options->makeSearchLimits(),
+            $options->getSearchLimitsConfig()->toSearchLimits(),
             $container->get(FilterEvaluatorInterface::class),
             $container->get(DerivedResolver::class),
             $container->get(LinkedLeafWitness::class),

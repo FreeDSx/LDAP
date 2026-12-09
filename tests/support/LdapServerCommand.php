@@ -507,10 +507,23 @@ final class LdapServerCommand extends Command
             ->setMonitorEnabled($input->getOption('monitor') === true)
             ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setAdministrators(Subject::dn(self::ADMIN_DN))
-            ->setMaxSearchLookthrough((int) $this->getStringOption($input, 'max-search-lookthrough'))
-            ->setMaxSearchPagedLookthrough((int) $this->getStringOption($input, 'max-search-paged-lookthrough'))
-            ->setMaxPagingSessions((int) $this->getStringOption($input, 'max-paging-sessions'))
-            ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
+            ->setOnServerReady(fn() => fwrite(
+                STDOUT,
+                'server starting...' . PHP_EOL,
+            ));
+        $options->getSearchLimitsConfig()
+            ->setMaxSearchLookthrough($this->getCountOption(
+                $input,
+                'max-search-lookthrough',
+            ))
+            ->setMaxSearchPagedLookthrough($this->getCountOption(
+                $input,
+                'max-search-paged-lookthrough',
+            ))
+            ->setMaxPagingSessions($this->getCountOption(
+                $input,
+                'max-paging-sessions',
+            ));
 
         if ($input->getOption('no-provider') !== true) {
             $options->setReplicationConfig(ReplicationConfig::forProvider(
@@ -526,7 +539,8 @@ final class LdapServerCommand extends Command
                     new SearchLimits(maxSearchLookthrough: $authenticatedLookthrough),
                 ),
             );
-            $options->setSearchLimitRules($rules);
+            $options->getSearchLimitsConfig()
+                ->setSearchLimitRules($rules);
         }
 
         if ($reloadFlagFile !== '') {

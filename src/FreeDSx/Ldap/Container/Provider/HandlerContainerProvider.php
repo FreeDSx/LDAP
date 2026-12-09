@@ -282,7 +282,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new ServerSyncHandler(
             backend: $backend,
             projector: $projector,
-            limits: $searchLimits ?? $options->makeSearchLimits(),
+            limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
             changeStream: $stream,
             persistStreamer: $streamer,
         );
@@ -328,7 +328,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             gateFactory: $container->get(SearchResultGateFactory::class),
             schema: $options->getSchema(),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
-            limits: $searchLimits ?? $options->makeSearchLimits(),
+            limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
         );
     }
 
@@ -338,7 +338,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerPagingHandler {
         $options = $container->get(ServerOptions::class);
-        $limits = $searchLimits ?? $options->makeSearchLimits();
+        $limits = $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits();
 
         return new ServerPagingHandler(
             matchedDnFilter: $container->get(MatchedDnFilter::class),
@@ -365,7 +365,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerVlvHandler {
         $options = $container->get(ServerOptions::class);
-        $limits = $searchLimits ?? $options->makeSearchLimits();
+        $limits = $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits();
         $backend = $container->get(ReadBackendInterface::class);
 
         return new ServerVlvHandler(

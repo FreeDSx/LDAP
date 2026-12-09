@@ -45,6 +45,11 @@ final class DatabaseConfig
         $this->setNamingContexts($namingContexts);
     }
 
+    public function __clone()
+    {
+        $this->storageConfig = clone $this->storageConfig;
+    }
+
     /**
      * A database in the SQLite file at the given path; pass a tuned PdoConfig::forSqlite() to the constructor instead.
      *

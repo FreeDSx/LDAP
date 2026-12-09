@@ -32,9 +32,8 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
-use FreeDSx\Ldap\Server\SearchLimits;
 
 /**
  * @api
@@ -116,22 +115,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     private ?ChangeJournalConfig $changeJournalConfig = null;
 
-    private int $maxSearchSize = 1000;
-
-    private int $maxSearchTimeLimit = 120;
-
-    private int $maxSearchPageSize = 1000;
-
-    private int $maxSearchLookthrough = 5000;
-
-    private int $maxSearchPagedLookthrough = 0;
-
-    private int $maxSearchVlvLookthrough = 0;
-
-    private int $maxPagingSessions = 25;
-
-    private ?SearchLimitRules $searchLimitRules = null;
-
     private ?ConfigReloaderInterface $configReloader = null;
 
     /**
@@ -145,6 +128,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
      * @param SchemaConfig $schemaConfig Schema sources and validation; defaults to the schemas this package ships.
      * @param ReplicationConfig $replicationConfig Replication role; defaults to playing none.
      * @param PasswordConfig $passwordConfig How passwords are governed and stored; defaults to enforcing no policy.
+     * @param SearchLimitsConfig $searchLimitsConfig The caps on searches; defaults to 1000 entries in 120 seconds.
      */
     public function __construct(
         private DatabaseConfig $databaseConfig,
@@ -153,7 +137,22 @@ final class ServerOptions implements ServerListenerOptionsInterface
         private SchemaConfig $schemaConfig = new SchemaConfig(),
         private ReplicationConfig $replicationConfig = new ReplicationConfig(),
         private PasswordConfig $passwordConfig = new PasswordConfig(),
+        private SearchLimitsConfig $searchLimitsConfig = new SearchLimitsConfig(),
     ) {}
+
+    /**
+     * A reloader's clone gets sections of its own, leaving the running options as they were on a refused reload.
+     */
+    public function __clone()
+    {
+        $this->databaseConfig = clone $this->databaseConfig;
+        $this->networkConfig = clone $this->networkConfig;
+        $this->runnerConfig = clone $this->runnerConfig;
+        $this->schemaConfig = clone $this->schemaConfig;
+        $this->replicationConfig = clone $this->replicationConfig;
+        $this->passwordConfig = clone $this->passwordConfig;
+        $this->searchLimitsConfig = clone $this->searchLimitsConfig;
+    }
 
     public function getDseAltServer(): ?string
     {
@@ -406,136 +405,16 @@ final class ServerOptions implements ServerListenerOptionsInterface
         return $this->getConsumerConfig() !== null;
     }
 
-    /**
-     * Maximum entries returned per search (default 1000). Zero means no server-side limit.
-     */
-    public function getMaxSearchSize(): int
+    public function getSearchLimitsConfig(): SearchLimitsConfig
     {
-        return $this->maxSearchSize;
+        return $this->searchLimitsConfig;
     }
 
-    public function setMaxSearchSize(int $maxSearchSize): self
+    public function setSearchLimitsConfig(SearchLimitsConfig $searchLimitsConfig): self
     {
-        $this->maxSearchSize = $maxSearchSize;
+        $this->searchLimitsConfig = $searchLimitsConfig;
 
         return $this;
-    }
-
-    /**
-     * Maximum seconds a search may run (default 120). Zero means no server-side limit.
-     */
-    public function getMaxSearchTimeLimit(): int
-    {
-        return $this->maxSearchTimeLimit;
-    }
-
-    public function setMaxSearchTimeLimit(int $maxSearchTimeLimit): self
-    {
-        $this->maxSearchTimeLimit = $maxSearchTimeLimit;
-
-        return $this;
-    }
-
-    /**
-     * Maximum entries per paged-search page (default 1000). Zero means no server-side limit.
-     */
-    public function getMaxSearchPageSize(): int
-    {
-        return $this->maxSearchPageSize;
-    }
-
-    public function setMaxSearchPageSize(int $maxSearchPageSize): self
-    {
-        $this->maxSearchPageSize = $maxSearchPageSize;
-
-        return $this;
-    }
-
-    /**
-     * Maximum entries examined per search before adminLimitExceeded (default 5000). Zero disables.
-     */
-    public function getMaxSearchLookthrough(): int
-    {
-        return $this->maxSearchLookthrough;
-    }
-
-    public function setMaxSearchLookthrough(int $maxSearchLookthrough): self
-    {
-        $this->maxSearchLookthrough = $maxSearchLookthrough;
-
-        return $this;
-    }
-
-    /**
-     * Lookthrough cap for paged searches.
-     *
-     * A zero value falls back to the regular lookthrough.
-     */
-    public function getMaxSearchPagedLookthrough(): int
-    {
-        return $this->maxSearchPagedLookthrough;
-    }
-
-    public function setMaxSearchPagedLookthrough(int $maxSearchPagedLookthrough): self
-    {
-        $this->maxSearchPagedLookthrough = $maxSearchPagedLookthrough;
-
-        return $this;
-    }
-
-    /**
-     * Lookthrough cap for VLV searches, where zero falls back to the regular lookthrough.
-     */
-    public function getMaxSearchVlvLookthrough(): int
-    {
-        return $this->maxSearchVlvLookthrough;
-    }
-
-    public function setMaxSearchVlvLookthrough(int $maxSearchVlvLookthrough): self
-    {
-        $this->maxSearchVlvLookthrough = $maxSearchVlvLookthrough;
-
-        return $this;
-    }
-
-    /**
-     * Paged searches a connection may leave unfinished before the least recent is discarded. Zero means no cap.
-     */
-    public function getMaxPagingSessions(): int
-    {
-        return $this->maxPagingSessions;
-    }
-
-    public function setMaxPagingSessions(int $maxPagingSessions): self
-    {
-        $this->maxPagingSessions = $maxPagingSessions;
-
-        return $this;
-    }
-
-    public function setSearchLimitRules(SearchLimitRules $searchLimitRules): self
-    {
-        $this->searchLimitRules = $searchLimitRules;
-
-        return $this;
-    }
-
-    public function getSearchLimitRules(): SearchLimitRules
-    {
-        return $this->searchLimitRules ??= new SearchLimitRules();
-    }
-
-    public function makeSearchLimits(): SearchLimits
-    {
-        return new SearchLimits(
-            maxSearchSize: $this->maxSearchSize,
-            maxSearchTimeLimit: $this->maxSearchTimeLimit,
-            maxSearchPageSize: $this->maxSearchPageSize,
-            maxSearchLookthrough: $this->maxSearchLookthrough,
-            maxSearchPagedLookthrough: $this->maxSearchPagedLookthrough,
-            maxPagingSessions: $this->maxPagingSessions,
-            maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough,
-        );
     }
 
     public function getConfigReloader(): ?ConfigReloaderInterface

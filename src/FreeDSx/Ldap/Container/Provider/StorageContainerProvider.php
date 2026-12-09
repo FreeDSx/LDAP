@@ -268,7 +268,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
 
         return new StorageListOptionsFactory(
             $options->getSchema(),
-            $options->makeSearchLimits(),
+            $options->getSearchLimitsConfig()->toSearchLimits(),
             $container->get(LinkedAttributes::class),
             $container->get(NamingContextRegistry::class),
         );

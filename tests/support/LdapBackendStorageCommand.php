@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PDO;
@@ -464,13 +465,27 @@ final class LdapBackendStorageCommand extends Command
                 ),
                 storage: $this->hashingFor($input->getOption('hash-scheme')),
             ),
+            searchLimitsConfig: new SearchLimitsConfig(
+                maxSearchSize: $this->getCountOption(
+                    $input,
+                    'max-search-size',
+                ),
+                maxSearchLookthrough: $this->getCountOption(
+                    $input,
+                    'max-search-lookthrough',
+                ),
+                maxSearchVlvLookthrough: $this->getCountOption(
+                    $input,
+                    'max-search-vlv-lookthrough',
+                ),
+                maxPagingSessions: $this->getCountOption(
+                    $input,
+                    'max-paging-sessions',
+                ),
+            ),
         ))
             ->setAdministrators(Subject::group('cn=admins,dc=foo,dc=bar'))
             ->setMonitorEnabled((bool) $input->getOption('monitor'))
-            ->setMaxSearchLookthrough((int) $this->getStringOption($input, 'max-search-lookthrough'))
-            ->setMaxSearchVlvLookthrough((int) $this->getStringOption($input, 'max-search-vlv-lookthrough'))
-            ->setMaxSearchSize((int) $this->getStringOption($input, 'max-search-size'))
-            ->setMaxPagingSessions((int) $this->getStringOption($input, 'max-paging-sessions'))
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
 
         $this->applyJournalMode($serverOptions, $input);

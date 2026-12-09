@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
@@ -197,7 +198,7 @@ final class StorageReadBackendTest extends TestCase
     public function test_an_inexact_filter_trips_the_lookthrough_limit(): void
     {
         $backend = $this->seededBackend(
-            TestServerOptions::sqlite()->setMaxSearchLookthrough(2),
+            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 2)),
             ...$this->namedEntries(['Ann', 'Bob', 'Cyd']),
         );
 
@@ -215,7 +216,7 @@ final class StorageReadBackendTest extends TestCase
     public function test_an_exact_filter_within_the_lookthrough_limit_returns_every_match(): void
     {
         $backend = $this->seededBackend(
-            TestServerOptions::sqlite()->setMaxSearchLookthrough(5),
+            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 5)),
             ...$this->namedEntries(
                 ['Ann', 'Bob', 'Cyd', 'Dan', 'Eve'],
                 new Attribute('st', 'dup'),
@@ -236,7 +237,7 @@ final class StorageReadBackendTest extends TestCase
     public function test_an_exact_filter_trips_the_lookthrough_limit(): void
     {
         $backend = $this->seededBackend(
-            TestServerOptions::sqlite()->setMaxSearchLookthrough(2),
+            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 2)),
             ...$this->namedEntries(
                 ['Ann', 'Bob', 'Cyd', 'Dan', 'Eve'],
                 new Attribute('st', 'dup'),
@@ -257,6 +258,8 @@ final class StorageReadBackendTest extends TestCase
     #[DataProvider('lookthroughLimitsACountFits')]
     public function test_a_count_the_lookthrough_limit_allows_is_every_match(int $lookthrough): void
     {
+        assert($lookthrough >= 0);
+
         self::assertSame(
             5,
             $this->duplicatesBackend($lookthrough)->countMatches(
@@ -447,6 +450,40 @@ final class StorageReadBackendTest extends TestCase
         );
     }
 
+    public function test_a_server_wide_linked_value_cap_bounds_what_a_search_returns(): void
+    {
+        $backend = $this->seededBackend(
+            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxLinkedValues: 1)),
+            ...$this->namedEntries([]),
+            ...self::groupOfThree(),
+        );
+
+        $group = $backend->search(
+            (new SearchRequest(Filters::equal(
+                'cn',
+                'Admins',
+            )))
+                ->base(self::BASE)
+                ->useSubtreeScope(),
+            SubentryVisibility::All,
+        )->entries()->current();
+
+        self::assertSame(
+            ['member;range=0-0' => 1],
+            array_map(
+                static fn(Attribute $attribute): int => count($attribute->getValues()),
+                array_filter(
+                    self::attributesByDescription($group),
+                    static fn(string $description): bool => str_starts_with(
+                        $description,
+                        'member',
+                    ),
+                    ARRAY_FILTER_USE_KEY,
+                ),
+            ),
+        );
+    }
+
     /**
      * A group read under a bound that leaves all but one of its members unread.
      */
@@ -455,6 +492,35 @@ final class StorageReadBackendTest extends TestCase
         string $objectClass = 'groupOfNames',
         string $uid = '',
     ): Entry {
+        $this->seed(...self::groupOfThree(
+            $attribute,
+            $objectClass,
+            $uid,
+        ));
+
+        $group = $this->subject->getOrFail(
+            new Dn('cn=Admins,dc=example,dc=com'),
+            new EntryProjection(linkCap: 1),
+        );
+
+        self::assertCount(
+            1,
+            $group->get($attribute)?->getValues() ?? [],
+        );
+
+        return $group;
+    }
+
+    /**
+     * Three members and the group that names them all, members first.
+     *
+     * @return list<Entry>
+     */
+    private static function groupOfThree(
+        string $attribute = 'member',
+        string $objectClass = 'groupOfNames',
+        string $uid = '',
+    ): array {
         $members = [];
         foreach (['First', 'Second', 'Third'] as $name) {
             $members[] = new Entry(
@@ -463,9 +529,9 @@ final class StorageReadBackendTest extends TestCase
             );
         }
 
-        $this->seed(
+        return [
             ...$members,
-            ...[new Entry(
+            new Entry(
                 new Dn('cn=Admins,dc=example,dc=com'),
                 new Attribute('cn', 'Admins'),
                 new Attribute(
@@ -479,20 +545,21 @@ final class StorageReadBackendTest extends TestCase
                         $members,
                     ),
                 ),
-            )],
-        );
+            ),
+        ];
+    }
 
-        $group = $this->subject->getOrFail(
-            new Dn('cn=Admins,dc=example,dc=com'),
-            new EntryProjection(linkCap: 1),
-        );
+    /**
+     * @return array<string, Attribute>
+     */
+    private static function attributesByDescription(?Entry $entry): array
+    {
+        $attributes = [];
+        foreach ($entry?->getAttributes() ?? [] as $attribute) {
+            $attributes[$attribute->getDescription()] = $attribute;
+        }
 
-        self::assertCount(
-            1,
-            $group->get($attribute)?->getValues() ?? [],
-        );
-
-        return $group;
+        return $attributes;
     }
 
     /**
@@ -541,10 +608,15 @@ final class StorageReadBackendTest extends TestCase
         return $container->get(StorageReadBackend::class);
     }
 
+    /**
+     * @param non-negative-int $lookthrough
+     */
     private function duplicatesBackend(int $lookthrough): StorageReadBackend
     {
         return $this->seededBackend(
-            TestServerOptions::sqlite()->setMaxSearchLookthrough($lookthrough),
+            TestServerOptions::sqlite()->setSearchLimitsConfig(
+                new SearchLimitsConfig(maxSearchLookthrough: $lookthrough),
+            ),
             ...$this->namedEntries(
                 ['Ann', 'Bob', 'Cyd', 'Dan', 'Eve'],
                 new Attribute(
