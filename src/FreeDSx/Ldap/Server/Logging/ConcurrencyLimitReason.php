@@ -61,7 +61,7 @@ enum ConcurrencyLimitReason: string
     case NoMemoryLimit = 'no_memory_limit';
 
     /**
-     * The SQLite heap limit is smaller than one connection's page cache, leaving its queries little memory to share.
+     * The SQLite heap limit is smaller than what one connection needs, leaving its queries too little memory to work in.
      */
     case SqliteHeapLimit = 'sqlite_heap_limit';
 }

@@ -29,6 +29,11 @@ use function is_numeric;
 readonly class SqliteHeap
 {
     /**
+     * At the default cache size, sorted searches needed up to about 1.1 MiB beyond the page cache.
+     */
+    private const WORKING_MEMORY = 1_310_720;
+
+    /**
      * @param int|null $limit the hard heap limit in bytes, 0 for none, or null for a build without one.
      * @param int $pageCacheSize the bytes one connection's page cache may hold.
      */
@@ -79,13 +84,21 @@ readonly class SqliteHeap
     }
 
     /**
-     * Whether a heap limit leaves less memory than one connection's page cache may hold.
+     * The least memory one connection needs: its page cache plus what its queries work in.
      */
-    public function isBelowPageCache(): bool
+    public function connectionMinimum(): int
+    {
+        return $this->pageCacheSize + self::WORKING_MEMORY;
+    }
+
+    /**
+     * Whether a heap limit leaves less memory than one connection needs.
+     */
+    public function isBelowConnectionMinimum(): bool
     {
         return $this->limit !== null
             && $this->limit > 0
-            && $this->limit < $this->pageCacheSize;
+            && $this->limit < $this->connectionMinimum();
     }
 
     private static function pragma(

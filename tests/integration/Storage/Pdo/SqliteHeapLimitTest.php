@@ -84,7 +84,7 @@ final class SqliteHeapLimitTest extends TestCase
     }
 
     #[RunInSeparateProcess]
-    public function test_a_limit_below_one_connections_page_cache_warns_at_startup(): void
+    public function test_a_limit_above_the_page_cache_but_below_what_one_connection_needs_warns_at_startup(): void
     {
         $this->requirePcntl();
         $this->requirePosix();
@@ -92,7 +92,7 @@ final class SqliteHeapLimitTest extends TestCase
 
         Container::forServer(
             (new ServerOptions(TestServerOptions::database(
-                PdoConfig::forSqlite($this->path)->setSqliteHeapLimit(1_048_576),
+                PdoConfig::forSqlite($this->path)->setSqliteHeapLimit(3_000_000),
             )))->setLogger($logger),
         )->get(ServerInitialization::class)->start();
 
