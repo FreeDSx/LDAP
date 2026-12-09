@@ -502,4 +502,85 @@ trait StorageBoundsTestsTrait
             ),
         ];
     }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function numericSiblingAttributeValuesProvider(): array
+    {
+        return [
+            'zero alongside non-numeric text' => ['0', 'alice'],
+            'integer alongside leading-zero form' => ['1000', '01000'],
+        ];
+    }
+
+    #[DataProvider('numericSiblingAttributeValuesProvider')]
+    public function testModifyRemovingNumericAttributeValueKeepsSiblingSearchable(
+        string $removed,
+        string $kept,
+    ): void {
+        $dn = 'cn=numvals,dc=foo,dc=bar';
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(new Entry(
+            $dn,
+            new Attribute(
+                'objectClass',
+                'top',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                'numvals',
+            ),
+            new Attribute(
+                'sn',
+                'NumVals',
+            ),
+            new Attribute(
+                'description',
+                $removed,
+                $kept,
+            ),
+        )));
+
+        try {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::modify(
+                $dn,
+                Change::delete(
+                    'description',
+                    $removed,
+                ),
+            )));
+
+            self::assertCount(
+                1,
+                $this->ldapClient()->search(
+                    Operations::search(
+                        Filters::equal(
+                            'description',
+                            $kept,
+                        ),
+                        'cn',
+                    )
+                        ->base('dc=foo,dc=bar')
+                        ->useSubtreeScope(),
+                )->toArray(),
+            );
+            self::assertCount(
+                0,
+                $this->ldapClient()->search(
+                    Operations::search(
+                        Filters::equal(
+                            'description',
+                            $removed,
+                        ),
+                        'cn',
+                    )
+                        ->base('dc=foo,dc=bar')
+                        ->useSubtreeScope(),
+                )->toArray(),
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
 }

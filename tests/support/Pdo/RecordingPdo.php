@@ -38,6 +38,11 @@ final class RecordingPdo extends PDO
     private readonly ArrayObject $runs;
 
     /**
+     * @var ArrayObject<int, array{string, array<int|string, array{mixed, int}>}>
+     */
+    private readonly ArrayObject $bindings;
+
+    /**
      * @param array<int|string, mixed>|null $options
      */
     public function __construct(
@@ -53,6 +58,7 @@ final class RecordingPdo extends PDO
             $options,
         );
         $this->runs = new ArrayObject();
+        $this->bindings = new ArrayObject();
         $this->setAttribute(
             PDO::ATTR_STATEMENT_CLASS,
             [RecordingPdoStatement::class],
@@ -76,6 +82,24 @@ final class RecordingPdo extends PDO
     }
 
     /**
+     * Bound parameter tuples [value, pdoType] for each executed statement whose query holds the needle.
+     *
+     * @return list<array<int|string, array{mixed, int}>>
+     */
+    public function bindingsMatching(string $needle): array
+    {
+        $matched = [];
+
+        foreach ($this->bindings->getArrayCopy() as [$query, $bindings]) {
+            if (str_contains($query, $needle)) {
+                $matched[] = $bindings;
+            }
+        }
+
+        return $matched;
+    }
+
+    /**
      * @param array<int|string, mixed> $options
      */
     public function prepare(
@@ -88,7 +112,10 @@ final class RecordingPdo extends PDO
             $options,
         );
         if ($statement instanceof RecordingPdoStatement) {
-            $statement->recordInto($this->runs);
+            $statement->recordInto(
+                $this->runs,
+                $this->bindings,
+            );
         }
 
         return $statement;
