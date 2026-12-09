@@ -199,7 +199,7 @@ final class PdoConfig implements StorageConfigInterface
     }
 
     /**
-     * A SQLite in-memory database belongs to the connection that opened it, so each process would get its own.
+     * An in-memory SQLite database, or the private file an empty path gets, belongs to the connection that opened it.
      */
     public function isMultiProcessSafe(): bool
     {
@@ -209,8 +209,10 @@ final class PdoConfig implements StorageConfigInterface
 
         $dsn = strtolower($this->dsn);
 
-        return !str_contains($dsn, ':memory:')
-            && !str_contains($dsn, 'mode=memory');
+        return $dsn !== 'sqlite:'
+            && !str_contains($dsn, ':memory:')
+            && !str_contains($dsn, 'mode=memory')
+            && !str_contains($dsn, 'vfs=memdb');
     }
 
     public function descriptorsPerConnection(): int

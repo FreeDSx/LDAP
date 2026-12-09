@@ -132,7 +132,7 @@ final class PdoResourceExhaustionTest extends TestCase
             );
         }
 
-        self::assertNotSame(
+        self::assertSame(
             $original,
             $this->provider->get(),
         );
