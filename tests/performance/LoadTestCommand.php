@@ -34,6 +34,7 @@ use Tests\Performance\FreeDSx\Ldap\Config\SearchSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SeedSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerMode;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
+use Tests\Performance\FreeDSx\Ldap\Config\SubstringIndex;
 use Tests\Performance\FreeDSx\Ldap\Report\Report;
 use Tests\Performance\FreeDSx\Ldap\Threshold\CiThresholds;
 use Tests\Performance\FreeDSx\Ldap\Threshold\ThresholdEvaluator;
@@ -309,6 +310,26 @@ final class LoadTestCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Enable the change journal on the spawned server so every write appends a change record.',
+            )
+            ->addOption(
+                'keep-storage',
+                null,
+                InputOption::VALUE_NONE,
+                'Reuse the spawned server\'s sqlite or mysql storage, seeding only the entries it is missing.',
+            )
+            ->addOption(
+                'substring-index',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Substring index of the spawned server: ' . self::enumChoices(SubstringIndex::cases()),
+                SubstringIndex::Auto->value,
+            )
+            ->addOption(
+                'sqlite-heap-limit',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Bytes of native memory SQLite may hold in each spawned server process (0 = no limit).',
+                '0',
             );
     }
 
@@ -552,6 +573,16 @@ final class LoadTestCommand extends Command
             monitor: (bool) $input->getOption('monitor'),
             journal: (bool) $input->getOption('journal'),
             maxSearchLookthrough: $this->requireInt($input, 'max-search-lookthrough'),
+            keepStorage: (bool) $input->getOption('keep-storage'),
+            substringIndex: $this->requireEnum(
+                $input,
+                'substring-index',
+                SubstringIndex::class,
+            ),
+            sqliteHeapLimit: $this->requireInt(
+                $input,
+                'sqlite-heap-limit',
+            ),
         );
     }
 

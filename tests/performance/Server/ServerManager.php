@@ -16,6 +16,7 @@ namespace Tests\Performance\FreeDSx\Ldap\Server;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 use Tests\Performance\FreeDSx\Ldap\Config;
+use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
 
 /**
@@ -82,7 +83,10 @@ final class ServerManager
             $command[] = '--journal';
         }
 
-        $this->process = new Process($command);
+        $this->process = new Process([
+            ...$command,
+            ...$this->storageArguments($server),
+        ]);
 
         $this->process->start();
 
@@ -125,6 +129,25 @@ final class ServerManager
         } catch (\Throwable) {
             //possible race conditions; safe to ignore.
         }
+    }
+
+    /**
+     * The storage options a run varies, passed only when they differ from the server's own defaults.
+     *
+     * @return list<string>
+     */
+    private function storageArguments(ServerSettings $server): array
+    {
+        $arguments = ['--substring-index=' . $server->substringIndex->value];
+
+        if ($server->keepStorage) {
+            $arguments[] = '--keep-storage';
+        }
+        if ($server->sqliteHeapLimit > 0) {
+            $arguments[] = '--sqlite-heap-limit=' . $server->sqliteHeapLimit;
+        }
+
+        return $arguments;
     }
 
     /**

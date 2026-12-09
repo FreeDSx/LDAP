@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
@@ -40,6 +41,7 @@ use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
+use InvalidArgumentException;
 use PDO;
 use RuntimeException;
 use Symfony\Component\Console\Command\Command;
@@ -343,6 +345,20 @@ final class LdapBackendStorageCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Keep what sqlite or mysql storage already holds and seed only the entries it is missing',
+            )
+            ->addOption(
+                'substring-index',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Substring index for sqlite or mysql storage: auto, trigram or none',
+                'auto',
+            )
+            ->addOption(
+                'sqlite-heap-limit',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Bytes of native memory SQLite may hold in each server process; no limit when omitted',
+                '',
             );
     }
 
@@ -444,12 +460,18 @@ final class LdapBackendStorageCommand extends Command
             ->setTransport($transport)
             ->setSocketAcceptTimeout(0.1);
 
+        $storageConfig = $this->createStorageConfig(
+            $storage,
+            $keepStorage,
+        );
+        $this->tunePdoStorage(
+            $storageConfig,
+            $input,
+        );
+
         $serverOptions = (new ServerOptions(
             new DatabaseConfig(
-                $this->createStorageConfig(
-                    $storage,
-                    $keepStorage,
-                ),
+                $storageConfig,
                 [self::ROOT_DN],
             ),
             networkConfig: $network,
@@ -687,6 +709,50 @@ final class LdapBackendStorageCommand extends Command
         }
 
         return $this->createMysqlConfig($keepStorage);
+    }
+
+    /**
+     * Applies the substring index and SQLite heap limit a load test varies between runs.
+     *
+     * @throws InvalidArgumentException when an option names a value the storage cannot take
+     */
+    private function tunePdoStorage(
+        StorageConfigInterface $config,
+        InputInterface $input,
+    ): void {
+        if (!$config instanceof PdoConfig) {
+            return;
+        }
+
+        $config->setSubstringIndexMode(match ($this->getStringOption($input, 'substring-index')) {
+            'auto' => SubstringIndexMode::Auto,
+            'trigram' => SubstringIndexMode::Trigram,
+            'none' => SubstringIndexMode::None,
+            default => throw new InvalidArgumentException('--substring-index must be one of: auto, trigram, none.'),
+        });
+        $this->applySqliteHeapLimit(
+            $config,
+            $input,
+        );
+    }
+
+    /**
+     * @throws InvalidArgumentException when the limit is not a positive number of bytes
+     */
+    private function applySqliteHeapLimit(
+        PdoConfig $config,
+        InputInterface $input,
+    ): void {
+        $heapLimit = $this->getStringOption($input, 'sqlite-heap-limit');
+        if ($heapLimit === '') {
+            return;
+        }
+
+        $bytes = (int) $heapLimit;
+        if ($bytes < 1) {
+            throw new InvalidArgumentException('--sqlite-heap-limit must be a positive number of bytes.');
+        }
+        $config->setSqliteHeapLimit($bytes);
     }
 
     private function createSqliteConfig(bool $keepStorage): PdoConfig
