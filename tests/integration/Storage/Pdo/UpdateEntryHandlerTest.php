@@ -19,13 +19,26 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\LinkKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Write\Command\ComputeUpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\ComputeUpdateHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\UpdateEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
@@ -37,15 +50,37 @@ final class UpdateEntryHandlerTest extends TestCase
 
     private UpdateEntryHandler $subject;
 
+    private ComputeUpdateHandler $computed;
+
     private ReadEntryInterface $reader;
+
+    private RecordingPdo $pdo;
+
+    private EntryWriter $writer;
+
+    private PendingLinkWriter $pending;
+
+    private LdapImporter $importer;
 
     protected function setUp(): void
     {
-        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
+        $this->pdo = new RecordingPdo('sqlite::memory:');
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($this->pdo);
+        $container = KeyedNamingContexts::in(Container::forServer(
+            TestServerOptions::sqlite(),
+            [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($this->pdo)],
+        ));
         $this->subject = $container->get(UpdateEntryHandler::class);
+        $this->computed = $container->get(ComputeUpdateHandler::class);
         $this->reader = $container->get(ReadEntryInterface::class);
+        $this->writer = $container->get(EntryWriter::class);
+        $this->pending = $container->get(PendingLinkWriter::class);
 
-        $container->get(LdapImporter::class)->importEntries([
+        $this->importer = $container->get(LdapImporter::class);
+        $this->importer->importEntries([
             new Entry(
                 new Dn(self::BASE),
                 new Attribute('dc', 'example'),
@@ -111,6 +146,318 @@ final class UpdateEntryHandlerTest extends TestCase
         );
     }
 
+    public function test_a_modify_reuses_the_locked_row_and_its_storage_identity(): void
+    {
+        $dialect = new SqliteDialect();
+        $queries = [
+            'fetchForUpdate' => $dialect->queryFetchEntryForUpdate(),
+            'fetchEntry' => $dialect->queryFetchEntry(),
+            'entryUuid' => $dialect->queryEntryUuid(),
+            'entryId' => $dialect->queryEntryId(),
+            'updateAttributes' => $dialect->queryUpdateAttributes(),
+            'anyPending' => $dialect->queryAnyPending(true),
+            'resolveDns' => $dialect->queryResolveDns(1),
+            'pendingForOwner' => $dialect->queryPendingNamesForOwner(),
+        ];
+        $before = $this->queryCounts($queries);
+
+        $this->modify(Change::replace(
+            'description',
+            'Updated',
+        ));
+
+        self::assertSame(
+            [
+                'fetchForUpdate' => 1,
+                'fetchEntry' => 0,
+                'entryUuid' => 0,
+                'entryId' => 0,
+                'updateAttributes' => 1,
+                'anyPending' => 0,
+                'resolveDns' => 0,
+                'pendingForOwner' => 0,
+            ],
+            $this->queryDiff(
+                $queries,
+                $before,
+            ),
+        );
+        self::assertSame(
+            [$this->dnOf('Bob')],
+            $this->members(),
+        );
+    }
+
+    public function test_a_computed_update_reuses_the_locked_row_and_skips_link_and_pending_checks(): void
+    {
+        $dialect = new SqliteDialect();
+        $queries = [
+            'fetchForUpdate' => $dialect->queryFetchEntryForUpdate(false),
+            'fetchEntry' => $dialect->queryFetchEntry(),
+            'entryUuid' => $dialect->queryEntryUuid(),
+            'entryId' => $dialect->queryEntryId(),
+            'updateAttributes' => $dialect->queryUpdateAttributes(),
+            'anyPending' => $dialect->queryAnyPending(true),
+            'resolveDns' => $dialect->queryResolveDns(1),
+            'pendingForOwner' => $dialect->queryPendingNamesForOwner(),
+            ...$this->linkQueries(),
+        ];
+        $before = $this->queryCounts($queries);
+
+        $this->computed->handle(
+            new ComputeUpdateCommand(
+                new Dn(self::ADMINS),
+                static fn(): array => [Change::replace(
+                    'description',
+                    'Computed',
+                )],
+            ),
+            new WriteContext(
+                new AnonToken(),
+                new ControlBag(),
+            ),
+        );
+
+        self::assertSame(
+            [
+                'fetchForUpdate' => 1,
+                'fetchEntry' => 0,
+                'entryUuid' => 0,
+                'entryId' => 0,
+                'updateAttributes' => 1,
+                'anyPending' => 0,
+                'resolveDns' => 0,
+                'pendingForOwner' => 0,
+                'hydrateLinks' => 0,
+                'linkIdsForOwner' => 0,
+                'deletePendingForOwner' => 0,
+            ],
+            $this->queryDiff(
+                $queries,
+                $before,
+            ),
+        );
+        self::assertSame(
+            ['Computed'],
+            $this->reader->find((new Dn(self::ADMINS))->normalize())?->get('description')?->getValues(),
+        );
+        self::assertSame(
+            [$this->dnOf('Bob')],
+            $this->members(),
+        );
+    }
+
+    public function test_modifying_an_entry_without_links_runs_no_link_hydration_or_restatement_queries(): void
+    {
+        $queries = $this->linkQueries();
+        $before = $this->queryCounts($queries);
+
+        $this->modifyAt(
+            $this->dnOf('Carol'),
+            Change::replace(
+                'description',
+                'Updated',
+            ),
+        );
+
+        self::assertSame(
+            [
+                'hydrateLinks' => 0,
+                'linkIdsForOwner' => 0,
+                'deletePendingForOwner' => 0,
+            ],
+            $this->queryDiff(
+                $queries,
+                $before,
+            ),
+        );
+    }
+
+    public function test_modifying_a_groups_description_hydrates_its_links_without_restating_them(): void
+    {
+        $queries = $this->linkQueries();
+        $before = $this->queryCounts($queries);
+
+        $this->modify(Change::replace(
+            'description',
+            'Updated',
+        ));
+
+        self::assertSame(
+            [
+                'hydrateLinks' => 1,
+                'linkIdsForOwner' => 0,
+                'deletePendingForOwner' => 0,
+            ],
+            $this->queryDiff(
+                $queries,
+                $before,
+            ),
+        );
+        self::assertSame(
+            [$this->dnOf('Bob')],
+            $this->members(),
+        );
+    }
+
+    public function test_modifying_an_unlinked_attribute_preserves_members_beyond_the_read_cap(): void
+    {
+        $people = [];
+        $members = [];
+        for ($i = 0; $i <= EntryProjection::DEFAULT_LINK_CAP; $i++) {
+            $person = $this->person("Member-{$i}");
+            $people[] = $person;
+            $members[] = $person->getDn()->toString();
+        }
+        $this->importer->importEntries($people);
+        $this->modify(Change::replace(
+            'member',
+            ...$members,
+        ));
+
+        $this->modify(Change::replace(
+            'description',
+            'Updated',
+        ));
+
+        $group = $this->reader->find(
+            (new Dn(self::ADMINS))->normalize(),
+            EntryProjection::unbounded(),
+        );
+        self::assertEqualsCanonicalizing(
+            $members,
+            $group?->get('member')?->getValues(),
+        );
+    }
+
+    public function test_a_whole_link_update_with_pending_values_still_restates_them(): void
+    {
+        $dn = (new Dn(self::ADMINS))->normalize();
+        $entry = $this->reader->find($dn);
+        self::assertNotNull($entry);
+        $entry->add(
+            'member',
+            $this->dnOf('Missing'),
+        );
+        $this->writer->store($entry);
+        self::assertSame(
+            ['member'],
+            $this->pending->unresolvedReferences($dn),
+        );
+
+        $this->modify(Change::replace(
+            'description',
+            'Updated',
+        ));
+
+        self::assertSame(
+            [],
+            $this->pending->unresolvedReferences($dn),
+        );
+        self::assertSame(
+            [$this->dnOf('Bob')],
+            $this->members(),
+        );
+    }
+
+    public function test_server_changes_to_linked_attributes_are_not_treated_as_unchanged(): void
+    {
+        $this->subject->handle(
+            new UpdateCommand(
+                new Dn(self::ADMINS),
+                [Change::replace(
+                    'description',
+                    'Updated',
+                )],
+                [Change::replace(
+                    'member',
+                    $this->dnOf('Carol'),
+                )],
+            ),
+            new WriteContext(
+                new AnonToken(),
+                new ControlBag(),
+            ),
+        );
+
+        self::assertSame(
+            [$this->dnOf('Carol')],
+            $this->members(),
+        );
+    }
+
+    public function test_server_linked_replacements_are_applied_after_client_linked_additions(): void
+    {
+        $this->subject->handle(
+            new UpdateCommand(
+                new Dn(self::ADMINS),
+                [Change::add(
+                    'member',
+                    $this->dnOf('Carol'),
+                )],
+                [Change::replace(
+                    'member',
+                    $this->dnOf('Bob'),
+                )],
+            ),
+            new WriteContext(
+                new AnonToken(),
+                new ControlBag(),
+            ),
+        );
+
+        self::assertSame(
+            [$this->dnOf('Bob')],
+            $this->members(),
+        );
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function linkQueries(): array
+    {
+        $dialect = new SqliteDialect();
+
+        return [
+            'hydrateLinks' => $dialect->queryLinksFor(LinkKeys::span(
+                0,
+                0,
+            )),
+            'linkIdsForOwner' => $dialect->queryLinkIdsForOwner(),
+            'deletePendingForOwner' => $dialect->queryDeletePendingForOwner(),
+        ];
+    }
+
+    /**
+     * @param array<string, string> $queries
+     * @return array<string, int>
+     */
+    private function queryCounts(array $queries): array
+    {
+        return array_map(
+            fn(string $query): int => count($this->pdo->runsMatching($query)),
+            $queries,
+        );
+    }
+
+    /**
+     * @param array<string, string> $queries
+     * @param array<string, int> $before
+     * @return array<string, int>
+     */
+    private function queryDiff(
+        array $queries,
+        array $before,
+    ): array {
+        $diff = [];
+        foreach ($this->queryCounts($queries) as $label => $after) {
+            $diff[$label] = $after - $before[$label];
+        }
+
+        return $diff;
+    }
+
     /**
      * @return list<string>
      */
@@ -126,9 +473,19 @@ final class UpdateEntryHandlerTest extends TestCase
 
     private function modify(Change ...$changes): void
     {
+        $this->modifyAt(
+            self::ADMINS,
+            ...$changes,
+        );
+    }
+
+    private function modifyAt(
+        string $dn,
+        Change ...$changes,
+    ): void {
         $this->subject->handle(
             new UpdateCommand(
-                new Dn(self::ADMINS),
+                new Dn($dn),
                 $changes,
             ),
             new WriteContext(

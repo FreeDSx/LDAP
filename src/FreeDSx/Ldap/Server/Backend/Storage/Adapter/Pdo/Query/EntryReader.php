@@ -19,7 +19,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryReadDia
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoEntryUpdateTarget;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 
@@ -30,8 +34,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class EntryReader implements ReadEntryInterface
+readonly class EntryReader implements ReadEntryInterface, ReadUpdateTargetInterface
 {
+    use PdoColumnCastTrait;
+
     public function __construct(
         private PdoConnection $connection,
         private PdoEntryReadDialectInterface $dialect,
@@ -66,6 +72,27 @@ readonly class EntryReader implements ReadEntryInterface
             $this->dialect->queryFetchEntryByUuid(),
             strtolower($uuid),
             $projection,
+        );
+    }
+
+    public function findForUpdate(
+        Dn $dn,
+        EntryProjection $projection,
+    ): ?EntryUpdateTarget {
+        $wholeLinks = $this->readsWholeLinks($projection);
+        $row = $this->connection->execute(
+            $this->dialect->queryFetchEntryForUpdate($wholeLinks),
+            [$dn->normalizedString()],
+        )->fetch();
+
+        if (!is_array($row)) {
+            return null;
+        }
+
+        return $this->updateTargetOf(
+            $row,
+            $projection,
+            $wholeLinks,
         );
     }
 
@@ -130,6 +157,19 @@ readonly class EntryReader implements ReadEntryInterface
             return null;
         }
 
+        return $this->decoded(
+            $row,
+            $projection,
+        );
+    }
+
+    /**
+     * @param array<array-key, mixed> $row
+     */
+    private function decoded(
+        array $row,
+        EntryProjection $projection,
+    ): Entry {
         return $this->codec->decode(
             $row,
             $projection->allowed(),
@@ -138,6 +178,50 @@ readonly class EntryReader implements ReadEntryInterface
                 $projection,
             ),
         );
+    }
+
+    /**
+     * @param array<array-key, mixed> $row
+     */
+    private function updateTargetOf(
+        array $row,
+        EntryProjection $projection,
+        bool $wholeLinks,
+    ): EntryUpdateTarget {
+        $links = $wholeLinks && $this->intColumn($row['has_links'] ?? null) === 0
+            ? []
+            : $this->linksFor(
+                $row,
+                $projection,
+            );
+        $entry = $this->codec->decode(
+            $row,
+            $projection->allowed(),
+            $links,
+        );
+
+        // An index diff needs every stored attribute, not just the projection.
+        if ($projection->allowed() !== null) {
+            return new EntryUpdateTarget($entry);
+        }
+
+        return new PdoEntryUpdateTarget(
+            $entry,
+            $this->intColumn($row['entry_id'] ?? null),
+            $this->intColumn($row['naming_context_id'] ?? null),
+            $this->stringColumn($row['entry_uuid'] ?? null),
+            $wholeLinks ? array_change_key_case($links) : null,
+            $wholeLinks && $this->intColumn($row['has_pending_links'] ?? null) !== 0,
+        );
+    }
+
+    private function readsWholeLinks(EntryProjection $projection): bool
+    {
+        return $projection->allowed() === null
+            && $projection->linkCap === null
+            && $projection->windows === []
+            && $projection->backlinks === []
+            && $this->links->hydrates($projection);
     }
 
     /**

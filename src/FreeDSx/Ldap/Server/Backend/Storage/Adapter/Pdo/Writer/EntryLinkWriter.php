@@ -82,6 +82,35 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
     }
 
     /**
+     * Restates the links only when the entry changed them or it held unresolved values.
+     *
+     * @param array<string, list<string>> $original Complete forward links as read under the write lock.
+     *
+     * @return bool whether links were restated
+     *
+     * @throws OperationException when a value carries a uid longer than can be stored
+     */
+    public function writeIfChanged(
+        int $ownerId,
+        Entry $entry,
+        array $original,
+        bool $hasPendingLinks,
+    ): bool {
+        $values = $this->linked->valuesOf($entry);
+
+        if ($values === $original && !$hasPendingLinks) {
+            return false;
+        }
+
+        $this->restate(
+            $ownerId,
+            $values,
+        );
+
+        return true;
+    }
+
+    /**
      * Brings the owner's links to exactly the values given, touching only the rows that differ.
      *
      * @param array<string, list<string>> $values Values keyed by lowercased attribute name.

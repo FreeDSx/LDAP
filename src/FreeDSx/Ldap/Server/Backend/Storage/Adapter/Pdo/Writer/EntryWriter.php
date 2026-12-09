@@ -26,11 +26,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoEntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
@@ -49,7 +52,7 @@ use PDOException;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
+readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface, WriteUpdateTargetInterface
 {
     use PdoColumnCastTrait;
 
@@ -177,6 +180,39 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
             // The write may be what puts the entry there, so it can settle what others were waiting on.
             $this->pending->promote($stored->normalized);
         });
+    }
+
+    /**
+     * @throws EntryUuidTakenException when another entry already holds the entryUUID
+     * @throws DnTooLongException when the DN exceeds what the database can store
+     * @throws PartialValuesException when an attribute holds only a range of its values
+     * @throws MissingEntryUuidException when the entry carries no entryUUID
+     * @throws OutsideNamingContextException when no declared naming context holds the DN
+     */
+    public function storeUpdate(
+        EntryUpdateTarget $target,
+        Entry $entry,
+        LinkDelta $links,
+    ): bool {
+        if (!$this->canRewriteInPlace($target, $entry)) {
+            $this->store(
+                $entry,
+                links: $links,
+            );
+
+            return !$links->isUntouched();
+        }
+
+        $stored = StoredDn::of($entry->getDn());
+        $this->assertDnFits($stored);
+        $this->assertWhole($entry);
+
+        return $this->connection->atomic(fn(): bool => $this->rewriteTarget(
+            $target,
+            $entry,
+            $stored,
+            $links,
+        ));
     }
 
     /**
@@ -357,6 +393,101 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
                 ]);
             },
             $stored->normalized,
+        );
+    }
+
+    /**
+     * @phpstan-assert-if-true PdoEntryUpdateTarget $target
+     */
+    private function canRewriteInPlace(
+        EntryUpdateTarget $target,
+        Entry $entry,
+    ): bool {
+        return $target instanceof PdoEntryUpdateTarget
+            && $target->entryUuid === $entry->getUuidOrFail()
+            && $target->entry->getDn()->toString() === $entry->getDn()->toString();
+    }
+
+    private function rewriteTarget(
+        PdoEntryUpdateTarget $target,
+        Entry $entry,
+        StoredDn $stored,
+        LinkDelta $links,
+    ): bool {
+        $namingContextId = $this->namingContextIdFor($stored);
+        $contextChanged = $target->namingContextId !== $namingContextId;
+
+        $this->updateTargetRow(
+            $target,
+            $entry,
+            $stored,
+            $namingContextId,
+        );
+        $this->writeIndexes(
+            $target->entryId,
+            $entry,
+            $contextChanged ? null : $target->entry,
+            $namingContextId,
+            isNew: false,
+        );
+
+        return $this->storeTargetLinks(
+            $target,
+            $entry,
+            $links,
+        );
+    }
+
+    private function storeTargetLinks(
+        PdoEntryUpdateTarget $target,
+        Entry $entry,
+        LinkDelta $links,
+    ): bool {
+        if ($links->isUntouched()) {
+            return false;
+        }
+
+        if ($target->linkedValues !== null && $links->isEmpty()) {
+            return $this->links->writeIfChanged(
+                $target->entryId,
+                $entry,
+                $target->linkedValues,
+                $target->hasPendingLinks,
+            );
+        }
+
+        $this->storeLinks(
+            $target->entryId,
+            $entry,
+            $links,
+            isNew: false,
+        );
+
+        return true;
+    }
+
+    private function updateTargetRow(
+        PdoEntryUpdateTarget $target,
+        Entry $entry,
+        StoredDn $stored,
+        int $namingContextId,
+    ): void {
+        if ($target->namingContextId !== $namingContextId) {
+            $this->updateRow(
+                $entry,
+                $stored,
+                $namingContextId,
+            );
+
+            return;
+        }
+
+        $this->connection->execute(
+            $this->dialect->queryUpdateAttributes(),
+            [
+                $this->codec->encode($entry),
+                $target->entryId,
+            ],
         );
     }
 

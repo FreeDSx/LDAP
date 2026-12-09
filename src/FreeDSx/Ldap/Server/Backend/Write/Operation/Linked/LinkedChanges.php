@@ -51,6 +51,9 @@ final readonly class LinkedChanges
         if ($this->linked->isEmpty() || $context->controlEvaluator()?->inspectsEntry() === true) {
             return [];
         }
+        if ($this->systemChangesNeedWholeEntry($command)) {
+            return [];
+        }
         $apart = [];
 
         foreach ($command->changes as $change) {
@@ -100,6 +103,17 @@ final readonly class LinkedChanges
     {
         return Attribute::normalizeName($change->getAttribute()->getName())
             === strtolower(AttributeTypeOid::NAME_OBJECT_CLASS);
+    }
+
+    private function systemChangesNeedWholeEntry(UpdateCommand $command): bool
+    {
+        foreach ($command->systemChanges as $change) {
+            if (self::changesObjectClass($change) || $this->linked->links($change->getAttribute())) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

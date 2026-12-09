@@ -18,7 +18,11 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -79,6 +83,117 @@ final class SerializedEntryWriterTest extends TestCase
             ->with($entry);
 
         $this->subject->store($entry);
+
+        self::assertSame(
+            1,
+            $this->queue->ranCount,
+        );
+    }
+
+    public function test_store_update_runs_through_the_queue(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=carol,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Carol',
+            ),
+        );
+        $target = new EntryUpdateTarget($entry);
+        $links = LinkDelta::untouched();
+
+        $this->writes
+            ->expects(self::once())
+            ->method('storeUpdate')
+            ->with(
+                $target,
+                $entry,
+                $links,
+            )
+            ->willReturn(false);
+
+        self::assertFalse($this->subject->storeUpdate(
+            $target,
+            $entry,
+            $links,
+        ));
+        self::assertSame(
+            1,
+            $this->queue->ranCount,
+        );
+    }
+
+    public function test_store_update_falls_back_to_store_when_writer_does_not_support_update_targets(): void
+    {
+        $writes = $this->createMockForIntersectionOfInterfaces([
+            WriteEntryInterface::class,
+            RowLockableInterface::class,
+        ]);
+        $subject = new SerializedEntryWriter(
+            $writes,
+            $this->transaction,
+            $this->queue,
+        );
+        $entry = new Entry(
+            new Dn('cn=carol,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Carol',
+            ),
+        );
+        $target = new EntryUpdateTarget($entry);
+        $links = LinkDelta::untouched();
+
+        $writes
+            ->expects(self::once())
+            ->method('store')
+            ->with(
+                $entry,
+                false,
+                $links,
+            );
+
+        self::assertFalse($subject->storeUpdate(
+            $target,
+            $entry,
+            $links,
+        ));
+        self::assertSame(
+            1,
+            $this->queue->ranCount,
+        );
+    }
+
+    public function test_store_update_bypasses_the_queue_inside_an_atomic_block(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=carol,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Carol',
+            ),
+        );
+        $target = new EntryUpdateTarget($entry);
+        $links = LinkDelta::untouched();
+
+        $this->passAtomicThrough();
+        $this->writes
+            ->expects(self::once())
+            ->method('storeUpdate')
+            ->with(
+                $target,
+                $entry,
+                $links,
+            )
+            ->willReturn(true);
+
+        $this->subject->atomic(function () use ($target, $entry, $links): void {
+            self::assertTrue($this->subject->storeUpdate(
+                $target,
+                $entry,
+                $links,
+            ));
+        });
 
         self::assertSame(
             1,

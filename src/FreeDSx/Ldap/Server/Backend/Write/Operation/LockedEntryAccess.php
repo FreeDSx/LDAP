@@ -18,7 +18,9 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -80,25 +82,78 @@ final readonly class LockedEntryAccess
      *
      * @template TResult
      *
-     * @param Closure(Entry): TResult $body
+     * @param Closure(EntryUpdateTarget): TResult $body
      *
      * @return ?TResult null when nothing is stored at the DN
      */
-    public function withEntryIfPresent(
+    public function withUpdateTargetIfPresent(
         Dn $dn,
         Closure $body,
     ): mixed {
-        return $this->locked($dn, function () use ($dn, $body): mixed {
-            // Stored back with its links left alone.
-            $current = $this->reader->find(
-                $dn,
-                new EntryProjection(linkCap: 0),
-            );
+        return $this->locked(
+            $dn,
+            function () use ($dn, $body): mixed {
+                // Stored back with its links left alone.
+                $target = $this->findUpdateTarget(
+                    $dn,
+                    new EntryProjection(linkCap: 0),
+                );
 
-            return $current === null
-                ? null
-                : $body($current);
-        });
+                return $target === null
+                    ? null
+                    : $body($target);
+            },
+        );
+    }
+
+    /**
+     * @template TResult
+     *
+     * @param Closure(EntryUpdateTarget): TResult $body
+     *
+     * @return TResult
+     *
+     * @throws OperationException when nothing is stored at the DN
+     */
+    public function withUpdateTarget(
+        Dn $dn,
+        WriteContext $context,
+        Closure $body,
+        EntryProjection $projection,
+    ): mixed {
+        return $this->locked(
+            $dn,
+            function () use ($dn, $context, $body, $projection): mixed {
+                $target = $this->findUpdateTarget(
+                    $dn,
+                    $projection,
+                ) ?? $this->locator->throwNoSuchObject($dn);
+                $context->controlEvaluator()?->evaluateTarget($target->entry);
+
+                return $body($target);
+            },
+        );
+    }
+
+    private function findUpdateTarget(
+        Dn $dn,
+        EntryProjection $projection,
+    ): ?EntryUpdateTarget {
+        if ($this->reader instanceof ReadUpdateTargetInterface) {
+            return $this->reader->findForUpdate(
+                $dn,
+                $projection,
+            );
+        }
+
+        $current = $this->reader->find(
+            $dn,
+            $projection,
+        );
+
+        return $current === null
+            ? null
+            : new EntryUpdateTarget($current);
     }
 
     /**
