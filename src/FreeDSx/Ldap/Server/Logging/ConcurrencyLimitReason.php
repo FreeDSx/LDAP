@@ -59,4 +59,9 @@ enum ConcurrencyLimitReason: string
      * The process has no memory limit, leaving the held request size at a fixed size.
      */
     case NoMemoryLimit = 'no_memory_limit';
+
+    /**
+     * The SQLite heap limit is smaller than one connection's page cache, leaving its queries little memory to share.
+     */
+    case SqliteHeapLimit = 'sqlite_heap_limit';
 }

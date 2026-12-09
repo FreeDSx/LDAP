@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config\Storage;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\StorageType;
@@ -142,13 +143,19 @@ final class PdoConfigTest extends TestCase
         );
     }
 
+    public function test_it_sets_no_sqlite_heap_limit_by_default(): void
+    {
+        self::assertNull(PdoConfig::forSqlite(':memory:')->getSqliteHeapLimit());
+    }
+
     public function test_the_setters_override_the_driver_defaults(): void
     {
         $config = PdoConfig::forSqlite(':memory:')
             ->setSessionStatements(['PRAGMA foreign_keys = OFF'])
             ->setSerializeSwooleWrites(false)
             ->setInitializeSchema(false)
-            ->setSubstringIndexMode(SubstringIndexMode::None);
+            ->setSubstringIndexMode(SubstringIndexMode::None)
+            ->setSqliteHeapLimit(1_048_576);
 
         self::assertSame(
             ['PRAGMA foreign_keys = OFF'],
@@ -160,6 +167,46 @@ final class PdoConfigTest extends TestCase
             SubstringIndexMode::None,
             $config->getSubstringIndexMode(),
         );
+        self::assertSame(
+            1_048_576,
+            $config->getSqliteHeapLimit(),
+        );
+    }
+
+    public function test_a_sqlite_heap_limit_of_zero_bytes_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        // @phpstan-ignore argument.type
+        PdoConfig::forSqlite(':memory:')->setSqliteHeapLimit(0);
+    }
+
+    public function test_a_negative_sqlite_heap_limit_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        // @phpstan-ignore argument.type
+        PdoConfig::forSqlite(':memory:')->setSqliteHeapLimit(-1);
+    }
+
+    public function test_a_heap_limit_is_refused_for_mysql(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        PdoConfig::forMysql(
+            'mysql:host=localhost;dbname=ldap',
+            'user',
+            'secret',
+        )->setSqliteHeapLimit(1_048_576);
+    }
+
+    public function test_mysql_accepts_clearing_the_heap_limit(): void
+    {
+        self::assertNull(PdoConfig::forMysql(
+            'mysql:host=localhost;dbname=ldap',
+            'user',
+            'secret',
+        )->setSqliteHeapLimit(null)->getSqliteHeapLimit());
     }
 
     public function test_a_file_backed_sqlite_database_is_multi_process_safe(): void

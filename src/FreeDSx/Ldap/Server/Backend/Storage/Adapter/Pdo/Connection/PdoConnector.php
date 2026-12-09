@@ -36,12 +36,13 @@ readonly class PdoConnector
         private PdoConfig $config,
         private PdoSchema $schema,
         private PdoErrorFactory $errors,
+        private SqliteHeapReading $heapReading,
     ) {}
 
     /**
      * The first connection, with the schema applied when the configuration asks for it; call once, at startup.
      *
-     * @throws RuntimeException when the driver's extension is not loaded
+     * @throws RuntimeException when the driver's extension is not loaded, or SQLite cannot keep to the heap limit
      * @throws UnsupportedSchemaVersionException when the database was written by a newer schema than this build
      * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
@@ -50,6 +51,8 @@ readonly class PdoConnector
         $pdo = $this->open();
 
         try {
+            $this->readHeapLimit($pdo);
+
             if ($this->config->getInitializeSchema()) {
                 $this->schema->apply($pdo);
             }
@@ -104,6 +107,35 @@ readonly class PdoConnector
     }
 
     /**
+     * Records what the first connection reports, which the startup checks read without opening another.
+     *
+     * @throws RuntimeException when SQLite cannot keep to the heap limit
+     */
+    private function readHeapLimit(PDO $pdo): void
+    {
+        if ($this->config->getSqliteHeapLimit() === null) {
+            return;
+        }
+
+        $heap = SqliteHeap::of($pdo);
+        $heap->assertEnforceable();
+        $this->heapReading->record($heap);
+    }
+
+    /**
+     * The limit belongs to the whole process and SQLite only ever lowers it; repeating it per connection is harmless.
+     */
+    private function applyHeapLimit(PDO $pdo): void
+    {
+        $limit = $this->config->getSqliteHeapLimit();
+        if ($limit === null) {
+            return;
+        }
+
+        $pdo->exec('PRAGMA hard_heap_limit = ' . $limit);
+    }
+
+    /**
      * @throws PDOException
      */
     private function connect(): PDO
@@ -128,6 +160,7 @@ readonly class PdoConnector
         foreach ($this->config->getSessionStatements() as $statement) {
             $pdo->exec($statement);
         }
+        $this->applyHeapLimit($pdo);
 
         return $pdo;
     }

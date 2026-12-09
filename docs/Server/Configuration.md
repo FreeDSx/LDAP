@@ -240,18 +240,28 @@ its own listener, and only one can bind the socket's path.
 
 ### Concurrency Limits
 
-The server logs `server.concurrency_limited` at startup when one of these limits how many clients it serves at once:
+The server logs `server.concurrency_limited` at startup when its configuration limits how many clients it serves at
+once. The `reason` says which of these applies.
 
-* `storage_not_shareable`: the storage cannot be shared between processes.
+**Fewer workers than configured:**
+
+* `storage_not_shareable`: the storage cannot be shared between processes, so one worker runs.
 * `unix_socket`: only one worker can bind the unix socket the server listens on.
-* `connections_not_spread`: several workers run outside Linux, where one of them receives every new connection.
-* `storage_blocks_worker`: a SQLite lock wait blocks a worker that serves many clients in one process.
-* `open_file_limit`: `ulimit -n` is below the open files a worker that serves many clients in one process needs at the
-  connection limit.
-* `memory_limit`: a worker that serves many clients in one process can run out of memory before the connection limit.
-* `held_request_size`: [setMaxHeldRequestSize](#setmaxheldrequestsize) is smaller than the largest request allowed, or
-  requests have no size limit.
+* `connections_not_spread`: outside Linux, one worker receives every new connection.
+
+**A worker serving many clients in one process runs short before the connection limit:**
+
+* `open_file_limit`: `ulimit -n` is below the open files it needs.
+* `memory_limit`: it can run out of memory.
+* `storage_blocks_worker`: a SQLite lock wait blocks every client in the worker.
+
+**Memory set aside for requests and storage is too small or unset:**
+
+* `held_request_size`: [setMaxHeldRequestSize](#setmaxheldrequestsize) is smaller than the largest request allowed,
+  or requests have no size limit.
 * `no_memory_limit`: `memory_limit` is `-1`, leaving the held request size at a fixed 512 MiB.
+* `sqlite_heap_limit`: the [SQLite heap limit](General-Usage.md#setsqliteheaplimit) is smaller than one connection's
+  page cache.
 
 ### Signals
 

@@ -47,6 +47,7 @@ use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
 use Tests\Support\FreeDSx\Ldap\Server\FailingAcceptSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\Process\Child\FailingChildForker;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
+use InvalidArgumentException;
 use PDO;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -813,9 +814,6 @@ final class LdapServerCommand extends Command
         return PdoConfig::forSqlite($dbPath);
     }
 
-    /**
-     * The limit applies to the whole server process, and SQLite lets no later statement raise it.
-     */
     private function withSqliteHeapLimit(
         PdoConfig $config,
         string $heapLimit,
@@ -824,9 +822,11 @@ final class LdapServerCommand extends Command
             return $config;
         }
 
-        return $config->setSessionStatements([
-            ...$config->getSessionStatements(),
-            'PRAGMA hard_heap_limit = ' . (int) $heapLimit,
-        ]);
+        $bytes = (int) $heapLimit;
+        if ($bytes < 1) {
+            throw new InvalidArgumentException('--sqlite-heap-limit must be a positive number of bytes.');
+        }
+
+        return $config->setSqliteHeapLimit($bytes);
     }
 }

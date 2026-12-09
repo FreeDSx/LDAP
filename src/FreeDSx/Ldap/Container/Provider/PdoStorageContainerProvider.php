@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTransactor;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\RoutingPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DeferredLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryIndexWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
@@ -100,6 +101,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             FilterTranslatorInterface::class => $this->makeFilterTranslator(...),
             PdoSchema::class => $this->makeSchema(...),
             PdoConnector::class => $this->makeConnector(...),
+            SqliteHeapReading::class => static fn(): SqliteHeapReading => new SqliteHeapReading(),
             WriteScope::class => static fn(): WriteScope => new WriteScope(),
             PdoConnectionProviderInterface::class => $this->makeConnectionProvider(...),
             ConnectionLoss::class => static fn(Container $container): ConnectionLoss => new ConnectionLoss(
@@ -240,6 +242,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $this->requirePdoConfig($container),
             $container->get(PdoSchema::class),
             $container->get(PdoErrorFactory::class),
+            $container->get(SqliteHeapReading::class),
         );
     }
 
