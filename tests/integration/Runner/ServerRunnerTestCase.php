@@ -86,8 +86,8 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         string $transport,
         array $extraArgs = [],
         ?int $openFileLimit = null,
-    ): void {
-        parent::createServerProcess(
+    ): string {
+        return parent::createServerProcess(
             $transport,
             [...$extraArgs, ...static::runnerArgs()],
             $openFileLimit,

@@ -50,6 +50,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedDn;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedEntryGeneratorInterface;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
@@ -283,6 +284,19 @@ final class LdapBackendStorageCommand extends Command
                 'Enable the cn=monitor entry',
             )
             ->addOption(
+                'log',
+                null,
+                InputOption::VALUE_NONE,
+                'Write server log messages to stdout for a test to wait on instead of sleeping',
+            )
+            ->addOption(
+                'mysql-dsn',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The MySQL DSN to store in instead of the one MYSQL_DSN names, for a test with a database of its own',
+                '',
+            )
+            ->addOption(
                 'memory-limit',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -471,6 +485,10 @@ final class LdapBackendStorageCommand extends Command
         $storageConfig = $this->createStorageConfig(
             $storage,
             $keepStorage,
+            $this->getStringOption(
+                $input,
+                'mysql-dsn',
+            ),
         );
         $this->tunePdoStorage(
             $storageConfig,
@@ -516,6 +534,7 @@ final class LdapBackendStorageCommand extends Command
         ))
             ->setAdministrators(Subject::group('cn=admins,dc=foo,dc=bar'))
             ->setMonitorEnabled((bool) $input->getOption('monitor'))
+            ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
 
         $this->applyJournalMode($serverOptions, $input);
@@ -708,6 +727,7 @@ final class LdapBackendStorageCommand extends Command
     private function createStorageConfig(
         string $storage,
         bool $keepStorage,
+        string $mysqlDsn,
     ): StorageConfigInterface {
         if ($storage === 'memory') {
             return new InMemoryStorageConfig();
@@ -716,7 +736,10 @@ final class LdapBackendStorageCommand extends Command
             return $this->createSqliteConfig($keepStorage);
         }
 
-        return $this->createMysqlConfig($keepStorage);
+        return $this->createMysqlConfig(
+            $keepStorage,
+            $mysqlDsn,
+        );
     }
 
     /**
@@ -800,9 +823,13 @@ final class LdapBackendStorageCommand extends Command
         return PdoConfig::forSqlite($dbPath);
     }
 
-    private function createMysqlConfig(bool $keepStorage): PdoConfig
-    {
-        $dsn = getenv('MYSQL_DSN') ?: 'mysql:host=127.0.0.1;port=3306;dbname=freedsx';
+    private function createMysqlConfig(
+        bool $keepStorage,
+        string $mysqlDsn,
+    ): PdoConfig {
+        $dsn = $mysqlDsn !== ''
+            ? $mysqlDsn
+            : (getenv('MYSQL_DSN') ?: 'mysql:host=127.0.0.1;port=3306;dbname=freedsx');
         $user = getenv('MYSQL_USER') ?: 'root';
         $password = getenv('MYSQL_PASSWORD') ?: 'root';
 

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -32,6 +33,7 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
 {
     public function __construct(
         private ChangeJournalInterface $journal,
+        private NamingContextRegistry $namingContexts,
         private LoggerInterface $logger = new NullLogger(),
     ) {}
 
@@ -119,7 +121,7 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
     }
 
     /**
-     * The record to journal, or null when the entry carries nothing to identify it by.
+     * The record to journal, or null for an entry within a context the server owns or with nothing to identify it by.
      */
     private function changeFor(
         ChangeType $type,
@@ -128,6 +130,11 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
         ?Dn $previousDn = null,
         ?Entry $preImage = null,
     ): ?PendingChange {
+        // The contexts the server owns are not replicated, and a sync serves what the journal records.
+        if ($this->namingContexts->isWithinServerInternal($entry->getDn())) {
+            return null;
+        }
+
         $uuid = $entry->getUuid();
 
         // entryUUID is stamped on every write.

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
+use Closure;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ReloadNotAdoptedReason;
@@ -27,6 +28,7 @@ use Swoole\Coroutine;
 use Swoole\Coroutine\Channel;
 use Swoole\Process;
 use Swoole\Runtime;
+use Throwable;
 
 use const SIGHUP;
 use const SWOOLE_CHANNEL_CLOSED;
@@ -93,11 +95,14 @@ class Worker
         $context = ['worker_id' => $this->workerId];
 
         Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
-        $this->configuration->adoptOnStart($context);
         $this->claimWorkerMetrics();
         $this->connectionSlots->claimWorker($this->workerId);
 
         Coroutine\run(function () use ($context): void {
+            // Adopting a round may read the directory's settings, and storage is reachable only within a coroutine.
+            $this->inOwnCoroutine(function () use ($context): void {
+                $this->configuration->adoptOnStart($context);
+            });
             $this->reloadWakeup = new Channel(1);
             $this->servable = new Channel(1);
             $this->registerShutdownSignals($context);
@@ -177,7 +182,32 @@ class Worker
                 return;
             }
 
-            $this->followReload($context + ['signal' => SIGHUP]);
+            $this->inOwnCoroutine(function () use ($context): void {
+                $this->followReload($context + ['signal' => SIGHUP]);
+            });
+        }
+    }
+
+    /**
+     * Waits on the work in a coroutine of its own, since a storage connection is released only when its coroutine ends.
+     *
+     * @param Closure(): void $work
+     */
+    private function inOwnCoroutine(Closure $work): void
+    {
+        $done = new Channel(1);
+        Coroutine::create(static function () use ($work, $done): void {
+            try {
+                $work();
+                $done->push(true);
+            } catch (Throwable $e) {
+                $done->push($e);
+            }
+        });
+        $outcome = $done->pop();
+
+        if ($outcome instanceof Throwable) {
+            throw $outcome;
         }
     }
 

@@ -1854,7 +1854,7 @@ final class LdapServerTest extends ServerTestCase
         $first->getEntries();
     }
 
-    public function testSighupWithNoReloaderConfiguredIsNotCountedAsAConfigReload(): void
+    public function testSighupWithNoReloaderConfiguredRereadsTheDirectorySettingsAndIsCounted(): void
     {
         $this->requirePosix();
         $this->createServerProcess(
@@ -1866,13 +1866,13 @@ final class LdapServerTest extends ServerTestCase
         $this->sendServerSignal(SIGHUP);
 
         // Waiting for the server to say it handled the signal beats sleeping and hoping that it did.
-        $this->waitForServerOutput('there is nothing to reload');
+        $this->waitForServerOutput('Server configuration reloaded');
 
         $this->assertSame(
-            ['0'],
+            ['1'],
             $this->monitorValues('configReloadCount'),
         );
-        $this->assertNull($this->monitorEntry()->get('configReloadTime'));
+        $this->assertNotNull($this->monitorEntry()->get('configReloadTime'));
     }
 
     public function testAReloadThatIsActuallyPerformedIsCounted(): void

@@ -48,7 +48,7 @@ determined is left off rather than returned empty.
 | `serverRunner` | The process model in use (`pcntl` or `swoole`). |
 | `serverWorkers` | Workers accepting connections. Omitted when the runner has no worker model. |
 | `serverStartTime`, `serverUptimeSeconds` | Start time and seconds since. |
-| `configReloadCount`, `configReloadTime` | Reloads that were actually performed, and the last one's time. A SIGHUP with no `ConfigReloader` configured, or one whose reload throws, does not count. |
+| `configReloadCount`, `configReloadTime` | Reloads that were actually performed, and the last one's time. A SIGHUP with nothing to reload, or one whose reload fails, does not count. |
 | `connectionsActive` | Currently-open connections. |
 | `connectionsTotal` | Connections accepted since start. |
 | `connectionsRejected` | Connections turned away at the connection limit. |

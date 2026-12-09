@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\LdapResult;
@@ -31,6 +32,8 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
@@ -56,7 +59,10 @@ final class ReadOnlyMiddlewareTest extends TestCase
                 ->setServers(['primary.example.com'])
                 ->setPort(389),
         );
-        $this->subject = new ReadOnlyMiddleware($this->consumerConfig);
+        $this->subject = new ReadOnlyMiddleware(
+            $this->consumerConfig,
+            new ConfigSections([new SearchLimitsSection()]),
+        );
     }
 
     /**
@@ -157,6 +163,47 @@ final class ReadOnlyMiddlewareTest extends TestCase
         $this->subject->process(
             $this->context(Operations::delete('cn=foo,dc=example,dc=com')),
             $this->next,
+        );
+    }
+
+    public function test_a_modify_of_the_replicas_own_configuration_passes_through_to_the_next_handler(): void
+    {
+        $context = $this->context(Operations::modify(
+            'cn=limits,cn=config',
+            Change::replace(
+                'freeDSxSizeLimit',
+                '2',
+            ),
+        ));
+        $expected = ResponseStream::none(OperationOutcomeResult::succeeded());
+
+        $this->next
+            ->expects(self::once())
+            ->method('handle')
+            ->with($context)
+            ->willReturn($expected);
+
+        self::assertSame(
+            $expected,
+            $this->subject->process(
+                $context,
+                $this->next,
+            ),
+        );
+    }
+
+    public function test_a_write_beneath_the_replicas_own_configuration_is_still_referred(): void
+    {
+        $this->next
+            ->expects(self::never())
+            ->method('handle');
+
+        self::assertSame(
+            ResultCode::REFERRAL,
+            $this->subject->process(
+                $this->context(Operations::delete('cn=limits,cn=config')),
+                $this->next,
+            )->outcome()->resultCode(),
         );
     }
 

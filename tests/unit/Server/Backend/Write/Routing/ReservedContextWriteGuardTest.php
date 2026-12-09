@@ -23,6 +23,8 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -33,7 +35,23 @@ final class ReservedContextWriteGuardTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new ReservedContextWriteGuard(NamingContextRegistry::forServer());
+        $this->subject = new ReservedContextWriteGuard(
+            NamingContextRegistry::forServer(),
+            new ConfigSections([new SearchLimitsSection()]),
+        );
+    }
+
+    public function test_a_modify_of_a_section_the_directory_owns_is_allowed(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertWritable(new ModifyRequest(
+            'CN=Limits,CN=Config',
+            Change::replace(
+                'freeDSxSizeLimit',
+                '2',
+            ),
+        ));
     }
 
     #[DataProvider('reservedWriteProvider')]
@@ -71,6 +89,19 @@ final class ReservedContextWriteGuardTest extends TestCase
         // A respelling of the reserved suffix is the same suffix, which is what the normalizing compare is for.
         yield 'delete a respelled config entry' => [
             new DeleteRequest('CN = Config'),
+        ];
+        yield 'add beneath a section the directory owns' => [
+            new AddRequest(Entry::create('cn=extra,cn=limits,cn=config')),
+        ];
+        yield 'delete a section the directory owns' => [
+            new DeleteRequest('cn=limits,cn=config'),
+        ];
+        yield 'rename a section the directory owns' => [
+            new ModifyDnRequest(
+                'cn=limits,cn=config',
+                'cn=caps',
+                true,
+            ),
         ];
         yield 'rename an entry into the config tree' => [
             new ModifyDnRequest(

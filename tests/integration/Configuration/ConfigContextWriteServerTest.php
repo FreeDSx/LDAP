@@ -24,7 +24,8 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\LdapBackendStorageCommand;
 
 /**
- * The manager passes every access rule; only the reserved-context guard keeps its writes out of cn=config.
+ * The manager passes every access rule; only the reserved-context guard keeps its writes out of cn=config, except a
+ * modify of the search limits.
  */
 final class ConfigContextWriteServerTest extends ServerTestCase
 {
@@ -100,6 +101,24 @@ final class ConfigContextWriteServerTest extends ServerTestCase
         ];
         yield 'delete' => [
             Operations::delete('cn=server,cn=config'),
+        ];
+        yield 'delete the search limits' => [
+            Operations::delete('cn=limits,cn=config'),
+        ];
+        yield 'rename the search limits' => [
+            Operations::rename(
+                'cn=limits,cn=config',
+                'cn=caps',
+            ),
+        ];
+        yield 'add beneath the search limits' => [
+            Operations::add(Entry::fromArray(
+                'cn=extra,cn=limits,cn=config',
+                [
+                    'objectClass' => ['applicationProcess'],
+                    'cn' => ['extra'],
+                ],
+            )),
         ];
     }
 }

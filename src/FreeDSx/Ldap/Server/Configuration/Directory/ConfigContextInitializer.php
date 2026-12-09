@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 
 /**
- * Rebuilds the server's cn=config tree from its configuration, one way, each time the server starts.
+ * Rewrites the cn=config entries projected from the server's configuration, one way, each time the server starts.
  *
  * @internal
  *

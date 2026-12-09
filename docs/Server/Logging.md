@@ -131,6 +131,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.replica.forward_failed`      | on      | warning | A replica could not forward password policy state to its primary; it is retried after a backoff |
 | `server.socket.unusable`             | on      | error   | A file already at the unix socket path could not be removed, so the server did not start |
 | `server.concurrency_limited`         | on      | warning | At startup, the configuration limits how many clients the server can serve at once, with the cause in `reason` |
+| `server.config.overridden`           | on      | warning | At startup, settings stored in the directory differ from the configured options and are served instead; the entry is in `dn` |
 
 Events marked PCNTL or Swoole only come from that runner.
 
@@ -162,6 +163,7 @@ Every event carries a structured `context` array with a stable shape:
 | `state`, `consecutive_failures`                            | `server.replica.sync_failed`                                       | The state the sync failed in (`connecting`, `refreshing` or `persisting`), and the failures since it last made progress, this one included. |
 | `reason`, `dn`, `state`                                    | `server.replica.sync_halted`                                       | `outside_naming_context` for an entry outside every naming context the replica declares, `server_owned_context` for one within a context the server owns such as `cn=config`, or `cross_context_move` for one moved from one of its naming contexts into another; with the entry's DN in `dn` and the state the sync halted in. |
 | `backoff_seconds`                                          | `server.replica.sync_failed`, `server.replica.forward_failed`      | How long the daemon waits before trying again.                                                     |
+| `dn`                                                       | `server.config.overridden`                                         | The `cn=config` entry whose settings are served in place of the configured options.               |
 | `socket`, `requested_workers`                              | `server.socket.unusable`, `server.concurrency_limited`             | The unix socket path, and the worker count that was configured.                                    |
 | `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Swoole worker, the PCNTL client process, and the signal that caused the event.                 |
 | `max_connections`, `active_connections`                    | `server.client.rejected`, `server.shutdown.forced`                 | The connection limit reached, and the connections force closed.                                    |

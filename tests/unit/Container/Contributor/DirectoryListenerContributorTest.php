@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\Initialization\StartupChecks;
@@ -36,6 +37,8 @@ final class DirectoryListenerContributorTest extends TestCase
 
     private AdvisoryInterface $advisory;
 
+    private DirectorySettingsInterface $directorySettings;
+
     private DirectoryListenerContributor $subject;
 
     protected function setUp(): void
@@ -44,6 +47,7 @@ final class DirectoryListenerContributorTest extends TestCase
         $this->accessControlReloader = $this->createMock(AccessControlReloader::class);
         $this->requirement = $this->createStub(RequirementInterface::class);
         $this->advisory = $this->createStub(AdvisoryInterface::class);
+        $this->directorySettings = $this->createStub(DirectorySettingsInterface::class);
 
         $this->subject = new DirectoryListenerContributor(
             new NonResettable(),
@@ -54,6 +58,15 @@ final class DirectoryListenerContributorTest extends TestCase
                 [$this->requirement],
                 [$this->advisory],
             ),
+            $this->directorySettings,
+        );
+    }
+
+    public function test_it_contributes_the_settings_its_directory_owns(): void
+    {
+        self::assertSame(
+            $this->directorySettings,
+            $this->subject->directorySettings(),
         );
     }
 

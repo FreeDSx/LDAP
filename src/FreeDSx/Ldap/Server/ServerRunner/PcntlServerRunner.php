@@ -169,6 +169,8 @@ class PcntlServerRunner implements ServerRunnerInterface
         $this->events()->record(ServerEvent::ServerStarted);
         $this->metrics->serverStarted();
         $this->options()->getOnServerReady()?->__invoke();
+        // A child dropping a connection it inherits ends the database session it shares with this process.
+        $this->resettable->reset();
         $this->backgroundTasks->start();
 
         do {
@@ -323,11 +325,18 @@ class PcntlServerRunner implements ServerRunnerInterface
                     return;
                 }
 
-                if (!$this->configuration->reload($this->defaultContext)) {
+                $reloaded = $this->configuration->reload($this->defaultContext);
+
+                // A reload may read storage, and the children forked after it must not inherit that connection.
+                $this->resettable->reset();
+
+                if (!$reloaded) {
                     return;
                 }
 
-                $this->signalChildProcessesToReload();
+                if ($this->configuration->canFollow()) {
+                    $this->signalChildProcessesToReload();
+                }
                 $this->metrics->serverReloaded();
             },
         );

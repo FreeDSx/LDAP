@@ -18,6 +18,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
 use RuntimeException;
 use Symfony\Component\Process\Process;
+use Tests\Support\FreeDSx\Ldap\LdapServerCommand;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 class ServerTestCase extends LdapTestCase
@@ -138,12 +139,13 @@ class ServerTestCase extends LdapTestCase
      *
      * @param list<string> $extraArgs
      * @param int|null $openFileLimit the number of files the server may hold open, or null to leave it as inherited.
+     * @return string what the server wrote while starting
      */
     protected function createServerProcess(
         string $transport,
         array $extraArgs = [],
         ?int $openFileLimit = null,
-    ): void {
+    ): string {
         $this->stopServer();
 
         $processArgs = [
@@ -165,7 +167,7 @@ class ServerTestCase extends LdapTestCase
 
         $process = new Process($processArgs);
         $process->start();
-        self::waitForProcess(
+        $output = self::waitForProcess(
             $process,
             'server starting...',
             $this->serverStartupSeconds(),
@@ -173,6 +175,8 @@ class ServerTestCase extends LdapTestCase
 
         $this->overrideProcess = $process;
         $this->client = $this->buildClient($transport);
+
+        return $output;
     }
 
     /**
@@ -319,6 +323,30 @@ class ServerTestCase extends LdapTestCase
             return $write($this->ldapClient());
         } finally {
             $this->authenticateUser();
+        }
+    }
+
+    /**
+     * Runs the callable on a connection of its own bound as the manager, leaving the test's connection as it is.
+     *
+     * @template T
+     *
+     * @param callable(LdapClient): T $work
+     *
+     * @return T
+     */
+    protected function asManager(callable $work): mixed
+    {
+        $manager = $this->buildClient('tcp');
+        $manager->bind(
+            LdapServerCommand::MANAGER_DN,
+            LdapServerCommand::MANAGER_PASSWORD,
+        );
+
+        try {
+            return $work($manager);
+        } finally {
+            $manager->unbind();
         }
     }
 

@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -38,7 +39,7 @@ use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use function in_array;
 
 /**
- * Rejects or refers client write operations on a read-only replica.
+ * Rejects or refers client write operations on a read-only replica, except a change to its own configuration.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -58,7 +59,10 @@ final readonly class ReadOnlyMiddleware implements MiddlewareInterface
         OperationType::PasswordModify,
     ];
 
-    public function __construct(private ConsumerConfig $consumerConfig) {}
+    public function __construct(
+        private ConsumerConfig $consumerConfig,
+        private ConfigSections $configSections,
+    ) {}
 
     public function process(
         ServerRequestContext $context,
@@ -72,7 +76,7 @@ final readonly class ReadOnlyMiddleware implements MiddlewareInterface
             true,
         );
 
-        if (!$isWrite) {
+        if (!$isWrite || $this->isOwnConfiguration($request)) {
             return $next->handle($context);
         }
 
@@ -90,6 +94,15 @@ final readonly class ReadOnlyMiddleware implements MiddlewareInterface
             )],
             OperationOutcomeResult::failed(ResultCode::REFERRAL),
         );
+    }
+
+    /**
+     * The provider owns the replicated content but not the replica's cn=config, since cn=config is never replicated.
+     */
+    private function isOwnConfiguration(RequestInterface $request): bool
+    {
+        return $request instanceof ModifyRequest
+            && $this->configSections->isSectionEntry($request->getDn());
     }
 
     private function referralResponse(

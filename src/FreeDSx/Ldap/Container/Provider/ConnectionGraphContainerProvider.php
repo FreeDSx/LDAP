@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -77,6 +78,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
             ReadOnlyMiddleware::class => static fn(Container $container): ReadOnlyMiddleware => new ReadOnlyMiddleware(
                 $container->get(ServerOptions::class)->getConsumerConfig()
                     ?? throw new RuntimeException('The read-only middleware requires a consumer config.'),
+                $container->get(ConfigSections::class),
             ),
         ];
     }
