@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\CoroutinePdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\InMemoryPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
@@ -243,15 +244,23 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     }
 
     /**
-     * The serialized writer gets a connection of its own, opened only once a write actually reaches it.
+     * An in-memory database keeps its one connection; otherwise the serialized writer gets its own on first write.
      */
     private function makeConnectionProvider(Container $container): PdoConnectionProviderInterface
     {
-        $isSwoole = $container->get(ServerOptions::class)->isRunnerMode(RunnerMode::Swoole);
         $connector = $container->get(PdoConnector::class);
         $initial = $connector->bootstrap();
+
+        // A database no other process can share lives in its connection, and a new one would open it empty.
+        if (!$this->requirePdoConfig($container)->isMultiProcessSafe()) {
+            return new InMemoryPdoConnectionProvider(
+                $initial,
+                $container->get(PdoDialectInterface::class),
+            );
+        }
+
         $open = $connector->open(...);
-        $reads = $isSwoole
+        $reads = $container->get(ServerOptions::class)->isRunnerMode(RunnerMode::Swoole)
             ? new CoroutinePdoConnectionProvider($open)
             : new SharedPdoConnectionProvider(
                 $initial,

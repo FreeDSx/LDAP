@@ -36,4 +36,9 @@ interface PdoTransactionDialectInterface
      * Roll back the current transaction.
      */
     public function rollBack(PDO $pdo): void;
+
+    /**
+     * Whether the connection is confirmed to have no transaction open, false when that cannot be told.
+     */
+    public function isOutsideTransaction(PDO $pdo): bool;
 }

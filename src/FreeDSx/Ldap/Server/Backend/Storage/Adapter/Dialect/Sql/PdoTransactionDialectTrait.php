@@ -36,4 +36,12 @@ trait PdoTransactionDialectTrait
     {
         $pdo->rollBack();
     }
+
+    /**
+     * PDO tracks every transaction it starts itself, which is all of them here.
+     */
+    public function isOutsideTransaction(PDO $pdo): bool
+    {
+        return !$pdo->inTransaction();
+    }
 }

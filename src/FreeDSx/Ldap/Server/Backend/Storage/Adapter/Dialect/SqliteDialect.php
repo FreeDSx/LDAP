@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoSchemaTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoSidecarDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoTransactionDialectTrait;
 use PDO;
+use PDOException;
 
 /**
  * SQLite-specific SQL for the PDO storage.
@@ -68,6 +69,21 @@ final class SqliteDialect implements PdoDialectInterface
     public function rollBack(PDO $pdo): void
     {
         $pdo->exec('ROLLBACK');
+    }
+
+    /**
+     * PDO before 8.4 only knows transactions it began itself; a plain BEGIN succeeds only when none is open.
+     */
+    public function isOutsideTransaction(PDO $pdo): bool
+    {
+        try {
+            $pdo->exec('BEGIN');
+            $pdo->exec('ROLLBACK');
+        } catch (PDOException) {
+            return false;
+        }
+
+        return true;
     }
 
     public function maxDnLength(): ?int

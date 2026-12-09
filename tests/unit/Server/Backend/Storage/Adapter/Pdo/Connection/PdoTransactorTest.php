@@ -95,6 +95,7 @@ final class PdoTransactorTest extends TestCase
         $failure = DriverFailure::of(7);
         $this->dialect->expects(self::once())->method('commit')->willThrowException($failure);
         $this->dialect->expects(self::once())->method('rollBack')->willThrowException(new PDOException('No transaction'));
+        $this->dialect->method('isOutsideTransaction')->willReturn(false);
 
         try {
             $this->subject->atomic(static function (): void {});
@@ -117,6 +118,7 @@ final class PdoTransactorTest extends TestCase
     {
         $failure = DriverFailure::of(7);
         $this->dialect->expects(self::once())->method('rollBack')->willThrowException($failure);
+        $this->dialect->method('isOutsideTransaction')->willReturn(false);
 
         try {
             $this->subject->atomic(static function (): void {
@@ -134,6 +136,52 @@ final class PdoTransactorTest extends TestCase
             $this->sleeper->durations,
         );
         self::assertTrue($this->provider->txState()->isReplaceable());
+    }
+
+    public function test_a_connection_confirmed_outside_a_transaction_after_memory_exhaustion_is_kept(): void
+    {
+        $this->dialect->method('commit')->willThrowException(DriverFailure::of(7));
+        $this->dialect->expects(self::once())->method('isOutsideTransaction')->willReturn(true);
+
+        try {
+            $this->subject->atomic(static function (): void {});
+        } catch (StorageResourceExhaustedException) {
+        }
+
+        self::assertFalse($this->provider->txState()->isReplaceable());
+    }
+
+    public function test_a_transaction_another_failure_broke_is_still_checked_when_its_rollback_runs_out_of_memory(): void
+    {
+        $this->dialect->method('rollBack')->willThrowException(DriverFailure::of(7));
+        $this->dialect->expects(self::once())->method('isOutsideTransaction')->willReturn(false);
+
+        try {
+            $this->subject->atomic(function (): void {
+                $this->provider->txState()->markBroken(new RuntimeException('A savepoint could not be unwound.'));
+
+                throw new RuntimeException('the original failure');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertTrue($this->provider->txState()->isReplaceable());
+    }
+
+    public function test_running_out_of_memory_in_a_nested_frame_is_checked_once_at_the_outermost_frame(): void
+    {
+        $this->dialect->expects(self::once())->method('isOutsideTransaction')->willReturn(true);
+
+        try {
+            $this->subject->atomic(function (): void {
+                $this->subject->atomic(static function (): void {
+                    throw DriverFailure::of(7);
+                });
+            });
+        } catch (StorageResourceExhaustedException) {
+        }
+
+        self::assertFalse($this->provider->txState()->isReplaceable());
     }
 
     public function test_it_answers_busy_once_the_retry_budget_is_spent(): void
@@ -586,6 +634,7 @@ final class PdoTransactorTest extends TestCase
 
                 return 0;
             });
+        $this->dialect->method('isOutsideTransaction')->willReturn(true);
 
         $provider = new SharedPdoConnectionProvider($pdo);
 

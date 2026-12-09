@@ -35,12 +35,12 @@ interface PdoConnectionProviderInterface
     public function onConnectionReleased(Closure $listener): void;
 
     /**
-     * Discard any cached connection and transaction state.
+     * Discard any cached connection and transaction state a new connection can replace.
      */
     public function reset(): void;
 
     /**
-     * Marks the current connection as dropped by the database; its next use outside a transaction opens a new one.
+     * Marks the connection as dropped by the database; its next use outside a transaction replaces or recovers it.
      */
     public function discard(): void;
 }

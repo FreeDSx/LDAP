@@ -198,8 +198,8 @@ final class PdoConfigTest extends TestCase
         );
     }
 
-    #[DataProvider('inMemorySqliteDsnProvider')]
-    public function test_an_in_memory_sqlite_database_is_not_multi_process_safe(string $path): void
+    #[DataProvider('connectionBoundSqliteDsnProvider')]
+    public function test_a_sqlite_database_only_its_connection_holds_is_not_multi_process_safe(string $path): void
     {
         self::assertFalse(PdoConfig::forSqlite($path)->isMultiProcessSafe());
     }
@@ -207,11 +207,13 @@ final class PdoConfigTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function inMemorySqliteDsnProvider(): iterable
+    public static function connectionBoundSqliteDsnProvider(): iterable
     {
         yield 'the bare in-memory path' => [':memory:'];
         yield 'mixed case, since a DSN is not case sensitive here' => [':MEMORY:'];
         yield 'a shared cache URI' => ['file:ldap?mode=memory&cache=shared'];
         yield 'mixed case on the URI parameter' => ['file:ldap?mode=MEMORY'];
+        yield 'an empty path, which opens a private temporary file' => [''];
+        yield 'the in-memory VFS' => ['file:/ldap?vfs=memdb'];
     }
 }

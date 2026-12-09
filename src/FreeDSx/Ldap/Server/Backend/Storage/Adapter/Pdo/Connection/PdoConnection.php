@@ -94,6 +94,7 @@ readonly class PdoConnection implements TransactionalWriteInterface, ResettableI
      * @template TResult
      * @param callable(PDO): TResult $operation
      * @return TResult
+     * @throws StorageIoException when the connection to the database is lost
      * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function usingPdo(callable $operation): mixed

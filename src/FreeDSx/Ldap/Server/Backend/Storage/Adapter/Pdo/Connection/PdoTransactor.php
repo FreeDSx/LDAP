@@ -165,6 +165,11 @@ final readonly class PdoTransactor
                 $began,
                 $cause,
             );
+            $this->confirmRecovery(
+                $pdo,
+                $txState,
+                $depth,
+            );
 
             throw $txState->cause instanceof StorageResourceExhaustedException
                 ? $txState->cause
@@ -177,6 +182,24 @@ final readonly class PdoTransactor
         }
 
         return $produced;
+    }
+
+    /**
+     * A broken transaction may have ended or stayed open; only a connection still inside one is replaced.
+     */
+    private function confirmRecovery(
+        PDO $pdo,
+        PdoTxState $txState,
+        int $depth,
+    ): void {
+        if ($depth > 0 || !$txState->broken) {
+            return;
+        }
+        if ($this->dialect->isOutsideTransaction($pdo)) {
+            return;
+        }
+
+        $txState->lost = true;
     }
 
     private function resourceFailure(

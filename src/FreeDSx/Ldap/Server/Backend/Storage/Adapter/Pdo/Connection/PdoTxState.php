@@ -37,12 +37,12 @@ final class PdoTxState
     public ?Throwable $cause = null;
 
     /**
-     * Set when the connection needs replacing once no transaction is open on it.
+     * Set when the connection must be replaced or recovered once no transaction is open on it.
      */
     public bool $lost = false;
 
     /**
-     * Whether the connection needs replacing and nothing still runs inside a transaction on it.
+     * Whether the connection must be replaced or recovered and nothing still runs inside a transaction on it.
      */
     public function isReplaceable(): bool
     {
@@ -62,6 +62,9 @@ final class PdoTxState
         }
     }
 
+    /**
+     * Breaks an open transaction; whether its connection is replaced waits until the outermost frame unwinds.
+     */
     public function exhaust(StorageResourceExhaustedException $cause): void
     {
         if ($this->depth === 0) {
@@ -69,7 +72,6 @@ final class PdoTxState
         }
 
         $this->markBroken($cause);
-        $this->lost = true;
     }
 
     public function clearBroken(): void
