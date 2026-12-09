@@ -27,6 +27,10 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
@@ -202,6 +206,8 @@ class ContainerTest extends TestCase
 {
     use FindsPolicyChangesTrait;
     use RequiresExtensionsTrait;
+
+    private const EXTENDED_OPERATION_OID = '1.2.3.4';
 
     /**
      * One database per test process, as a fixed shared file outlives the schema that wrote it.
@@ -709,6 +715,26 @@ class ContainerTest extends TestCase
         self::assertSame(
             $container->get(ChangeJournalInterface::class),
             $container->get(ListenerContributorInterface::class)->reloadInstances()[ChangeJournalInterface::class] ?? null,
+        );
+    }
+
+    public function test_a_reloaded_access_policy_reaches_the_policy_the_server_decides_with(): void
+    {
+        $options = TestServerOptions::defaults();
+        $container = Container::forServer($options);
+        $accessControl = $container->get(AccessControlInterface::class);
+        $allowedBefore = self::allowsTheExtendedOperation($accessControl);
+
+        $container->get(ListenerContributorInterface::class)->applyReload((clone $options)->setAclRules(
+            AclRules::fromEmpty(extendedOps: [ExtendedOperationRule::allow(
+                Subject::anyone(),
+                self::EXTENDED_OPERATION_OID,
+            )]),
+        ));
+
+        self::assertSame(
+            [false, true],
+            [$allowedBefore, self::allowsTheExtendedOperation($accessControl)],
         );
     }
 
@@ -2106,6 +2132,20 @@ class ContainerTest extends TestCase
         } finally {
             self::removeSqliteFiles($path);
         }
+    }
+
+    private static function allowsTheExtendedOperation(AccessControlInterface $accessControl): bool
+    {
+        try {
+            $accessControl->authorizeExtendedOperation(
+                BindToken::fromDn('cn=user,dc=foo,dc=bar'),
+                self::EXTENDED_OPERATION_OID,
+            );
+        } catch (OperationException) {
+            return false;
+        }
+
+        return true;
     }
 
     private static function removeSqliteFiles(string $path): void

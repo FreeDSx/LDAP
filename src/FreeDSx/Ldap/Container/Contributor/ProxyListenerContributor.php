@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
-use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
+use FreeDSx\Ldap\Server\Initialization\StartupChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
@@ -25,10 +25,7 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 final readonly class ProxyListenerContributor implements ListenerContributorInterface
 {
-    /**
-     * @param list<RequirementInterface> $requirements
-     */
-    public function __construct(private array $requirements) {}
+    public function __construct(private StartupChecks $checks) {}
 
     public function forkResettable(): ResettableInterface
     {
@@ -60,11 +57,11 @@ final readonly class ProxyListenerContributor implements ListenerContributorInte
 
     public function requirements(): array
     {
-        return $this->requirements;
+        return $this->checks->requirements();
     }
 
     public function advisories(): array
     {
-        return [];
+        return $this->checks->advisories();
     }
 }

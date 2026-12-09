@@ -14,30 +14,23 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
-use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
-use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Initialization\StartupChecks;
+use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class DirectoryListenerContributorTest extends TestCase
 {
-    private const OID = '1.2.3.4';
-
     private ServerOptions $options;
 
-    private ReloadableAccessControl $accessControl;
+    private AccessControlReloader&MockObject $accessControlReloader;
 
     private RequirementInterface $requirement;
 
@@ -48,7 +41,7 @@ final class DirectoryListenerContributorTest extends TestCase
     protected function setUp(): void
     {
         $this->options = TestServerOptions::forStorage(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
-        $this->accessControl = new ReloadableAccessControl(new RuleBasedAccessControl(AclRules::fromEmpty()));
+        $this->accessControlReloader = $this->createMock(AccessControlReloader::class);
         $this->requirement = $this->createStub(RequirementInterface::class);
         $this->advisory = $this->createStub(AdvisoryInterface::class);
 
@@ -56,13 +49,11 @@ final class DirectoryListenerContributorTest extends TestCase
             new NonResettable(),
             [],
             $this->options->getDatabaseConfig()->getStorageConfig(),
-            $this->accessControl,
-            new AclRuleNames(
-                $this->options->getSchema(),
-                new AttributeTypeSpelling($this->options->getSchema()),
+            $this->accessControlReloader,
+            new StartupChecks(
+                [$this->requirement],
+                [$this->advisory],
             ),
-            [$this->requirement],
-            [$this->advisory],
         );
     }
 
@@ -74,35 +65,22 @@ final class DirectoryListenerContributorTest extends TestCase
         );
     }
 
-    public function test_a_reloaded_access_policy_replaces_the_one_open_connections_decide_with(): void
+    public function test_a_reloaded_directory_configuration_hands_its_access_policy_to_open_connections(): void
     {
-        $this->expectNotToPerformAssertions();
+        $reloaded = clone $this->options;
+        $this->accessControlReloader->expects(self::once())
+            ->method('apply')
+            ->with($reloaded);
 
-        $this->subject->applyReload((clone $this->options)->setAclRules(AclRules::fromEmpty(
-            extendedOps: [ExtendedOperationRule::allow(Subject::anyone(), self::OID)],
-        )));
-
-        $this->accessControl->authorizeExtendedOperation(
-            BindToken::fromDn('cn=user,dc=foo,dc=bar'),
-            self::OID,
-        );
+        $this->subject->applyReload($reloaded);
     }
 
-    public function test_a_reloaded_rule_naming_its_subject_by_an_alias_applies(): void
+    public function test_a_reloaded_configuration_of_another_server_type_changes_no_access_policy(): void
     {
-        $this->expectNotToPerformAssertions();
+        $this->accessControlReloader->expects(self::never())
+            ->method('apply');
 
-        $this->subject->applyReload((clone $this->options)->setAclRules(AclRules::fromEmpty(
-            extendedOps: [ExtendedOperationRule::allow(
-                Subject::dn('commonName=user,dc=foo,dc=bar'),
-                self::OID,
-            )],
-        )));
-
-        $this->accessControl->authorizeExtendedOperation(
-            BindToken::fromDn('cn=user,dc=foo,dc=bar'),
-            self::OID,
-        );
+        $this->subject->applyReload($this->createStub(ServerListenerOptionsInterface::class));
     }
 
     public function test_each_client_holds_its_socket_plus_its_storage_connection(): void
@@ -110,16 +88,6 @@ final class DirectoryListenerContributorTest extends TestCase
         self::assertSame(
             3,
             $this->subject->descriptorsPerClient(),
-        );
-    }
-
-    public function test_the_policy_in_place_holds_until_a_reload_is_applied(): void
-    {
-        $this->expectException(OperationException::class);
-
-        $this->accessControl->authorizeExtendedOperation(
-            BindToken::fromDn('cn=user,dc=foo,dc=bar'),
-            self::OID,
         );
     }
 }
