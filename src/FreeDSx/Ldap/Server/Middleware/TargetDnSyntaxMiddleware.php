@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Rdn;
+use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -66,6 +68,12 @@ final readonly class TargetDnSyntaxMiddleware implements MiddlewareInterface
 
         if ($newRdn->hasUnescapedComma()) {
             self::refuse('The new RDN contains an unescaped comma.');
+        }
+
+        try {
+            Rdn::create($newRdn->toString());
+        } catch (InvalidDnSyntaxException $e) {
+            self::refuse($e->getMessage());
         }
 
         $result = OperationTargetDn::resultOf($request);

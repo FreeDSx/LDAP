@@ -21,6 +21,7 @@ use function array_values;
 use function count;
 use function explode;
 use function str_replace;
+use function strlen;
 use function substr;
 use function substr_replace;
 
@@ -257,6 +258,11 @@ class Rdn implements Stringable
             throw new InvalidDnSyntaxException(
                 'The hexstring form of an RDN value is not supported; escape a literal "#" as \23.',
             );
+        }
+
+        // RFC 4514 3 requires every backslash to introduce an escape; an unescaped trailing one escapes the next comma.
+        if (!self::isUnescapedAt($value, strlen($value))) {
+            throw new InvalidDnSyntaxException('An RDN value cannot end with an unescaped backslash.');
         }
     }
 }
