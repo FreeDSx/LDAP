@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
@@ -57,6 +58,7 @@ final class PdoConnectorTest extends TestCase
             PdoConfig::forSqlite(':memory:'),
             $this->schema,
             $this->errors,
+            new SqliteHeapReading(),
         ))->open();
 
         self::assertSame(
@@ -76,6 +78,7 @@ final class PdoConnectorTest extends TestCase
             $config,
             $this->schema,
             $this->errors,
+            new SqliteHeapReading(),
         );
         $subject->bootstrap();
         (new PDO('sqlite:' . $this->databasePath))->exec(sprintf(
@@ -94,6 +97,7 @@ final class PdoConnectorTest extends TestCase
             PdoConfig::forSqlite(sys_get_temp_dir() . '/freedsx-missing-' . uniqid() . '/storage.sqlite'),
             $this->schema,
             $this->errors,
+            new SqliteHeapReading(),
         );
 
         try {

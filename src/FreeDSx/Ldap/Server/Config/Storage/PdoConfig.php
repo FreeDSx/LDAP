@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config\Storage;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use SensitiveParameter;
 
 /**
@@ -39,6 +40,11 @@ final class PdoConfig implements StorageConfigInterface
     private bool $initializeSchema = true;
 
     private SubstringIndexMode $substringIndexMode = SubstringIndexMode::Auto;
+
+    /**
+     * @var positive-int|null
+     */
+    private ?int $sqliteHeapLimit = null;
 
     private function __construct(
         private readonly PdoDriver $driver,
@@ -189,6 +195,32 @@ final class PdoConfig implements StorageConfigInterface
     public function setSubstringIndexMode(SubstringIndexMode $substringIndexMode): self
     {
         $this->substringIndexMode = $substringIndexMode;
+
+        return $this;
+    }
+
+    /**
+     * @return positive-int|null
+     */
+    public function getSqliteHeapLimit(): ?int
+    {
+        return $this->sqliteHeapLimit;
+    }
+
+    /**
+     * @param positive-int|null $bytes the native memory SQLite may hold in each process, or null to leave it as it is.
+     * @throws InvalidArgumentException when a limit is below 1, or is set for a database other than SQLite
+     */
+    public function setSqliteHeapLimit(?int $bytes): self
+    {
+        if ($bytes !== null && $this->driver !== PdoDriver::Sqlite) {
+            throw new InvalidArgumentException('A heap limit applies only to a SQLite database.');
+        }
+        if ($bytes !== null && $bytes <= 0) {
+            throw new InvalidArgumentException('The SQLite heap limit must be a positive number of bytes.');
+        }
+
+        $this->sqliteHeapLimit = $bytes;
 
         return $this;
     }

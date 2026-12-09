@@ -22,6 +22,7 @@ General LDAP Server Usage
     * [PdoConfig:setSerializeSwooleWrites](#setserializeswoolewrites)
     * [PdoConfig:setInitializeSchema](#setinitializeschema)
     * [PdoConfig:setSubstringIndexMode](#setsubstringindexmode)
+    * [PdoConfig:setSqliteHeapLimit](#setsqliteheaplimit)
 * [LDIF Data](#ldif-data)
   * [Seeding Initial Entries](#seeding-initial-entries)
   * [Replaying LDIF Changelogs](#replaying-ldif-changelogs)
@@ -570,6 +571,31 @@ The trigram index only covers values up to 255 characters. An entry with a longe
 that attribute, so filters on it slow down as more entries carry such a value.
 
 **Default**: `SubstringIndexMode::Auto`.
+
+##### setSqliteHeapLimit
+
+The most native memory, in bytes, SQLite may hold in each server process. Every connection in the process shares it,
+and PHP's `memory_limit` does not count it. An operation that needs more than SQLite has left is answered `busy`, and
+the next one runs normally. Seeding, dumping and reindexing run under the same limit.
+
+SQLite only ever lowers the limit within a process. A lower limit already in place, from a session statement or
+another configuration, is kept, and raising it needs a restart. Pages the database maps into memory are not counted.
+
+A limit below one connection's page cache logs a [`sqlite_heap_limit`](Configuration.md#concurrency-limits) warning at
+startup. A limit needs SQLite 3.31 or later built with memory counting; the server refuses to start without them.
+
+```php
+use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+
+$databaseConfig = new DatabaseConfig(
+    PdoConfig::forSqlite('/var/lib/myapp/ldap.sqlite')
+        ->setSqliteHeapLimit(64 * 1024 * 1024),
+    ['dc=example,dc=com'],
+);
+```
+
+**Default**: `null`, leaving the process as it is. SQLite only.
 
 ## LDIF Data
 

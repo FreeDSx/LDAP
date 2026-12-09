@@ -56,6 +56,7 @@ use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
@@ -150,6 +151,8 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\SqliteHeapLimitAdvisory;
+use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
@@ -925,15 +928,31 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(AccessControlReloader::class),
             new StartupChecks(
                 $this->makeRequirements($container),
-                [
-                    new BlockingSqliteAdvisory($container->get(ServerOptions::class)),
-                    new CleartextPasswordStorageAdvisory(
-                        $container->get(ServerOptions::class)->getPasswordConfig()->getStorage(),
-                    ),
-                    new CleartextBindAdvisory($container->get(ServerOptions::class)),
-                ],
+                $this->makeAdvisories($container),
             ),
         );
+    }
+
+    /**
+     * What the directory warns about when it starts.
+     *
+     * @return list<AdvisoryInterface>
+     */
+    private function makeAdvisories(Container $container): array
+    {
+        $options = $container->get(ServerOptions::class);
+        $advisories = [
+            new BlockingSqliteAdvisory($options),
+            new CleartextPasswordStorageAdvisory($options->getPasswordConfig()->getStorage()),
+            new CleartextBindAdvisory($options),
+        ];
+
+        if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {
+            return $advisories;
+        }
+        $advisories[] = new SqliteHeapLimitAdvisory($container->get(SqliteHeapReading::class));
+
+        return $advisories;
     }
 
     /**
