@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
@@ -359,6 +360,13 @@ final class LdapBackendStorageCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'Bytes of native memory SQLite may hold in each server process; no limit when omitted',
                 '',
+            )
+            ->addOption(
+                'sqlite-temp-store',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Where SQLite keeps temporary tables and indices: default, or file to opt out of memory',
+                'default',
             );
     }
 
@@ -712,7 +720,7 @@ final class LdapBackendStorageCommand extends Command
     }
 
     /**
-     * Applies the substring index and SQLite heap limit a load test varies between runs.
+     * Applies the substring index and SQLite memory options a load test varies between runs.
      *
      * @throws InvalidArgumentException when an option names a value the storage cannot take
      */
@@ -734,6 +742,32 @@ final class LdapBackendStorageCommand extends Command
             $config,
             $input,
         );
+        $this->applySqliteTempStore(
+            $config,
+            $input,
+        );
+    }
+
+    /**
+     * @throws InvalidArgumentException when the option is neither default nor file, or the storage is not SQLite
+     */
+    private function applySqliteTempStore(
+        PdoConfig $config,
+        InputInterface $input,
+    ): void {
+        $tempStore = $this->getStringOption($input, 'sqlite-temp-store');
+        if ($tempStore === 'default') {
+            return;
+        }
+        if ($tempStore !== 'file' || $config->getDriver() !== PdoDriver::Sqlite) {
+            throw new InvalidArgumentException('--sqlite-temp-store must be default or file, and needs sqlite storage.');
+        }
+
+        // A later pragma wins, so this overrides the default that keeps temporary storage in memory.
+        $config->setSessionStatements([
+            ...$config->getSessionStatements(),
+            'PRAGMA temp_store = FILE',
+        ]);
     }
 
     /**
