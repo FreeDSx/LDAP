@@ -44,7 +44,27 @@ final readonly class EntryIndexWriter
     ) {}
 
     /**
-     * Replace every index row for the entry, for a new entry or an explicit rebuild.
+     * Write every index row for a newly inserted entry without clearing nonexistent rows first.
+     */
+    public function writeNew(
+        int $entryId,
+        Entry $entry,
+        int $namingContextId,
+    ): void {
+        $this->insertRows(
+            $entryId,
+            $entry,
+            $namingContextId,
+        );
+        $this->writeNewSubstringIndex(
+            $entryId,
+            $entry,
+            $namingContextId,
+        );
+    }
+
+    /**
+     * Replace every index row for an existing entry during an explicit rebuild.
      */
     public function rewrite(
         int $entryId,
@@ -249,6 +269,19 @@ final readonly class EntryIndexWriter
         return false;
     }
 
+    private function writeNewSubstringIndex(
+        int $entryId,
+        Entry $entry,
+        int $namingContextId,
+    ): void {
+        $this->substringIndex->writeNew(
+            $entryId,
+            $namingContextId,
+            $this->substringValues($entry),
+            $this->execute(...),
+        );
+    }
+
     private function maintainSubstringIndex(
         int $entryId,
         Entry $entry,
@@ -258,12 +291,20 @@ final readonly class EntryIndexWriter
             $entryId,
             $namingContextId,
             $this->substringValues($entry),
-            function (string $sql, array $params): void {
-                $this->connection->execute(
-                    $sql,
-                    $params,
-                );
-            },
+            $this->execute(...),
+        );
+    }
+
+    /**
+     * @param list<string|int> $params
+     */
+    private function execute(
+        string $sql,
+        array $params,
+    ): void {
+        $this->connection->execute(
+            $sql,
+            $params,
         );
     }
 

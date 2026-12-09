@@ -45,6 +45,13 @@ final class NoSubstringIndex implements SubstringIndexInterface
         callable $execute,
     ): void {}
 
+    public function writeNew(
+        int $entryId,
+        int $namingContextId,
+        array $values,
+        callable $execute,
+    ): void {}
+
     public function buildSubstringPredicate(
         string $attributeLower,
         array $fragments,

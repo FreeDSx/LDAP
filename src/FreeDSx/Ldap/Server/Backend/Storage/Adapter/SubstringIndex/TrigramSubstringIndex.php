@@ -121,11 +121,26 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
             [$entryId],
         );
 
+        $this->writeNew(
+            $entryId,
+            $namingContextId,
+            $values,
+            $execute,
+        );
+    }
+
+    public function writeNew(
+        int $entryId,
+        int $namingContextId,
+        array $values,
+        callable $execute,
+    ): void {
         $rows = $this->rowsFor(
             $entryId,
             $namingContextId,
             $values,
         );
+
         if ($rows === []) {
             return;
         }

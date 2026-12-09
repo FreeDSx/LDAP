@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
@@ -129,6 +130,119 @@ final class EntryWriterTest extends TestCase
         )));
 
         self::assertNotNull($this->reader->find(new Dn('cn=fresh,dc=example,dc=com')));
+    }
+
+    public function test_insert_writes_sidecar_and_trigram_rows_without_deleting_first(): void
+    {
+        [$subject, $pdo] = $this->recordingTrigramWriter();
+
+        $subject->insert(EntryFixture::withUuid(new Entry(
+            new Dn('cn=Fresh,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Fresh',
+            ),
+        )));
+
+        self::assertSame(
+            [],
+            $pdo->runsMatching('DELETE FROM entry_attribute_values'),
+        );
+        self::assertSame(
+            [],
+            $pdo->runsMatching('DELETE FROM entry_attribute_trigrams'),
+        );
+        self::assertCount(
+            1,
+            $pdo->runsMatching('INSERT INTO entry_attribute_values'),
+        );
+        self::assertCount(
+            1,
+            $pdo->runsMatching('INSERT INTO entry_attribute_trigrams'),
+        );
+        self::assertGreaterThan(
+            0,
+            $this->intQuery(
+                $pdo,
+                'SELECT COUNT(*) FROM entry_attribute_trigrams',
+            ),
+        );
+    }
+
+    public function test_store_of_a_new_entry_writes_sidecar_and_trigram_rows_without_deleting_first(): void
+    {
+        [$subject, $pdo] = $this->recordingTrigramWriter();
+
+        $subject->store(EntryFixture::withUuid(new Entry(
+            new Dn('cn=Fresh,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Fresh',
+            ),
+        )));
+
+        self::assertSame(
+            [],
+            $pdo->runsMatching('DELETE FROM entry_attribute_values'),
+        );
+        self::assertSame(
+            [],
+            $pdo->runsMatching('DELETE FROM entry_attribute_trigrams'),
+        );
+        self::assertCount(
+            1,
+            $pdo->runsMatching('INSERT INTO entry_attribute_values'),
+        );
+        self::assertCount(
+            1,
+            $pdo->runsMatching('INSERT INTO entry_attribute_trigrams'),
+        );
+    }
+
+    public function test_store_rebuilding_an_existing_entry_deletes_and_rewrites_sidecar_and_trigram_rows(): void
+    {
+        [$subject, $pdo] = $this->recordingTrigramWriter();
+        $entry = EntryFixture::withUuid(new Entry(
+            new Dn('cn=Fresh,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Fresh',
+            ),
+        ));
+        $subject->insert($entry);
+
+        $rebuilt = $entry->makeCopy();
+        $rebuilt->set(
+            'cn',
+            'Rebuilt',
+        );
+        $subject->store(
+            $rebuilt,
+            rebuildIndexes: true,
+        );
+
+        self::assertCount(
+            1,
+            $pdo->runsMatching('DELETE FROM entry_attribute_values'),
+        );
+        self::assertCount(
+            1,
+            $pdo->runsMatching('DELETE FROM entry_attribute_trigrams'),
+        );
+        self::assertSame(
+            0,
+            $this->intQuery(
+                $pdo,
+                "SELECT COUNT(*) FROM entry_attribute_trigrams WHERE trigram = 'fre'",
+            ),
+        );
+        self::assertSame(
+            1,
+            $this->intQuery(
+                $pdo,
+                "SELECT COUNT(*) FROM entry_attribute_trigrams WHERE trigram = 'reb'",
+            ),
+        );
     }
 
     public function test_store_refuses_an_entry_without_an_entry_uuid(): void
@@ -1234,6 +1348,34 @@ final class EntryWriterTest extends TestCase
         }
 
         return $widest;
+    }
+
+    /**
+     * A writer and recording connection configured with the trigram substring index.
+     *
+     * @return array{EntryWriter, RecordingPdo}
+     */
+    private function recordingTrigramWriter(): array
+    {
+        $pdo = new RecordingPdo('sqlite::memory:');
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+            new TrigramSubstringIndex(),
+        ))->apply($pdo);
+
+        $container = KeyedNamingContexts::in(Container::forServer(
+            TestServerOptions::forStorage(
+                PdoConfig::forSqlite(':memory:')
+                    ->setSubstringIndexMode(SubstringIndexMode::Trigram),
+            ),
+            [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($pdo)],
+        ));
+
+        return [
+            $container->get(EntryWriter::class),
+            $pdo,
+        ];
     }
 
     /**

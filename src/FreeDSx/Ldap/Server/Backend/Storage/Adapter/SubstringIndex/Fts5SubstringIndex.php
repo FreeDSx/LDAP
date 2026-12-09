@@ -173,6 +173,13 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
         // The sync triggers index/de-index off the sidecar rows the entry writer already writes; nothing to do per entry.
     }
 
+    public function writeNew(
+        int $entryId,
+        int $namingContextId,
+        array $values,
+        callable $execute,
+    ): void {}
+
     /**
      * Scopes only the join back to the values, as an FTS match cannot be split by naming context.
      */
