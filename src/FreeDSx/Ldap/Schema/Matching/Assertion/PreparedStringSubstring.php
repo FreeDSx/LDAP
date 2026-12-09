@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching\Assertion;
 
-use FreeDSx\Ldap\Schema\Matching\Comparator\OctetStringComparator;
+use FreeDSx\Ldap\Schema\Matching\FragmentMatchingTrait;
 use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
 use FreeDSx\Ldap\Schema\Matching\StringPrep;
 
@@ -24,6 +24,8 @@ use FreeDSx\Ldap\Schema\Matching\StringPrep;
  */
 final readonly class PreparedStringSubstring implements PreparedSubstringInterface
 {
+    use FragmentMatchingTrait;
+
     /**
      * @param list<string> $any
      */
@@ -36,7 +38,7 @@ final readonly class PreparedStringSubstring implements PreparedSubstringInterfa
 
     public function matches(string $value): bool
     {
-        return OctetStringComparator::fragmentsMatch(
+        return self::fragmentsMatch(
             $this->prep->prepareForEquality($value),
             $this->initial,
             $this->any,

@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Schema\Matching\Comparator;
 use FreeDSx\Ldap\Schema\Matching\Assertion\BitMaskAssertion;
 use FreeDSx\Ldap\Schema\Matching\Assertion\UnpreparedSubstring;
 use FreeDSx\Ldap\Schema\Matching\AssertionDomainInterface;
+use FreeDSx\Ldap\Schema\Matching\BitMaskTrait;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
 use FreeDSx\Ldap\Schema\Matching\PreparedSubstringInterface;
@@ -27,6 +28,8 @@ use FreeDSx\Ldap\Schema\Validation\Syntax\IntegerSyntaxValidator;
  */
 final readonly class BitMaskComparator implements MatchingRuleComparatorInterface, AssertionDomainInterface
 {
+    use BitMaskTrait;
+
     public function __construct(
         private bool $requireAllBits,
         private IntegerSyntaxValidator $integers = new IntegerSyntaxValidator(),
@@ -56,9 +59,12 @@ final readonly class BitMaskComparator implements MatchingRuleComparatorInterfac
     public function prepare(string $assertion): PreparedAssertionInterface
     {
         return new BitMaskAssertion(
-            $this,
+            $this->integers,
             $this->requireAllBits,
-            $this->integerOf($assertion),
+            $this->integerOf(
+                $this->integers,
+                $assertion,
+            ),
             (int) $assertion,
         );
     }
@@ -76,26 +82,9 @@ final readonly class BitMaskComparator implements MatchingRuleComparatorInterfac
      */
     public function accepts(string $assertion): bool
     {
-        return $this->integerOf($assertion) !== null;
-    }
-
-    /**
-     * The value as an integer, or null when it is not one or lies outside the 64-bit range.
-     *
-     * @internal
-     */
-    public function integerOf(string $value): ?int
-    {
-        if (!$this->integers->isValid($value)) {
-            return null;
-        }
-        $integer = filter_var(
-            $value,
-            FILTER_VALIDATE_INT,
-        );
-
-        return $integer === false
-            ? null
-            : $integer;
+        return $this->integerOf(
+            $this->integers,
+            $assertion,
+        ) !== null;
     }
 }
