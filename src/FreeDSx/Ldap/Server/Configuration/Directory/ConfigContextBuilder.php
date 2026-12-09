@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Projects the server's configuration into the entries that make up its cn=config tree.
+ * Projects the server's configuration into the cn=config entries it rewrites on every start.
  *
  * @internal
  *
@@ -28,16 +28,9 @@ use FreeDSx\Ldap\ServerOptions;
  */
 final readonly class ConfigContextBuilder
 {
-    private const OBJECT_CLASS = 'freeDSxServerConfig';
+    public const OBJECT_CLASS = 'freeDSxServerConfig';
 
     private const VENDOR_NAME_ATTRIBUTE = 'freeDSxVendorName';
-
-    /**
-     * Fixed so each configuration entry keeps one identity across restarts; the tree is a known, static pair.
-     */
-    private const UUID_CONFIG = 'f5ddc0f1-0000-4000-8000-000000000001';
-
-    private const UUID_SERVER = 'f5ddc0f1-0000-4000-8000-000000000002';
 
     public function __construct(private ServerOptions $options) {}
 
@@ -54,7 +47,7 @@ final readonly class ConfigContextBuilder
                 [
                     'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
                     'cn' => ['config'],
-                    AttributeTypeOid::NAME_ENTRY_UUID => [self::UUID_CONFIG],
+                    AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::Config->value],
                 ],
             ),
             Entry::fromArray(
@@ -63,7 +56,7 @@ final readonly class ConfigContextBuilder
                     'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
                     'cn' => ['server'],
                     self::VENDOR_NAME_ATTRIBUTE => [$this->options->getDseVendorName()],
-                    AttributeTypeOid::NAME_ENTRY_UUID => [self::UUID_SERVER],
+                    AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::Server->value],
                 ],
             ),
         ];

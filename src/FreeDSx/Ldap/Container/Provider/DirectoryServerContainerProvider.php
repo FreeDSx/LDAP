@@ -173,6 +173,10 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -263,12 +267,21 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             LdifParser::class => static fn(): LdifParser => new LdifParser(),
             NamingContextRegistry::class => $this->makeNamingContextRegistry(...),
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
-                reservedContexts: new ReservedContextWriteGuard($c->get(NamingContextRegistry::class)),
+                reservedContexts: new ReservedContextWriteGuard(
+                    $c->get(NamingContextRegistry::class),
+                    $c->get(ConfigSections::class),
+                ),
             ),
             ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
                 $c->get(ServerOptions::class),
             ),
+            ConfigSections::class => static fn(): ConfigSections => new ConfigSections([new SearchLimitsSection()]),
+            DirectorySettings::class => static fn(Container $c): DirectorySettings => new DirectorySettings(
+                $c->get(ReadEntryInterface::class),
+                $c->get(ConfigSections::class),
+            ),
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
+            ConfigSectionInitializer::class => $this->makeConfigSectionInitializer(...),
             EntryLocator::class => static fn(Container $c): EntryLocator => new EntryLocator(
                 $c->get(ReadEntryInterface::class),
                 $c->get(NamingContextRegistry::class),
@@ -317,6 +330,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(SchemaViolationGate::class),
                 $c->get(OperationalAttributeGenerator::class),
                 $c->get(StoredPassword::class),
+                $c->get(ConfigSections::class),
             ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
             TransactionalEntryWrite::class => $this->makeTransactionalEntryWrite(...),
@@ -719,6 +733,22 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    private function makeConfigSectionInitializer(Container $container): ConfigSectionInitializer
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new ConfigSectionInitializer(
+            $this->startupWrites($container),
+            $container->get(ReadEntryInterface::class),
+            $container->get(ConfigSections::class),
+            $options,
+            new EventLogger(
+                $options->getLogger(),
+                $options->getEventLogPolicy(),
+            ),
+        );
+    }
+
     /**
      * The writer the server builds its own entries with at startup, before any worker's coroutine exists.
      */
@@ -834,6 +864,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         return new ChangeRecorder(
             $journal,
+            $container->get(NamingContextRegistry::class),
             $container->get(ServerOptions::class)->getLogger() ?? new NullLogger(),
         );
     }
@@ -931,6 +962,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $this->makeRequirements($container),
                 $this->makeAdvisories($container),
             ),
+            $container->get(DirectorySettings::class),
         );
     }
 
@@ -972,7 +1004,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ],
             [new PasswordHashingRequirement($options->getPasswordConfig()->getStorage())],
             [new NamingContextKeyInitializer($container->get(NamingContextKeyStoreInterface::class))],
-            [$container->get(ConfigContextInitializer::class)],
+            [
+                $container->get(ConfigContextInitializer::class),
+                $container->get(ConfigSectionInitializer::class),
+            ],
             $container->get(StartupTaskRunnerInterface::class),
         );
     }

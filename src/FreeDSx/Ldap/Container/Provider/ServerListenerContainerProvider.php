@@ -23,6 +23,8 @@ use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
@@ -70,6 +72,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
+use FreeDSx\Ldap\ServerOptions;
 
 /**
  * Registers the listener services shared by every server type: the socket, runner, reload, and metrics.
@@ -188,15 +191,43 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
 
     private function makeRunnerConfiguration(Container $container): RunnerConfiguration
     {
-        $options = $container->get(ServerListenerOptionsInterface::class);
+        $contributor = $container->get(ListenerContributorInterface::class);
+        $options = $this->servedOptions(
+            $container,
+            $contributor->directorySettings(),
+        );
         $buildGeneration = $this->makeGenerationBuilder($container);
 
         return new RunnerConfiguration(
             $options,
             $buildGeneration($options)->get(ServerProtocolFactoryInterface::class),
             self::makeReloadedProtocolFactoryProvider($buildGeneration),
-            $container->get(ListenerContributorInterface::class)->applyReload(...),
+            $contributor->applyReload(...),
+            new ReloadCoordinator($contributor->directorySettings()),
         );
+    }
+
+    /**
+     * The options with the settings the directory owns applied over them, leaving the configured options untouched.
+     */
+    private function servedOptions(
+        Container $container,
+        DirectorySettingsInterface $settings,
+    ): ServerListenerOptionsInterface {
+        $options = $container->get(ServerListenerOptionsInterface::class);
+
+        if (!$options instanceof ServerOptions || !$settings->ownsAny()) {
+            return $options;
+        }
+
+        $served = clone $options;
+
+        // The runner provides the runtime context a storage read needs, such as a coroutine under Swoole.
+        $container->get(StartupTaskRunnerInterface::class)->run(
+            static fn() => $settings->applyTo($served),
+        );
+
+        return $served;
     }
 
     /**

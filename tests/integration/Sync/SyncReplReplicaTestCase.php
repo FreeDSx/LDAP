@@ -24,7 +24,6 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
-use Tests\Support\FreeDSx\Ldap\LdapServerCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
@@ -76,13 +75,41 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     public function test_a_full_refresh_keeps_the_replicas_own_configuration_tree(): void
     {
         $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
-        $client = $this->buildClient('tcp');
-        $client->bind(
-            LdapServerCommand::MANAGER_DN,
-            LdapServerCommand::MANAGER_PASSWORD,
-        );
 
-        self::assertNotNull($client->read('cn=server,cn=config'));
+        self::assertNotNull($this->asManager(
+            static fn(LdapClient $manager): ?Entry => $manager->read('cn=server,cn=config'),
+        ));
+    }
+
+    public function test_the_manager_changes_the_replicas_own_search_limits_rather_than_being_referred(): void
+    {
+        $this->asManager(static function (LdapClient $manager): void {
+            $original = $manager->read('cn=limits,cn=config')?->get('freeDSxSizeLimit')?->firstValue();
+            assert($original !== null);
+
+            try {
+                $manager->sendAndReceive(Operations::modify(
+                    'cn=limits,cn=config',
+                    Change::replace(
+                        'freeDSxSizeLimit',
+                        '4321',
+                    ),
+                ));
+
+                self::assertSame(
+                    '4321',
+                    $manager->read('cn=limits,cn=config')?->get('freeDSxSizeLimit')?->firstValue(),
+                );
+            } finally {
+                $manager->sendAndReceive(Operations::modify(
+                    'cn=limits,cn=config',
+                    Change::replace(
+                        'freeDSxSizeLimit',
+                        $original,
+                    ),
+                ));
+            }
+        });
     }
 
     /**

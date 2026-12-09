@@ -15,18 +15,25 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration;
 
 use Closure;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -291,5 +298,105 @@ final class ReloadCoordinatorTest extends TestCase
     public function test_proxy_options_cannot_reload(): void
     {
         self::assertFalse($this->subject->canReload(new ProxyServerOptions()));
+    }
+
+    public function test_options_without_a_config_reloader_can_reload_when_the_directory_owns_settings(): void
+    {
+        self::assertTrue($this->coordinatorWithStoredMaxSearchSize('4')->canReload(TestServerOptions::defaults()));
+    }
+
+    public function test_open_connections_have_a_reload_to_follow_only_with_a_config_reloader(): void
+    {
+        $coordinator = $this->coordinatorWithStoredMaxSearchSize('4');
+
+        self::assertSame(
+            [false, true],
+            [
+                $coordinator->canFollow(TestServerOptions::defaults()),
+                $coordinator->canFollow(
+                    TestServerOptions::defaults()->setConfigReloader($this->createStub(ConfigReloaderInterface::class)),
+                ),
+            ],
+        );
+    }
+
+    public function test_without_a_config_reloader_a_reload_serves_the_settings_the_directory_owns(): void
+    {
+        $options = $this->coordinatorWithStoredMaxSearchSize('4')->reload(
+            TestServerOptions::defaults(),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        )?->options;
+
+        assert($options instanceof ServerOptions);
+        self::assertSame(
+            4,
+            $options->getSearchLimitsConfig()->getMaxSearchSize(),
+        );
+    }
+
+    public function test_the_settings_the_directory_owns_take_the_place_of_what_a_reloader_read(): void
+    {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturn(TestServerOptions::defaults()->setSearchLimitsConfig(
+                new SearchLimitsConfig(maxSearchSize: 9),
+            ));
+
+        $options = $this->coordinatorWithStoredMaxSearchSize('4')->reload(
+            TestServerOptions::defaults()->setConfigReloader($reloader),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        )?->options;
+
+        assert($options instanceof ServerOptions);
+        self::assertSame(
+            4,
+            $options->getSearchLimitsConfig()->getMaxSearchSize(),
+        );
+    }
+
+    public function test_a_reload_without_a_config_reloader_leaves_the_running_options_as_they_were(): void
+    {
+        $running = TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchSize: 9));
+
+        $this->coordinatorWithStoredMaxSearchSize('4')->reload(
+            $running,
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        );
+
+        self::assertSame(
+            9,
+            $running->getSearchLimitsConfig()->getMaxSearchSize(),
+        );
+    }
+
+    public function test_a_stored_setting_its_section_refuses_fails_the_reload(): void
+    {
+        $logger = new RecordingLogger();
+
+        $result = $this->coordinatorWithStoredMaxSearchSize('-1')->reload(
+            TestServerOptions::defaults()->setLogger($logger),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        );
+
+        self::assertSame(
+            [null, [ServerEvent::ReloadFailed->value]],
+            [$result, $logger->events()],
+        );
+    }
+
+    private function coordinatorWithStoredMaxSearchSize(string $maxSearchSize): ReloadCoordinator
+    {
+        return new ReloadCoordinator(new DirectorySettings(
+            EntryFixture::inMemoryStorage(Entry::fromArray(
+                SearchLimitsSection::DN,
+                [
+                    'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxSearchLimits'],
+                    'cn' => ['limits'],
+                    'freeDSxSizeLimit' => [$maxSearchSize],
+                ],
+            )),
+            new ConfigSections([new SearchLimitsSection()]),
+        ));
     }
 }

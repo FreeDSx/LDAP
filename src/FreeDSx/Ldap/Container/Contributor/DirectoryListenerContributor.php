@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Container\Contributor;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Initialization\StartupChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -37,6 +38,7 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         private StorageConfigInterface $storageConfig,
         private AccessControlReloader $accessControlReloader,
         private StartupChecks $checks,
+        private DirectorySettingsInterface $directorySettings,
     ) {}
 
     public function forkResettable(): ResettableInterface
@@ -66,6 +68,11 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         }
 
         $this->accessControlReloader->apply($reloaded);
+    }
+
+    public function directorySettings(): DirectorySettingsInterface
+    {
+        return $this->directorySettings;
     }
 
     public function requirements(): array

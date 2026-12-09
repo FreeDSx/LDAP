@@ -15,6 +15,8 @@ namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\NoDirectorySettings;
 use FreeDSx\Ldap\Server\Initialization\StartupChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
@@ -54,6 +56,11 @@ final readonly class ProxyListenerContributor implements ListenerContributorInte
     }
 
     public function applyReload(ServerListenerOptionsInterface $reloaded): void {}
+
+    public function directorySettings(): DirectorySettingsInterface
+    {
+        return new NoDirectorySettings();
+    }
 
     public function requirements(): array
     {

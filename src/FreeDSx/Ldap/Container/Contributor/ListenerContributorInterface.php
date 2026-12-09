@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
@@ -52,6 +53,11 @@ interface ListenerContributorInterface
      * Applies the parts of a reloaded configuration that connections already open must follow too.
      */
     public function applyReload(ServerListenerOptionsInterface $reloaded): void;
+
+    /**
+     * The settings this server type's directory owns, served over the configured options at startup and on a reload.
+     */
+    public function directorySettings(): DirectorySettingsInterface;
 
     /**
      * What serving connections needs of this server type's configuration, at startup and on a reload.

@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -39,7 +40,10 @@ final class ChangeRecorderTest extends TestCase
     protected function setUp(): void
     {
         $this->journal = new InMemoryChangeJournal();
-        $this->subject = new ChangeRecorder($this->journal);
+        $this->subject = new ChangeRecorder(
+            $this->journal,
+            NamingContextRegistry::forServer(),
+        );
         $this->context = new WriteContext(
             BindToken::fromDn('cn=admin,dc=example,dc=com'),
             new ControlBag(),
@@ -188,6 +192,7 @@ final class ChangeRecorderTest extends TestCase
             ->method('warning');
         $recorder = new ChangeRecorder(
             $this->journal,
+            NamingContextRegistry::forServer(),
             $logger,
         );
 
@@ -208,6 +213,19 @@ final class ChangeRecorderTest extends TestCase
         );
     }
 
+    public function test_a_write_within_a_context_the_server_owns_is_left_out_of_the_journal(): void
+    {
+        $this->subject->recordModify(
+            $this->entry('cn=limits,cn=config'),
+            $this->context,
+        );
+
+        self::assertSame(
+            0,
+            $this->journal->latestSeq(),
+        );
+    }
+
     public function test_it_skips_and_warns_when_the_entry_has_no_uuid(): void
     {
         $logger = $this->createMock(LoggerInterface::class);
@@ -215,6 +233,7 @@ final class ChangeRecorderTest extends TestCase
             ->method('warning');
         $recorder = new ChangeRecorder(
             $this->journal,
+            NamingContextRegistry::forServer(),
             $logger,
         );
 

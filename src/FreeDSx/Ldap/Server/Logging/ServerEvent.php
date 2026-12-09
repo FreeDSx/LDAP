@@ -104,6 +104,7 @@ enum ServerEvent: string
     case ReplicaForwardFailed           = 'server.replica.forward_failed';
     case SocketUnusable                 = 'server.socket.unusable';
     case ConcurrencyLimited             = 'server.concurrency_limited';
+    case ConfigOverridden               = 'server.config.overridden';
 
     public function level(): string
     {
@@ -133,7 +134,8 @@ enum ServerEvent: string
             self::PasswordPolicyStateNotRecorded,
             self::PasswordPolicyUnreadable,
             self::PasswordPolicyHistoryUnreadable,
-            self::ConcurrencyLimited => LogLevel::WARNING,
+            self::ConcurrencyLimited,
+            self::ConfigOverridden => LogLevel::WARNING,
             self::BindFailure,
             self::StartTlsFailed,
             self::PasswordModifyFailed,
@@ -243,6 +245,7 @@ enum ServerEvent: string
             self::ReplicaForwardFailed => 'Forwarding password policy state to the primary failed and will be retried.',
             self::SocketUnusable => 'The existing socket cannot be used. To run the LDAP server, you must remove the existing socket.',
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
+            self::ConfigOverridden => 'Settings stored in the directory replace configured options that differ.',
         };
     }
 

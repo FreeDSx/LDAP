@@ -77,6 +77,11 @@ final class ThrowawayMysqlDatabase
         );
     }
 
+    public function dsn(): string
+    {
+        return $this->dsn;
+    }
+
     public function config(): PdoConfig
     {
         return PdoConfig::forMysql(

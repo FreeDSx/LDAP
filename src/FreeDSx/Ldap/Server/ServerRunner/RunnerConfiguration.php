@@ -40,6 +40,7 @@ class RunnerConfiguration
         private ServerProtocolFactoryInterface $protocolFactory,
         private readonly Closure $protocolFactoryProvider,
         private readonly Closure $applyReload,
+        private readonly ReloadCoordinator $coordinator = new ReloadCoordinator(),
     ) {
         $this->events = self::eventLoggerFor($options);
     }
@@ -63,11 +64,19 @@ class RunnerConfiguration
     }
 
     /**
-     * Whether a reload could change anything, which needs a config reloader.
+     * Whether a reload could change anything: it needs a config reloader or settings the directory owns.
      */
     public function canReload(): bool
     {
-        return (new ReloadCoordinator())->canReload($this->options);
+        return $this->coordinator->canReload($this->options);
+    }
+
+    /**
+     * Whether connections already open have a reload to follow: only a config reloader gives them one.
+     */
+    public function canFollow(): bool
+    {
+        return $this->coordinator->canFollow($this->options);
     }
 
     /**
@@ -78,7 +87,7 @@ class RunnerConfiguration
      */
     public function reload(array $context): bool
     {
-        $result = (new ReloadCoordinator())->reload(
+        $result = $this->coordinator->reload(
             $this->options,
             $this->protocolFactoryProvider,
             $context,
@@ -103,14 +112,17 @@ class RunnerConfiguration
      */
     public function follow(array $context): bool
     {
-        $coordinator = new ReloadCoordinator();
-        $reloaded = $coordinator->reloadOptions(
+        // Open connections follow none of the settings the directory owns; without a reloader they keep what they have.
+        if (!$this->coordinator->canFollow($this->options)) {
+            return true;
+        }
+
+        $reloaded = $this->coordinator->reloadOptions(
             $this->options,
             $context,
         );
         if ($reloaded === null) {
-            // With nothing to reload, the connections are already on the current configuration.
-            return !$coordinator->canReload($this->options);
+            return false;
         }
 
         ($this->applyReload)($reloaded);

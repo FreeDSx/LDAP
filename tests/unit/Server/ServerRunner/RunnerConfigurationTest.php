@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner;
 
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
@@ -128,8 +130,30 @@ final class RunnerConfigurationTest extends TestCase
         );
     }
 
-    private function makeSubject(ServerOptions $options): RunnerConfiguration
+    public function test_open_connections_keep_their_configuration_when_only_the_directory_settings_reload(): void
     {
+        $settings = $this->createMock(DirectorySettingsInterface::class);
+        $settings
+            ->method('ownsAny')
+            ->willReturn(true);
+        $settings
+            ->expects(self::never())
+            ->method('applyTo');
+        $subject = $this->makeSubject(
+            TestServerOptions::defaults(),
+            new ReloadCoordinator($settings),
+        );
+
+        self::assertSame(
+            [true, true, []],
+            [$subject->canReload(), $subject->follow([]), $this->applied],
+        );
+    }
+
+    private function makeSubject(
+        ServerOptions $options,
+        ReloadCoordinator $coordinator = new ReloadCoordinator(),
+    ): RunnerConfiguration {
         return new RunnerConfiguration(
             $options,
             $this->startupFactory,
@@ -137,6 +161,7 @@ final class RunnerConfigurationTest extends TestCase
             function (ServerListenerOptionsInterface $options): void {
                 $this->applied[] = $options;
             },
+            $coordinator,
         );
     }
 }

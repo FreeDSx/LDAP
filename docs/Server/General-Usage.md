@@ -211,8 +211,11 @@ accepted after the reload use the updated configuration. Connections already ope
 rules immediately, so a revoked grant stops working everywhere. Every other setting applies only to new connections.
 This works on both the PCNTL and Swoole runners.
 
-By default `SIGHUP` is a logged no-op. To opt in, register a reloader via `ServerOptions::setConfigReloader()`. The
-reloader is invoked on each `SIGHUP` and returns the `ServerOptions` the server should adopt going forward:
+By default `SIGHUP` re-reads only the
+[settings stored in the directory](Configuration.md#directory-stored-configuration). To reload the rest, register a
+reloader via `ServerOptions::setConfigReloader()`. The reloader is invoked on each `SIGHUP` and returns the
+`ServerOptions` the server should adopt going forward; a setting stored in the directory takes the place of what the
+reloader sets for it:
 
 ```php
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
@@ -232,8 +235,8 @@ final class FileConfigReloader implements ConfigReloaderInterface
         // then apply just the settings your config file controls.
         $options = (clone $current)
             ->setAllowAnonymous($config['allow_anonymous'] ?? false);
-        $options->getSearchLimitsConfig()
-            ->setMaxSearchSize($config['max_search_size'] ?? 1000);
+        $options->getPasswordConfig()
+            ->setAllowPreHashedPasswords($config['allow_pre_hashed_passwords'] ?? false);
 
         return $options;
     }
@@ -731,7 +734,9 @@ and `modifiersName`, and a modified one as `modifiersName`. `seed()` stamps its 
 `LdapServer::dump()` streams the configured storage backend's entries to an LDIF output as RFC 2849 content records.
 Operational attributes (`entryUUID`, `createTimestamp`, etc.) are preserved. So `dump()` then `seed()` restores the
 entries exactly as they were, since seeding keeps the ones its source supplies rather than stamping new. A dump with no
-base DN leaves out `cn=config`. The server rebuilds it from its configuration when it starts.
+base DN leaves out `cn=config`. The server rebuilds it from its configuration when it starts. Settings changed in the
+directory then go back to the configured ones and must be changed again after a restore (see
+[Directory Stored Configuration](Configuration.md#directory-stored-configuration)).
 
 **Note**: Running dump on a directory that is not being written to produces the best results. A move during the dump can
 skip or repeat part of a subtree.

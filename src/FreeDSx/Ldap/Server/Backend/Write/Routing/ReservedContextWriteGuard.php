@@ -16,13 +16,15 @@ namespace FreeDSx\Ldap\Server\Backend\Write\Routing;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
+use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 /**
- * Keeps every write request off a naming context the server owns; the server builds its own at startup, outside them.
+ * Keeps every write request off a naming context the server owns, except a modify of a section the directory owns.
  *
  * @internal
  *
@@ -30,13 +32,20 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
  */
 readonly class ReservedContextWriteGuard
 {
-    public function __construct(private NamingContextRegistry $registry) {}
+    public function __construct(
+        private NamingContextRegistry $registry,
+        private ConfigSections $sections = new ConfigSections(),
+    ) {}
 
     /**
      * @throws OperationException
      */
     public function assertWritable(RequestInterface $request): void
     {
+        if ($request instanceof ModifyRequest && $this->sections->isSectionEntry($request->getDn())) {
+            return;
+        }
+
         foreach ($this->targetDnsOf($request) as $dn) {
             if (!$this->registry->isWithinServerInternal($dn)) {
                 continue;

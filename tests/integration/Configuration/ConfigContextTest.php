@@ -17,8 +17,12 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\RecordRefusedException;
+use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -30,9 +34,15 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
+use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
+use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -57,12 +67,17 @@ final class ConfigContextTest extends TestCase
 
     private const SERVER_DN = 'cn=server,cn=config';
 
+    private const LIMITS_DN = 'cn=limits,cn=config';
+
     private Container $graph;
+
+    private ServerOptions $options;
 
     private ManagerAwareAuthenticator $authenticator;
 
     protected function setUp(): void
     {
+        $this->options = TestServerOptions::defaults()->setDseVendorName('Acme');
         $this->graph = $this->containerFor(
             EntryFixture::inMemoryStorage(
                 Entry::fromArray(
@@ -82,7 +97,7 @@ final class ConfigContextTest extends TestCase
                     ],
                 ),
             ),
-            TestServerOptions::defaults()->setDseVendorName('Acme'),
+            $this->options,
         );
 
         $this->authenticator = new ManagerAwareAuthenticator(
@@ -95,6 +110,7 @@ final class ConfigContextTest extends TestCase
         );
 
         $this->graph->get(ConfigContextInitializer::class)->initialize();
+        $this->graph->get(ConfigSectionInitializer::class)->initialize();
     }
 
     public function test_the_configuration_tree_is_built_in_storage_from_the_configuration(): void
@@ -105,6 +121,64 @@ final class ConfigContextTest extends TestCase
         self::assertSame(
             'Acme',
             $storage->find(new Dn(self::SERVER_DN))?->get('freeDSxVendorName')?->firstValue(),
+        );
+    }
+
+    public function test_the_search_limits_are_stored_in_the_configuration_tree_from_the_configuration(): void
+    {
+        self::assertSame(
+            (string) $this->options->getSearchLimitsConfig()->getMaxSearchSize(),
+            $this->graph->get(ReadEntryInterface::class)
+                ->find(new Dn(self::LIMITS_DN))
+                ?->get('freeDSxSizeLimit')
+                ?->firstValue(),
+        );
+    }
+
+    public function test_a_replayed_change_to_the_search_limits_is_what_the_server_serves(): void
+    {
+        $this->replayMaxSearchSize('3');
+        $served = clone $this->options;
+
+        $this->graph->get(DirectorySettings::class)->applyTo($served);
+
+        self::assertSame(
+            3,
+            $served->getSearchLimitsConfig()->getMaxSearchSize(),
+        );
+    }
+
+    public function test_a_replayed_change_the_search_limits_do_not_accept_is_refused(): void
+    {
+        $this->expectException(RecordRefusedException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->replayMaxSearchSize('-1');
+    }
+
+    public function test_a_change_to_the_search_limits_is_left_out_of_the_change_journal(): void
+    {
+        $this->options = TestServerOptions::defaults()->setReplicationConfig(
+            ReplicationConfig::forProvider(new ProviderConfig()),
+        );
+        $this->graph = $this->containerFor(
+            EntryFixture::inMemoryStorage(),
+            $this->options,
+        );
+        $this->graph->get(ConfigContextInitializer::class)->initialize();
+        $this->graph->get(ConfigSectionInitializer::class)->initialize();
+
+        $this->replayMaxSearchSize('3');
+
+        self::assertSame(
+            ['3', 0],
+            [
+                $this->graph->get(ReadEntryInterface::class)
+                    ->find(new Dn(self::LIMITS_DN))
+                    ?->get('freeDSxSizeLimit')
+                    ?->firstValue(),
+                $this->graph->get(ChangeJournalInterface::class)->latestSeq(),
+            ],
         );
     }
 
@@ -211,6 +285,24 @@ final class ConfigContextTest extends TestCase
         }
 
         return $dns;
+    }
+
+    private function replayMaxSearchSize(string $value): void
+    {
+        (new LdapServer(
+            $this->options,
+            $this->graph,
+        ))->applyChanges(new StringLdifLoader(implode(
+            PHP_EOL,
+            [
+                'dn: ' . self::LIMITS_DN,
+                'changetype: modify',
+                'replace: freeDSxSizeLimit',
+                'freeDSxSizeLimit: ' . $value,
+                '-',
+                '',
+            ],
+        )));
     }
 
     private function bind(string $dn): TokenInterface

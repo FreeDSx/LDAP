@@ -117,6 +117,7 @@ final readonly class EventLogPolicy
             ServerEvent::TaskFailed,
             ServerEvent::SocketUnusable,
             ServerEvent::ConcurrencyLimited,
+            ServerEvent::ConfigOverridden,
         );
     }
 

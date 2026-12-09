@@ -17,6 +17,8 @@ use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\NoDirectorySettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -35,8 +37,12 @@ use function sort;
  */
 final class ReloadCoordinator
 {
+    public function __construct(
+        private readonly DirectorySettingsInterface $directorySettings = new NoDirectorySettings(),
+    ) {}
+
     /**
-     * Returns the options and factory to adopt for new connections, or null on a no-op (no reloader) or failure.
+     * Returns the options and factory to adopt for new connections, or null with nothing to reload or on a failure.
      *
      * @param Closure(ServerListenerOptionsInterface): ServerProtocolFactoryInterface $protocolFactoryProvider
      * @param array<string, mixed> $context
@@ -46,7 +52,7 @@ final class ReloadCoordinator
         Closure $protocolFactoryProvider,
         array $context = [],
     ): ?ReloadResult {
-        $newOptions = $this->reloadOptions(
+        $newOptions = $this->servedOptions(
             $current,
             $context,
         );
@@ -79,7 +85,7 @@ final class ReloadCoordinator
     }
 
     /**
-     * Runs only the configured reloader, for a process that applies a reload without serving new connections.
+     * Runs only the configured reloader, for a process whose open connections follow a reload.
      *
      * @param array<string, mixed> $context
      */
@@ -124,12 +130,63 @@ final class ReloadCoordinator
     }
 
     /**
-     * Whether the options carry a reloader to run.
+     * Whether the options carry a reloader to run, or the directory owns settings to read again.
      */
     public function canReload(ServerListenerOptionsInterface $current): bool
     {
+        return $this->canFollow($current)
+            || ($current instanceof ServerOptions && $this->directorySettings->ownsAny());
+    }
+
+    /**
+     * Whether open connections have a reload to follow: only a config reloader gives them one.
+     */
+    public function canFollow(ServerListenerOptionsInterface $current): bool
+    {
         return $current instanceof ServerOptions
             && $current->getConfigReloader() !== null;
+    }
+
+    /**
+     * The options new connections are served under, where the settings the directory owns take the reloader's place.
+     *
+     * @param array<string, mixed> $context
+     */
+    private function servedOptions(
+        ServerListenerOptionsInterface $current,
+        array $context,
+    ): ?ServerOptions {
+        if (!$current instanceof ServerOptions || !$this->directorySettings->ownsAny()) {
+            return $this->reloadOptions(
+                $current,
+                $context,
+            );
+        }
+
+        $reloaded = $current->getConfigReloader() === null
+            ? clone $current
+            : $this->reloadOptions(
+                $current,
+                $context,
+            );
+
+        if ($reloaded === null) {
+            return null;
+        }
+
+        try {
+            $this->directorySettings->applyTo($reloaded);
+        } catch (Throwable $e) {
+            self::events($current)->record(
+                ServerEvent::ReloadFailed,
+                $context,
+                cause: $e,
+            );
+
+            return null;
+        }
+
+        return $reloaded;
     }
 
     /**

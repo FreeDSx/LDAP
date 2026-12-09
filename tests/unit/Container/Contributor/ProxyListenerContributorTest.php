@@ -57,4 +57,9 @@ final class ProxyListenerContributorTest extends TestCase
     {
         self::assertTrue($this->subject->supportsMultipleWorkers());
     }
+
+    public function test_it_owns_no_settings_in_a_directory(): void
+    {
+        self::assertFalse($this->subject->directorySettings()->ownsAny());
+    }
 }

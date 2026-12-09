@@ -23,9 +23,10 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 
 /**
- * The entry a command leaves behind: applied, held to the schema, then stamped.
+ * The entry a command leaves behind: applied, held to the schema and any section it configures, then stamped.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -36,6 +37,7 @@ readonly class EntryMutation
         private SchemaViolationGate $schemaGate,
         private OperationalAttributeGenerator $operationalAttrs,
         private StoredPassword $password,
+        private ConfigSections $configSections,
     ) {}
 
     /**
@@ -73,6 +75,7 @@ readonly class EntryMutation
             ),
             $context,
         );
+        $this->configSections->assertValid($updated);
         $this->operationalAttrs->applyForModify(
             $updated,
             $context,

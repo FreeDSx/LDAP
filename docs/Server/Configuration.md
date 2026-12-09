@@ -64,6 +64,8 @@ LDAP Server Configuration
     * [SearchLimitsConfig:setMaxPagingSessions](#setmaxpagingsessions)
     * [SearchLimitsConfig:setMaxLinkedValues](#setmaxlinkedvalues)
     * [SearchLimitsConfig:setSearchLimitRules](#setsearchlimitrules)
+* [Directory Stored Configuration](#directory-stored-configuration)
+    * [Stored Search Limits](#stored-search-limits)
 * [Directory Synchronization](#directory-synchronization)
     * [ServerOptions:setReplicationConfig](#setreplicationconfig)
     * [ServerOptions:setChangeJournalConfig](#setchangejournalconfig)
@@ -1018,6 +1020,9 @@ $options = new ServerOptions(
 $options->getSearchLimitsConfig()->setMaxSearchSize(500);
 ```
 
+After the server's first start, these caps are served from the directory rather than from `SearchLimitsConfig`; see
+[Stored Search Limits](#stored-search-limits).
+
 ------------------
 #### setMaxSearchSize
 
@@ -1150,6 +1155,49 @@ $options->getSearchLimitsConfig()->setSearchLimitRules($rules);
 > get a larger one.
 
 **Default**: none (all identities use the global limits)
+
+## Directory Stored Configuration
+
+Some settings are stored in the directory, as entries beneath `cn=config`, rather than read from `ServerOptions` alone.
+The first time the server starts, it stores each of them with the value it is configured with. From then on the server
+serves the stored value and ignores the configured one; a start whose configured value differs logs
+`server.config.overridden`.
+
+The [manager](Access-Control.md#manager-break-glass-super-user) changes a stored setting with a modify of its entry, or
+offline with `LdapServer::applyChanges()` once the server has started once. A change reaches new connections on the
+next `SIGHUP` or restart, and connections already open keep the values they started with. A value the setting does not
+accept is refused before anything is stored, and an attribute removed from an entry takes its default.
+
+Only the manager can read or change these entries. They cannot be deleted or renamed, and no entry can be added beneath
+them. They are not replicated: a read-only replica stores its own, and its manager changes them the same way. A dump
+with no base DN leaves them out (see [Dumping the Directory](General-Usage.md#dumping-the-directory)).
+
+### Stored Search Limits
+
+The server-wide [search limits](#search-limits) are stored in `cn=limits,cn=config`, one attribute per cap. The
+per-identity rules from [setSearchLimitRules](#setsearchlimitrules) stay in PHP.
+
+```ldif
+dn: cn=limits,cn=config
+changetype: modify
+replace: freeDSxSizeLimit
+freeDSxSizeLimit: 500
+-
+```
+
+A value that is not an integer is refused with `invalidAttributeSyntax`, and a negative or too large one with
+`constraintViolation`.
+
+| Attribute                 | Cap                                                           |
+|---------------------------|---------------------------------------------------------------|
+| `freeDSxSizeLimit`        | [setMaxSearchSize](#setmaxsearchsize)                         |
+| `freeDSxTimeLimit`        | [setMaxSearchTimeLimit](#setmaxsearchtimelimit)               |
+| `freeDSxPageSize`         | [setMaxSearchPageSize](#setmaxsearchpagesize)                 |
+| `freeDSxLookthrough`      | [setMaxSearchLookthrough](#setmaxsearchlookthrough)           |
+| `freeDSxPagedLookthrough` | [setMaxSearchPagedLookthrough](#setmaxsearchpagedlookthrough) |
+| `freeDSxVlvLookthrough`   | [setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)     |
+| `freeDSxPagingSessions`   | [setMaxPagingSessions](#setmaxpagingsessions)                 |
+| `freeDSxLinkedValues`     | [setMaxLinkedValues](#setmaxlinkedvalues)                     |
 
 ## Directory Synchronization
 
