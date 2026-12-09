@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
@@ -28,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringInde
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -153,6 +155,7 @@ final class Fts5SubstringIndexTest extends TestCase
         $index = new Fts5SubstringIndex();
         (new PdoSchema(
             new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
             $index,
         ))->apply($pdo);
 

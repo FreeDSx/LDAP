@@ -23,12 +23,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -53,7 +55,10 @@ final class NamingContextKeysTest extends TestCase
     protected function setUp(): void
     {
         $this->pdo = new PDO('sqlite::memory:');
-        (new PdoSchema(new SqliteDialect()))->apply($this->pdo);
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($this->pdo);
     }
 
     public function test_an_entry_takes_the_key_of_the_declared_context_its_dn_falls_in(): void

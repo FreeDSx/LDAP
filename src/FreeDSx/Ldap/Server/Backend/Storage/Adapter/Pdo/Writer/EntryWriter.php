@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\PartialValuesException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use PDO;
 use PDOException;
 
 /**
@@ -301,14 +302,14 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
 
     public function lockForWrite(array $dns): array
     {
-        $held = $this->dialect->lockRowForWrite(
-            $this->connection->pdo(),
+        $held = $this->connection->usingPdo(fn(PDO $pdo): array => $this->dialect->lockRowForWrite(
+            $pdo,
             LockableTable::Entries,
             array_map(
                 static fn(Dn $dn): string => $dn->normalizedString(),
                 $dns,
             ),
-        );
+        ));
 
         return array_map(
             static fn(string|int $key): Dn => Dn::fromCanonical((string) $key),
@@ -318,11 +319,11 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface
 
     public function lockForReference(Dn $dn): bool
     {
-        return $this->dialect->lockRowForReference(
-            $this->connection->pdo(),
+        return $this->connection->usingPdo(fn(PDO $pdo): bool => $this->dialect->lockRowForReference(
+            $pdo,
             LockableTable::Entries,
             $dn->normalizedString(),
-        );
+        ));
     }
 
     /**

@@ -25,11 +25,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\LinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -61,7 +63,10 @@ final class LinkReaderTest extends TestCase
     protected function setUp(): void
     {
         $pdo = new PDO('sqlite::memory:');
-        (new PdoSchema(new SqliteDialect()))->apply($pdo);
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($pdo);
 
         $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::sqlite(),

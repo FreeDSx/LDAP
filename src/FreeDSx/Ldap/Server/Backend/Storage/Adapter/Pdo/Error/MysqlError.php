@@ -13,10 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error;
 
+use function str_contains;
 use function str_ends_with;
 
 /**
- * A MySQL or MariaDB failure, read from its error code and, for a duplicate, the key that refused it.
+ * A MySQL or MariaDB failure, read from its error code and, for a duplicate or a missing table, the name it gives.
  *
  * @internal
  *
@@ -38,6 +39,11 @@ readonly class MysqlError implements PdoErrorInterface
      * Duplicate entry for key.
      */
     private const ERROR_DUPLICATE_ENTRY = 1062;
+
+    /**
+     * Table doesn't exist.
+     */
+    private const ERROR_NO_SUCH_TABLE = 1146;
 
     /**
      * Data too long for a column.
@@ -89,6 +95,11 @@ readonly class MysqlError implements PdoErrorInterface
         return $this->isDuplicateOnKey('uq_lc_dn');
     }
 
+    public function isResourceExhausted(): bool
+    {
+        return false;
+    }
+
     public function isDuplicateEntryUuid(): bool
     {
         return $this->isDuplicateOnKey('uq_entry_uuid');
@@ -108,6 +119,18 @@ readonly class MysqlError implements PdoErrorInterface
     public function isStatementTooLarge(): bool
     {
         return $this->info->hasDriverCode(self::ERROR_TOO_MANY_PLACEHOLDERS);
+    }
+
+    /**
+     * The message quotes the table after its database name, in every language the server reports in.
+     */
+    public function isMissingTable(string $table): bool
+    {
+        $message = $this->info->driverMessage();
+
+        return $this->info->hasDriverCode(self::ERROR_NO_SUCH_TABLE)
+            && $message !== null
+            && str_contains($message, '.' . $table . "'");
     }
 
     /**

@@ -20,9 +20,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StatementTooLargeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
 use PDOException;
+use PDOStatement;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 use Tests\Support\FreeDSx\Ldap\Pdo\DroppablePdo;
@@ -239,6 +241,74 @@ final class PdoStatementPoolTest extends TestCase
         $this->expectException(PDOException::class);
 
         $this->subject->execute('SELECT missing FROM t');
+    }
+
+    public function test_memory_exhaustion_during_preparation_is_answered_as_busy(): void
+    {
+        $pdo = new DroppablePdo('sqlite::memory:');
+        $pdo->drop(DriverFailure::of(7));
+        $pool = $this->poolOver(new SharedPdoConnectionProvider($pdo));
+
+        $this->expectException(StorageResourceExhaustedException::class);
+        $this->expectExceptionCode(ResultCode::BUSY);
+
+        $pool->execute('SELECT 1');
+    }
+
+    public function test_memory_exhaustion_during_result_streaming_drops_the_failed_statement(): void
+    {
+        $failed = $this->createMock(PDOStatement::class);
+        $failed->method('fetch')
+            ->willReturnOnConsecutiveCalls(
+                ['name' => 'a'],
+                self::throwException(DriverFailure::of(7)),
+            );
+        $replacement = $this->createMock(PDOStatement::class);
+        $replacement->method('fetch')->willReturn(['name' => 'a']);
+        $pdo = $this->createMock(PDO::class);
+        $pdo->expects(self::exactly(2))
+            ->method('prepare')
+            ->willReturnOnConsecutiveCalls(
+                $failed,
+                $replacement,
+            );
+        $pool = $this->poolOver(new SharedPdoConnectionProvider($pdo));
+        $statement = $pool->execute('SELECT name FROM t');
+
+        $rows = $statement->rows();
+        self::assertSame(
+            ['name' => 'a'],
+            $rows->current(),
+        );
+        try {
+            $rows->next();
+            self::fail('Expected resource exhaustion.');
+        } catch (StorageResourceExhaustedException $e) {
+            self::assertSame(
+                ResultCode::BUSY,
+                $e->getCode(),
+            );
+        }
+        unset($rows, $statement);
+
+        self::assertSame(
+            ['name' => 'a'],
+            $pool->execute('SELECT name FROM t')->fetch(),
+        );
+    }
+
+    public function test_memory_exhaustion_during_column_fetch_is_answered_as_busy(): void
+    {
+        $statement = $this->createMock(PDOStatement::class);
+        $statement->method('fetchColumn')->willThrowException(DriverFailure::of(7));
+        $pdo = $this->createMock(PDO::class);
+        $pdo->method('prepare')->willReturn($statement);
+        $pool = $this->poolOver(new SharedPdoConnectionProvider($pdo));
+
+        $this->expectException(StorageResourceExhaustedException::class);
+        $this->expectExceptionCode(ResultCode::BUSY);
+
+        $pool->execute('SELECT 1')->fetchIntColumn();
     }
 
     public function test_a_statement_binding_more_values_than_the_database_allows_is_an_administrative_limit(): void

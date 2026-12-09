@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTransactor;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 
@@ -92,11 +93,11 @@ final class PdoConnectionTest extends TestCase
         );
     }
 
-    public function test_it_hands_out_the_providers_current_connection(): void
+    public function test_it_hands_the_operation_the_providers_current_connection(): void
     {
         self::assertSame(
             $this->first,
-            $this->subject->pdo(),
+            $this->subject->usingPdo(static fn(PDO $pdo): PDO => $pdo),
         );
     }
 }

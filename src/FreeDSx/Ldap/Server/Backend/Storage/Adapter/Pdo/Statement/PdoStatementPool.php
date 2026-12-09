@@ -15,9 +15,11 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTxState;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StatementTooLargeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use PDO;
 use PDOException;
 use PDOStatement;
@@ -54,6 +56,7 @@ final class PdoStatementPool
      *
      * @throws StorageIoException when the statement cannot be prepared, or the connection to the database is lost
      * @throws StatementTooLargeException when the database refuses the statement as too large
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function execute(
         string $query,
@@ -77,6 +80,8 @@ final class PdoStatementPool
             throw $this->failureOf($e);
         }
 
+        $state = $this->provider->txState();
+
         return new PooledStatement(
             $statement,
             function (PDOStatement $released) use ($key, $query): void {
@@ -86,7 +91,25 @@ final class PdoStatementPool
                     $released,
                 );
             },
+            $this->failureOf(...),
+            $state,
         );
+    }
+
+    /**
+     * @template TResult
+     * @param callable(PDO): TResult $operation
+     * @return TResult
+     */
+    public function usingPdo(callable $operation): mixed
+    {
+        $pdo = $this->provider->get();
+
+        try {
+            return $operation($pdo);
+        } catch (PDOException $e) {
+            throw $this->failureOf($e);
+        }
     }
 
     /**
@@ -103,10 +126,12 @@ final class PdoStatementPool
     }
 
     /**
-     * A statement too large for the database is answerable, and anything else is checked for a lost connection.
+     * Translates statement, connection and resource failures.
      */
-    private function failureOf(PDOException $exception): StatementTooLargeException|StorageIoException|PDOException
-    {
+    private function failureOf(
+        PDOException $exception,
+        ?PdoTxState $state = null,
+    ): StatementTooLargeException|StorageIoException|StorageResourceExhaustedException|PDOException {
         if ($this->errors->of($exception)->isStatementTooLarge()) {
             return new StatementTooLargeException(
                 'The database refused the statement as too large.',
@@ -114,7 +139,10 @@ final class PdoStatementPool
             );
         }
 
-        return $this->connectionLoss->translate($exception);
+        return $this->connectionLoss->translate(
+            $exception,
+            $state,
+        );
     }
 
     /**

@@ -15,7 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Entry\Option;
@@ -71,7 +71,7 @@ final class EntryReaderTest extends TestCase
         $this->store('cn=Bob,dc=example,dc=com');
         $this->store('cn=Admins,dc=example,dc=com');
         $this->linkTogether(
-            $this->fromContainer(PdoConnection::class)->pdo(),
+            $this->fromContainer(PdoConnectionProviderInterface::class)->get(),
             'cn=admins,dc=example,dc=com',
             'cn=bob,dc=example,dc=com',
         );
@@ -280,7 +280,7 @@ final class EntryReaderTest extends TestCase
         for ($i = 0; $i < $members; $i++) {
             $this->store(sprintf('cn=User%d,dc=example,dc=com', $i));
             $this->linkTogether(
-                $this->fromContainer(PdoConnection::class)->pdo(),
+                $this->fromContainer(PdoConnectionProviderInterface::class)->get(),
                 'cn=admins,dc=example,dc=com',
                 sprintf('cn=user%d,dc=example,dc=com', $i),
             );

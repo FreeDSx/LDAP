@@ -15,8 +15,10 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -33,9 +35,14 @@ final class PdoConnectorTest extends TestCase
     protected function setUp(): void
     {
         $this->config = PdoConfig::forSqlite(':memory:');
+        $errors = new PdoErrorFactory(PdoDriver::Sqlite);
         $this->subject = new PdoConnector(
             $this->config,
-            new PdoSchema(new SqliteDialect()),
+            new PdoSchema(
+                new SqliteDialect(),
+                $errors,
+            ),
+            $errors,
         );
     }
 

@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\CoroutinePdoConnectionProvider;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 
 use function Swoole\Coroutine\run;
@@ -96,6 +97,29 @@ final class CoroutinePdoConnectionProviderTest extends TestCase
         });
 
         self::assertTrue($kept);
+    }
+
+    public function test_a_broken_transaction_refuses_its_connection_with_the_failure_that_broke_it(): void
+    {
+        $cause = new RuntimeException('The savepoint could not be rolled back.');
+        $refused = null;
+        run(function () use ($cause, &$refused): void {
+            $this->subject->get();
+            $this->subject->txState()->depth = 1;
+            $this->subject->txState()->markBroken($cause);
+
+            try {
+                $this->subject->get();
+            } catch (RuntimeException $e) {
+                $refused = $e;
+            }
+            $this->subject->txState()->depth = 0;
+        });
+
+        self::assertSame(
+            $cause,
+            $refused,
+        );
     }
 
     public function test_it_notifies_nothing_when_no_connection_was_opened(): void

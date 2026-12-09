@@ -30,6 +30,17 @@ final class SqliteErrorTest extends TestCase
         self::assertTrue($this->errorWithDriverCode(6)->isRetryableConflict());
     }
 
+    public function test_memory_exhaustion_is_not_a_retryable_conflict_or_a_statement_limit(): void
+    {
+        $error = $this->errorWithDriverCode(7);
+
+        self::assertTrue($error->isResourceExhausted());
+        self::assertFalse($error->isRetryableConflict());
+        self::assertFalse($error->isStatementTooLarge());
+        self::assertFalse($error->isConnectionLost());
+        self::assertFalse($this->errorWithDriverCode(5)->isResourceExhausted());
+    }
+
     public function test_a_constraint_violation_is_not_retryable(): void
     {
         self::assertFalse($this->errorWithDriverCode(19)->isRetryableConflict());
@@ -116,6 +127,43 @@ final class SqliteErrorTest extends TestCase
 
         self::assertFalse($error->isDuplicateDn());
         self::assertFalse($error->isDuplicateEntryUuid());
+    }
+
+    public function test_a_missing_table_diagnostic_must_name_the_expected_table(): void
+    {
+        $error = $this->errorWithDriverCode(
+            1,
+            'no such table: ldap_schema_version',
+        );
+
+        self::assertTrue($error->isMissingTable('ldap_schema_version'));
+        self::assertFalse($error->isMissingTable('entries'));
+    }
+
+    public function test_another_generic_error_is_not_a_missing_table(): void
+    {
+        $error = $this->errorWithDriverCode(
+            1,
+            'no such column: version',
+        );
+
+        self::assertFalse($error->isMissingTable('ldap_schema_version'));
+    }
+
+    public function test_any_generic_refusal_of_the_trigram_table_means_the_build_lacks_it(): void
+    {
+        self::assertTrue($this->errorWithDriverCode(
+            1,
+            'no such module: fts5',
+        )->isFts5TrigramUnsupported());
+        self::assertTrue($this->errorWithDriverCode(
+            1,
+            'near "VIRTUAL": syntax error',
+        )->isFts5TrigramUnsupported());
+        self::assertFalse($this->errorWithDriverCode(
+            7,
+            'out of memory',
+        )->isFts5TrigramUnsupported());
     }
 
     private function errorWithDriverCode(

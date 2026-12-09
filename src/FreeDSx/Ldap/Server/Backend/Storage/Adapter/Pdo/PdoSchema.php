@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
@@ -36,6 +37,7 @@ readonly class PdoSchema
 
     public function __construct(
         private PdoSchemaDialectInterface $dialect,
+        private PdoErrorFactory $errors,
         private SubstringIndexInterface $substringIndex = new NoSubstringIndex(),
     ) {}
 
@@ -118,8 +120,12 @@ readonly class PdoSchema
     {
         try {
             $statement = $pdo->query('SELECT version FROM ldap_schema_version WHERE id = 1');
-        } catch (PDOException) {
-            return null;
+        } catch (PDOException $e) {
+            if ($this->errors->of($e)->isMissingTable('ldap_schema_version')) {
+                return null;
+            }
+
+            throw $e;
         }
 
         if ($statement === false) {

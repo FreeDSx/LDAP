@@ -15,10 +15,11 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use PDOException;
 
 /**
- * Turns a failure that lost the database connection into a storage outage, and has the connection replaced.
+ * Translates failures affecting the connection or its transaction state.
  *
  * @internal
  *
@@ -34,12 +35,26 @@ readonly class ConnectionLoss
     /**
      * The failure to rethrow, which is never reissued: the outcome of a statement the connection dropped is unknown.
      */
-    public function translate(PDOException $exception): StorageIoException|PDOException
-    {
-        if (!$this->errors->of($exception)->isConnectionLost()) {
+    public function translate(
+        PDOException $exception,
+        ?PdoTxState $state = null,
+    ): StorageIoException|StorageResourceExhaustedException|PDOException {
+        $error = $this->errors->of($exception);
+        if ($error->isResourceExhausted()) {
+            return $this->resourceExhausted(
+                $exception,
+                $state ?? $this->provider->txState(),
+            );
+        }
+
+        if (!$error->isConnectionLost()) {
             return $exception;
         }
-        $this->provider->discard();
+        if ($state === null) {
+            $this->provider->discard();
+        } else {
+            $state->lost = true;
+        }
 
         return new StorageIoException(
             sprintf(
@@ -48,5 +63,15 @@ readonly class ConnectionLoss
             ),
             $exception,
         );
+    }
+
+    private function resourceExhausted(
+        PDOException $exception,
+        PdoTxState $state,
+    ): StorageResourceExhaustedException {
+        $failure = new StorageResourceExhaustedException($exception);
+        $state->exhaust($failure);
+
+        return $failure;
     }
 }

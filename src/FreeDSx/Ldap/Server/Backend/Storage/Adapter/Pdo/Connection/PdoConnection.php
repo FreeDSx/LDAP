@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use PDO;
 
 /**
@@ -44,6 +45,7 @@ readonly class PdoConnection implements TransactionalWriteInterface, ResettableI
      * @param list<string|int|null> $params
      *
      * @throws StorageIoException when the statement cannot be prepared, or the connection to the database is lost
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function execute(
         string $query,
@@ -64,6 +66,7 @@ readonly class PdoConnection implements TransactionalWriteInterface, ResettableI
      *
      * @throws StorageBusyException when a transient conflict outlasts the retry budget
      * @throws StorageIoException when the connection to the database is lost
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function atomic(callable $operation): mixed
     {
@@ -78,15 +81,24 @@ readonly class PdoConnection implements TransactionalWriteInterface, ResettableI
      * @param callable(): TResult $operation
      *
      * @return TResult
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function joinAtomic(callable $operation): mixed
     {
         return $this->transactor->joinAtomic($operation);
     }
 
-    public function pdo(): PDO
+    /**
+     * Hands the operation the current connection, translating its failures as it would a pooled statement's.
+     *
+     * @template TResult
+     * @param callable(PDO): TResult $operation
+     * @return TResult
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
+     */
+    public function usingPdo(callable $operation): mixed
     {
-        return $this->provider->get();
+        return $this->statements->usingPdo($operation);
     }
 
     /**

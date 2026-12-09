@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoTransactionD
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Utility\ExponentialBackoff;
@@ -52,14 +53,25 @@ final readonly class PdoTransactor
      * @param callable(): TResult $operation
      *
      * @return TResult
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function joinAtomic(callable $operation): mixed
     {
-        if ($this->provider->txState()->depth === 0) {
+        $state = $this->provider->txState();
+        if ($state->depth === 0) {
             return $this->atomic($operation);
         }
 
-        return $operation();
+        $state->assertUsable();
+
+        try {
+            return $operation();
+        } catch (Throwable $e) {
+            throw $this->resourceFailure(
+                $e,
+                $state,
+            );
+        }
     }
 
     /**
@@ -73,6 +85,7 @@ final readonly class PdoTransactor
      *
      * @throws StorageBusyException when the conflict outlasts the retry budget
      * @throws StorageIoException when the connection to the database is lost
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
      * @throws PDOException when the failure is not a transient conflict, or the transaction is nested
      */
     public function atomic(callable $operation): mixed
@@ -124,7 +137,6 @@ final readonly class PdoTransactor
 
         $depth = $txState->depth++;
         $began = false;
-        $discarded = null;
 
         try {
             $this->begin(
@@ -135,34 +147,63 @@ final readonly class PdoTransactor
 
             $produced = $operation();
 
-            $discarded = $this->finish(
+            $this->finish(
                 $pdo,
                 $txState,
                 $depth,
             );
         } catch (Throwable $e) {
+            $cause = $this->resourceFailure(
+                $e,
+                $txState,
+            );
+
             $this->unwind(
                 $pdo,
                 $txState,
                 $depth,
                 $began,
-                $e,
+                $cause,
             );
 
-            throw $e;
+            throw $txState->cause instanceof StorageResourceExhaustedException
+                ? $txState->cause
+                : $cause;
         } finally {
             $txState->depth--;
-            if ($txState->depth === 0) {
+            if ($txState->depth === 0 && !$txState->lost) {
                 $txState->clearBroken();
             }
         }
 
-        // Thrown out here so the frame has already released its depth and the retry loop sees a settled state.
-        if ($discarded !== null) {
-            throw $discarded;
+        return $produced;
+    }
+
+    private function resourceFailure(
+        Throwable $cause,
+        PdoTxState $state,
+    ): Throwable {
+        if ($this->isResourceExhausted($cause)) {
+            return $this->connectionLoss->translate(
+                $cause,
+                $state,
+            );
         }
 
-        return $produced;
+        if ($cause instanceof StorageResourceExhaustedException) {
+            $state->exhaust($cause);
+        }
+
+        return $cause;
+    }
+
+    /**
+     * @phpstan-assert-if-true =PDOException $failure
+     */
+    private function isResourceExhausted(Throwable $failure): bool
+    {
+        return $failure instanceof PDOException
+            && $this->errors->of($failure)->isResourceExhausted();
     }
 
     /**
@@ -182,30 +223,22 @@ final readonly class PdoTransactor
     }
 
     /**
-     * Closes the frame, answering with the failure to rethrow when the transaction was discarded rather than committed.
+     * Closes the frame only if the transaction is still usable.
      */
     private function finish(
         PDO $pdo,
         PdoTxState $txState,
         int $depth,
-    ): ?Throwable {
+    ): void {
+        $txState->assertUsable();
+
         if ($depth > 0) {
             $pdo->exec("RELEASE SAVEPOINT {$this->savepointName($depth)}");
 
-            return null;
+            return;
         }
 
-        if (!$txState->broken) {
-            $this->dialect->commit($pdo);
-
-            return null;
-        }
-
-        // Read before rolling back, since the state is cleared as this frame unwinds.
-        $cause = $txState->cause ?? new StorageIoException('The transaction was rolled back.');
-        $this->dialect->rollBack($pdo);
-
-        return $cause;
+        $this->dialect->commit($pdo);
     }
 
     /**
@@ -229,14 +262,23 @@ final readonly class PdoTransactor
             return;
         }
 
+        // Memory exhaustion may have discarded the entire transaction, not just this savepoint.
+        if ($depth > 0 && $txState->cause instanceof StorageResourceExhaustedException) {
+            return;
+        }
+
         try {
             if ($depth === 0) {
                 $this->dialect->rollBack($pdo);
             } else {
                 $pdo->exec("ROLLBACK TO SAVEPOINT {$this->savepointName($depth)}");
             }
-        } catch (Throwable) {
-            // Unwinding failed too, so keep the error that caused it and stop the outer transaction committing.
+        } catch (Throwable $failure) {
+            // A failed unwind stops the outer transaction committing; running out of memory here fails it outright.
+            $this->resourceFailure(
+                $failure,
+                $txState,
+            );
             $txState->markBroken($cause);
         }
     }

@@ -50,6 +50,8 @@ final class SharedPdoConnectionProvider implements PdoConnectionProviderInterfac
             $this->reset();
         }
 
+        $this->txState->assertUsable();
+
         if ($this->pdo !== null) {
             return $this->pdo;
         }

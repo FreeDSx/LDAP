@@ -228,6 +228,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     {
         return new PdoSchema(
             $container->get(PdoDialectInterface::class),
+            $container->get(PdoErrorFactory::class),
             $container->get(SubstringIndexInterface::class),
         );
     }
@@ -237,6 +238,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         return new PdoConnector(
             $this->requirePdoConfig($container),
             $container->get(PdoSchema::class),
+            $container->get(PdoErrorFactory::class),
         );
     }
 

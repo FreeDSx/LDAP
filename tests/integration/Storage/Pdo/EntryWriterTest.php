@@ -24,9 +24,9 @@ use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\PartialValuesException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
@@ -79,14 +80,15 @@ final class EntryWriterTest extends TestCase
 
     private EntryLister $lister;
 
-    private PdoConnection $connection;
-
     private PendingLinkWriter $links;
 
     protected function setUp(): void
     {
         $this->pdo = new RecordingPdo('sqlite::memory:');
-        (new PdoSchema(new SqliteDialect()))->apply($this->pdo);
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($this->pdo);
 
         $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::sqlite(),
@@ -95,7 +97,6 @@ final class EntryWriterTest extends TestCase
         $this->subject = $container->get(EntryWriter::class);
         $this->reader = $container->get(EntryReader::class);
         $this->lister = $container->get(EntryLister::class);
-        $this->connection = $container->get(PdoConnection::class);
         $this->links = $container->get(PendingLinkWriter::class);
     }
 
@@ -788,7 +789,10 @@ final class EntryWriterTest extends TestCase
             ->addSource(SchemaResource::PasswordPolicy);
 
         $pdo = new RecordingPdo('sqlite::memory:');
-        (new PdoSchema(new SqliteDialect()))->apply($pdo);
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($pdo);
         $container = KeyedNamingContexts::in(Container::forServer(
             $options,
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($pdo)],
@@ -1050,7 +1054,10 @@ final class EntryWriterTest extends TestCase
     protected function makeStorageContainer(Entry ...$entries): Container
     {
         $pdo = new RecordingPdo('sqlite::memory:');
-        (new PdoSchema(new SqliteDialect()))->apply($pdo);
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply($pdo);
 
         $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::sqlite(),
@@ -1092,7 +1099,7 @@ final class EntryWriterTest extends TestCase
         $this->storeNamed('Bob');
         $this->storeNamed('Admins');
         $this->linkTogether(
-            $this->connection->pdo(),
+            $this->pdo,
             'cn=admins,dc=example,dc=com',
             'cn=bob,dc=example,dc=com',
         );
@@ -1217,7 +1224,7 @@ final class EntryWriterTest extends TestCase
 
         return [
             $container->get(EntryWriter::class),
-            $container->get(PdoConnection::class)->pdo(),
+            $container->get(PdoConnectionProviderInterface::class)->get(),
         ];
     }
 
