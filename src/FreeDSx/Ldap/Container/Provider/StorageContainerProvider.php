@@ -17,6 +17,8 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryCandidateNarrower;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
@@ -80,6 +82,8 @@ final class StorageContainerProvider implements ContainerProviderInterface
             LinkedAttributes::class => $this->makeLinkedAttributes(...),
             SortKeyComparator::class => $this->makeSortKeyComparator(...),
             StorageListOptionsFactory::class => $this->makeStorageListOptionsFactory(...),
+            MemoryCandidateNarrower::class => $this->makeMemoryCandidateNarrower(...),
+            MemoryEntryLister::class => $this->makeMemoryEntryLister(...),
             InMemoryStorage::class => $this->makeInMemoryStorage(...),
             ReadEntryInterface::class => $this->makeReads(...),
             ListEntryInterface::class => $this->makeLists(...),
@@ -278,6 +282,23 @@ final class StorageContainerProvider implements ContainerProviderInterface
         );
     }
 
+    private function makeMemoryCandidateNarrower(Container $container): MemoryCandidateNarrower
+    {
+        return new MemoryCandidateNarrower(
+            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(LinkedAttributes::class),
+            $container->get(AttributeIndexForms::class),
+        );
+    }
+
+    private function makeMemoryEntryLister(Container $container): MemoryEntryLister
+    {
+        return new MemoryEntryLister(
+            $container->get(SortKeyComparator::class),
+            $container->get(MemoryCandidateNarrower::class),
+        );
+    }
+
     /**
      * One instance answers every storage contract, so the entries it holds are not split across several stores.
      *
@@ -295,8 +316,8 @@ final class StorageContainerProvider implements ContainerProviderInterface
         }
 
         return new InMemoryStorage(
-            sortKeyComparator: $container->get(SortKeyComparator::class),
             linkedAttributes: $container->get(LinkedAttributes::class),
+            lister: $container->get(MemoryEntryLister::class),
         );
     }
 

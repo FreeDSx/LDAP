@@ -18,12 +18,17 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MissingEntryUuidException;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Search\Filter\AndFilter;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
-use FreeDSx\Ldap\Search\Filter\AndFilter;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
@@ -861,6 +866,447 @@ final class InMemoryStorageTest extends TestCase
         self::assertSame(
             [],
             $storage->find(new Dn('cn=alice,dc=example,dc=com'))?->changes()->toArray(),
+        );
+    }
+
+    public function test_mutating_an_entry_after_store_does_not_alter_stored_entry(): void
+    {
+        $entry = EntryFixture::withUuid(Entry::fromArray(
+            'cn=bob,dc=example,dc=com',
+            ['cn' => ['bob']],
+        ));
+        $this->subject->store($entry);
+        $entry->get('cn')?->add('mutated');
+
+        self::assertSame(
+            ['bob'],
+            $this->subject->find(new Dn('cn=bob,dc=example,dc=com'))?->get('cn')?->getValues(),
+        );
+    }
+
+    public function test_multiple_backlinks_reversing_aliases_of_the_same_forward_attribute_both_resolve(): void
+    {
+        $schema = SchemaResource::Core->load()
+            ->addAttributeType(new AttributeType(
+                '1.500.10',
+                ['teamMember', 'teamMemberAlias'],
+                equalityOid: 'distinguishedNameMatch',
+                extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+            ))
+            ->addAttributeType(new AttributeType(
+                '1.500.11',
+                ['memberOfPrimary'],
+                equalityOid: 'distinguishedNameMatch',
+                noUserModification: true,
+                extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMember']],
+            ))
+            ->addAttributeType(new AttributeType(
+                '1.500.12',
+                ['memberOfAlias'],
+                equalityOid: 'distinguishedNameMatch',
+                noUserModification: true,
+                extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMemberAlias']],
+            ));
+        $subject = new InMemoryStorage(
+            linkedAttributes: new LinkedAttributes($schema),
+        );
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=team,dc=ex,dc=com',
+            ['cn' => ['team'], 'teamMember' => ['cn=alice,dc=ex,dc=com']],
+        )));
+
+        self::assertSame(
+            [
+                ['cn=team,dc=ex,dc=com'],
+                ['cn=team,dc=ex,dc=com'],
+            ],
+            [
+                $subject->linkValues(
+                    new Dn('cn=alice,dc=ex,dc=com'),
+                    'memberOfPrimary',
+                ),
+                $subject->linkValues(
+                    new Dn('cn=alice,dc=ex,dc=com'),
+                    'memberOfAlias',
+                ),
+            ],
+        );
+    }
+
+    public function test_delta_targeting_a_forward_attribute_alias_updates_existing_values_and_backlinks(): void
+    {
+        $schema = SchemaResource::Core->load()
+            ->addAttributeType(new AttributeType(
+                '1.500.20',
+                ['teamMember', 'teamMemberAlias'],
+                equalityOid: 'distinguishedNameMatch',
+                extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+            ))
+            ->addAttributeType(new AttributeType(
+                '1.500.21',
+                ['teamMemberOf'],
+                equalityOid: 'distinguishedNameMatch',
+                noUserModification: true,
+                extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMember']],
+            ));
+        $subject = new InMemoryStorage(
+            linkedAttributes: new LinkedAttributes($schema),
+        );
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=team,dc=ex,dc=com',
+            ['cn' => ['team'], 'teamMember' => ['cn=alice,dc=ex,dc=com']],
+        )));
+
+        $subject->store(
+            EntryFixture::withUuid(Entry::fromArray(
+                'cn=team,dc=ex,dc=com',
+                ['cn' => ['team']],
+            )),
+            links: new LinkDelta(added: ['teamMemberAlias' => ['cn=bob,dc=ex,dc=com']]),
+        );
+
+        self::assertSame(
+            [
+                ['cn=alice,dc=ex,dc=com', 'cn=bob,dc=ex,dc=com'],
+                ['cn=team,dc=ex,dc=com'],
+                ['cn=team,dc=ex,dc=com'],
+            ],
+            [
+                array_values($subject->find(new Dn('cn=team,dc=ex,dc=com'))?->get('teamMember')?->getValues() ?? []),
+                $subject->linkValues(
+                    new Dn('cn=alice,dc=ex,dc=com'),
+                    'teamMemberOf',
+                ),
+                $subject->linkValues(
+                    new Dn('cn=bob,dc=ex,dc=com'),
+                    'teamMemberOf',
+                ),
+            ],
+        );
+    }
+
+    public function test_delta_updating_one_linked_attribute_preserves_other_linked_attributes(): void
+    {
+        $schema = SchemaResource::Core->load()->addAttributeType(new AttributeType(
+            '1.500.30',
+            ['ownedBy'],
+            equalityOid: 'distinguishedNameMatch',
+            noUserModification: true,
+            extensions: [AttributeType::EXTENSION_LINKED_BY => ['owner']],
+        ));
+        $subject = new InMemoryStorage(
+            linkedAttributes: new LinkedAttributes($schema),
+        );
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,dc=ex,dc=com',
+            [
+                'cn' => ['admins'],
+                'member' => ['cn=alice,dc=ex,dc=com'],
+                'owner' => ['cn=boss,dc=ex,dc=com'],
+            ],
+        )));
+
+        $subject->store(
+            EntryFixture::withUuid(Entry::fromArray(
+                'cn=admins,dc=ex,dc=com',
+                ['cn' => ['admins']],
+            )),
+            links: new LinkDelta(added: ['member' => ['cn=bob,dc=ex,dc=com']]),
+        );
+
+        $stored = $subject->find(new Dn('cn=admins,dc=ex,dc=com'));
+
+        self::assertSame(
+            [
+                ['cn=alice,dc=ex,dc=com', 'cn=bob,dc=ex,dc=com'],
+                ['cn=boss,dc=ex,dc=com'],
+                ['cn=admins,dc=ex,dc=com'],
+            ],
+            [
+                array_values($stored?->get('member')?->getValues() ?? []),
+                array_values($stored?->get('owner')?->getValues() ?? []),
+                $subject->linkValues(
+                    new Dn('cn=boss,dc=ex,dc=com'),
+                    'ownedBy',
+                ),
+            ],
+        );
+    }
+
+    public function test_delta_add_and_remove_updates_backlinks_and_any_link_value(): void
+    {
+        $subject = new InMemoryStorage(
+            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
+        );
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,dc=ex,dc=com',
+            ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
+        )));
+
+        $subject->store(
+            EntryFixture::withUuid(Entry::fromArray(
+                'cn=admins,dc=ex,dc=com',
+                ['cn' => ['admins']],
+            )),
+            links: new LinkDelta(
+                added: ['member' => ['cn=bob,dc=ex,dc=com']],
+                removed: ['member' => ['cn=alice,dc=ex,dc=com']],
+            ),
+        );
+
+        self::assertSame(
+            [
+                null,
+                ['cn=admins,dc=ex,dc=com'],
+                'cn=admins,dc=ex,dc=com',
+            ],
+            [
+                $subject->anyLinkValue(
+                    new Dn('cn=alice,dc=ex,dc=com'),
+                    'memberOf',
+                ),
+                $subject->linkValues(
+                    new Dn('cn=bob,dc=ex,dc=com'),
+                    'memberOf',
+                ),
+                $subject->anyLinkValue(
+                    new Dn('cn=bob,dc=ex,dc=com'),
+                    'memberOf',
+                ),
+            ],
+        );
+    }
+
+    public function test_atomic_rollback_restores_backlinks_after_delta_update(): void
+    {
+        $subject = new InMemoryStorage(
+            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
+        );
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,dc=ex,dc=com',
+            ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
+        )));
+
+        try {
+            $subject->atomic(function () use ($subject): void {
+                $subject->store(
+                    EntryFixture::withUuid(Entry::fromArray(
+                        'cn=admins,dc=ex,dc=com',
+                        ['cn' => ['admins']],
+                    )),
+                    links: new LinkDelta(
+                        added: ['member' => ['cn=bob,dc=ex,dc=com']],
+                        removed: ['member' => ['cn=alice,dc=ex,dc=com']],
+                    ),
+                );
+
+                throw new RuntimeException('rollback');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            [
+                ['cn=admins,dc=ex,dc=com'],
+                [],
+            ],
+            [
+                $subject->linkValues(
+                    new Dn('cn=alice,dc=ex,dc=com'),
+                    'memberOf',
+                ),
+                $subject->linkValues(
+                    new Dn('cn=bob,dc=ex,dc=com'),
+                    'memberOf',
+                ),
+            ],
+        );
+    }
+
+    public function test_a_group_below_a_renamed_subtree_is_read_as_a_backlink_under_its_new_dn(): void
+    {
+        $subject = new InMemoryStorage(
+            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
+        );
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=alice,dc=ex,dc=com',
+            ['cn' => ['alice']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'ou=groups,dc=ex,dc=com',
+            ['ou' => ['groups']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,ou=groups,dc=ex,dc=com',
+            ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
+        )));
+
+        $subject->renameSubtree(
+            new Dn('ou=groups,dc=ex,dc=com'),
+            new Dn('ou=teams,dc=ex,dc=com'),
+        );
+
+        $projected = $subject->find(
+            new Dn('cn=alice,dc=ex,dc=com'),
+            new EntryProjection(backlinks: ['memberof']),
+        );
+
+        self::assertSame(
+            [
+                ['cn=admins,ou=teams,dc=ex,dc=com'],
+                ['cn=admins,ou=teams,dc=ex,dc=com'],
+            ],
+            [
+                $subject->linkValues(
+                    new Dn('cn=alice,dc=ex,dc=com'),
+                    'memberOf',
+                ),
+                array_values($projected?->get('memberOf')?->getValues() ?? []),
+            ],
+        );
+    }
+
+    public function test_option_bearing_forward_link_is_not_indexed_as_a_backlink(): void
+    {
+        $subject = new InMemoryStorage(
+            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
+        );
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,dc=ex,dc=com',
+            ['cn' => ['admins'], 'member;lang-en' => ['cn=alice,dc=ex,dc=com']],
+        )));
+
+        self::assertSame(
+            [],
+            $subject->linkValues(
+                new Dn('cn=alice,dc=ex,dc=com'),
+                'memberOf',
+            ),
+        );
+    }
+
+    public function test_list_with_backlink_narrowing_respects_one_level_scope(): void
+    {
+        $subject = $this->fromContainer(InMemoryStorage::class);
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'dc=ex,dc=com',
+            ['dc' => ['ex']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'ou=sub,dc=ex,dc=com',
+            ['ou' => ['sub']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=alice,dc=ex,dc=com',
+            ['cn' => ['alice']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=bob,ou=sub,dc=ex,dc=com',
+            ['cn' => ['bob']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,dc=ex,dc=com',
+            [
+                'cn' => ['admins'],
+                'member' => [
+                    'cn=bob,ou=sub,dc=ex,dc=com',
+                    'cn=alice,dc=ex,dc=com',
+                ],
+            ],
+        )));
+
+        $entries = iterator_to_array($subject->list(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn('dc=ex,dc=com'),
+                subtree: false,
+            ),
+            filter: Filters::equal(
+                'memberOf',
+                'cn=admins,dc=ex,dc=com',
+            ),
+        ))->entries());
+
+        self::assertSame(
+            ['cn=alice,dc=ex,dc=com'],
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->toString(),
+                $entries,
+            ),
+        );
+    }
+
+    public function test_list_with_backlink_narrowing_pages_in_ascending_key_order(): void
+    {
+        $subject = $this->fromContainer(InMemoryStorage::class);
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=alice,dc=ex,dc=com',
+            ['cn' => ['alice']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=bob,dc=ex,dc=com',
+            ['cn' => ['bob']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=carol,dc=ex,dc=com',
+            ['cn' => ['carol']],
+        )));
+        $subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,dc=ex,dc=com',
+            [
+                'cn' => ['admins'],
+                'member' => [
+                    'cn=carol,dc=ex,dc=com',
+                    'cn=alice,dc=ex,dc=com',
+                    'cn=bob,dc=ex,dc=com',
+                ],
+            ],
+        )));
+
+        $filter = Filters::equal(
+            'memberOf',
+            'cn=admins,dc=ex,dc=com',
+        );
+        $firstStream = $subject->list(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(''),
+                subtree: true,
+            ),
+            filter: $filter,
+            bounds: new ReadBounds(slice: new PageSlice(2)),
+        ))->entries();
+        $firstDns = array_map(
+            static fn(Entry $entry): string => $entry->getDn()->toString(),
+            iterator_to_array($firstStream),
+        );
+        $secondStream = $subject->list(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(''),
+                subtree: true,
+            ),
+            filter: $filter,
+            bounds: new ReadBounds(
+                slice: new PageSlice(
+                    2,
+                    $firstStream->getReturn()?->cursor,
+                ),
+            ),
+        ))->entries();
+        $secondDns = array_map(
+            static fn(Entry $entry): string => $entry->getDn()->toString(),
+            iterator_to_array($secondStream),
+        );
+
+        self::assertSame(
+            [
+                ['cn=alice,dc=ex,dc=com', 'cn=bob,dc=ex,dc=com'],
+                ['cn=carol,dc=ex,dc=com'],
+                false,
+            ],
+            [
+                $firstDns,
+                $secondDns,
+                $secondStream->getReturn()?->hasMore,
+            ],
         );
     }
 

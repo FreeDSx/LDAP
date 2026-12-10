@@ -169,6 +169,122 @@ trait BacklinkAttributeTestsTrait
         );
     }
 
+    public function testAnAndSearchOnTwoBacklinkEqualitiesReturnsOnlySharedMembers(): void
+    {
+        $shared = $this->seedBacklinkMember('backlink-two-groups-shared');
+        $other = $this->seedBacklinkMember('backlink-two-groups-other');
+        $first = $this->seedBacklinkGroup(
+            'backlink-two-groups-first',
+            $shared,
+        );
+        $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::modify(
+            $first,
+            Change::add(
+                'member',
+                $other,
+            ),
+        )));
+        $second = $this->seedBacklinkGroup(
+            'backlink-two-groups-second',
+            $shared,
+        );
+
+        self::assertSame(
+            [$shared],
+            $this->searchDns(Filters::and(
+                Filters::equal(
+                    'memberOf',
+                    $first,
+                ),
+                Filters::equal(
+                    'memberOf',
+                    $second,
+                ),
+            )),
+        );
+    }
+
+    public function testAPagedSearchOnBacklinkEqualityReturnsEveryMemberWithoutDuplicates(): void
+    {
+        $first = $this->seedBacklinkMember('backlink-page-1');
+        $second = $this->seedBacklinkMember('backlink-page-2');
+        $third = $this->seedBacklinkMember('backlink-page-3');
+        $group = $this->seedBacklinkGroup(
+            'backlink-page',
+            $first,
+        );
+        $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::modify(
+            $group,
+            Change::add(
+                'member',
+                $second,
+                $third,
+            ),
+        )));
+
+        $paging = $this->ldapClient()->paging(
+            Operations::search(
+                Filters::equal(
+                    'memberOf',
+                    $group,
+                ),
+                'cn',
+            )->base('dc=foo,dc=bar'),
+            2,
+        );
+        $seen = [];
+
+        while ($paging->hasEntries()) {
+            foreach ($paging->getEntries() as $entry) {
+                $seen[] = $entry->getDn()->toString();
+            }
+        }
+
+        self::assertEqualsCanonicalizing(
+            [
+                $first,
+                $second,
+                $third,
+            ],
+            $seen,
+        );
+    }
+
+    public function testRenamingAGroupUpdatesBacklinkSearch(): void
+    {
+        [$member, $group] = $this->seedBacklinkPair('backlink-rename-search');
+        $renamed = 'cn=backlink-rename-search-moved,dc=foo,dc=bar';
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::rename(
+            $group,
+            'cn=backlink-rename-search-moved',
+        )));
+
+        self::assertSame(
+            [$member],
+            $this->searchDns(Filters::equal(
+                'memberOf',
+                $renamed,
+            )),
+        );
+    }
+
+    public function testRenamingAGroupUpdatesBacklinkRead(): void
+    {
+        [$member, $group] = $this->seedBacklinkPair('backlink-rename-read');
+        $renamed = 'cn=backlink-rename-read-moved,dc=foo,dc=bar';
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::rename(
+            $group,
+            'cn=backlink-rename-read-moved',
+        )));
+
+        self::assertSame(
+            [$renamed],
+            $this->memberOfValues($member),
+        );
+    }
+
     public function testAnApproximateSearchFindsTheMembersOfAGroup(): void
     {
         [$member, $group] = $this->seedBacklinkPair('backlink-approximate');

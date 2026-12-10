@@ -13,32 +13,44 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\ArrayEntryStorageTrait;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryDataset;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryLinkIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\NoCandidateNarrowing;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\DefaultHasChildrenTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerList;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
-use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
-use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
-use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use Throwable;
+
+use function array_keys;
+use function array_map;
+use function array_values;
+use function sprintf;
+use function strlen;
+use function strtolower;
 
 /**
  * Array-backed storage; safe under Swoole or as a pre-seeded read-only fixture under PCNTL (child writes are not shared).
@@ -55,7 +67,7 @@ final class InMemoryStorage implements
     TransactionListenersInterface,
     LinkedValueLookupInterface
 {
-    use ArrayEntryStorageTrait;
+    use DefaultHasChildrenTrait;
 
     /**
      * @var array<string, Entry> keyed by normalised DN string
@@ -83,6 +95,8 @@ final class InMemoryStorage implements
      */
     private array $childrenOf = [];
 
+    private MemoryLinkIndex $linkIndex;
+
     private int $atomicDepth = 0;
 
     private readonly TransactionListenerList $listeners;
@@ -92,11 +106,13 @@ final class InMemoryStorage implements
      */
     public function __construct(
         array $entries = [],
-        SortKeyComparator $sortKeyComparator = new SortKeyComparator(),
         LinkedAttributes $linkedAttributes = new LinkedAttributes(new Schema()),
+        private readonly MemoryEntryLister $lister = new MemoryEntryLister(
+            new SortKeyComparator(),
+            new NoCandidateNarrowing(),
+        ),
     ) {
-        $this->sortKeyComparator = $sortKeyComparator;
-        $this->linkedAttributes = $linkedAttributes;
+        $this->linkIndex = new MemoryLinkIndex($linkedAttributes);
         $this->listeners = new TransactionListenerList();
 
         foreach ($entries as $entry) {
@@ -112,15 +128,23 @@ final class InMemoryStorage implements
         if ($entry === null) {
             return null;
         }
-        $entry = $this->withBacklinksOn(
+        $projected = $this->linkIndex->projectOn(
             $entry,
             $projection,
             $this->entries,
         );
 
-        return $projection->windows === []
-            ? $entry
-            : $this->sliced($entry, $projection);
+        if ($projection->windows !== []) {
+            return $this->linkIndex->sliced(
+                $projected,
+                $projection,
+            );
+        }
+
+        // Copy on read when no projection already did so callers cannot mutate held entries in place.
+        return $projected === $entry
+            ? $entry->makeCopy()
+            : $projected;
     }
 
     public function findByUuid(
@@ -159,11 +183,14 @@ final class InMemoryStorage implements
 
     public function list(StorageListOptions $options): EntryStream
     {
-        return $this->listFromArray(
+        return $this->lister->list(
             $options,
-            $this->entries,
-            $this->keys,
-            $this->childrenOf,
+            new MemoryDataset(
+                $this->entries,
+                $this->keys,
+                $this->childrenOf,
+                clone $this->linkIndex,
+            ),
         );
     }
 
@@ -205,9 +232,10 @@ final class InMemoryStorage implements
         $lcDn = $entry->getDn()->normalizedString();
 
         if (isset($this->entries[$lcDn])) {
-            throw new EntryAlreadyExistsException(
-                sprintf('Entry already exists: %s', $lcDn),
-            );
+            throw new EntryAlreadyExistsException(sprintf(
+                'Entry already exists: %s',
+                $lcDn,
+            ));
         }
 
         $this->store($entry);
@@ -227,14 +255,11 @@ final class InMemoryStorage implements
     ): void {
         $uuid = $entry->getUuidOrFail();
         $lcDn = $entry->getDn()->normalizedString();
-        $holder = $this->dnsByUuid[$uuid] ?? $lcDn;
-
-        if ($holder !== $lcDn) {
-            throw new EntryUuidTakenException(
-                sprintf('Another entry already holds the entryUUID of: %s', $lcDn),
-            );
-        }
-        $this->assertLinksStorable(
+        $this->assertUuidFreeFor(
+            $uuid,
+            $lcDn,
+        );
+        $this->linkIndex->assertStorable(
             $entry,
             $links,
         );
@@ -242,23 +267,22 @@ final class InMemoryStorage implements
         if (($this->entries[$lcDn] ?? null)?->getUuid() !== $uuid) {
             $this->remove($entry->getDn());
         }
-        $parent = self::parentOf($lcDn);
-        if ($parent !== null) {
-            $this->childrenOf[$parent][$lcDn] = true;
-        }
-
+        $this->rememberChild($lcDn);
+        $previous = $this->entries[$lcDn] ?? null;
         $this->keys[$lcDn] ??= $this->nextKey++;
-        $stored = $this->withLinks(
+        $held = self::packed($this->linkIndex->applyLinks(
             $entry,
             $links,
-            $this->entries[$lcDn] ?? null,
-        );
-        // Held entries keep a packed attribute list and none of the change records their writes left behind.
-        $this->entries[$lcDn] = Entry::raw(
-            $stored->getDn(),
-            array_values($stored->getAttributes()),
-        );
+            $previous,
+        ));
+        $this->entries[$lcDn] = $held;
         $this->dnsByUuid[$uuid] = $lcDn;
+        $this->linkIndex->recordWrite(
+            $lcDn,
+            $held,
+            $links,
+            $previous,
+        );
     }
 
     /**
@@ -269,7 +293,7 @@ final class InMemoryStorage implements
         Dn $from,
         Dn $to,
     ): void {
-        $base = $this->find($from);
+        $base = $this->entries[$from->normalizedString()] ?? null;
         if ($base === null) {
             return;
         }
@@ -288,6 +312,7 @@ final class InMemoryStorage implements
         }
 
         $this->assertRenamedSubtreeFits($rename);
+        $this->moveLinkOwners($rename);
 
         $this->entries = $rename->applyTo(
             $this->entries,
@@ -306,6 +331,7 @@ final class InMemoryStorage implements
         // A rename keeps every entry's identity, so only where each one lives changes.
         $this->childrenOf = [];
         foreach ($this->entries as $lcDn => $entry) {
+            $lcDn = (string) $lcDn;
             $this->dnsByUuid[$entry->getUuidOrFail()] = $lcDn;
             $parent = self::parentOf($lcDn);
             if ($parent !== null) {
@@ -317,11 +343,20 @@ final class InMemoryStorage implements
     public function remove(Dn $dn): void
     {
         $lcDn = $dn->normalizedString();
-        $uuid = ($this->entries[$lcDn] ?? null)?->getUuid();
+        $existing = $this->entries[$lcDn] ?? null;
 
+        if ($existing === null) {
+            return;
+        }
+
+        $uuid = $existing->getUuid();
         if ($uuid !== null) {
             unset($this->dnsByUuid[$uuid]);
         }
+        $this->linkIndex->forgetOwner(
+            $lcDn,
+            $existing,
+        );
         unset($this->entries[$lcDn], $this->keys[$lcDn]);
         $this->forgetChild($lcDn);
     }
@@ -339,7 +374,7 @@ final class InMemoryStorage implements
     }
 
     /**
-     * Makes and restores copies for failures since in-memory mutates in place.
+     * Snapshots store state via copy-on-write and restores it if the operation throws.
      */
     public function atomic(callable $operation): mixed
     {
@@ -354,14 +389,12 @@ final class InMemoryStorage implements
             }
         }
 
-        $entries = array_map(
-            static fn(Entry $entry): Entry => $entry->makeCopy(),
-            $this->entries,
-        );
+        $entries = $this->entries;
         $keys = $this->keys;
         $nextKey = $this->nextKey;
         $dnsByUuid = $this->dnsByUuid;
         $childrenOf = $this->childrenOf;
+        $linkIndex = clone $this->linkIndex;
         $this->atomicDepth = 1;
 
         try {
@@ -373,6 +406,7 @@ final class InMemoryStorage implements
             $this->nextKey = $nextKey;
             $this->dnsByUuid = $dnsByUuid;
             $this->childrenOf = $childrenOf;
+            $this->linkIndex = $linkIndex;
             $this->atomicDepth = 0;
             $this->listeners->afterRollback();
 
@@ -402,67 +436,42 @@ final class InMemoryStorage implements
 
     public function rootDnList(): array
     {
-        return $this->rootDnListFromArray($this->entries);
+        return $this->lister->rootDnList($this->entries);
     }
 
-    /**
-     * Which of the asked values the entry holds, matched by the entry each names and the uid it carries.
-     */
     public function heldLinkValues(
         Dn $owner,
         string $attribute,
         AskedLinks $asked,
     ): array {
-        $found = [];
-        $heldValues = $this->linkValues(
+        return $this->linkIndex->heldLinkValues(
             $owner,
             $attribute,
+            $asked,
+            $this->entries,
         );
-
-        foreach ($heldValues as $held) {
-            $target = $this->linkedAttributes->targetOf(
-                $attribute,
-                $held,
-            );
-            $value = $asked->valueOf(
-                $target->lcDn,
-                $target->uid,
-            );
-
-            if ($value !== null) {
-                $found[] = $value;
-            }
-        }
-
-        return $found;
     }
 
     public function anyLinkValue(
         Dn $owner,
         string $attribute,
     ): ?string {
-        return $this->linkValues(
+        return $this->linkIndex->anyLinkValue(
             $owner,
             $attribute,
-        )[0] ?? null;
+            $this->entries,
+        );
     }
 
     public function linkValues(
         Dn $owner,
         string $attribute,
     ): array {
-        $reversed = $this->linkedAttributes->linkedBy($attribute);
-
-        if ($reversed !== null) {
-            return $this->namingEntries(
-                $owner,
-                $reversed,
-            );
-        }
-
-        return array_values($this->find($owner)
-            ?->get($attribute, true)
-            ?->getValues() ?? []);
+        return $this->linkIndex->linkValues(
+            $owner,
+            $attribute,
+            $this->entries,
+        );
     }
 
     /**
@@ -506,6 +515,25 @@ final class InMemoryStorage implements
         }
     }
 
+    /**
+     * Moves the reverse links of every owner the rename carries to its new DN.
+     */
+    private function moveLinkOwners(SubtreeRename $rename): void
+    {
+        foreach ($this->entries as $lcDn => $entry) {
+            $lcDn = (string) $lcDn;
+
+            if (!$rename->covers(Dn::fromCanonical($lcDn))) {
+                continue;
+            }
+            $this->linkIndex->moveOwner(
+                $lcDn,
+                $rename->canonicalFor($lcDn),
+                $entry,
+            );
+        }
+    }
+
     private static function parentOf(string $lcDn): ?string
     {
         $parent = Dn::canonicalParent($lcDn);
@@ -513,6 +541,47 @@ final class InMemoryStorage implements
         return $parent === ''
             ? null
             : $parent;
+    }
+
+    /**
+     * @throws EntryUuidTakenException when an entry at another DN holds the entryUUID
+     */
+    private function assertUuidFreeFor(
+        string $uuid,
+        string $lcDn,
+    ): void {
+        $holder = $this->dnsByUuid[$uuid] ?? $lcDn;
+
+        if ($holder === $lcDn) {
+            return;
+        }
+
+        throw new EntryUuidTakenException(sprintf(
+            'Another entry already holds the entryUUID of: %s',
+            $lcDn,
+        ));
+    }
+
+    /**
+     * Held entries keep a packed attribute copy with no pending changes or caller-shared attribute objects.
+     */
+    private static function packed(Entry $entry): Entry
+    {
+        return Entry::raw(
+            $entry->getDn(),
+            array_map(
+                static fn(Attribute $attribute): Attribute => clone $attribute,
+                array_values($entry->getAttributes()),
+            ),
+        );
+    }
+
+    private function rememberChild(string $lcDn): void
+    {
+        $parent = self::parentOf($lcDn);
+        if ($parent !== null) {
+            $this->childrenOf[$parent][$lcDn] = true;
+        }
     }
 
     private function forgetChild(string $lcDn): void
@@ -526,179 +595,5 @@ final class InMemoryStorage implements
         if ($this->childrenOf[$parent] === []) {
             unset($this->childrenOf[$parent]);
         }
-    }
-
-    /**
-     * The entries naming this one through a linked attribute, which is what its back-link holds.
-     *
-     * @return list<string>
-     */
-    private function namingEntries(
-        Dn $target,
-        string $linked,
-    ): array {
-        return $this->ownersByTarget(
-            $this->entries,
-            $linked,
-        )[$target->normalizedString()] ?? [];
-    }
-
-    /**
-     * @param array<string> $held
-     * @param list<string> $removed
-     *
-     * @return list<string>
-     */
-    private function withoutLinkValues(
-        string $name,
-        array $held,
-        array $removed,
-    ): array {
-        $gone = [];
-
-        foreach ($removed as $value) {
-            $gone[$this->linkIdentity(
-                $name,
-                $value,
-            )] = true;
-        }
-        $kept = [];
-
-        foreach ($held as $value) {
-            if (!isset($gone[$this->linkIdentity($name, $value)])) {
-                $kept[] = $value;
-            }
-        }
-
-        return $kept;
-    }
-
-    /**
-     * Two values share an identity when they name the same entry with the same uid, however either is spelled.
-     */
-    private function linkIdentity(
-        string $name,
-        string $value,
-    ): string {
-        return $this->linkedAttributes->targetOf(
-            $name,
-            $value,
-        )->identity();
-    }
-
-    /**
-     * Refuses a write before it changes anything when a linked value it adds carries a uid no store keeps.
-     *
-     * @throws OperationException when a value carries a uid longer than a store keeps
-     */
-    private function assertLinksStorable(
-        Entry $entry,
-        LinkDelta $links,
-    ): void {
-        $added = $this->linksAdded(
-            $entry,
-            $links,
-        );
-
-        foreach ($added as $name => $values) {
-            foreach ($values as $value) {
-                $this->linkedAttributes->targetOf(
-                    $name,
-                    $value,
-                )->assertStorable();
-            }
-        }
-    }
-
-    /**
-     * The linked values a write adds: every one the entry carries when written whole, or those a delta names.
-     *
-     * @return array<string, list<string>>
-     */
-    private function linksAdded(
-        Entry $entry,
-        LinkDelta $links,
-    ): array {
-        if ($links->isUntouched()) {
-            return [];
-        }
-        if ($links->isEmpty()) {
-            return $this->linkedAttributes->valuesOf($entry);
-        }
-        $added = [];
-
-        foreach ($links->names() as $name) {
-            $added[$name] = $links->added($name);
-        }
-
-        return $added;
-    }
-
-    /**
-     * The entry carrying the linked values another holds, under the names a read from storage returns them by.
-     */
-    private function withLinksOf(
-        Entry $entry,
-        ?Entry $holder,
-    ): Entry {
-        $held = $holder === null
-            ? []
-            : $this->linkedAttributes->valuesOf($holder);
-
-        if ($held === []) {
-            return $entry;
-        }
-        $restored = $entry->makeCopy();
-
-        foreach ($held as $name => $values) {
-            $restored->set(
-                $this->linkedAttributes->primaryName($name),
-                ...$values,
-            );
-        }
-
-        return $restored;
-    }
-
-    /**
-     * A delta names only what changes, and the entry carrying it no longer holds the attribute it changes.
-     */
-    private function withLinks(
-        Entry $entry,
-        LinkDelta $links,
-        ?Entry $previous,
-    ): Entry {
-        if ($links->isUntouched()) {
-            return $this->withLinksOf(
-                $entry,
-                $previous,
-            );
-        }
-
-        // Written whole, the entry holds every value it links, though under the client's spelling.
-        if ($links->isEmpty()) {
-            return $this->linkedAttributes->withSchemaNames($entry);
-        }
-        $updated = $entry->makeCopy();
-
-        foreach ($links->names() as $name) {
-            $values = array_merge(
-                $this->withoutLinkValues(
-                    $name,
-                    $previous?->get($name, true)?->getValues() ?? [],
-                    $links->removed($name),
-                ),
-                $links->added($name),
-            );
-
-            $values === []
-                ? $updated->reset($name)
-                : $updated->set(
-                    $this->linkedAttributes->primaryName($name),
-                    ...$values,
-                );
-        }
-
-        return $updated;
     }
 }
