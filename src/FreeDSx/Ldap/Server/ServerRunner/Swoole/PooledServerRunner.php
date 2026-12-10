@@ -87,7 +87,6 @@ class PooledServerRunner implements ServerRunnerInterface
 
     private function runWorker(int $workerId): null
     {
-        $this->workerProcesses->started($workerId);
         $this->resettable->reset();
 
         try {
@@ -97,6 +96,7 @@ class PooledServerRunner implements ServerRunnerInterface
                     $this->reloadState,
                     $workerId,
                     $workerId === self::OWNER_WORKER_ID,
+                    $this->workerProcesses,
                 )
                 ->run();
         } finally {
