@@ -25,15 +25,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
  */
 readonly class ServerInitialization
 {
-    /**
-     * @param list<RequirementInterface> $requirements What serving connections needs of the configuration.
-     * @param list<AdvisoryInterface> $advisories
-     * @param list<AdvisoryInterface> $servedAdvisories Judged against the configuration being served.
-     */
     public function __construct(
-        private array $requirements,
-        private array $advisories,
-        private array $servedAdvisories,
+        private ConfigurationChecks $checks,
         private DirectoryPreparationInterface $directory,
         private EventLogger $events,
     ) {}
@@ -47,7 +40,7 @@ readonly class ServerInitialization
     {
         $this->assertRequirementsMet();
         $this->directory->prepareToServe();
-        $this->record($this->advisories);
+        $this->record($this->checks->startupAdvisories());
     }
 
     /**
@@ -55,7 +48,7 @@ readonly class ServerInitialization
      */
     public function adopt(): void
     {
-        $this->record($this->servedAdvisories);
+        $this->record($this->checks->servedAdvisories());
     }
 
     /**
@@ -74,7 +67,7 @@ readonly class ServerInitialization
      */
     private function assertRequirementsMet(): void
     {
-        foreach ($this->requirements as $requirement) {
+        foreach ($this->checks->requirements() as $requirement) {
             $requirement->assertMet();
         }
     }

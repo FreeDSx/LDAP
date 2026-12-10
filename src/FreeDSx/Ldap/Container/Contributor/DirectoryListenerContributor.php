@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
-use FreeDSx\Ldap\Server\Initialization\StartupChecks;
+use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -37,7 +37,7 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         private array $reloadInstances,
         private StorageConfigInterface $storageConfig,
         private AccessControlReloader $accessControlReloader,
-        private StartupChecks $checks,
+        private ConfigurationChecks $checks,
         private DirectorySettingsInterface $directorySettings,
     ) {}
 
@@ -75,18 +75,8 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         return $this->directorySettings;
     }
 
-    public function requirements(): array
+    public function checks(): ConfigurationChecks
     {
-        return $this->checks->requirements();
-    }
-
-    public function advisories(): array
-    {
-        return $this->checks->advisories();
-    }
-
-    public function servedAdvisories(): array
-    {
-        return $this->checks->servedAdvisories();
+        return $this->checks;
     }
 }

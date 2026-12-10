@@ -18,9 +18,8 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
-use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
+use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\Initialization\StartupChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -33,11 +32,7 @@ final class DirectoryListenerContributorTest extends TestCase
 
     private AccessControlReloader&MockObject $accessControlReloader;
 
-    private RequirementInterface $requirement;
-
-    private AdvisoryInterface $advisory;
-
-    private AdvisoryInterface $servedAdvisory;
+    private ConfigurationChecks $checks;
 
     private DirectorySettingsInterface $directorySettings;
 
@@ -47,9 +42,7 @@ final class DirectoryListenerContributorTest extends TestCase
     {
         $this->options = TestServerOptions::forStorage(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
         $this->accessControlReloader = $this->createMock(AccessControlReloader::class);
-        $this->requirement = $this->createStub(RequirementInterface::class);
-        $this->advisory = $this->createStub(AdvisoryInterface::class);
-        $this->servedAdvisory = $this->createStub(AdvisoryInterface::class);
+        $this->checks = new ConfigurationChecks([$this->createStub(RequirementInterface::class)]);
         $this->directorySettings = $this->createStub(DirectorySettingsInterface::class);
 
         $this->subject = new DirectoryListenerContributor(
@@ -57,11 +50,7 @@ final class DirectoryListenerContributorTest extends TestCase
             [],
             $this->options->getDatabaseConfig()->getStorageConfig(),
             $this->accessControlReloader,
-            new StartupChecks(
-                [$this->requirement],
-                [$this->advisory],
-                [$this->servedAdvisory],
-            ),
+            $this->checks,
             $this->directorySettings,
         );
     }
@@ -77,8 +66,8 @@ final class DirectoryListenerContributorTest extends TestCase
     public function test_it_contributes_the_checks_it_was_given(): void
     {
         self::assertSame(
-            [[$this->requirement], [$this->advisory], [$this->servedAdvisory]],
-            [$this->subject->requirements(), $this->subject->advisories(), $this->subject->servedAdvisories()],
+            $this->checks,
+            $this->subject->checks(),
         );
     }
 

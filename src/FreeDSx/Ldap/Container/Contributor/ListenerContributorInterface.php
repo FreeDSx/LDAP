@@ -15,8 +15,7 @@ namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
-use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
-use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
+use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
@@ -60,23 +59,7 @@ interface ListenerContributorInterface
     public function directorySettings(): DirectorySettingsInterface;
 
     /**
-     * What serving connections needs of this server type's configuration, at startup and on a reload.
-     *
-     * @return list<RequirementInterface>
+     * What this server type checks of its configuration and warns about.
      */
-    public function requirements(): array;
-
-    /**
-     * What this server type should warn about its configuration when the server starts.
-     *
-     * @return list<AdvisoryInterface>
-     */
-    public function advisories(): array;
-
-    /**
-     * What this server type should warn about the configuration it serves, at startup and on each reload.
-     *
-     * @return list<AdvisoryInterface>
-     */
-    public function servedAdvisories(): array;
+    public function checks(): ConfigurationChecks;
 }

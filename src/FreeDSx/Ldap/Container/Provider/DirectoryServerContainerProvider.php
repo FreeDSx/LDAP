@@ -166,7 +166,7 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequi
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaUpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\Initialization\StartupChecks;
+use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
@@ -966,7 +966,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $instances,
             $storageConfig,
             $container->get(AccessControlReloader::class),
-            new StartupChecks(
+            new ConfigurationChecks(
                 $this->makeRequirements($container),
                 $this->makeAdvisories($container),
                 $this->makeServedAdvisories($container),

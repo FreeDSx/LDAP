@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
+use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
@@ -52,9 +53,11 @@ final class ServerInitializationTest extends TestCase
         $this->logger = new RecordingLogger();
 
         $this->subject = new ServerInitialization(
-            [$this->requirement],
-            [$this->advisory],
-            [$this->servedAdvisory],
+            new ConfigurationChecks(
+                [$this->requirement],
+                [$this->advisory],
+                [$this->servedAdvisory],
+            ),
             $this->directory,
             new EventLogger(
                 $this->logger,
