@@ -1282,6 +1282,8 @@ $options->setChangeJournalConfig(new ChangeJournalConfig(
 ));
 ```
 
+The audit sink receives each change once it commits. Records can arrive out of order. Sort by `seq` when order matters.
+
 **Default**: `null`, so nothing is recorded unless a journal or a provider role is configured. A journal defaults to no
 retention limits, meaning it is not pruned.
 

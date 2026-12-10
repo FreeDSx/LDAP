@@ -13,30 +13,29 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\NoTransactionListeners;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
-use FreeDSx\Ldap\Server\Logging\ExceptionLogging;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
-use Throwable;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
 
 /**
- * Decorates a journal to tee each appended record to an audit sink; read/prune pass through.
+ * Decorates a journal to send each record to an audit sink once its transaction commits.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class AuditingChangeJournal implements ChangeJournalInterface
+readonly class AuditingChangeJournal implements ChangeJournalInterface
 {
     public function __construct(
-        private readonly ChangeJournalInterface $journal,
-        private readonly AuditSinkInterface $sink,
-        private readonly LoggerInterface $logger = new NullLogger(),
+        private ChangeJournalInterface $journal,
+        private AuditExporter $exporter,
+        private TransactionListenersInterface $transactions = new NoTransactionListeners(),
     ) {}
 
     /**
@@ -45,19 +44,25 @@ final class AuditingChangeJournal implements ChangeJournalInterface
     public static function wrap(
         ChangeJournalInterface $journal,
         ChangeJournalConfig $config,
+        TransactionListenersInterface $transactions = new NoTransactionListeners(),
+        EventLogger $events = new EventLogger(null),
     ): ChangeJournalInterface {
         return $config->auditSink === null
             ? $journal
             : new self(
                 $journal,
-                $config->auditSink,
+                new AuditExporter(
+                    $config->auditSink,
+                    $events,
+                ),
+                $transactions,
             );
     }
 
     public function append(PendingChange $change): ChangeRecord
     {
         $record = $this->journal->append($change);
-        $this->export($record);
+        $this->exportOnCommit([$record]);
 
         return $record;
     }
@@ -65,10 +70,7 @@ final class AuditingChangeJournal implements ChangeJournalInterface
     public function appendAll(array $changes): array
     {
         $records = $this->journal->appendAll($changes);
-
-        foreach ($records as $record) {
-            $this->export($record);
-        }
+        $this->exportOnCommit($records);
 
         return $records;
     }
@@ -115,15 +117,27 @@ final class AuditingChangeJournal implements ChangeJournalInterface
         return $this->journal->sharesAcrossProcesses();
     }
 
-    private function export(ChangeRecord $record): void
+    /**
+     * Records appended outside any transaction are already committed and are written at once.
+     *
+     * @param list<ChangeRecord> $records
+     */
+    private function exportOnCommit(array $records): void
     {
-        try {
-            $this->sink->write($record);
-        } catch (Throwable $e) {
-            $this->logger->error(
-                'Failed to write a change record to the audit sink.',
-                ExceptionLogging::makeLogContext($e),
-            );
+        if ($records === []) {
+            return;
+        }
+        $listening = $this->transactions->listen(
+            $this,
+            new CommittedAuditExport(
+                $this->journal,
+                $this->exporter,
+                $records[0]->seq - 1,
+            ),
+        );
+
+        if (!$listening) {
+            $this->exporter->export($records);
         }
     }
 }

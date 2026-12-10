@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Journal;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\NoTransactionListeners;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
@@ -20,11 +23,11 @@ use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
 /**
- * Array-backed change journal. Used for in-process runners.
+ * Array-backed change journal for in-process runners that drops what a rolled-back storage transaction appended.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class InMemoryChangeJournal implements ChangeJournalInterface
+final class InMemoryChangeJournal implements ChangeJournalInterface, TransactionListenerInterface
 {
     /**
      * @var list<ChangeRecord>
@@ -33,17 +36,25 @@ final class InMemoryChangeJournal implements ChangeJournalInterface
 
     private int $seq = 0;
 
+    /**
+     * The seq before the open storage transaction first appended, or null when none is open.
+     */
+    private ?int $seqBeforeTransaction = null;
+
     private readonly string $generation;
 
     public function __construct(
         private readonly ReplicaId $origin = new ReplicaId(),
         private readonly ClockInterface $clock = new SystemClock(),
+        private readonly TransactionListenersInterface $transactions = new NoTransactionListeners(),
     ) {
         $this->generation = Uuid::v4();
     }
 
     public function append(PendingChange $change): ChangeRecord
     {
+        $this->joinTransaction();
+
         $record = new ChangeRecord(
             seq: ++$this->seq,
             origin: $this->origin,
@@ -120,6 +131,25 @@ final class InMemoryChangeJournal implements ChangeJournalInterface
         return false;
     }
 
+    public function beforeCommit(): void {}
+
+    public function afterCommit(): void
+    {
+        $this->seqBeforeTransaction = null;
+    }
+
+    public function afterRollback(): void
+    {
+        $seq = $this->seqBeforeTransaction ?? $this->seq;
+        $this->records = array_slice(
+            $this->records,
+            0,
+            $this->firstAfter($seq),
+        );
+        $this->seq = $seq;
+        $this->seqBeforeTransaction = null;
+    }
+
     public function prune(RetentionPolicy $policy): int
     {
         $before = count($this->records);
@@ -143,6 +173,21 @@ final class InMemoryChangeJournal implements ChangeJournalInterface
         $this->records = array_values($records);
 
         return $before - count($this->records);
+    }
+
+    private function joinTransaction(): void
+    {
+        if ($this->seqBeforeTransaction !== null) {
+            return;
+        }
+        $joined = $this->transactions->listen(
+            $this,
+            $this,
+        );
+
+        if ($joined) {
+            $this->seqBeforeTransaction = $this->seq;
+        }
     }
 
     /**

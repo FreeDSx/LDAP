@@ -78,6 +78,8 @@ final class EventContext
 
     public const REMOVED = 'removed';
 
+    public const SEQ = 'seq';
+
     public const LIMIT = 'limit';
 
     public const DURATION_SECONDS = 'duration_seconds';

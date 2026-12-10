@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
@@ -39,6 +40,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoNamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChangeReplay;
@@ -59,6 +61,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -92,6 +95,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             DnKeyRebuilderInterface::class => $this->makeDnKeyRebuilder(...),
             NamingContextKeyStoreInterface::class => $this->makeNamingContextKeys(...),
             EntryIndexReindexer::class => $this->makeEntryIndexReindexer(...),
+            InMemoryChangeJournal::class => $this->makeInMemoryChangeJournal(...),
             ChangeJournalInterface::class => $this->makeChangeJournal(...),
         ];
     }
@@ -313,10 +317,33 @@ final class StorageContainerProvider implements ContainerProviderInterface
             ?? throw new RuntimeException('No change journal is configured.');
 
         return AuditingChangeJournal::wrap(
-            $options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig
+            $this->isPdo($container)
                 ? $container->get(PdoChangeJournal::class)
-                : new InMemoryChangeJournal($options->getReplicationConfig()->getId()),
+                : $container->get(InMemoryChangeJournal::class),
             $journalConfig,
+            $this->transactionListeners($container),
+            new EventLogger(
+                $options->getLogger(),
+                $options->getEventLogPolicy(),
+            ),
         );
+    }
+
+    private function makeInMemoryChangeJournal(Container $container): InMemoryChangeJournal
+    {
+        return new InMemoryChangeJournal(
+            $container->get(ServerOptions::class)->getReplicationConfig()->getId(),
+            transactions: $container->get(InMemoryStorage::class),
+        );
+    }
+
+    /**
+     * The transactions a change is journaled in: the connection's for PDO storage, the store's own otherwise.
+     */
+    private function transactionListeners(Container $container): TransactionListenersInterface
+    {
+        return $this->isPdo($container)
+            ? $container->get(PdoConnection::class)
+            : $container->get(InMemoryStorage::class);
     }
 }

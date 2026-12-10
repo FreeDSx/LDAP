@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoTransactionDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
@@ -115,6 +116,25 @@ final readonly class PdoTransactor
     }
 
     /**
+     * Whether a transaction is open on this connection for the listener to wait on.
+     */
+    public function listen(
+        object $key,
+        TransactionListenerInterface $listener,
+    ): bool {
+        $state = $this->provider->txState();
+        if ($state->depth === 0) {
+            return false;
+        }
+        $state->listeners->add(
+            $key,
+            $listener,
+        );
+
+        return true;
+    }
+
+    /**
      * Only the outermost transaction can be reissued, since a savepoint cannot be replayed on its own.
      */
     private function isReissuable(PDOException $exception): bool
@@ -137,6 +157,7 @@ final readonly class PdoTransactor
 
         $depth = $txState->depth++;
         $began = false;
+        $rolledBack = false;
 
         try {
             $this->begin(
@@ -147,12 +168,16 @@ final readonly class PdoTransactor
 
             $produced = $operation();
 
+            if ($depth === 0) {
+                $txState->listeners->beforeCommit();
+            }
             $this->finish(
                 $pdo,
                 $txState,
                 $depth,
             );
         } catch (Throwable $e) {
+            $rolledBack = true;
             $cause = $this->resourceFailure(
                 $e,
                 $txState,
@@ -179,6 +204,13 @@ final readonly class PdoTransactor
             if ($txState->depth === 0 && !$txState->lost) {
                 $txState->clearBroken();
             }
+            if ($depth === 0 && $rolledBack) {
+                $txState->listeners->afterRollback();
+            }
+        }
+
+        if ($depth === 0) {
+            $txState->listeners->afterCommit();
         }
 
         return $produced;

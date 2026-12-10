@@ -34,7 +34,9 @@ use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryIdentityStorageContractTests;
+use Tests\Support\FreeDSx\Ldap\Storage\FailingTransactionListener;
 use Tests\Support\FreeDSx\Ldap\Storage\LinkedUidStorageContractTests;
+use Tests\Support\FreeDSx\Ldap\Storage\RecordingTransactionListener;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeRenameStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
 
@@ -124,6 +126,87 @@ final class InMemoryStorageTest extends TestCase
         });
 
         self::assertNotNull($this->subject->find(new Dn('cn=Bob,dc=example,dc=com')));
+    }
+
+    public function test_it_takes_no_listener_outside_a_transaction(): void
+    {
+        self::assertFalse($this->subject->listen(
+            $this,
+            new RecordingTransactionListener(),
+        ));
+    }
+
+    public function test_a_listener_added_in_a_nested_transaction_hears_the_outermost_commit(): void
+    {
+        $listener = new RecordingTransactionListener();
+
+        $this->subject->atomic(function () use ($listener): void {
+            $this->subject->atomic(function () use ($listener): void {
+                $this->subject->listen(
+                    $this,
+                    $listener,
+                );
+            });
+        });
+
+        self::assertSame(
+            ['beforeCommit', 'afterCommit'],
+            $listener->heard,
+        );
+    }
+
+    public function test_a_listener_failing_before_the_commit_rolls_the_transaction_back(): void
+    {
+        $listener = new FailingTransactionListener();
+        $bob = EntryFixture::withUuid(new Entry(
+            new Dn('cn=Bob,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'Bob',
+            ),
+        ));
+
+        try {
+            $this->subject->atomic(function () use ($listener, $bob): void {
+                $this->subject->store($bob);
+                $this->subject->listen(
+                    $this,
+                    $listener,
+                );
+            });
+            self::fail('The listener should have refused the commit.');
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            [null, ['afterRollback']],
+            [
+                $this->subject->find(new Dn('cn=Bob,dc=example,dc=com')),
+                $listener->heard,
+            ],
+        );
+    }
+
+    public function test_a_listener_hears_only_the_rollback_of_a_failed_transaction(): void
+    {
+        $listener = new RecordingTransactionListener();
+
+        try {
+            $this->subject->atomic(function () use ($listener): void {
+                $this->subject->listen(
+                    $this,
+                    $listener,
+                );
+
+                throw new RuntimeException('application failure');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            ['afterRollback'],
+            $listener->heard,
+        );
     }
 
     public function test_a_delta_applies_against_the_members_already_stored(): void
