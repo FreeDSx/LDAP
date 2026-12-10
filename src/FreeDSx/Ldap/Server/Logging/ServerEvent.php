@@ -72,6 +72,7 @@ enum ServerEvent: string
     case BulkImportFailed               = 'storage.import.failed';
     case JournalPruned                  = 'storage.journal.pruned';
     case JournalPruneFailed             = 'storage.journal.prune_failed';
+    case AuditWriteFailed               = 'storage.journal.audit_failed';
     case WriteTimeout                   = 'server.client.write_timeout';
     case IdleTimeout                    = 'server.client.idle_timeout';
     case ReadTimeout                    = 'server.client.read_timeout';
@@ -116,6 +117,7 @@ enum ServerEvent: string
             self::ReloadNotAdopted,
             self::TaskFailed,
             self::ReplicaSyncHalted,
+            self::AuditWriteFailed,
             self::SocketUnusable => LogLevel::ERROR,
             self::PasswordPolicyAccountLocked,
             self::StartTlsBufferDiscarded,
@@ -215,6 +217,7 @@ enum ServerEvent: string
             self::BulkImportFailed => 'Seeding failed and was rolled back.',
             self::JournalPruned => 'The change journal was pruned.',
             self::JournalPruneFailed => 'Pruning the change journal failed.',
+            self::AuditWriteFailed => 'A committed change record could not be written to the audit sink.',
             self::WriteTimeout => 'The connection was closed because the client stopped reading.',
             self::IdleTimeout => 'The connection was closed after being idle too long.',
             self::ReadTimeout => 'The connection was closed because a request took too long to arrive.',

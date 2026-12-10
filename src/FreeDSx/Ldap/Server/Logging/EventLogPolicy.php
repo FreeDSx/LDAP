@@ -69,6 +69,7 @@ final readonly class EventLogPolicy
             ServerEvent::SubtreeDeleted,
             ServerEvent::JournalPruned,
             ServerEvent::JournalPruneFailed,
+            ServerEvent::AuditWriteFailed,
             ServerEvent::NoticeOfDisconnectSent,
             ServerEvent::WriteTimeout,
             ServerEvent::IdleTimeout,

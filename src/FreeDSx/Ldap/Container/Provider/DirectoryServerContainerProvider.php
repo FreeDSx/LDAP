@@ -119,6 +119,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\UpdateEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Subentry\SubentryPlacementGuard;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionSweeper;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
@@ -953,10 +954,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $instances[InMemoryStorage::class] = $container->get(InMemoryStorage::class);
         }
 
-        // An in-memory journal lives only in this instance, so a reloaded generation must keep it or lose its records.
-        $journal = $this->changeJournal($container);
-        if ($journal !== null) {
-            $instances[ChangeJournalInterface::class] = $journal;
+        // A reloaded generation keeps the in-memory journal's records and builds its own audit decorator around them.
+        $journaled = $container->get(ServerOptions::class)->getChangeJournalConfig() !== null;
+        if ($journaled && !$storageConfig instanceof PdoConfig) {
+            $instances[InMemoryChangeJournal::class] = $container->get(InMemoryChangeJournal::class);
         }
 
         $instances[ReloadableAccessControl::class] = $container->get(ReloadableAccessControl::class);

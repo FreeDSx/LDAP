@@ -132,6 +132,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -196,6 +197,7 @@ use FreeDSx\Socket\SocketPool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
+use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\FindsPolicyChangesTrait;
@@ -712,7 +714,7 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_a_reload_keeps_the_change_journal_so_in_memory_records_survive(): void
+    public function test_a_reload_keeps_the_in_memory_journal_so_its_records_survive(): void
     {
         $container = Container::forServer(
             (new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())))
@@ -720,8 +722,21 @@ class ContainerTest extends TestCase
         );
 
         self::assertSame(
-            $container->get(ChangeJournalInterface::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances()[ChangeJournalInterface::class] ?? null,
+            $container->get(InMemoryChangeJournal::class),
+            $container->get(ListenerContributorInterface::class)->reloadInstances()[InMemoryChangeJournal::class] ?? null,
+        );
+    }
+
+    public function test_a_reload_builds_its_own_audited_journal_around_the_kept_records(): void
+    {
+        $container = Container::forServer(
+            (new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())))
+                ->setChangeJournalConfig(new ChangeJournalConfig(auditSink: new CapturingAuditSink())),
+        );
+
+        self::assertArrayNotHasKey(
+            ChangeJournalInterface::class,
+            $container->get(ListenerContributorInterface::class)->reloadInstances(),
         );
     }
 
@@ -762,7 +777,7 @@ class ContainerTest extends TestCase
         $container = Container::forServer(new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())));
 
         self::assertArrayNotHasKey(
-            ChangeJournalInterface::class,
+            InMemoryChangeJournal::class,
             $container->get(ListenerContributorInterface::class)->reloadInstances(),
         );
     }

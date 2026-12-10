@@ -26,6 +26,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerList;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
@@ -49,6 +52,7 @@ final class InMemoryStorage implements
     ListEntryInterface,
     WriteEntryInterface,
     TransactionalWriteInterface,
+    TransactionListenersInterface,
     LinkedValueLookupInterface
 {
     use ArrayEntryStorageTrait;
@@ -81,6 +85,8 @@ final class InMemoryStorage implements
 
     private int $atomicDepth = 0;
 
+    private readonly TransactionListenerList $listeners;
+
     /**
      * @param Entry[] $entries pre-populated into the store
      */
@@ -91,6 +97,7 @@ final class InMemoryStorage implements
     ) {
         $this->sortKeyComparator = $sortKeyComparator;
         $this->linkedAttributes = $linkedAttributes;
+        $this->listeners = new TransactionListenerList();
 
         foreach ($entries as $entry) {
             $this->store($entry);
@@ -358,18 +365,39 @@ final class InMemoryStorage implements
         $this->atomicDepth = 1;
 
         try {
-            return $operation();
+            $produced = $operation();
+            $this->listeners->beforeCommit();
         } catch (Throwable $e) {
             $this->entries = $entries;
             $this->keys = $keys;
             $this->nextKey = $nextKey;
             $this->dnsByUuid = $dnsByUuid;
             $this->childrenOf = $childrenOf;
+            $this->atomicDepth = 0;
+            $this->listeners->afterRollback();
 
             throw $e;
         } finally {
             $this->atomicDepth = 0;
         }
+        $this->listeners->afterCommit();
+
+        return $produced;
+    }
+
+    public function listen(
+        object $key,
+        TransactionListenerInterface $listener,
+    ): bool {
+        if ($this->atomicDepth === 0) {
+            return false;
+        }
+        $this->listeners->add(
+            $key,
+            $listener,
+        );
+
+        return true;
     }
 
     public function rootDnList(): array

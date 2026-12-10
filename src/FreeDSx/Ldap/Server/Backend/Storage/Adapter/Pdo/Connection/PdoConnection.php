@@ -16,6 +16,8 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
@@ -29,7 +31,7 @@ use PDO;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class PdoConnection implements TransactionalWriteInterface, ResettableInterface
+readonly class PdoConnection implements TransactionalWriteInterface, TransactionListenersInterface, ResettableInterface
 {
     /**
      * @param PdoStatementPool $statements Must draw from $provider.
@@ -86,6 +88,16 @@ readonly class PdoConnection implements TransactionalWriteInterface, ResettableI
     public function joinAtomic(callable $operation): mixed
     {
         return $this->transactor->joinAtomic($operation);
+    }
+
+    public function listen(
+        object $key,
+        TransactionListenerInterface $listener,
+    ): bool {
+        return $this->transactor->listen(
+            $key,
+            $listener,
+        );
     }
 
     /**

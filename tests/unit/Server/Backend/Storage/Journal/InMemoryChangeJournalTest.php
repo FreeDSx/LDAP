@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Journal;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
@@ -22,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 
 final class InMemoryChangeJournalTest extends TestCase
@@ -30,12 +32,62 @@ final class InMemoryChangeJournalTest extends TestCase
 
     private FrozenClock $clock;
 
+    private InMemoryStorage $storage;
+
     protected function setUp(): void
     {
         $this->clock = FrozenClock::fromString('2025-05-15T12:00:00');
+        $this->storage = new InMemoryStorage();
         $this->subject = new InMemoryChangeJournal(
             new ReplicaId('node-a'),
             $this->clock,
+            $this->storage,
+        );
+    }
+
+    public function test_a_rolled_back_storage_transaction_leaves_nothing_it_appended(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+
+        try {
+            $this->storage->atomic(function (): void {
+                $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+                $this->subject->append($this->change('cn=c,dc=example,dc=com'));
+
+                throw new RuntimeException('application failure');
+            });
+        } catch (RuntimeException) {
+        }
+        $next = $this->subject->append($this->change('cn=d,dc=example,dc=com'));
+
+        self::assertSame(
+            [1, 2],
+            $this->seqsOf($this->subject->read()),
+        );
+        self::assertSame(
+            'cn=d,dc=example,dc=com',
+            $next->change->dn->toString(),
+        );
+    }
+
+    public function test_a_rollback_after_a_committed_transaction_drops_only_its_own_records(): void
+    {
+        $this->storage->atomic(function (): void {
+            $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+        });
+
+        try {
+            $this->storage->atomic(function (): void {
+                $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+
+                throw new RuntimeException('application failure');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            [1],
+            $this->seqsOf($this->subject->read()),
         );
     }
 

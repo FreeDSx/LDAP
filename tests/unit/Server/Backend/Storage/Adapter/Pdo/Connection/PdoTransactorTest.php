@@ -32,6 +32,8 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\Storage\FailingTransactionListener;
+use Tests\Support\FreeDSx\Ldap\Storage\RecordingTransactionListener;
 
 final class PdoTransactorTest extends TestCase
 {
@@ -65,6 +67,148 @@ final class PdoTransactorTest extends TestCase
                 base: 0.001,
                 max: 0.05,
                 jitter: 0.0,
+            ),
+        );
+    }
+
+    public function test_it_takes_no_listener_outside_a_transaction(): void
+    {
+        self::assertFalse($this->subject->listen(
+            $this,
+            new RecordingTransactionListener(),
+        ));
+    }
+
+    public function test_a_listener_hears_just_before_and_just_after_the_commit(): void
+    {
+        $listener = new RecordingTransactionListener();
+        $this->dialect->method('commit')->willReturnCallback(static function () use ($listener): void {
+            $listener->heard[] = 'commit';
+        });
+
+        $this->subject->atomic(function () use ($listener): void {
+            $this->subject->listen(
+                $this,
+                $listener,
+            );
+        });
+
+        self::assertSame(
+            ['beforeCommit', 'commit', 'afterCommit'],
+            $listener->heard,
+        );
+    }
+
+    public function test_a_listener_hears_only_the_rollback_of_a_failed_transaction(): void
+    {
+        $listener = new RecordingTransactionListener();
+
+        try {
+            $this->subject->atomic(function () use ($listener): void {
+                $this->subject->listen(
+                    $this,
+                    $listener,
+                );
+
+                throw new RuntimeException('application failure');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            ['afterRollback'],
+            $listener->heard,
+        );
+    }
+
+    public function test_a_listener_failing_before_the_commit_rolls_the_transaction_back(): void
+    {
+        $listener = new FailingTransactionListener();
+        $this->dialect->expects(self::never())->method('commit');
+        $this->dialect->expects(self::once())->method('rollBack');
+
+        try {
+            $this->subject->atomic(function () use ($listener): void {
+                $this->subject->listen(
+                    $this,
+                    $listener,
+                );
+            });
+            self::fail('The listener should have refused the commit.');
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            ['afterRollback'],
+            $listener->heard,
+        );
+    }
+
+    public function test_a_listener_added_in_a_nested_transaction_waits_for_the_outermost_one(): void
+    {
+        $listener = new RecordingTransactionListener();
+        $heardInside = null;
+
+        $this->subject->atomic(function () use ($listener, &$heardInside): void {
+            $this->subject->atomic(function () use ($listener): void {
+                $this->subject->listen(
+                    $this,
+                    $listener,
+                );
+            });
+            $heardInside = $listener->heard;
+        });
+
+        self::assertSame(
+            [[], ['beforeCommit', 'afterCommit']],
+            [$heardInside, $listener->heard],
+        );
+    }
+
+    public function test_only_the_first_listener_per_key_is_kept(): void
+    {
+        $first = new RecordingTransactionListener();
+        $second = new RecordingTransactionListener();
+
+        $this->subject->atomic(function () use ($first, $second): void {
+            $this->subject->listen(
+                $this,
+                $first,
+            );
+            $this->subject->listen(
+                $this,
+                $second,
+            );
+        });
+
+        self::assertSame(
+            [['beforeCommit', 'afterCommit'], []],
+            [$first->heard, $second->heard],
+        );
+    }
+
+    public function test_each_attempt_of_a_reissued_transaction_has_its_own_listener(): void
+    {
+        $listeners = [];
+
+        $this->subject->atomic(function () use (&$listeners): void {
+            $listener = new RecordingTransactionListener();
+            $listeners[] = $listener;
+            $this->subject->listen(
+                $this,
+                $listener,
+            );
+
+            if (count($listeners) === 1) {
+                throw self::conflict();
+            }
+        });
+
+        self::assertSame(
+            [['afterRollback'], ['beforeCommit', 'afterCommit']],
+            array_map(
+                static fn(RecordingTransactionListener $listener): array => $listener->heard,
+                $listeners,
             ),
         );
     }

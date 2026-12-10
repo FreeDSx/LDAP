@@ -95,6 +95,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `storage.import.failed`        | on      | warning | Seeding was rolled back, carrying how far it got          |
 | `storage.journal.pruned`       | on      | info    | Journal retention removed records                         |
 | `storage.journal.prune_failed` | on      | warning | Journal retention failed                                  |
+| `storage.journal.audit_failed` | on      | error   | A committed change could not be written to the audit sink |
 
 ### Server Events
 
@@ -161,6 +162,7 @@ Every event carries a structured `context` array with a stable shape:
 | `reason`                                                   | `ldap.authz.denied.control`                                        | `ignored` when the control was not critical and the request went ahead without it, or `refused` when it was critical and the request was answered `unavailableCriticalExtension`. |
 | `reason`                                                   | `ldap.password_policy.account_locked`, `ldap.password_policy.account_unlocked` | `failures` for a lockout. For an unlock, `expired` when the lockout had lapsed, `success` when a successful bind, here or on a replica, ended one still in force, `administrative` when a client's Modify removed it, or `password_change` when a password change did. |
 | `task`                                                     | `server.task.failed`                                               | The background task's name.                                                                        |
+| `seq`, `reason`                                            | `storage.journal.audit_failed`                                     | The journal seq of the change not written, or of the first one not written when reading them failed. `reason` is `not_retained` when retention removed the change before it was written. |
 | `primary`                                                  | `server.replica.*` events                                          | The primary the replica syncs from: each configured server with its port, or the socket path for a unix socket. |
 | `reason`, `dns`                                            | `server.replica.sync_failed`                                       | `error` when the attempt threw, with the exception context, or `unplaced_entries` when replicated entries could not be placed and the content is reloaded, with their DNs in `dns`. |
 | `state`, `consecutive_failures`                            | `server.replica.sync_failed`                                       | The state the sync failed in (`connecting`, `refreshing` or `persisting`), and the failures since it last made progress, this one included. |

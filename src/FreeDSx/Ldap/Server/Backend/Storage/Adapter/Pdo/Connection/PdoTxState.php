@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerList;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use Throwable;
@@ -40,6 +41,13 @@ final class PdoTxState
      * Set when the connection must be replaced or recovered once no transaction is open on it.
      */
     public bool $lost = false;
+
+    public readonly TransactionListenerList $listeners;
+
+    public function __construct()
+    {
+        $this->listeners = new TransactionListenerList();
+    }
 
     /**
      * Whether the connection must be replaced or recovered and nothing still runs inside a transaction on it.

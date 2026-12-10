@@ -34,6 +34,8 @@ use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
@@ -49,6 +51,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\TempFileUrlTrait;
 
@@ -387,6 +390,40 @@ class LdapServerTest extends TestCase
                 $e->getMessage(),
             );
         }
+    }
+
+    public function test_a_seed_batch_that_rolls_back_leaves_nothing_for_the_audit_sink(): void
+    {
+        $sink = new CapturingAuditSink();
+        $options = (new ServerOptions(new DatabaseConfig(
+            PdoConfig::forSqlite(':memory:'),
+            ['dc=example,dc=com'],
+        )))->setChangeJournalConfig(new ChangeJournalConfig(auditSink: $sink));
+        $server = new LdapServer(
+            $options,
+            Container::forServer($options),
+        );
+
+        try {
+            $server->seedEntries([
+                $this->exampleDomain(),
+                $this->exampleDomain(),
+            ]);
+            self::fail('The repeated entry should have been refused.');
+        } catch (RecordRefusedException) {
+        }
+        $server->seedEntries([$this->exampleDomain()]);
+
+        self::assertSame(
+            [[1, 'dc=example,dc=com']],
+            array_map(
+                static fn(ChangeRecord $record): array => [
+                    $record->seq,
+                    $record->change->dn->toString(),
+                ],
+                $sink->written,
+            ),
+        );
     }
 
     public function test_an_entry_refused_by_seeding_entries_names_its_dn(): void
@@ -888,6 +925,17 @@ class LdapServerTest extends TestCase
     private function storage(): ReadEntryInterface
     {
         return $this->container->get(ReadEntryInterface::class);
+    }
+
+    private function exampleDomain(): Entry
+    {
+        return Entry::fromArray(
+            'dc=example,dc=com',
+            [
+                'objectClass' => ['top', 'domain'],
+                'dc' => ['example'],
+            ],
+        );
     }
 
     private function requireRunnerExtensions(RunnerMode $runner): void
