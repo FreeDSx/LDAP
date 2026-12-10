@@ -73,4 +73,21 @@ final readonly class WithheldAttributePolicy
             Attribute::normalizeName($attribute),
         );
     }
+
+    /**
+     * Whether a filter on the attribute reads a withheld type, be it the attribute itself or one descending from it.
+     */
+    public function filterReadsWithheldType(
+        string $attribute,
+        TokenInterface $token,
+    ): bool {
+        // The list names the type itself first and is empty for a type nothing descends from.
+        foreach ($this->schema?->typeAndSubtypePrimaryNames($attribute) ?: [$attribute] as $type) {
+            if ($this->isWithheldFromFilter($type, $token)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

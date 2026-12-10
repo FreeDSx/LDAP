@@ -1142,6 +1142,32 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
+    public function testNegatingASupertypeAssertionMatchesEveryEntryWhenASubtypeIsWithheld(): void
+    {
+        $this->authenticateUser();
+
+        self::assertSame(
+            $this->countMatching(Filters::present('objectClass')),
+            $this->countMatching(Filters::not(Filters::equal(
+                'name',
+                'QZ',
+            ))),
+        );
+    }
+
+    public function testNegatingASupertypeAssertionMatchesEveryEntryWhenADescendantIsConfidential(): void
+    {
+        $this->authenticateAdmin();
+
+        self::assertSame(
+            $this->countMatching(Filters::present('objectClass')),
+            $this->countMatching(Filters::not(Filters::equal(
+                'handle',
+                'shadow-alice',
+            ))),
+        );
+    }
+
     #[DataProvider('vlvWindowSizes')]
     public function testAVlvWindowHoldsOnlyTheEntriesTheIdentityCanSee(int $after): void
     {
