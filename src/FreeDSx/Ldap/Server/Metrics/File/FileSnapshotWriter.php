@@ -21,7 +21,6 @@ use function dirname;
 use function file_put_contents;
 use function json_encode;
 use function realpath;
-use function rename;
 use function sprintf;
 use function tempnam;
 use function unlink;
@@ -56,7 +55,7 @@ final readonly class FileSnapshotWriter
         $path = $this->file->path();
         $temporaryPath = $this->createTemporaryFileBeside($path);
 
-        if (@file_put_contents($temporaryPath, $json) !== false && @rename($temporaryPath, $path)) {
+        if (@file_put_contents($temporaryPath, $json) !== false && $this->file->replaceWith($temporaryPath)) {
             return;
         }
         @unlink($temporaryPath);
