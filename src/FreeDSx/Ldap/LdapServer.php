@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap;
 
+use FreeDSx\Ldap\Container\OfflineWrites;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
@@ -29,7 +30,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Ldif\LdifChangeRecord;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\Ldif\Url\LdifUrlResolverInterface;
-use FreeDSx\Ldap\Ldif\Url\RefusingUrlResolver;
 use FreeDSx\Ldap\Ldif\Loader\LdifLoaderInterface;
 use FreeDSx\Ldap\Ldif\Output\LdifOutputInterface;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
@@ -40,10 +40,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
-use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedStream;
-use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
+use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
@@ -95,7 +94,7 @@ class LdapServer
      *
      * @throws LdifParseException when the LDIF cannot be parsed
      * @throws RuntimeException when the LDIF contains a non-add change record, or the configuration is refused
-     * @throws InvalidArgumentException when the creator DN is malformed
+     * @throws InvalidArgumentException when the creator DN is malformed or a stored setting cannot be read
      * @throws RecordRefusedException when an entry is refused, naming its DN and LDIF line
      * @throws OperationException when the batch is refused as a whole, such as for a reference nothing in it resolves
      * @throws StorageBusyException when a write keeps conflicting with concurrent writes
@@ -119,7 +118,7 @@ class LdapServer
      * @param iterable<Entry> $entries Depth-first, since a parent has to exist before the entries beneath it.
      *
      * @throws RuntimeException when the configuration is refused
-     * @throws InvalidArgumentException when the creator DN is malformed
+     * @throws InvalidArgumentException when the creator DN is malformed or a stored setting cannot be read
      * @throws RecordRefusedException when an entry is refused, naming its DN
      * @throws OperationException when the batch is refused as a whole, such as for a reference nothing in it resolves
      * @throws StorageBusyException when a write keeps conflicting with concurrent writes
@@ -141,20 +140,21 @@ class LdapServer
      *
      * @throws LdifParseException when the LDIF cannot be parsed
      * @throws RuntimeException when the configuration is refused
+     * @throws InvalidArgumentException when a stored setting cannot be read
      * @throws RecordRefusedException when a record is refused, such as a missing entry, naming its DN and LDIF line
      * @throws StorageBusyException when a write keeps conflicting with concurrent writes
      */
     public function applyChanges(
         LdifLoaderInterface $loader,
-        LdifUrlResolverInterface $urlResolver = new RefusingUrlResolver(),
+        ReplayOptions $options = new ReplayOptions(),
     ): self {
-        $replayer = $this->container->get(WriteRequestReplayer::class);
+        $offline = $this->container->get(OfflineWrites::class);
         $this->prepareToWrite();
 
         try {
-            $replayer->apply($this->parseLdif(
+            $offline->replayer($options->isIgnoreStoredSettings())->apply($this->parseLdif(
                 $loader,
-                $urlResolver,
+                $options->getUrlResolver(),
             ));
         } finally {
             $this->drainWrites();
@@ -259,12 +259,12 @@ class LdapServer
         iterable $records,
         SeedOptions $options,
     ): self {
-        $importer = $this->container->get(LdapImporter::class);
+        $offline = $this->container->get(OfflineWrites::class);
         $this->prepareToWrite();
         $stream = new SeedStream($records);
 
         try {
-            $importer->importEntries(
+            $offline->importer($options->isIgnoreStoredSettings())->importEntries(
                 $stream->entries(),
                 $options->getCreatorDn(),
                 $options->isIgnoreValidation(),

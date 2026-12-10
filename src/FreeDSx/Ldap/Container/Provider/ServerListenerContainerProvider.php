@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
 use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
@@ -77,7 +77,6 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
-use FreeDSx\Ldap\ServerOptions;
 
 use function posix_getpid;
 
@@ -96,6 +95,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
             SleeperInterface::class => $this->makeSleeper(...),
             StartupTaskRunnerInterface::class => $this->makeStartupTaskRunner(...),
+            ServedOptions::class => static fn(Container $c): ServedOptions => new ServedOptions(
+                $c->get(ListenerContributorInterface::class)->directorySettings(),
+                $c->get(StartupTaskRunnerInterface::class),
+            ),
             ReloadRequesterInterface::class => static fn(): ReloadRequesterInterface => new NoReloadRequester(),
             RequestBudget::class => static fn(Container $c): RequestBudget => new RequestBudget(
                 $c->get(SleeperInterface::class),
@@ -210,10 +213,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeRunnerConfiguration(Container $container): RunnerConfiguration
     {
         $contributor = $container->get(ListenerContributorInterface::class);
-        $options = $this->servedOptions(
-            $container,
-            $contributor->directorySettings(),
-        );
+        $options = $container->get(ServedOptions::class)->of($container->get(ServerListenerOptionsInterface::class));
         $buildGeneration = $this->makeGenerationBuilder($container);
         $generation = $buildGeneration($options);
         $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
@@ -226,29 +226,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $contributor->applyReload(...),
             new ReloadCoordinator($contributor->directorySettings()),
         );
-    }
-
-    /**
-     * The options with the settings the directory owns applied over them, leaving the configured options untouched.
-     */
-    private function servedOptions(
-        Container $container,
-        DirectorySettingsInterface $settings,
-    ): ServerListenerOptionsInterface {
-        $options = $container->get(ServerListenerOptionsInterface::class);
-
-        if (!$options instanceof ServerOptions || !$settings->ownsAny()) {
-            return $options;
-        }
-
-        $served = clone $options;
-
-        // The runner provides the runtime context a storage read needs, such as a coroutine under Swoole.
-        $container->get(StartupTaskRunnerInterface::class)->run(
-            static fn() => $settings->applyTo($served),
-        );
-
-        return $served;
     }
 
     /**

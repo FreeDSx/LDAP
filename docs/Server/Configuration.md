@@ -1187,6 +1187,9 @@ with the new value; connections already open keep the values they started with. 
 `LdapServer::applyChanges()`, once the server has started once, is read on the next start or `SIGHUP`. A value the
 setting does not accept is refused before anything is stored, and an attribute removed from an entry takes its default.
 
+A stored value the server cannot read stops it from starting. To repair one, replay a modify of its entry with
+[setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs), which writes under the configured options alone.
+
 Only the manager can read or change these entries. They cannot be deleted or renamed, and no entry can be added beneath
 them. They are not replicated: a read-only replica stores its own, and its manager changes them the same way. A dump
 with no base DN leaves them out (see [Dumping the Directory](General-Usage.md#dumping-the-directory)).

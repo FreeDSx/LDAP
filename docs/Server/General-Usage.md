@@ -667,6 +667,7 @@ The optional second argument is a `SeedOptions`:
 | `setIgnoreValidation()` | Waives the schema rules `Lenient` validation waives, for this load. See [Validation Mode](Schema.md#validation-mode). |
 | `setSkipExisting()` | Leaves an entry already at its DN untouched, which is otherwise refused with `entryAlreadyExists`. |
 | `setUrlResolver()` | Enables RFC 2849 URL values. `FileUrlResolver` reads any file the server process can read. Use it only for trusted LDIF. |
+| `setIgnoreStoredSettings()` | Seeds under the configured options instead of the [settings stored in the directory](Configuration.md#directory-stored-configuration), for when a stored value cannot be read. |
 
 Seeding never overwrites an existing entry. To change one, modify it, or delete it and seed it again. Each skipped entry
 is logged, with a record of the counts once the import commits.
@@ -731,6 +732,13 @@ the full request pipeline. Supported changetypes: `add`, `delete`, `modify` (`ad
 
 Replayed changes are made as `cn=system`, a name with no entry behind it. An added entry carries it as `creatorsName`
 and `modifiersName`, and a modified one as `modifiersName`. `seed()` stamps its creator DN instead.
+
+The optional second argument is a `ReplayOptions`:
+
+| Setter | Effect |
+|---|---|
+| `setUrlResolver()` | Enables RFC 2849 URL values, as for `seed()`. |
+| `setIgnoreStoredSettings()` | Replays under the configured options instead of the [settings stored in the directory](Configuration.md#directory-stored-configuration). Use it to repair a stored value the server cannot read. |
 
 ### Dumping the Directory
 
