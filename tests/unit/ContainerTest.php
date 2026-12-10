@@ -132,7 +132,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
+use FreeDSx\Ldap\Container\ContainerReloadFactory;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
@@ -761,6 +765,44 @@ class ContainerTest extends TestCase
             ChangeJournalInterface::class,
             $container->get(ListenerContributorInterface::class)->reloadInstances(),
         );
+    }
+
+    public function test_a_search_naming_no_limits_runs_under_the_limits_of_the_reloaded_configuration(): void
+    {
+        $options = new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig()));
+        $container = Container::forServer(
+            $options,
+            [InMemoryStorage::class => EntryFixture::inMemoryStorage(
+                Entry::fromArray(
+                    'dc=foo,dc=bar',
+                    [
+                        'objectClass' => ['domain'],
+                        'dc' => ['foo'],
+                    ],
+                ),
+                Entry::fromArray(
+                    'cn=a,dc=foo,dc=bar',
+                    [
+                        'objectClass' => ['applicationProcess'],
+                        'cn' => ['a'],
+                    ],
+                ),
+            )],
+        );
+        $generation = $container->get(ContainerReloadFactory::class)->rebuild(
+            (clone $options)->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 1)),
+            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        iterator_to_array($generation->get(ReadBackendInterface::class)->search(
+            Operations::search(Filters::present('objectClass'))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+            SubentryVisibility::Hide,
+        )->entries());
     }
 
     public function test_a_fork_resets_the_pdo_connection_so_no_child_keeps_one_opened_before_it(): void
