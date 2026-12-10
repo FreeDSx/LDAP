@@ -84,27 +84,27 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     public function test_the_manager_changes_the_replicas_own_search_limits_rather_than_being_referred(): void
     {
         $this->asManager(static function (LdapClient $manager): void {
-            $original = $manager->read('cn=limits,cn=config')?->get('freeDSxSizeLimit')?->firstValue();
+            $original = $manager->read('cn=limits,cn=config')?->get('freeDSxLimitSize')?->firstValue();
             assert($original !== null);
 
             try {
                 $manager->sendAndReceive(Operations::modify(
                     'cn=limits,cn=config',
                     Change::replace(
-                        'freeDSxSizeLimit',
+                        'freeDSxLimitSize',
                         '4321',
                     ),
                 ));
 
                 self::assertSame(
                     '4321',
-                    $manager->read('cn=limits,cn=config')?->get('freeDSxSizeLimit')?->firstValue(),
+                    $manager->read('cn=limits,cn=config')?->get('freeDSxLimitSize')?->firstValue(),
                 );
             } finally {
                 $manager->sendAndReceive(Operations::modify(
                     'cn=limits,cn=config',
                     Change::replace(
-                        'freeDSxSizeLimit',
+                        'freeDSxLimitSize',
                         $original,
                     ),
                 ));

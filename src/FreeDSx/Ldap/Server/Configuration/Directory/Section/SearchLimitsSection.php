@@ -41,20 +41,20 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
 {
     public const DN = 'cn=limits,' . NamingContextRegistry::CONFIG_SUFFIX;
 
-    private const OBJECT_CLASS = 'freeDSxSearchLimits';
+    private const OBJECT_CLASS = 'freeDSxLimits';
 
     /**
      * Each cap's attribute, mapped to the search limits setting it holds.
      */
     private const CAPS = [
-        'freeDSxSizeLimit' => 'maxSearchSize',
-        'freeDSxTimeLimit' => 'maxSearchTimeLimit',
-        'freeDSxPageSize' => 'maxSearchPageSize',
-        'freeDSxLookthrough' => 'maxSearchLookthrough',
-        'freeDSxPagedLookthrough' => 'maxSearchPagedLookthrough',
-        'freeDSxVlvLookthrough' => 'maxSearchVlvLookthrough',
-        'freeDSxPagingSessions' => 'maxPagingSessions',
-        'freeDSxLinkedValues' => 'maxLinkedValues',
+        'freeDSxLimitSize' => 'maxSearchSize',
+        'freeDSxLimitTime' => 'maxSearchTimeLimit',
+        'freeDSxLimitPageSize' => 'maxSearchPageSize',
+        'freeDSxLimitLookthrough' => 'maxSearchLookthrough',
+        'freeDSxLimitPagedLookthrough' => 'maxSearchPagedLookthrough',
+        'freeDSxLimitVlvLookthrough' => 'maxSearchVlvLookthrough',
+        'freeDSxLimitPagingSessions' => 'maxPagingSessions',
+        'freeDSxLimitLinkedValues' => 'maxLinkedValues',
     ];
 
     /**

@@ -30,7 +30,7 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
 {
     private const LIMITS_DN = 'cn=limits,cn=config';
 
-    private const MAX_SEARCH_SIZE = 'freeDSxSizeLimit';
+    private const MAX_SEARCH_SIZE = 'freeDSxLimitSize';
 
     private const SEEDED_ENTRIES = 10;
 

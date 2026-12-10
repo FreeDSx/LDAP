@@ -44,11 +44,11 @@ final class ConfigSectionsTest extends TestCase
     {
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
-        $this->expectExceptionMessage('freeDSxSizeLimit');
+        $this->expectExceptionMessage('freeDSxLimitSize');
 
         $this->subject->assertValid(Entry::fromArray(
             'cn=limits,cn=config',
-            ['freeDSxSizeLimit' => ['-1']],
+            ['freeDSxLimitSize' => ['-1']],
         ));
     }
 
@@ -58,7 +58,7 @@ final class ConfigSectionsTest extends TestCase
 
         $this->subject->assertValid(Entry::fromArray(
             'cn=user,dc=foo,dc=bar',
-            ['freeDSxSizeLimit' => ['-1']],
+            ['freeDSxLimitSize' => ['-1']],
         ));
     }
 }

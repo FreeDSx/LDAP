@@ -130,7 +130,7 @@ final class ConfigContextTest extends TestCase
             (string) $this->options->getSearchLimitsConfig()->getMaxSearchSize(),
             $this->graph->get(ReadEntryInterface::class)
                 ->find(new Dn(self::LIMITS_DN))
-                ?->get('freeDSxSizeLimit')
+                ?->get('freeDSxLimitSize')
                 ?->firstValue(),
         );
     }
@@ -175,7 +175,7 @@ final class ConfigContextTest extends TestCase
             [
                 $this->graph->get(ReadEntryInterface::class)
                     ->find(new Dn(self::LIMITS_DN))
-                    ?->get('freeDSxSizeLimit')
+                    ?->get('freeDSxLimitSize')
                     ?->firstValue(),
                 $this->graph->get(ChangeJournalInterface::class)->latestSeq(),
             ],
@@ -297,8 +297,8 @@ final class ConfigContextTest extends TestCase
             [
                 'dn: ' . self::LIMITS_DN,
                 'changetype: modify',
-                'replace: freeDSxSizeLimit',
-                'freeDSxSizeLimit: ' . $value,
+                'replace: freeDSxLimitSize',
+                'freeDSxLimitSize: ' . $value,
                 '-',
                 '',
             ],

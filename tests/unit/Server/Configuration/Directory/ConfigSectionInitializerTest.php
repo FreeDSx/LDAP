@@ -115,7 +115,7 @@ final class ConfigSectionInitializerTest extends TestCase
     private function storedMaxSearchSize(): ?string
     {
         return $this->storage->find((new Dn(SearchLimitsSection::DN))->normalize())
-            ?->get('freeDSxSizeLimit')
+            ?->get('freeDSxLimitSize')
             ?->firstValue();
     }
 }

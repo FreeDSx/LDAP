@@ -48,7 +48,7 @@ final class ReservedContextWriteGuardTest extends TestCase
         $this->subject->assertWritable(new ModifyRequest(
             'CN=Limits,CN=Config',
             Change::replace(
-                'freeDSxSizeLimit',
+                'freeDSxLimitSize',
                 '2',
             ),
         ));
