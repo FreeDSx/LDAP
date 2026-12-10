@@ -26,4 +26,5 @@ enum ConfigEntryUuid: string
     case Server = 'f5ddc0f1-0000-4000-8000-000000000002';
     case SearchLimits = 'f5ddc0f1-0000-4000-8000-000000000003';
     case Auth = 'f5ddc0f1-0000-4000-8000-000000000004';
+    case Password = 'f5ddc0f1-0000-4000-8000-000000000005';
 }

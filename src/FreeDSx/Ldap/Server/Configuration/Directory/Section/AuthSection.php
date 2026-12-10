@@ -26,10 +26,8 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
-use function count;
+use function array_keys;
 use function sprintf;
-use function strcasecmp;
-use function strtoupper;
 
 /**
  * Who may bind and over what connection, held in cn=auth,cn=config; an absent setting takes its default.
@@ -49,10 +47,6 @@ readonly class AuthSection implements ConfigSectionInterface
     private const ALLOW_ANONYMOUS = 'freeDSxAuthAllowAnonymous';
 
     private const CONFIDENTIALITY = 'freeDSxAuthConfidentiality';
-
-    private const BOOLEAN_TRUE = 'TRUE';
-
-    private const BOOLEAN_FALSE = 'FALSE';
 
     /**
      * Held once, since every modify the server handles is compared against it.
@@ -93,8 +87,8 @@ readonly class AuthSection implements ConfigSectionInterface
                 ],
                 'cn' => ['auth'],
                 AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::Auth->value],
-                self::REQUIRED => [self::booleanValue($options->isRequireAuthentication())],
-                self::ALLOW_ANONYMOUS => [self::booleanValue($options->isAllowAnonymous())],
+                self::REQUIRED => [SettingValues::fromBoolean($options->isRequireAuthentication())],
+                self::ALLOW_ANONYMOUS => [SettingValues::fromBoolean($options->isAllowAnonymous())],
                 self::CONFIDENTIALITY => [self::confidentialityValue($options->getRequireConfidentiality())],
             ],
         );
@@ -104,18 +98,16 @@ readonly class AuthSection implements ConfigSectionInterface
         ServerOptions $options,
         Entry $entry,
     ): void {
+        $values = new SettingValues($entry);
+
         $options
-            ->setRequireAuthentication(self::booleanIn(
-                $entry,
-                self::REQUIRED,
-                ServerListenerOptionsInterface::DEFAULT_REQUIRE_AUTHENTICATION,
-            ))
-            ->setAllowAnonymous(self::booleanIn(
-                $entry,
-                self::ALLOW_ANONYMOUS,
-                ServerListenerOptionsInterface::DEFAULT_ALLOW_ANONYMOUS,
-            ))
-            ->setRequireConfidentiality(self::confidentialityIn($entry));
+            ->setRequireAuthentication(
+                $values->boolean(self::REQUIRED) ?? ServerListenerOptionsInterface::DEFAULT_REQUIRE_AUTHENTICATION,
+            )
+            ->setAllowAnonymous(
+                $values->boolean(self::ALLOW_ANONYMOUS) ?? ServerListenerOptionsInterface::DEFAULT_ALLOW_ANONYMOUS,
+            )
+            ->setRequireConfidentiality(self::confidentialityIn($values));
     }
 
     /**
@@ -123,17 +115,10 @@ readonly class AuthSection implements ConfigSectionInterface
      */
     public function assertValid(Entry $entry): void
     {
-        self::booleanIn(
-            $entry,
-            self::REQUIRED,
-            ServerListenerOptionsInterface::DEFAULT_REQUIRE_AUTHENTICATION,
-        );
-        self::booleanIn(
-            $entry,
-            self::ALLOW_ANONYMOUS,
-            ServerListenerOptionsInterface::DEFAULT_ALLOW_ANONYMOUS,
-        );
-        $confidentiality = self::confidentialityIn($entry);
+        $values = new SettingValues($entry);
+        $values->boolean(self::REQUIRED);
+        $values->boolean(self::ALLOW_ANONYMOUS);
+        $confidentiality = self::confidentialityIn($values);
 
         if ($confidentiality === ConfidentialityRequirement::None || $this->protection->canProtectConnections()) {
             return;
@@ -148,99 +133,21 @@ readonly class AuthSection implements ConfigSectionInterface
     /**
      * @throws InvalidArgumentException
      */
-    private static function booleanIn(
-        Entry $entry,
-        string $attribute,
-        bool $default,
-    ): bool {
-        $accepted = self::BOOLEAN_TRUE . ' or ' . self::BOOLEAN_FALSE;
-        $value = self::valueIn(
-            $entry,
-            $attribute,
-            $accepted,
-        );
-
-        return match ($value === null ? null : strtoupper($value)) {
-            null => $default,
-            self::BOOLEAN_TRUE => true,
-            self::BOOLEAN_FALSE => false,
-            default => self::refuse(
-                $attribute,
-                $accepted,
-            ),
-        };
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    private static function confidentialityIn(Entry $entry): ConfidentialityRequirement
+    private static function confidentialityIn(SettingValues $values): ConfidentialityRequirement
     {
-        $accepted = 'none, credentialBind or allOperations';
-        $value = self::valueIn(
-            $entry,
-            self::CONFIDENTIALITY,
-            $accepted,
-        );
-
-        if ($value === null) {
-            return ServerListenerOptionsInterface::DEFAULT_REQUIRE_CONFIDENTIALITY;
-        }
-
+        $requirements = [];
         foreach (ConfidentialityRequirement::cases() as $requirement) {
-            if (strcasecmp($value, self::confidentialityValue($requirement)) === 0) {
-                return $requirement;
-            }
+            $requirements[self::confidentialityValue($requirement)] = $requirement;
         }
 
-        self::refuse(
+        $word = $values->word(
             self::CONFIDENTIALITY,
-            $accepted,
+            array_keys($requirements),
         );
-    }
 
-    /**
-     * @throws InvalidArgumentException when the attribute holds more than one value
-     */
-    private static function valueIn(
-        Entry $entry,
-        string $attribute,
-        string $accepted,
-    ): ?string {
-        $values = $entry->get($attribute)?->getValues() ?? [];
-
-        if ($values === []) {
-            return null;
-        }
-        if (count($values) === 1) {
-            return $values[0];
-        }
-
-        self::refuse(
-            $attribute,
-            $accepted,
-        );
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    private static function refuse(
-        string $attribute,
-        string $accepted,
-    ): never {
-        throw new InvalidArgumentException(sprintf(
-            'The attribute "%s" must hold one of %s.',
-            $attribute,
-            $accepted,
-        ));
-    }
-
-    private static function booleanValue(bool $value): string
-    {
-        return $value
-            ? self::BOOLEAN_TRUE
-            : self::BOOLEAN_FALSE;
+        return $word === null
+            ? ServerListenerOptionsInterface::DEFAULT_REQUIRE_CONFIDENTIALITY
+            : $requirements[$word];
     }
 
     private static function confidentialityValue(ConfidentialityRequirement $requirement): string

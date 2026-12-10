@@ -234,8 +234,7 @@ final class FileConfigReloader implements ConfigReloaderInterface
         // Clone the current options so the backend and other wiring carry forward,
         // then apply just the settings your config file controls.
         $options = clone $current;
-        $options->getPasswordConfig()
-            ->setAllowPreHashedPasswords($config['allow_pre_hashed_passwords'] ?? false);
+        $options->setSaslMechanisms(...($config['sasl_mechanisms'] ?? $current->getSaslMechanisms()));
 
         return $options;
     }
@@ -269,6 +268,8 @@ the running options untouched until the reload succeeds.
 * **Limits and logging:** search limits, logger, and event-log policy
 * **Session and capabilities:** SASL mechanisms, RootDSE settings, and the authentication settings read from the
   directory (see [Stored Auth Settings](Configuration.md#stored-auth-settings))
+* **Passwords:** the password settings read from the directory (see
+  [Stored Password Settings](Configuration.md#stored-password-settings))
 
 **What does not reload.** The listening socket and the naming contexts are fixed once the server is running:
 
