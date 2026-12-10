@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -39,11 +40,11 @@ readonly class ListCounts
      */
     public function listed(
         StorageListOptions $options,
-        ?int $namingContextId = null,
+        ?NamingContextScope $namingContext = null,
     ): ?int {
         $filterResult = $this->exactFilterOf(
             $options,
-            $namingContextId,
+            $namingContext,
         );
 
         if ($filterResult === null) {
@@ -54,7 +55,7 @@ readonly class ListCounts
             scope: $options->scope,
             filter: $filterResult,
             limit: $options->bounds->lookthroughCeiling(),
-            namingContextId: $namingContextId,
+            namingContext: $namingContext,
         ));
 
         return $this->connection
@@ -71,7 +72,7 @@ readonly class ListCounts
     public function ahead(
         StorageListOptions $options,
         string $assertion,
-        ?int $namingContextId = null,
+        ?NamingContextScope $namingContext = null,
     ): ?int {
         $primary = $options->sortKeys[0] ?? null;
 
@@ -90,7 +91,7 @@ readonly class ListCounts
 
         $filterResult = $this->exactFilterOf(
             $options,
-            $namingContextId,
+            $namingContext,
         );
 
         if ($filterResult === null) {
@@ -102,7 +103,7 @@ readonly class ListCounts
                 scope: $options->scope,
                 filter: $filterResult,
                 limit: null,
-                namingContextId: $namingContextId,
+                namingContext: $namingContext,
             ),
             $boundary,
         );
@@ -120,11 +121,11 @@ readonly class ListCounts
      */
     private function exactFilterOf(
         StorageListOptions $options,
-        ?int $namingContextId,
+        ?NamingContextScope $namingContext,
     ): ?SqlFilterResult {
         $filterResult = $this->translator->translate(
             $options->filter,
-            $namingContextId,
+            $namingContext?->key,
         );
 
         return $filterResult !== null && $filterResult->isExact

@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
@@ -33,7 +34,7 @@ final readonly class ListQuerySpec
     /**
      * @param list<SortKeySpec> $sortKeys
      * @param ?int $limit Rows the query may return, or null for no bound.
-     * @param ?int $namingContextId The context the base sits in, which a scoped search prunes to, or null to span contexts.
+     * @param ?NamingContextScope $namingContext The context the base sits in, which a scoped search prunes to, or null to span all.
      *
      * @throws RuntimeException when the filter was translated for a naming context other than the one the list prunes to
      */
@@ -44,7 +45,7 @@ final readonly class ListQuerySpec
         public array $sortKeys = [],
         public ?PageCursor $after = null,
         public bool $withChildFlag = false,
-        public ?int $namingContextId = null,
+        public ?NamingContextScope $namingContext = null,
     ) {
         $this->refuseFilterForAnotherContext();
     }
@@ -57,7 +58,7 @@ final readonly class ListQuerySpec
         ?SqlFilterResult $filter,
         ?int $limit,
         array $sortKeys,
-        ?int $namingContextId = null,
+        ?NamingContextScope $namingContext = null,
     ): self {
         return new self(
             scope: $options->scope,
@@ -66,8 +67,25 @@ final readonly class ListQuerySpec
             sortKeys: $sortKeys,
             after: $options->bounds->resumeAfter(),
             withChildFlag: $options->projection->withHasSubordinates,
-            namingContextId: $namingContextId,
+            namingContext: $namingContext,
         );
+    }
+
+    /**
+     * The key of the naming context the list prunes to, or null when it spans contexts.
+     */
+    public function namingContextId(): ?int
+    {
+        return $this->namingContext?->key;
+    }
+
+    /**
+     * Whether the list is a subtree at its naming context's root, which the context's key alone scopes.
+     */
+    public function readsWholeContext(): bool
+    {
+        return $this->scope->subtree
+            && $this->namingContext?->wholeContext === true;
     }
 
     /**
@@ -98,7 +116,7 @@ final readonly class ListQuerySpec
             sortKeys: $this->sortKeys,
             after: $after,
             withChildFlag: $this->withChildFlag,
-            namingContextId: $this->namingContextId,
+            namingContext: $this->namingContext,
         );
     }
 
@@ -110,24 +128,25 @@ final readonly class ListQuerySpec
     private function refuseFilterForAnotherContext(): void
     {
         $translatedFor = $this->filter?->namingContextId;
+        $namingContextId = $this->namingContextId();
 
         if ($translatedFor === null) {
             return;
         }
 
         // Only a subtree below a base prunes to its context; a one-level or root list reads across contexts.
-        if ($this->namingContextId === null || !$this->scope->subtree || $this->base() === '') {
+        if ($namingContextId === null || !$this->scope->subtree || $this->base() === '') {
             throw new RuntimeException(sprintf(
                 'A filter translated for naming context %d cannot list across naming contexts.',
                 $translatedFor,
             ));
         }
 
-        if ($translatedFor !== $this->namingContextId) {
+        if ($translatedFor !== $namingContextId) {
             throw new RuntimeException(sprintf(
                 'A filter translated for naming context %d cannot list within naming context %d.',
                 $translatedFor,
-                $this->namingContextId,
+                $namingContextId,
             ));
         }
     }

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -51,11 +52,17 @@ readonly class EntryLister implements ListEntryInterface
 
     public function list(StorageListOptions $options): EntryStream
     {
-        $namingContextId = $this->namingContextIdFor($options);
+        $namingContext = $this->namingContextOf($options);
 
         return $options->sortKeys === []
-            ? $this->unsorted->stream($options, $namingContextId)
-            : $this->sorted->stream($options, $namingContextId);
+            ? $this->unsorted->stream(
+                $options,
+                $namingContext,
+            )
+            : $this->sorted->stream(
+                $options,
+                $namingContext,
+            );
     }
 
     /**
@@ -111,7 +118,7 @@ readonly class EntryLister implements ListEntryInterface
     {
         return $this->counts->listed(
             $options,
-            $this->namingContextIdFor($options),
+            $this->namingContextOf($options),
         );
     }
 
@@ -122,14 +129,14 @@ readonly class EntryLister implements ListEntryInterface
         return $this->counts->ahead(
             $options,
             $assertion,
-            $this->namingContextIdFor($options),
+            $this->namingContextOf($options),
         );
     }
 
     /**
      * The naming context the search is scoped to, or null when it spans every context or is confined without one.
      */
-    private function namingContextIdFor(StorageListOptions $options): ?int
+    private function namingContextOf(StorageListOptions $options): ?NamingContextScope
     {
         // Only a subtree scope reads across a context; a one-level scope is already confined to the parent.
         if (!$options->scope->subtree) {

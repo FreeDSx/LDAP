@@ -72,15 +72,26 @@ class NamingContextKeys
     }
 
     /**
-     * The key a search based at the DN is scoped by, or null when no keyed naming context holds it.
+     * The naming context a search based at the DN is scoped by, or null when no keyed naming context holds it.
      */
-    public function scopeOf(Dn $dn): ?int
+    public function scopeOf(Dn $dn): ?NamingContextScope
     {
         $context = $this->contextOf($dn);
 
-        return $context === null
-            ? null
-            : $this->keyFor($context);
+        if ($context === null) {
+            return null;
+        }
+        $key = $this->keyFor($context);
+
+        if ($key === null) {
+            return null;
+        }
+
+        // Compared as written, since a list that keeps its DN scope matches the base as written too.
+        return new NamingContextScope(
+            $key,
+            $context->isRoot($dn),
+        );
     }
 
     /**

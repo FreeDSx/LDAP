@@ -224,6 +224,14 @@ final class MysqlDialect implements PdoDialectInterface
         return false;
     }
 
+    /**
+     * Without the DN check MariaDB drives off the covering context key index, probing the filter's set row by row.
+     */
+    public function filtersWholeContextByKey(): bool
+    {
+        return false;
+    }
+
     protected function byteLength(string $column): string
     {
         return "LENGTH($column)";

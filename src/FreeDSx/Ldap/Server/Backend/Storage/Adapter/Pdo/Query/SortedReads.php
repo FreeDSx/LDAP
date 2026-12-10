@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
@@ -48,11 +49,11 @@ readonly class SortedReads
      */
     public function stream(
         StorageListOptions $options,
-        ?int $namingContextId = null,
+        ?NamingContextScope $namingContext = null,
     ): EntryStream {
         $filterResult = $this->translator->translate(
             $options->filter,
-            $namingContextId,
+            $namingContext?->key,
         );
 
         return EntryStream::positioned(
@@ -62,7 +63,7 @@ readonly class SortedReads
                     $filterResult,
                     null,
                     $this->sortSpecs($options),
-                    $namingContextId,
+                    $namingContext,
                 ),
                 $options,
                 $options->bounds->rowsToRead(),

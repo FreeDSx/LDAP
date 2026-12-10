@@ -31,4 +31,9 @@ final class NamingContextScopingTest extends TestCase
     {
         return true;
     }
+
+    private function filtersWholeContextByKey(): bool
+    {
+        return true;
+    }
 }

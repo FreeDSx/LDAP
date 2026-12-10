@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
@@ -467,7 +468,38 @@ final class EntryListerTest extends TestCase
         );
     }
 
-    public function test_a_filter_without_an_sql_form_skips_an_entry_whose_parent_is_not_stored(): void
+    public function test_a_filter_without_an_sql_form_below_a_context_root_skips_an_entry_whose_parent_is_not_stored(): void
+    {
+        $this->store(
+            'ou=people,dc=example,dc=com',
+            new Attribute(
+                'ou',
+                'people',
+            ),
+        );
+        $this->store(
+            'cn=Orphan,ou=Missing,ou=people,dc=example,dc=com',
+            new Attribute(
+                'cn',
+                'Orphan',
+            ),
+        );
+
+        self::assertSame(
+            ['ou=people,dc=example,dc=com'],
+            $this->dnsFrom(
+                $this->subject,
+                Filters::extensible(
+                    'cn',
+                    'Orphan',
+                    'caseExactMatch',
+                ),
+                'ou=people,dc=example,dc=com',
+            ),
+        );
+    }
+
+    public function test_a_filter_without_an_sql_form_at_a_context_root_lists_an_entry_whose_parent_is_not_stored(): void
     {
         $this->store(
             'cn=Orphan,ou=Missing,dc=example,dc=com',
@@ -478,7 +510,10 @@ final class EntryListerTest extends TestCase
         );
 
         self::assertSame(
-            [self::BASE],
+            [
+                self::BASE,
+                'cn=Orphan,ou=Missing,dc=example,dc=com',
+            ],
             $this->dnsFrom(
                 $this->subject,
                 Filters::extensible(
@@ -530,9 +565,13 @@ final class EntryListerTest extends TestCase
     private function dnsFrom(
         EntryLister $lister,
         FilterInterface $filter,
+        string $base = self::BASE,
     ): array {
         return self::dnsOf($lister->list(new StorageListOptions(
-            scope: $this->subtreeScope(),
+            scope: new ListScope(
+                baseDn: new Dn($base),
+                subtree: true,
+            ),
             filter: $filter,
         )));
     }
