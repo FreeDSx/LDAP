@@ -139,6 +139,7 @@ use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverChain;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
@@ -152,6 +153,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\SqliteHeapLimitAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableConfidentialityAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
@@ -176,6 +178,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -275,7 +278,14 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
                 $c->get(ServerOptions::class),
             ),
-            ConfigSections::class => static fn(): ConfigSections => new ConfigSections([new SearchLimitsSection()]),
+            ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections([
+                new SearchLimitsSection(),
+                new AuthSection($c->get(ListenerProtection::class)),
+            ]),
+            ListenerProtection::class => static fn(Container $c): ListenerProtection => new ListenerProtection(
+                $c->get(ServerOptions::class)->getNetworkConfig(),
+                extension_loaded('openssl'),
+            ),
             DirectorySettings::class => static fn(Container $c): DirectorySettings => new DirectorySettings(
                 $c->get(ReadEntryInterface::class),
                 $c->get(ConfigSections::class),
@@ -959,9 +969,32 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             new StartupChecks(
                 $this->makeRequirements($container),
                 $this->makeAdvisories($container),
+                $this->makeServedAdvisories($container),
             ),
             $container->get(DirectorySettings::class),
         );
+    }
+
+    /**
+     * What the directory warns about the configuration it serves, as each one is adopted.
+     *
+     * @return list<AdvisoryInterface>
+     */
+    private function makeServedAdvisories(Container $container): array
+    {
+        $requirement = $container->get(ServerOptions::class)->getRequireConfidentiality();
+        $protection = $container->get(ListenerProtection::class);
+
+        return [
+            new CleartextBindAdvisory(
+                $requirement,
+                $protection,
+            ),
+            new UnsatisfiableConfidentialityAdvisory(
+                $requirement,
+                $protection,
+            ),
+        ];
     }
 
     /**
@@ -975,7 +1008,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $advisories = [
             new BlockingSqliteAdvisory($options),
             new CleartextPasswordStorageAdvisory($options->getPasswordConfig()->getStorage()),
-            new CleartextBindAdvisory($options),
         ];
 
         if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {

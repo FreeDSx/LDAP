@@ -84,4 +84,9 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
     {
         return $this->checks->advisories();
     }
+
+    public function servedAdvisories(): array
+    {
+        return $this->checks->servedAdvisories();
+    }
 }

@@ -13,9 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap;
 
-use FreeDSx\Ldap\Exception\BindException;
-use FreeDSx\Ldap\Operation\Response\BindResponse;
-use FreeDSx\Ldap\Operations;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 
 final class LdapServerReloadTest extends ServerTestCase
 {
@@ -43,36 +41,24 @@ final class LdapServerReloadTest extends ServerTestCase
         parent::tearDown();
     }
 
-    public function testSighupReloadEnablesAnonymousBindForNewConnections(): void
+    public function testANewConnectionIsServedTheStartingConfigurationBeforeAReload(): void
     {
-        $this->expectException(BindException::class);
-
-        $this->ldapClient()->send(Operations::bindAnonymously());
+        self::assertNull($this->advertisedAltServer());
     }
 
     public function testSighupReloadAppliesTheFileDrivenConfiguration(): void
     {
         file_put_contents(
             $this->reloadFlagFile,
-            'allow-anonymous',
+            'reloaded',
         );
 
         $this->sendServerSignal(SIGHUP);
         $this->waitForServerOutput('configuration reloaded...');
 
-        $client = $this->buildClient('tcp');
-        $response = $client
-            ->send(Operations::bindAnonymously())
-            ?->getResponse();
-        $client->unbind();
-
-        $this->assertInstanceOf(
-            BindResponse::class,
-            $response,
-        );
-        $this->assertSame(
-            0,
-            $response->getResultCode(),
+        self::assertSame(
+            FileFlagConfigReloader::ALT_SERVER,
+            $this->advertisedAltServer(),
         );
     }
 
@@ -86,8 +72,6 @@ final class LdapServerReloadTest extends ServerTestCase
         $this->sendServerSignal(SIGHUP);
         $this->waitForServerOutput('configuration reloaded...');
 
-        $this->expectException(BindException::class);
-
-        $this->buildClient('tcp')->send(Operations::bindAnonymously());
+        self::assertNull($this->advertisedAltServer());
     }
 }

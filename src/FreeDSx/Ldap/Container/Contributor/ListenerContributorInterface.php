@@ -72,4 +72,11 @@ interface ListenerContributorInterface
      * @return list<AdvisoryInterface>
      */
     public function advisories(): array;
+
+    /**
+     * What this server type should warn about the configuration it serves, at startup and on each reload.
+     *
+     * @return list<AdvisoryInterface>
+     */
+    public function servedAdvisories(): array;
 }

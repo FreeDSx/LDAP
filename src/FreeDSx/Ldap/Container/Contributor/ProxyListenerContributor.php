@@ -71,4 +71,9 @@ final readonly class ProxyListenerContributor implements ListenerContributorInte
     {
         return $this->checks->advisories();
     }
+
+    public function servedAdvisories(): array
+    {
+        return $this->checks->servedAdvisories();
+    }
 }

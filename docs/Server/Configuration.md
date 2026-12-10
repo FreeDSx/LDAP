@@ -66,6 +66,7 @@ LDAP Server Configuration
     * [SearchLimitsConfig:setSearchLimitRules](#setsearchlimitrules)
 * [Directory Stored Configuration](#directory-stored-configuration)
     * [Stored Search Limits](#stored-search-limits)
+    * [Stored Auth Settings](#stored-auth-settings)
 * [Directory Synchronization](#directory-synchronization)
     * [ServerOptions:setReplicationConfig](#setreplicationconfig)
     * [ServerOptions:setChangeJournalConfig](#setchangejournalconfig)
@@ -152,6 +153,8 @@ Whether authentication (bind) should be required before an operation is allowed.
 
 **Note**: Certain LDAP operations implicitly do not require authentication: StartTLS, RootDSE requests, WhoAmI
 
+After the server's first start, this is served from the directory; see [Stored Auth Settings](#stored-auth-settings).
+
 **Default**: `true`
 
 ------------------
@@ -162,6 +165,8 @@ password) and an unauthenticated bind (a DN with an empty password). Either way 
 anonymous, so the DN carries no authorization.
 
 Reading the RootDSE needs no bind at all, so leaving this off does not prevent discovery.
+
+After the server's first start, this is served from the directory; see [Stored Auth Settings](#stored-auth-settings).
 
 **Default**: `false`
 
@@ -185,6 +190,8 @@ $options->setRequireConfidentiality(ConfidentialityRequirement::CredentialBind);
 A connection satisfies the requirement when it is encrypted, through either `setUseSsl` or a completed StartTLS, or
 when the transport is a unix socket. Configure [TLS](#tls) before turning this on, otherwise a unix transport is the
 only way left to satisfy it.
+
+After the server's first start, this is served from the directory; see [Stored Auth Settings](#stored-auth-settings).
 
 **Default**: `ConfidentialityRequirement::None`
 
@@ -1199,6 +1206,29 @@ A value that is not an integer is refused with `invalidAttributeSyntax`, and a n
 | `freeDSxLimitVlvLookthrough`   | [setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)     |
 | `freeDSxLimitPagingSessions`   | [setMaxPagingSessions](#setmaxpagingsessions)                 |
 | `freeDSxLimitLinkedValues`     | [setMaxLinkedValues](#setmaxlinkedvalues)                     |
+
+### Stored Auth Settings
+
+Who may bind, and over what connection, is stored in `cn=auth,cn=config`.
+
+```ldif
+dn: cn=auth,cn=config
+changetype: modify
+replace: freeDSxAuthAllowAnonymous
+freeDSxAuthAllowAnonymous: TRUE
+-
+```
+
+| Attribute                    | Setting                                                 |
+|------------------------------|---------------------------------------------------------|
+| `freeDSxAuthRequired`        | [setRequireAuthentication](#setrequireauthentication)   |
+| `freeDSxAuthAllowAnonymous`  | [setAllowAnonymous](#setallowanonymous)                 |
+| `freeDSxAuthConfidentiality` | [setRequireConfidentiality](#setrequireconfidentiality) |
+
+The first two hold `TRUE` or `FALSE`, and `freeDSxAuthConfidentiality` holds `none`, `credentialBind` or
+`allOperations`. Any other boolean is refused with `invalidAttributeSyntax`, and any other requirement with
+`constraintViolation`. A requirement other than `none` is also refused with `constraintViolation` when the listener has
+neither TLS nor a unix socket, since no connection could then satisfy it, the manager's included.
 
 ## Directory Synchronization
 

@@ -30,6 +30,12 @@ use Psr\Log\LoggerInterface;
  */
 interface ServerListenerOptionsInterface
 {
+    public const DEFAULT_REQUIRE_AUTHENTICATION = true;
+
+    public const DEFAULT_ALLOW_ANONYMOUS = false;
+
+    public const DEFAULT_REQUIRE_CONFIDENTIALITY = ConfidentialityRequirement::None;
+
     public function getNetworkConfig(): NetworkConfig;
 
     public function isRequireAuthentication(): bool;

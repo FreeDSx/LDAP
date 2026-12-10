@@ -118,6 +118,7 @@ final readonly class EventLogPolicy
             ServerEvent::SocketUnusable,
             ServerEvent::ConcurrencyLimited,
             ServerEvent::ConfigOverridden,
+            ServerEvent::ConfidentialityUnsatisfiable,
         );
     }
 

@@ -14,9 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
-use FreeDSx\Ldap\ServerOptions;
 
 /**
  * A plaintext TCP listener that does not require confidentiality lets a credential bind cross the wire in the clear.
@@ -27,16 +27,14 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class CleartextBindAdvisory implements AdvisoryInterface
 {
-    public function __construct(private ServerOptions $options) {}
+    public function __construct(
+        private ConfidentialityRequirement $requirement,
+        private ListenerProtection $protection,
+    ) {}
 
     public function warnings(): array
     {
-        if ($this->options->getRequireConfidentiality() !== ConfidentialityRequirement::None) {
-            return [];
-        }
-
-        $network = $this->options->getNetworkConfig();
-        if ($network->isUnixSocket() || $network->isUseSsl()) {
+        if ($this->requirement !== ConfidentialityRequirement::None || $this->protection->protectsEveryConnection()) {
             return [];
         }
 

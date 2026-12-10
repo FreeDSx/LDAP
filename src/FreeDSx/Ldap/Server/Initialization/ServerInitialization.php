@@ -28,10 +28,12 @@ readonly class ServerInitialization
     /**
      * @param list<RequirementInterface> $requirements What serving connections needs of the configuration.
      * @param list<AdvisoryInterface> $advisories
+     * @param list<AdvisoryInterface> $servedAdvisories Judged against the configuration being served.
      */
     public function __construct(
         private array $requirements,
         private array $advisories,
+        private array $servedAdvisories,
         private DirectoryPreparationInterface $directory,
         private EventLogger $events,
     ) {}
@@ -45,15 +47,15 @@ readonly class ServerInitialization
     {
         $this->assertRequirementsMet();
         $this->directory->prepareToServe();
+        $this->record($this->advisories);
+    }
 
-        foreach ($this->advisories as $advisory) {
-            foreach ($advisory->warnings() as $warning) {
-                $this->events->record(
-                    $warning->event,
-                    $warning->context,
-                );
-            }
-        }
+    /**
+     * Records what the configuration about to be served should warn about, at startup and on each reload.
+     */
+    public function adopt(): void
+    {
+        $this->record($this->servedAdvisories);
     }
 
     /**
@@ -74,6 +76,21 @@ readonly class ServerInitialization
     {
         foreach ($this->requirements as $requirement) {
             $requirement->assertMet();
+        }
+    }
+
+    /**
+     * @param list<AdvisoryInterface> $advisories
+     */
+    private function record(array $advisories): void
+    {
+        foreach ($advisories as $advisory) {
+            foreach ($advisory->warnings() as $warning) {
+                $this->events->record(
+                    $warning->event,
+                    $warning->context,
+                );
+            }
         }
     }
 }

@@ -25,23 +25,27 @@ final class ProxyListenerContributorTest extends TestCase
 
     private AdvisoryInterface $advisory;
 
+    private AdvisoryInterface $servedAdvisory;
+
     private ProxyListenerContributor $subject;
 
     protected function setUp(): void
     {
         $this->requirement = $this->createStub(RequirementInterface::class);
         $this->advisory = $this->createStub(AdvisoryInterface::class);
+        $this->servedAdvisory = $this->createStub(AdvisoryInterface::class);
         $this->subject = new ProxyListenerContributor(new StartupChecks(
             [$this->requirement],
             [$this->advisory],
+            [$this->servedAdvisory],
         ));
     }
 
     public function test_it_contributes_the_checks_it_was_given(): void
     {
         self::assertSame(
-            [[$this->requirement], [$this->advisory]],
-            [$this->subject->requirements(), $this->subject->advisories()],
+            [[$this->requirement], [$this->advisory], [$this->servedAdvisory]],
+            [$this->subject->requirements(), $this->subject->advisories(), $this->subject->servedAdvisories()],
         );
     }
 

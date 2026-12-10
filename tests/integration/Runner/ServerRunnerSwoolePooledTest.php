@@ -13,14 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner;
 
-use FreeDSx\Ldap\Operation\Response\BindResponse;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 use Throwable;
 
 use function extension_loaded;
@@ -115,7 +114,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         try {
             file_put_contents(
                 $flagFile,
-                'allow-anonymous',
+                'reloaded',
             );
             posix_kill(
                 $this->serverChildPids()[0],
@@ -149,7 +148,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         try {
             file_put_contents(
                 $flagFile,
-                'allow-anonymous',
+                'reloaded',
             );
             foreach ($this->serverChildPids() as $pid) {
                 posix_kill(
@@ -206,7 +205,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         try {
             file_put_contents(
                 $flagFile,
-                'allow-anonymous-except:' . $second,
+                'reloaded-except:' . $second,
             );
             posix_kill(
                 $first,
@@ -217,12 +216,12 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
             usleep(500_000);
 
             for ($i = 0; $i < 20; $i++) {
-                self::assertTrue($this->bindsAnonymously());
+                self::assertTrue($this->servesTheReloadedConfiguration());
             }
 
             file_put_contents(
                 $flagFile,
-                'allow-anonymous',
+                'reloaded',
             );
             posix_kill(
                 $first,
@@ -230,7 +229,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
             );
             $this->waitForServerOutput('server starting...');
 
-            self::assertTrue($this->bindsAnonymously());
+            self::assertTrue($this->servesTheReloadedConfiguration());
         } finally {
             @unlink($flagFile);
         }
@@ -264,7 +263,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 $output,
             );
             self::assertTrue($this->bindsUser($this->buildClient('tcp')));
-            self::assertFalse($this->bindsAnonymously());
+            self::assertFalse($this->servesTheReloadedConfiguration());
         } finally {
             @unlink($flagFile);
         }
@@ -286,7 +285,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         try {
             file_put_contents(
                 $flagFile,
-                'allow-anonymous',
+                'reloaded',
             );
             $this->reloadPool('Server configuration reloaded');
 
@@ -303,21 +302,13 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
 
             file_put_contents(
                 $flagFile,
-                'allow-anonymous',
+                'reloaded',
             );
             $this->reloadPool('server starting...');
 
-            $response = $this->buildClient('tcp')
-                ->send(Operations::bindAnonymously())
-                ?->getResponse();
-
-            self::assertInstanceOf(
-                BindResponse::class,
-                $response,
-            );
             self::assertSame(
-                ResultCode::SUCCESS,
-                $response->getResultCode(),
+                FileFlagConfigReloader::ALT_SERVER,
+                $this->advertisedAltServer(),
             );
         } finally {
             @unlink($flagFile);
@@ -342,15 +333,13 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         return extension_loaded('swoole');
     }
 
-    private function bindsAnonymously(): bool
+    private function servesTheReloadedConfiguration(): bool
     {
         try {
-            $this->buildClient('tcp')->sendAndReceive(Operations::bindAnonymously());
+            return $this->advertisedAltServer() === FileFlagConfigReloader::ALT_SERVER;
         } catch (Throwable) {
             return false;
         }
-
-        return true;
     }
 
     /**

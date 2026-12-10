@@ -43,6 +43,7 @@ enum ServerEvent: string
     case PasswordHashOverLimits         = 'ldap.password.hash_over_limits';
     case CleartextPasswordStorage       = 'ldap.password.cleartext_storage';
     case CleartextBindsAllowed          = 'ldap.network.cleartext_binds';
+    case ConfidentialityUnsatisfiable   = 'ldap.network.confidentiality_unsatisfiable';
     case AuthorizationDeniedWrite       = 'ldap.authz.denied.write';
     case AuthorizationDeniedRead        = 'ldap.authz.denied.read';
     case ProxyAuthorizationDenied       = 'ldap.authz.denied.proxy';
@@ -131,6 +132,7 @@ enum ServerEvent: string
             self::PasswordHashOverLimits,
             self::CleartextPasswordStorage,
             self::CleartextBindsAllowed,
+            self::ConfidentialityUnsatisfiable,
             self::PasswordPolicyStateNotRecorded,
             self::PasswordPolicyUnreadable,
             self::PasswordPolicyHistoryUnreadable,
@@ -184,6 +186,7 @@ enum ServerEvent: string
             self::PasswordHashOverLimits => 'A stored password hash was over the hash limits and was not verified.',
             self::CleartextPasswordStorage => 'Passwords are stored as cleartext under the configured scheme.',
             self::CleartextBindsAllowed => 'The listener accepts credential binds over an unprotected connection.',
+            self::ConfidentialityUnsatisfiable => 'The listener requires a protected connection it can never provide.',
             self::AuthorizationDeniedWrite => 'Access control denied a write.',
             self::AuthorizationDeniedRead => 'Access control denied a read.',
             self::ProxyAuthorizationDenied => 'Proxied authorization was denied.',
