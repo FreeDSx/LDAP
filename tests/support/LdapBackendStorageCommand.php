@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use InvalidArgumentException;
@@ -971,7 +972,7 @@ final class LdapBackendStorageCommand extends Command
                 (new ProviderConfig())->setPollInterval(self::SYNC_POLL_INTERVAL),
             )),
             self::JOURNAL_AUDIT => $serverOptions->setChangeJournalConfig(new ChangeJournalConfig(
-                auditSink: new JsonLinesAuditSink(TestWorker::path('audit.jsonl')),
+                auditSink: new JsonLinesAuditSink(AppendOnlyFile::fromPath(TestWorker::path('audit.jsonl'))),
             )),
             self::JOURNAL_OFF => $serverOptions,
             default => throw new RuntimeException(sprintf(

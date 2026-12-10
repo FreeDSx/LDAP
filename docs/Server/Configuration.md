@@ -1274,10 +1274,11 @@ server a sync provider, which is what you want for auditing alone. Sync requests
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
 
 $options->setChangeJournalConfig(new ChangeJournalConfig(
     retention: new RetentionPolicy(maxRecords: 1_000_000),
-    auditSink: new JsonLinesAuditSink('/var/log/freedsx/changes.jsonl'),
+    auditSink: new JsonLinesAuditSink(AppendOnlyFile::fromPath('/var/log/freedsx/changes.jsonl')),
 ));
 ```
 

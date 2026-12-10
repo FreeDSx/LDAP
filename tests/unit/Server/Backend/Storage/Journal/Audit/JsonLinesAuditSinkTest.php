@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
+use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
 use PHPUnit\Framework\TestCase;
 
 final class JsonLinesAuditSinkTest extends TestCase
@@ -36,7 +37,7 @@ final class JsonLinesAuditSinkTest extends TestCase
         $path = tempnam(sys_get_temp_dir(), 'audit-test-');
         self::assertIsString($path);
         $this->path = $path;
-        $this->subject = new JsonLinesAuditSink($this->path);
+        $this->subject = new JsonLinesAuditSink(AppendOnlyFile::fromPath($this->path));
     }
 
     protected function tearDown(): void
