@@ -41,6 +41,8 @@ final class WorkerProcessesTest extends TestCase
         1 => 101,
     ];
 
+    private const LATE_PID = 102;
+
     private RunningWorkers $runningWorkers;
 
     private RecordingProcessControl $processes;
@@ -194,6 +196,94 @@ final class WorkerProcessesTest extends TestCase
         );
     }
 
+    public function test_a_worker_recording_its_start_before_the_pool_stops_may_serve(): void
+    {
+        self::assertTrue($this->subject()->recordStart(0));
+    }
+
+    public function test_a_worker_recording_its_start_once_the_pool_is_stopping_is_told_to_stop(): void
+    {
+        $subject = $this->subject($this->finishBoth(...));
+        $subject->stop();
+
+        self::assertFalse($subject->recordStart(0));
+    }
+
+    public function test_stopping_waits_for_a_worker_that_starts_late_and_does_not_signal_it(): void
+    {
+        $this->startThirdWorkerLate();
+
+        $this->subject(
+            function (): void {
+                $this->finishBoth();
+                $this->runningWorkers->started(
+                    2,
+                    self::LATE_PID,
+                );
+            },
+            onSecondSleep: function (): void {
+                $this->runningWorkers->finished(
+                    2,
+                    self::LATE_PID,
+                );
+            },
+        )->stop();
+
+        self::assertSame(
+            [2, [[100, SIGTERM], [101, SIGTERM]]],
+            [$this->sleeps, $this->processes->signals],
+        );
+    }
+
+    public function test_a_worker_that_starts_late_and_outlasts_the_deadline_is_killed_and_reaped(): void
+    {
+        $this->startThirdWorkerLate();
+        $subject = $this->subject(function (): void {
+            $this->finishBoth();
+            $this->runningWorkers->started(
+                2,
+                self::LATE_PID,
+            );
+        });
+
+        $subject->stop();
+        $subject->reap();
+
+        self::assertSame(
+            [
+                [[100, SIGTERM], [101, SIGTERM], [self::LATE_PID, SIGKILL]],
+                [[[100, 101, self::LATE_PID], 3.0]],
+            ],
+            [$this->processes->signals, $this->processes->reaps],
+        );
+    }
+
+    public function test_a_worker_that_never_starts_is_waited_for_only_until_the_deadline(): void
+    {
+        $this->startThirdWorkerLate();
+
+        $this->subject($this->finishBoth(...))->stop();
+
+        self::assertSame(
+            [60, [[100, SIGTERM], [101, SIGTERM]]],
+            [$this->sleeps, $this->processes->signals],
+        );
+    }
+
+    /**
+     * A pool of three, the third yet to record its pid when the stop begins.
+     */
+    private function startThirdWorkerLate(): void
+    {
+        $this->runningWorkers = new RunningWorkers(3);
+        foreach (self::PIDS as $workerId => $pid) {
+            $this->runningWorkers->started(
+                $workerId,
+                $pid,
+            );
+        }
+    }
+
     private function finishBoth(): void
     {
         $this->finishWorker(0);
@@ -210,22 +300,28 @@ final class WorkerProcessesTest extends TestCase
 
     /**
      * @param ?Closure(): void $onFirstSleep
+     * @param ?Closure(): void $onSecondSleep
      */
     private function subject(
         ?Closure $onFirstSleep = null,
         int $shutdownTimeout = 0,
+        ?Closure $onSecondSleep = null,
     ): WorkerProcesses {
         return new WorkerProcesses(
             $this->runningWorkers,
             $this->processes,
             new CallbackSleeper(
-                function () use ($onFirstSleep): void {
+                function () use ($onFirstSleep, $onSecondSleep): void {
                     $this->clock->setTo($this->clock->now()->modify(sprintf(
                         '+%d usec',
                         (int) round($this->secondsPerSleep * 1_000_000),
                     )));
-                    if (++$this->sleeps === 1 && $onFirstSleep !== null) {
+                    $this->sleeps++;
+                    if ($this->sleeps === 1 && $onFirstSleep !== null) {
                         $onFirstSleep();
+                    }
+                    if ($this->sleeps === 2 && $onSecondSleep !== null) {
+                        $onSecondSleep();
                     }
                 },
                 maxTicks: 1000,

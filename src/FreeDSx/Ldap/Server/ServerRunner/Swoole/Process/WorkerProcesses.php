@@ -34,7 +34,7 @@ use const SIGTERM;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class WorkerProcesses
+class WorkerProcesses implements WorkerStartRecorderInterface
 {
     private const POLL_SECONDS = 0.05;
 
@@ -60,14 +60,17 @@ class WorkerProcesses
     ) {}
 
     /**
-     * Records, in the worker, the pid the master stops it by.
+     * Records, in the worker, the pid the master stops it by, returning false when the pool was already stopping.
      */
-    public function started(int $workerId): void
+    public function recordStart(int $workerId): bool
     {
         $this->runningWorkers->started(
             $workerId,
             (int) getmypid(),
         );
+
+        // Read after recording: the master's single read of the slots then either finds this pid or follows the mark.
+        return !$this->runningWorkers->isStopping();
     }
 
     /**
@@ -88,20 +91,13 @@ class WorkerProcesses
      */
     public function stop(): void
     {
-        $this->stopped = $this->runningWorkers->running();
-        foreach ($this->stopped as $pid) {
-            $this->processes->signal(
-                $pid,
-                SIGTERM,
-            );
-        }
+        // Marked before the slots are read: a worker recording its pid afterwards sees the mark and stops by itself.
+        $this->runningWorkers->markStopping();
 
-        $deadline = $this->now() + $this->shutdownTimeout + self::GRACE_SECONDS;
-        $running = $this->stillRunning($this->stopped);
-        while ($running !== [] && $this->now() < $deadline) {
-            $this->sleeper->sleep(self::POLL_SECONDS);
-            $running = $this->stillRunning($running);
-        }
+        $running = $this->awaitFinish(
+            $this->signalRunningWorkers(),
+            $this->now() + $this->shutdownTimeout + self::GRACE_SECONDS,
+        );
 
         foreach ($running as $workerId => $pid) {
             $this->events->record(
@@ -128,6 +124,79 @@ class WorkerProcesses
             array_values($this->stopped),
             self::GRACE_SECONDS,
         );
+    }
+
+    /**
+     * Signals each worker found running in one read of the slots, returning those found yet to start.
+     *
+     * @return list<int>
+     */
+    private function signalRunningWorkers(): array
+    {
+        $this->stopped = [];
+        $late = [];
+
+        foreach ($this->runningWorkers->slots() as $workerId => $pid) {
+            if ($pid === 0) {
+                $late[] = $workerId;
+
+                continue;
+            }
+            if ($pid < 0) {
+                continue;
+            }
+            $this->stopped[$workerId] = $pid;
+            $this->processes->signal(
+                $pid,
+                SIGTERM,
+            );
+        }
+
+        return $late;
+    }
+
+    /**
+     * Waits for the stopped workers and any starting late to finish, returning those still running at the deadline.
+     *
+     * @param list<int> $late Workers that had not recorded a pid when the pool began stopping.
+     * @return array<int, int>
+     */
+    private function awaitFinish(
+        array $late,
+        float $deadline,
+    ): array {
+        $running = $this->stillRunning($this->stopped);
+
+        while (($running !== [] || $late !== []) && $this->now() < $deadline) {
+            $this->sleeper->sleep(self::POLL_SECONDS);
+            $late = $this->joinLateStarters($late);
+            $running = $this->stillRunning($this->stopped);
+        }
+
+        return $running;
+    }
+
+    /**
+     * Counts each late worker that has since recorded its pid among those stopped, returning the ones yet to start.
+     *
+     * @param list<int> $late
+     * @return list<int>
+     */
+    private function joinLateStarters(array $late): array
+    {
+        $yetToStart = [];
+        foreach ($late as $workerId) {
+            $pid = $this->runningWorkers->startedPid($workerId);
+
+            if ($pid === null) {
+                $yetToStart[] = $workerId;
+
+                continue;
+            }
+            $this->stopped[$workerId] = $pid;
+        }
+
+        return $yetToStart;
     }
 
     private function now(): float

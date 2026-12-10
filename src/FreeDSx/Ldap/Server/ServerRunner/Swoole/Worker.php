@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\NoWorkerStartRecorder;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerStartRecorderInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use Swoole\Coroutine;
@@ -54,6 +56,11 @@ class Worker
      */
     private const SETTLE_SECONDS = 0.1;
 
+    /**
+     * The reason a worker starts shutting down unsignalled, having started after the pool began stopping.
+     */
+    private const POOL_STOPPING = 'pool_stopping';
+
     private ?ConnectionAcceptor $acceptor = null;
 
     private bool $isShuttingDown = false;
@@ -82,6 +89,7 @@ class Worker
         private readonly WorkerConfiguration $configuration,
         private readonly SocketServerFactory $socketServerFactory,
         private readonly ConnectionSlots $connectionSlots,
+        private readonly WorkerStartRecorderInterface $startRecorder = new NoWorkerStartRecorder(),
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
         private readonly ?BackgroundTasksInterface $backgroundTasks = null,
         private readonly int $workerId = 0,
@@ -99,13 +107,19 @@ class Worker
         $this->connectionSlots->claimWorker($this->workerId);
 
         Coroutine\run(function () use ($context): void {
-            // Adopting a round may read the directory's settings, and storage is reachable only within a coroutine.
-            $this->inOwnCoroutine(function () use ($context): void {
-                $this->configuration->adoptOnStart($context);
-            });
             $this->reloadWakeup = new Channel(1);
             $this->servable = new Channel(1);
+            // Registered before the start is recorded, since the master signals only workers that recorded one.
             $this->registerShutdownSignals($context);
+            if (!$this->startRecorder->recordStart($this->workerId)) {
+                $this->beginShutdown([EventContext::REASON => self::POOL_STOPPING]);
+            }
+            // Adopting a round may read the directory's settings, and storage is reachable only within a coroutine.
+            if (!$this->isShuttingDown) {
+                $this->inOwnCoroutine(function () use ($context): void {
+                    $this->configuration->adoptOnStart($context);
+                });
+            }
             Coroutine::create(fn() => $this->followReloads($context));
 
             $isServable = true;
@@ -326,8 +340,20 @@ class Worker
         int $signal,
         array $context,
     ): null {
+        $this->beginShutdown(['signal' => $signal]);
+
+        return null;
+    }
+
+    /**
+     * Stops accepting and winds the worker down, recording what started the shutdown.
+     *
+     * @param array<string, scalar> $cause
+     */
+    private function beginShutdown(array $cause): void
+    {
         if ($this->isShuttingDown) {
-            return null;
+            return;
         }
 
         $this->isShuttingDown = true;
@@ -336,7 +362,7 @@ class Worker
         $this->servable?->close();
         $this->events()->record(
             ServerEvent::ShutdownStarted,
-            ['signal' => $signal],
+            $cause,
         );
 
         // Task stops and client notices need a coroutine for hooked I/O; a pool worker runs this callback without one.
@@ -346,7 +372,5 @@ class Worker
         Coroutine::create(function (): void {
             $this->acceptor?->shutdown();
         });
-
-        return null;
     }
 }

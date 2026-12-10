@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use Swoole\Atomic;
 use Swoole\Atomic\Long;
 
+use function abs;
 use function sprintf;
 
 /**
@@ -32,6 +34,8 @@ class RunningWorkers
      */
     private readonly array $pids;
 
+    private readonly Atomic $stopping;
+
     /**
      * Must be built before a pool forks, so the master sees what every worker records.
      */
@@ -42,6 +46,55 @@ class RunningWorkers
             $pids[$workerId] = new Long();
         }
         $this->pids = $pids;
+        $this->stopping = new Atomic();
+    }
+
+    /**
+     * Records, in the master, that the pool is stopping, for a worker that starts too late to be signalled.
+     */
+    public function markStopping(): void
+    {
+        // A compare-and-set is a full barrier, keeping this store ahead of the master's later reads of the slots.
+        $this->stopping->cmpset(
+            0,
+            1,
+        );
+    }
+
+    public function isStopping(): bool
+    {
+        // A compare-and-set is a full barrier, keeping this read behind the pid the worker has just recorded.
+        return $this->stopping->cmpset(
+            1,
+            1,
+        );
+    }
+
+    /**
+     * Each worker's slot, read once: its pid while it runs, 0 before it starts, and its negated pid once it finishes.
+     *
+     * @return array<int, int>
+     */
+    public function slots(): array
+    {
+        $slots = [];
+        foreach ($this->pids as $workerId => $slot) {
+            $slots[$workerId] = $slot->get();
+        }
+
+        return $slots;
+    }
+
+    /**
+     * The pid the worker recorded, whether or not it has finished since, or null when it has not started.
+     */
+    public function startedPid(int $workerId): ?int
+    {
+        $pid = $this->pidOf($workerId)->get();
+
+        return $pid === 0
+            ? null
+            : abs($pid);
     }
 
     public function started(
@@ -69,25 +122,6 @@ class RunningWorkers
         int $pid,
     ): bool {
         return $this->pidOf($workerId)->get() === -$pid;
-    }
-
-    /**
-     * The pid of each worker that has started and not finished, by worker id.
-     *
-     * @return array<int, int>
-     */
-    public function running(): array
-    {
-        $running = [];
-        foreach ($this->pids as $workerId => $slot) {
-            // One read, since a worker finishing between two reads would leave its negated pid here.
-            $pid = $slot->get();
-            if ($pid > 0) {
-                $running[$workerId] = $pid;
-            }
-        }
-
-        return $running;
     }
 
     private function pidOf(int $workerId): Long

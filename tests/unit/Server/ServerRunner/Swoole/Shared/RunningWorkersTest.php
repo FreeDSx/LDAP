@@ -31,15 +31,15 @@ final class RunningWorkersTest extends TestCase
         $this->subject = new RunningWorkers(2);
     }
 
-    public function test_no_worker_is_running_before_one_starts(): void
+    public function test_each_slot_holds_zero_before_its_worker_starts(): void
     {
         self::assertSame(
-            [],
-            $this->subject->running(),
+            [0, 0],
+            $this->subject->slots(),
         );
     }
 
-    public function test_a_started_worker_is_running_under_its_pid(): void
+    public function test_a_started_worker_holds_its_pid(): void
     {
         $this->subject->started(
             1,
@@ -47,12 +47,12 @@ final class RunningWorkersTest extends TestCase
         );
 
         self::assertSame(
-            [1 => 101],
-            $this->subject->running(),
+            [0, 101],
+            $this->subject->slots(),
         );
     }
 
-    public function test_a_finished_worker_is_no_longer_running(): void
+    public function test_a_finished_worker_holds_its_negated_pid(): void
     {
         $this->subject->started(
             1,
@@ -64,8 +64,8 @@ final class RunningWorkersTest extends TestCase
         );
 
         self::assertSame(
-            [],
-            $this->subject->running(),
+            [0, -101],
+            $this->subject->slots(),
         );
         self::assertTrue($this->subject->hasFinished(
             1,
@@ -102,8 +102,8 @@ final class RunningWorkersTest extends TestCase
         );
 
         self::assertSame(
-            [1 => 102],
-            $this->subject->running(),
+            [0, 102],
+            $this->subject->slots(),
         );
     }
 
@@ -131,6 +131,37 @@ final class RunningWorkersTest extends TestCase
         $this->subject->started(
             2,
             102,
+        );
+    }
+
+    public function test_the_pool_is_stopping_only_once_marked(): void
+    {
+        $before = $this->subject->isStopping();
+
+        $this->subject->markStopping();
+
+        self::assertSame(
+            [false, true],
+            [$before, $this->subject->isStopping()],
+        );
+    }
+
+    public function test_a_started_pid_is_kept_after_the_worker_finishes(): void
+    {
+        $notYet = $this->subject->startedPid(1);
+        $this->subject->started(
+            1,
+            101,
+        );
+        $running = $this->subject->startedPid(1);
+        $this->subject->finished(
+            1,
+            101,
+        );
+
+        self::assertSame(
+            [null, 101, 101],
+            [$notYet, $running, $this->subject->startedPid(1)],
         );
     }
 }

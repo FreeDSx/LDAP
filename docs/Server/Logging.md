@@ -103,7 +103,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.started`                     | on      | info    | The server is listening and accepting clients             |
 | `server.accept_failed`               | on      | error   | Accepting failed; retried unless the error was unexpected |
 | `server.accept_recovered`            | on      | info    | Accepting connections works again                         |
-| `server.shutdown.started`            | on      | info    | A shutdown signal was received                            |
+| `server.shutdown.started`            | on      | info    | A shutdown signal was received, or a pool worker started after the pool began stopping |
 | `server.shutdown.draining`           | on      | info    | The server stopped accepting and is waiting on open connections |
 | `server.shutdown.forced`             | on      | warning | Connections still open past the shutdown timeout were closed |
 | `server.shutdown.completed`          | on      | info    | The server has stopped                                    |
@@ -156,6 +156,7 @@ Every event carries a structured `context` array with a stable shape:
 | `reason`                                                   | failure events, `ldap.starttls.buffer_discarded`                   | Human-readable diagnostic. Taken from the exception on failure events.                             |
 | `reason`                                                   | `server.client.rejected`, `server.reload.ignored`, `server.reload.not_adopted`, `server.socket.unusable`, `server.task.failed` | `connection_limit`, `shutting_down` or `not_started` for a rejection; `no_reloader` or `unsupported` for an ignored reload; `restarted` or `applied_elsewhere` for a reload not adopted; `not_writeable` or `not_removable` for a socket; `error`, `not_started` or `exited` for a task. |
 | `reason`                                                   | `server.concurrency_limited`                                       | What limits concurrency; see [Concurrency Limits](Configuration.md#concurrency-limits).            |
+| `reason`                                                   | `server.shutdown.started`                                          | `pool_stopping` for a pool worker that started after the pool began stopping, in place of a `signal`. |
 | `reason`                                                   | `ldap.password_policy.bind_refused`                                | `disabled`, `locked_out`, `not_yet_valid`, `no_longer_valid` or `idle`. When several apply, the first in that order. |
 | `reason`                                                   | `ldap.authz.denied.control`                                        | `ignored` when the control was not critical and the request went ahead without it, or `refused` when it was critical and the request was answered `unavailableCriticalExtension`. |
 | `reason`                                                   | `ldap.password_policy.account_locked`, `ldap.password_policy.account_unlocked` | `failures` for a lockout. For an unlock, `expired` when the lockout had lapsed, `success` when a successful bind, here or on a replica, ended one still in force, `administrative` when a client's Modify removed it, or `password_change` when a password change did. |
