@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -30,6 +29,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class GroupSubjectMatcherTest extends TestCase
 {
@@ -48,7 +48,7 @@ final class GroupSubjectMatcherTest extends TestCase
         $this->spelling = new AttributeTypeSpelling(SchemaResource::Core->load());
 
         // Only the group read is stood in for; membership is decided by the real comparison.
-        $comparing = $this->backendFor(new InMemoryStorage());
+        $comparing = $this->backendFor(EntryFixture::inMemoryStorage());
 
         $this->mockBackend
             ->method('compare')

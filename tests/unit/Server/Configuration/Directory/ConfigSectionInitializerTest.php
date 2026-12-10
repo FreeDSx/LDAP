@@ -28,6 +28,7 @@ use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class ConfigSectionInitializerTest extends TestCase
 {
@@ -37,7 +38,7 @@ final class ConfigSectionInitializerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->storage = new InMemoryStorage();
+        $this->storage = EntryFixture::inMemoryStorage();
         $this->logger = new RecordingLogger();
     }
 

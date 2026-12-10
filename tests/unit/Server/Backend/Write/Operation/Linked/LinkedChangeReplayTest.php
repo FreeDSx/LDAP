@@ -18,11 +18,10 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChangeReplay;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\UidLinkSchema;
@@ -53,20 +52,21 @@ final class LinkedChangeReplayTest extends TestCase
         ));
         $this->subject = $this->containerFor($storage)->get(LinkedChangeReplay::class);
 
-        $linked = new LinkedAttributes(UidLinkSchema::load());
-        $this->uidSubject = new LinkedChangeReplay(
-            new InMemoryStorage(
-                EntryFixture::allWithUuid(Entry::fromArray(
-                    self::ADMINS,
-                    [
-                        'cn' => ['Admins'],
-                        UidLinkSchema::ATTRIBUTE => [self::BOB . "#'01'B", self::BOB . "#'10'B"],
-                    ],
-                )),
-                linkedAttributes: $linked,
+        $uidOptions = UidLinkSchema::options(TestServerOptions::transientStorage());
+        $uidStorage = EntryFixture::inMemoryStorageOn(
+            $uidOptions,
+            Entry::fromArray(
+                self::ADMINS,
+                [
+                    'cn' => ['Admins'],
+                    UidLinkSchema::ATTRIBUTE => [self::BOB . "#'01'B", self::BOB . "#'10'B"],
+                ],
             ),
-            $linked,
         );
+        $this->uidSubject = $this->containerFor(
+            $uidStorage,
+            $uidOptions,
+        )->get(LinkedChangeReplay::class);
     }
 
     public function test_changes_applied_apart_load_none_of_the_links(): void

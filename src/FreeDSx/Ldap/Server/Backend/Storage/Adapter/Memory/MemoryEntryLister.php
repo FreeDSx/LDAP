@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
@@ -48,7 +49,8 @@ readonly class MemoryEntryLister
 {
     public function __construct(
         private SortKeyComparator $sortKeyComparator,
-        private CandidateNarrowerInterface $narrower,
+        private MemoryCandidateNarrower $narrower,
+        private MemoryLinkProjector $projector,
     ) {}
 
     /**
@@ -72,7 +74,6 @@ readonly class MemoryEntryLister
                 $dataset,
             ),
             $options,
-            $dataset->links,
         );
 
         if ($options->sortKeys === []) {
@@ -119,12 +120,13 @@ readonly class MemoryEntryLister
         StorageListOptions $options,
         MemoryDataset $dataset,
     ): iterable {
-        $backlinks = $dataset->links->backlinksWanted($options);
+        $backlinks = $this->projector->backlinksWanted($options);
 
         if (!$backlinks->isEmpty()) {
-            $entries = $dataset->links->projectAll(
+            $entries = $this->projector->projectAll(
                 $entries,
                 $backlinks,
+                $dataset->links,
                 $dataset->entries,
             );
         }
@@ -145,7 +147,6 @@ readonly class MemoryEntryLister
     private function arranged(
         iterable $entries,
         StorageListOptions $options,
-        MemoryLinkIndex $links,
     ): iterable {
         if ($options->sortKeys !== []) {
             $entries = $this->sorted(
@@ -161,7 +162,6 @@ readonly class MemoryEntryLister
         return $this->slicing(
             $entries,
             $options->projection,
-            $links,
         );
     }
 
@@ -194,10 +194,9 @@ readonly class MemoryEntryLister
     private function slicing(
         iterable $entries,
         EntryProjection $projection,
-        MemoryLinkIndex $links,
     ): Generator {
         foreach ($entries as $entry) {
-            yield $links->sliced(
+            yield $this->projector->sliced(
                 $entry,
                 $projection,
             );

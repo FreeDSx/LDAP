@@ -18,13 +18,12 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkApplier;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryDataset;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryLinkIndex;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\NoCandidateNarrowing;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\DefaultHasChildrenTrait;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
@@ -53,7 +52,7 @@ use function strlen;
 use function strtolower;
 
 /**
- * Array-backed storage; safe under Swoole or as a pre-seeded read-only fixture under PCNTL (child writes are not shared).
+ * Array-backed storage for a runner that serves every connection from one process, such as Swoole.
  *
  * @internal built from InMemoryStorageConfig via DatabaseConfig
  *
@@ -101,23 +100,15 @@ final class InMemoryStorage implements
 
     private readonly TransactionListenerList $listeners;
 
-    /**
-     * @param Entry[] $entries pre-populated into the store
-     */
     public function __construct(
-        array $entries = [],
-        LinkedAttributes $linkedAttributes = new LinkedAttributes(new Schema()),
-        private readonly MemoryEntryLister $lister = new MemoryEntryLister(
-            new SortKeyComparator(),
-            new NoCandidateNarrowing(),
-        ),
+        LinkedAttributes $linkedAttributes,
+        private readonly MemoryEntryLister $lister,
+        private readonly MemoryLinkApplier $linkApplier,
+        private readonly MemoryLinkProjector $linkProjector,
     ) {
+        // The index is this store's own state, which a failed atomic operation swaps for its snapshot.
         $this->linkIndex = new MemoryLinkIndex($linkedAttributes);
         $this->listeners = new TransactionListenerList();
-
-        foreach ($entries as $entry) {
-            $this->store($entry);
-        }
     }
 
     public function find(
@@ -128,14 +119,15 @@ final class InMemoryStorage implements
         if ($entry === null) {
             return null;
         }
-        $projected = $this->linkIndex->projectOn(
+        $projected = $this->linkProjector->projectOn(
             $entry,
             $projection,
+            $this->linkIndex,
             $this->entries,
         );
 
         if ($projection->windows !== []) {
-            return $this->linkIndex->sliced(
+            return $this->linkProjector->sliced(
                 $projected,
                 $projection,
             );
@@ -259,7 +251,7 @@ final class InMemoryStorage implements
             $uuid,
             $lcDn,
         );
-        $this->linkIndex->assertStorable(
+        $this->linkApplier->assertStorable(
             $entry,
             $links,
         );
@@ -270,7 +262,7 @@ final class InMemoryStorage implements
         $this->rememberChild($lcDn);
         $previous = $this->entries[$lcDn] ?? null;
         $this->keys[$lcDn] ??= $this->nextKey++;
-        $held = self::packed($this->linkIndex->applyLinks(
+        $held = self::packed($this->linkApplier->applyLinks(
             $entry,
             $links,
             $previous,

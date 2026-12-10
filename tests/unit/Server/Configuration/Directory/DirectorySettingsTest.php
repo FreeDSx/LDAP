@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class DirectorySettingsTest extends TestCase
 {
@@ -29,7 +30,7 @@ final class DirectorySettingsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->storage = new InMemoryStorage();
+        $this->storage = EntryFixture::inMemoryStorage();
         $this->subject = new DirectorySettings(
             $this->storage,
             new ConfigSections([new SearchLimitsSection()]),

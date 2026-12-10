@@ -13,17 +13,19 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoDeferredLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
+use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Sync\VerbatimStorageApplierTests;
 
 final class VerbatimStorageApplierTest extends TestCase
@@ -32,9 +34,10 @@ final class VerbatimStorageApplierTest extends TestCase
 
     protected function setUp(): void
     {
-        $schema = SchemaResource::Core->load();
-        $linked = new LinkedAttributes($schema);
-        $storage = new InMemoryStorage(linkedAttributes: $linked);
+        $container = Container::forServer(TestServerOptions::unvalidatedCore());
+        $schema = $container->get(ServerOptions::class)->getSchema();
+        $linked = $container->get(LinkedAttributes::class);
+        $storage = $container->get(InMemoryStorage::class);
         $namingContexts = NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]);
         $this->reader = $storage;
         $this->writer = $storage;

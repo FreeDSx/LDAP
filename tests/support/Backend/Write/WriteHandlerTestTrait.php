@@ -65,7 +65,10 @@ trait WriteHandlerTestTrait
         ?ServerOptions $options = null,
         array $sharedInstances = [],
     ): void {
-        $this->storage = $storage ?? EntryFixture::inMemoryStorage(...$this->fixture());
+        $this->storage = $storage ?? EntryFixture::inMemoryStorageOn(
+            $options ?? $this->serverOptions(),
+            ...$this->fixture(),
+        );
         $this->graph = $this->containerFor(
             $this->storage,
             $options,

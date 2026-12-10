@@ -35,6 +35,7 @@ use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
 use Tests\Support\FreeDSx\Ldap\Journal\Audit\FailingAuditSink;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Storage\AppendingTransactionListener;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class AuditingChangeJournalTest extends TestCase
 {
@@ -47,7 +48,7 @@ final class AuditingChangeJournalTest extends TestCase
     protected function setUp(): void
     {
         $this->sink = new CapturingAuditSink();
-        $this->storage = new InMemoryStorage();
+        $this->storage = EntryFixture::inMemoryStorage();
         $this->subject = new AuditingChangeJournal(
             new InMemoryChangeJournal(
                 new ReplicaId('node-a'),

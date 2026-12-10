@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class ConfigContextInitializerTest extends TestCase
 {
@@ -27,7 +28,7 @@ final class ConfigContextInitializerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->storage = new InMemoryStorage();
+        $this->storage = EntryFixture::inMemoryStorage();
     }
 
     public function test_the_entries_projected_from_the_configuration_are_rewritten_on_every_start(): void
