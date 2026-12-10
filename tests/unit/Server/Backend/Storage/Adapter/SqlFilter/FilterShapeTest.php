@@ -93,4 +93,39 @@ final class FilterShapeTest extends TestCase
             ],
         );
     }
+
+    public function test_an_and_of_positive_leaves_tests_one_leaf_per_entry(): void
+    {
+        $shape = FilterShape::all([
+            FilterShape::sidecar($this->leaf),
+            $this->linked,
+            FilterShape::check(),
+        ]);
+
+        self::assertSame(
+            1,
+            $shape->testsPerEntry(),
+        );
+    }
+
+    public function test_each_leaf_under_a_not_or_an_or_adds_a_test_but_a_part_matching_nothing_does_not(): void
+    {
+        $shape = FilterShape::all([
+            FilterShape::sidecar($this->leaf),
+            FilterShape::not($this->linked),
+            FilterShape::any([
+                FilterShape::check(),
+                FilterShape::all([
+                    FilterShape::opaque(),
+                    FilterShape::opaque(),
+                ]),
+                FilterShape::nothing(),
+            ]),
+        ]);
+
+        self::assertSame(
+            5,
+            $shape->testsPerEntry(),
+        );
+    }
 }

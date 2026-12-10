@@ -125,7 +125,7 @@ final class UnsortedReadsTest extends TestCase
     }
 
     /**
-     * Over 400 entries read 100 at a time the switch point is 202: 150 matches is narrow and 300 broad.
+     * Over 400 entries read 100 at a time the switch point is 202, rising with each NOT or OR leaf: 150 is narrow.
      *
      * @return iterable<string, array{FilterInterface, bool, int}>
      */
@@ -142,6 +142,10 @@ final class UnsortedReadsTest extends TestCase
         $rare = Filters::equal(
             'sn',
             'r',
+        );
+        $placed = Filters::equal(
+            'l',
+            'n',
         );
         $mail = Filters::present('mail');
 
@@ -168,8 +172,17 @@ final class UnsortedReadsTest extends TestCase
             Filters::or(
                 $narrow,
                 $other,
+                $placed,
             ),
             true,
+            400,
+        ];
+        yield 'an OR of narrow parts summing past one leaf but short of what testing each arm costs' => [
+            Filters::or(
+                $narrow,
+                $other,
+            ),
+            false,
             300,
         ];
         yield 'an OR of narrow parts summing short of it' => [
@@ -221,9 +234,10 @@ final class UnsortedReadsTest extends TestCase
             Filters::and(
                 Filters::not($narrow),
                 Filters::not($other),
+                Filters::not($placed),
             ),
             true,
-            101,
+            1,
         ];
         yield 'an AND of NOTs negating short of it' => [
             Filters::and(
@@ -240,6 +254,59 @@ final class UnsortedReadsTest extends TestCase
             ),
             true,
             250,
+        ];
+        yield 'an AND with a broad part beside so many NOTs that testing each entry costs more than reading' => [
+            Filters::and(
+                $mail,
+                ...array_map(
+                    static fn(int $i): FilterInterface => Filters::not(Filters::equal(
+                        'title',
+                        'absent-' . $i,
+                    )),
+                    range(
+                        1,
+                        8,
+                    ),
+                ),
+            ),
+            false,
+            400,
+        ];
+        yield 'an AND of many broad parts, which stops testing an entry at its first false part' => [
+            Filters::and(
+                Filters::equal(
+                    'objectClass',
+                    'person',
+                ),
+                $mail,
+                Filters::equal(
+                    'st',
+                    'x',
+                ),
+                Filters::equal(
+                    'street',
+                    'x',
+                ),
+            ),
+            true,
+            400,
+        ];
+        yield 'an OR with a broad part beside so many arms that testing each entry costs more than reading' => [
+            Filters::or(
+                $mail,
+                ...array_map(
+                    static fn(int $i): FilterInterface => Filters::gte(
+                        'title',
+                        'zz' . $i,
+                    ),
+                    range(
+                        1,
+                        8,
+                    ),
+                ),
+            ),
+            false,
+            400,
         ];
         yield 'an AND over an OR holding a NOT' => [
             Filters::and(
@@ -318,6 +385,29 @@ final class UnsortedReadsTest extends TestCase
             false,
             1,
         ];
+    }
+
+    public function test_a_walk_steps_by_the_switch_point_however_many_parts_its_check_tests(): void
+    {
+        $this->storeCompositeFixture();
+
+        $this->unsortedPages(
+            Filters::and(
+                Filters::present('mail'),
+                Filters::not(Filters::equal(
+                    'title',
+                    'n',
+                )),
+            ),
+            100,
+        );
+
+        $boundaries = $this->pdo->bindingsMatching('LIMIT 1 OFFSET ?');
+
+        self::assertSame(
+            201,
+            $boundaries[0][1][0],
+        );
     }
 
     public function test_lists_differing_only_in_size_limit_share_one_prepared_statement(): void
@@ -409,7 +499,7 @@ final class UnsortedReadsTest extends TestCase
     }
 
     /**
-     * People holding mail: 150 titled, the next 150 described, ten surnamed, and the first a group of two.
+     * People with mail, st and street: 150 titled, 150 described, the last 150 placed, ten surnamed, the first a group.
      */
     private function storeCompositeFixture(): void
     {
@@ -427,6 +517,14 @@ final class UnsortedReadsTest extends TestCase
                     'mail',
                     'x',
                 ),
+                new Attribute(
+                    'st',
+                    'x',
+                ),
+                new Attribute(
+                    'street',
+                    'x',
+                ),
             ];
             if ($i < 150) {
                 $attributes[] = new Attribute(
@@ -437,6 +535,12 @@ final class UnsortedReadsTest extends TestCase
             if ($i >= 150 && $i < 300) {
                 $attributes[] = new Attribute(
                     'description',
+                    'n',
+                );
+            }
+            if ($i >= 250) {
+                $attributes[] = new Attribute(
+                    'l',
                     'n',
                 );
             }
