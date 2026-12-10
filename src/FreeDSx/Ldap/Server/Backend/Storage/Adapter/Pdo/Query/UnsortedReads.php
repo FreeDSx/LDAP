@@ -46,11 +46,16 @@ readonly class UnsortedReads
      */
     private const FETCH_BATCH_SIZE = 1000;
 
+    /**
+     * @param int $keysPerWalk The most keys one walk of a subtree's parent links reads.
+     */
     public function __construct(
         private PdoListQueryBuilder $queryBuilder,
         private FilterTranslatorInterface $translator,
         private EntryRows $rows,
         private FilterSelectivity $selectivity,
+        private KeyedRows $keyedRows,
+        private int $keysPerWalk = 10_000,
     ) {}
 
     /**
@@ -110,6 +115,17 @@ readonly class UnsortedReads
             [],
             $namingContext,
         );
+
+        if ($this->queryBuilder->walksParentLinks($spec)) {
+            return EntryStream::positioned(
+                $this->generateKeyedBatches(
+                    $spec,
+                    $options,
+                    $maxRows,
+                ),
+                false,
+            );
+        }
         $walk = $filterResult !== null && $spec->scope->subtree
             ? $this->selectivity->walkOf(
                 $filterResult,
@@ -274,6 +290,65 @@ readonly class UnsortedReads
             }
 
             $query = $this->queryBuilder->build($spec->resumingAfter($cursor));
+        }
+    }
+
+    /**
+     * Walks the subtree's parent links for a run of keys at a time, then reads the entries of those keys.
+     *
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    private function generateKeyedBatches(
+        ListQuerySpec $spec,
+        StorageListOptions $options,
+        ?int $maxRows,
+    ): Generator {
+        $bounds = $options->bounds;
+        $cursor = $spec->after;
+        $read = 0;
+
+        while (true) {
+            $wanted = $maxRows === null
+                ? $this->keysPerWalk
+                : min(
+                    $this->keysPerWalk,
+                    $maxRows - $read,
+                );
+            $keys = $this->keyedRows->keysOf($this->queryBuilder->buildKeys(
+                $cursor === null
+                    ? $spec
+                    : $spec->resumingAfter($cursor),
+                $wanted,
+            ));
+            $limit = $bounds->limit();
+            $batch = yield from $this->rows->decodeKeyed(
+                new BatchedRows(
+                    $this->keyedRows->rowsOf(
+                        $spec,
+                        $keys,
+                    ),
+                    $bounds->deadline,
+                    $limit === null
+                        ? null
+                        : $limit - $read,
+                ),
+                $options->projection,
+            );
+            $read += $batch->rows;
+
+            $pageIsFull = $batch->hasMore;
+            $resultIsExhausted = count($keys) < $wanted;
+            $ceilingIsReached = $maxRows !== null && $read >= $maxRows;
+
+            if ($pageIsFull || $resultIsExhausted || $ceilingIsReached) {
+                return new FetchedBatch(
+                    $read,
+                    $batch->cursor ?? $cursor,
+                    $batch->hasMore,
+                );
+            }
+            // Keys whose entries left the subtree after the walk are passed over along with the rest.
+            $cursor = PageCursor::afterEntry($keys[count($keys) - 1]);
         }
     }
 

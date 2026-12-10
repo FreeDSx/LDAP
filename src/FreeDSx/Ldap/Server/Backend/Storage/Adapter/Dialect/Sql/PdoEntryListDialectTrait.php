@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
-use function array_map;
 use function implode;
 use function strtolower;
 
@@ -81,39 +80,20 @@ trait PdoEntryListDialectTrait
         SQL;
     }
 
-    public function querySubtree(ListColumns $columns): string
+    public function querySubtree(): string
     {
-        // The walk carries the DN it recurses on, and the stored entry only when the query returns one.
-        $carried = $columns === ListColumns::Keys
-            ? ['entry_id', 'lc_dn']
-            : ['entry_id', 'lc_dn', 'dn', 'attributes'];
-        $anchor = implode(
-            ', ',
-            $carried,
-        );
-        $step = implode(
-            ', ',
-            array_map(
-                static fn(string $column): string => "e.{$column}",
-                $carried,
-            ),
-        );
-        $selected = $this->columnsOf(
-            $columns,
-            'subtree',
-        );
-
+        // Only the key and the DN it recurses on are carried, as a stored entry would be copied at every step.
         return <<<SQL
             WITH RECURSIVE subtree AS (
-                SELECT {$anchor}
+                SELECT entry_id, lc_dn
                 FROM entries
                 WHERE lc_dn = ?
                 UNION ALL
-                SELECT {$step}
+                SELECT e.entry_id, e.lc_dn
                 FROM entries e
                 INNER JOIN subtree s ON e.lc_parent_dn = s.lc_dn
             )
-            SELECT {$selected} FROM subtree
+            SELECT entry_id FROM subtree
         SQL;
     }
 

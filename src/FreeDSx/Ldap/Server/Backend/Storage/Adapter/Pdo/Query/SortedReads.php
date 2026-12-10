@@ -39,6 +39,7 @@ readonly class SortedReads
 {
     public function __construct(
         private SortedListReader $sortedReader,
+        private KeyedRows $keyedRows,
         private SqlSortKeys $sortKeys,
         private FilterTranslatorInterface $translator,
         private EntryRows $rows,
@@ -227,7 +228,7 @@ readonly class SortedReads
 
         return yield from $this->rows->decodeSorted(
             new BatchedRows(
-                $this->sortedReader->rowsOf(
+                $this->keyedRows->rowsOf(
                     $spec,
                     $keys,
                 ),

@@ -17,7 +17,13 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -29,6 +35,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 use function array_chunk;
 use function array_map;
+use function array_slice;
+use function count;
 use function range;
 use function sprintf;
 
@@ -459,6 +467,125 @@ trait UnsortedReadContractTests
         );
     }
 
+    public function test_a_filter_without_an_sql_form_walks_the_parent_links_a_run_of_keys_at_a_time(): void
+    {
+        $this->storeTeam();
+
+        $dns = self::dnsOf($this->walkingKeysPer(3)->stream(new StorageListOptions(
+            scope: self::teamScope(),
+            filter: self::withoutSqlForm(),
+        )));
+
+        self::assertSame(
+            [
+                self::teamDns(),
+                3,
+            ],
+            [
+                $dns,
+                count($this->pdo->runsMatching('WITH RECURSIVE subtree')),
+            ],
+        );
+    }
+
+    public function test_a_page_reaching_into_the_next_walk_resumes_past_the_last_entry_handed_over(): void
+    {
+        $this->storeTeam();
+        $this->subject = $this->walkingKeysPer(3);
+
+        self::assertSame(
+            array_chunk(
+                self::teamDns(),
+                3,
+            ),
+            $this->pagesWithin(
+                self::teamScope(),
+                self::withoutSqlForm(),
+                3,
+            ),
+        );
+    }
+
+    public function test_a_parent_link_walk_reads_one_past_the_lookthrough_limit_and_no_further(): void
+    {
+        $this->storeTeam();
+
+        $dns = self::dnsOf($this->walkingKeysPer(3)->stream(new StorageListOptions(
+            scope: self::teamScope(),
+            filter: self::withoutSqlForm(),
+            bounds: new ReadBounds(lookthroughLimit: 4),
+        )));
+
+        self::assertSame(
+            array_slice(
+                self::teamDns(),
+                0,
+                5,
+            ),
+            $dns,
+        );
+    }
+
+    public function test_a_parent_link_walk_passes_over_entries_gone_once_their_keys_were_read(): void
+    {
+        $this->storeTeam();
+        $reads = $this->walkingKeysPer(
+            3,
+            new DroppingKeyedRows(
+                $this->container->get(PdoConnection::class),
+                $this->container->get(PdoListQueryBuilder::class),
+                [
+                    'cn=m1,ou=team,dc=example,dc=com',
+                    'cn=m2,ou=team,dc=example,dc=com',
+                    'cn=m3,ou=team,dc=example,dc=com',
+                ],
+            ),
+        );
+
+        self::assertSame(
+            [
+                'ou=team,dc=example,dc=com',
+                'cn=m0,ou=team,dc=example,dc=com',
+                'cn=g,cn=m0,ou=team,dc=example,dc=com',
+                'cn=m4,ou=team,dc=example,dc=com',
+                'cn=m5,ou=team,dc=example,dc=com',
+            ],
+            self::dnsOf($reads->stream(new StorageListOptions(
+                scope: self::teamScope(),
+                filter: self::withoutSqlForm(),
+            ))),
+        );
+    }
+
+    public function test_a_parent_link_walk_reads_whether_each_entry_has_children(): void
+    {
+        $this->storeTeam();
+        $flags = [];
+
+        $entries = $this->walkingKeysPer(3)->stream(new StorageListOptions(
+            scope: self::teamScope(),
+            filter: self::withoutSqlForm(),
+            projection: new EntryProjection(withHasSubordinates: true),
+        ))->entries();
+        foreach ($entries as $entry) {
+            $flags[$entry->getDn()->toString()] = $entry->get('hasSubordinates')?->firstValue();
+        }
+
+        self::assertSame(
+            [
+                'ou=team,dc=example,dc=com' => 'TRUE',
+                'cn=m0,ou=team,dc=example,dc=com' => 'TRUE',
+                'cn=g,cn=m0,ou=team,dc=example,dc=com' => 'FALSE',
+                'cn=m1,ou=team,dc=example,dc=com' => 'FALSE',
+                'cn=m2,ou=team,dc=example,dc=com' => 'FALSE',
+                'cn=m3,ou=team,dc=example,dc=com' => 'FALSE',
+                'cn=m4,ou=team,dc=example,dc=com' => 'FALSE',
+                'cn=m5,ou=team,dc=example,dc=com' => 'FALSE',
+            ],
+            $flags,
+        );
+    }
+
     #[DataProvider('readsFromTheRoot')]
     public function test_a_read_from_the_root_leaves_out_an_excluded_context(
         FilterInterface $filter,
@@ -764,6 +891,97 @@ trait UnsortedReadContractTests
             $batch?->cursor,
             $batch->hasMore ?? false,
         ];
+    }
+
+    private function walkingKeysPer(
+        int $keys,
+        ?KeyedRows $keyedRows = null,
+    ): UnsortedReads {
+        return new UnsortedReads(
+            $this->container->get(PdoListQueryBuilder::class),
+            $this->container->get(FilterTranslatorInterface::class),
+            $this->container->get(EntryRows::class),
+            $this->container->get(FilterSelectivity::class),
+            $keyedRows ?? $this->container->get(KeyedRows::class),
+            $keys,
+        );
+    }
+
+    /**
+     * A team below the base with a member holding a child, its entries keyed between others beside it.
+     */
+    private function storeTeam(): void
+    {
+        $this->store(
+            'ou=team,dc=example,dc=com',
+            new Attribute(
+                'ou',
+                'team',
+            ),
+        );
+        $numbers = range(
+            0,
+            5,
+        );
+        foreach ($numbers as $i) {
+            $this->store(
+                "cn=o$i,dc=example,dc=com",
+                new Attribute(
+                    'cn',
+                    "o$i",
+                ),
+            );
+            $this->store(
+                "cn=m$i,ou=team,dc=example,dc=com",
+                new Attribute(
+                    'cn',
+                    "m$i",
+                ),
+            );
+            if ($i === 0) {
+                $this->store(
+                    'cn=g,cn=m0,ou=team,dc=example,dc=com',
+                    new Attribute(
+                        'cn',
+                        'g',
+                    ),
+                );
+            }
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function teamDns(): array
+    {
+        return [
+            'ou=team,dc=example,dc=com',
+            'cn=m0,ou=team,dc=example,dc=com',
+            'cn=g,cn=m0,ou=team,dc=example,dc=com',
+            'cn=m1,ou=team,dc=example,dc=com',
+            'cn=m2,ou=team,dc=example,dc=com',
+            'cn=m3,ou=team,dc=example,dc=com',
+            'cn=m4,ou=team,dc=example,dc=com',
+            'cn=m5,ou=team,dc=example,dc=com',
+        ];
+    }
+
+    private static function teamScope(): ListScope
+    {
+        return new ListScope(
+            new Dn('ou=team,dc=example,dc=com'),
+            true,
+        );
+    }
+
+    private static function withoutSqlForm(): FilterInterface
+    {
+        return Filters::extensible(
+            'cn',
+            'm0',
+            'caseExactMatch',
+        );
     }
 
     private function unsortedScope(SubentryVisibility $subentries): ListScope

@@ -89,7 +89,7 @@ final readonly class PdoListQueryBuilder
     /**
      * An unsorted list in key order, resumed by seeking past the last key read.
      *
-     * @throws RuntimeException when the list is sorted.
+     * @throws RuntimeException when the list is sorted or walks parent links.
      */
     public function build(ListQuerySpec $spec): SqlQuery
     {
@@ -113,6 +113,40 @@ final readonly class PdoListQueryBuilder
                 ' LIMIT ?',
                 [$spec->limit],
             );
+    }
+
+    /**
+     * Whether the list is a subtree found by walking stored parent links, which yields keys alone.
+     */
+    public function walksParentLinks(ListQuerySpec $spec): bool
+    {
+        return $spec->scope->subtree
+            && $spec->filter === null
+            && $spec->base() !== ''
+            && !$this->scopesByKeyAlone($spec)
+            && $this->subtreeScope === DescendantScope::ParentLinks;
+    }
+
+    /**
+     * The keys of an unsorted list in key order past the spec's cursor, no more than the count.
+     *
+     * @throws RuntimeException when the list is sorted.
+     */
+    public function buildKeys(
+        ListQuerySpec $spec,
+        int $count,
+    ): SqlQuery {
+        if ($spec->sortKeys !== []) {
+            throw new RuntimeException('A sorted list is read by its sorted keys.');
+        }
+
+        return $this->baseQuery(
+            $spec,
+            ListColumns::Keys,
+        )->appending(
+            ' ORDER BY entry_id LIMIT ?',
+            [$count],
+        );
     }
 
     /**
@@ -607,7 +641,13 @@ final readonly class PdoListQueryBuilder
                 $seek,
                 $columns,
             ),
-            default => $this->buildSubtreeQuery(
+            $this->walksParentLinks($spec) => $this->buildParentLinkQuery(
+                $base,
+                $subentryCondition,
+                $seek,
+                $columns,
+            ),
+            default => $this->buildSuffixScopedQuery(
                 $base,
                 $spec->filter,
                 $subentryCondition,
@@ -748,39 +788,33 @@ final readonly class PdoListQueryBuilder
         );
     }
 
-    private function buildSubtreeQuery(
+    /**
+     * The keys of a subtree its stored parent links reach.
+     *
+     * @throws RuntimeException when asked for more than the keys.
+     */
+    private function buildParentLinkQuery(
         string $base,
-        ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
         ?SqlQuery $seek,
         ListColumns $columns,
-        ?int $namingContextId = null,
     ): SqlQuery {
-        if ($filterResult === null && $this->subtreeScope === DescendantScope::ParentLinks) {
-            $query = new SqlQuery(
-                $this->dialect->querySubtree($columns),
-                [$base],
-            );
-            $hasWhere = $subentryCondition !== null;
+        if ($columns !== ListColumns::Keys) {
+            throw new RuntimeException('A subtree walked by its parent links is read by its keys.');
+        }
+        $query = new SqlQuery(
+            $this->dialect->querySubtree(),
+            [$base],
+        );
 
-            if ($subentryCondition !== null) {
-                $query = $query->appending(' WHERE ' . $subentryCondition);
-            }
-
-            return $this->appendSeek(
-                $query,
-                $seek,
-                $hasWhere,
-            );
+        if ($subentryCondition !== null) {
+            $query = $query->appending(' WHERE ' . $subentryCondition);
         }
 
-        return $this->buildSuffixScopedQuery(
-            $base,
-            $filterResult,
-            $subentryCondition,
+        return $this->appendSeek(
+            $query,
             $seek,
-            $columns,
-            $namingContextId,
+            $subentryCondition !== null,
         );
     }
 

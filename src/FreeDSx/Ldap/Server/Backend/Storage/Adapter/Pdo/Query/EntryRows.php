@@ -52,7 +52,7 @@ readonly class EntryRows
         EntryProjection $projection,
         ?int $yieldCap = null,
     ): Generator {
-        return yield from $this->entriesOf(
+        return yield from $this->decodeKeyed(
             new BatchedRows(
                 $this->connection->execute(
                     $query->sql,
@@ -61,6 +61,21 @@ readonly class EntryRows
                 $deadline,
                 $yieldCap,
             ),
+            $projection,
+        );
+    }
+
+    /**
+     * Rows in key order as entries, each positioned by its key.
+     *
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    public function decodeKeyed(
+        BatchedRows $rows,
+        EntryProjection $projection,
+    ): Generator {
+        return yield from $this->entriesOf(
+            $rows,
             $projection,
             null,
         );

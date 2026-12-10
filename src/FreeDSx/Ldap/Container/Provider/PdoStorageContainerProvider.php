@@ -49,6 +49,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListCounts;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
@@ -146,8 +147,12 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $this->subtreeScope($container),
             ),
             SqlSortKeys::class => $this->makeSqlSortKeys(...),
-            SortedListReader::class => static fn(Container $container): SortedListReader => new SortedListReader(
+            KeyedRows::class => static fn(Container $container): KeyedRows => new KeyedRows(
                 $container->get(PdoConnection::class),
+                $container->get(PdoListQueryBuilder::class),
+            ),
+            SortedListReader::class => static fn(Container $container): SortedListReader => new SortedListReader(
+                $container->get(KeyedRows::class),
                 $container->get(PdoListQueryBuilder::class),
             ),
             FilterSelectivity::class => static fn(Container $container): FilterSelectivity => new FilterSelectivity(
@@ -164,9 +169,11 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(FilterTranslatorInterface::class),
                 $container->get(EntryRows::class),
                 $container->get(FilterSelectivity::class),
+                $container->get(KeyedRows::class),
             ),
             SortedReads::class => static fn(Container $container): SortedReads => new SortedReads(
                 $container->get(SortedListReader::class),
+                $container->get(KeyedRows::class),
                 $container->get(SqlSortKeys::class),
                 $container->get(FilterTranslatorInterface::class),
                 $container->get(EntryRows::class),
