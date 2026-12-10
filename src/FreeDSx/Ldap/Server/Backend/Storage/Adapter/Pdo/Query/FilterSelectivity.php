@@ -79,12 +79,18 @@ readonly class FilterSelectivity
             $batchSize,
             $lastKey,
         );
+        // Each negation and OR arm is tested on most entries the walk reaches: a wider check needs more matches to pay.
+        $walkPoint = self::switchPoint(
+            $batchSize,
+            $lastKey,
+            $filter->shape->testsPerEntry(),
+        );
         $cost = $this->costOf(
             $this->readShape($filter),
-            $switchPoint,
+            $walkPoint,
         );
 
-        return $cost !== null && $cost < $switchPoint
+        return $cost !== null && $cost < $walkPoint
             ? null
             : new EntryWalk(
                 $check,
@@ -277,13 +283,14 @@ readonly class FilterSelectivity
     }
 
     /**
-     * The matches at which walking the entries and reading each match cost a batch the same, if spread evenly.
+     * The matches at which walking the entries, testing each as given, and reading each match cost a batch the same.
      */
     private static function switchPoint(
         int $batchSize,
         int $lastKey,
+        int $testsPerEntry = 1,
     ): int {
-        return (int) ceil(sqrt($batchSize * $lastKey));
+        return (int) ceil(sqrt($batchSize * $lastKey * $testsPerEntry));
     }
 
     private function lastKey(): int

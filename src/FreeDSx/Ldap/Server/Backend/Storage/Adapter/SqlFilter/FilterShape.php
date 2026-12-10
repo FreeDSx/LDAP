@@ -151,6 +151,14 @@ readonly class FilterShape
     }
 
     /**
+     * The leaves a check of the shape tests on most entries: one, plus each leaf under a NOT or an OR.
+     */
+    public function testsPerEntry(): int
+    {
+        return 1 + $this->leavesTestedOnMostEntries(false);
+    }
+
+    /**
      * The leaves whose sets reading the shape builds, leaving out per-row checks and parts that match nothing.
      *
      * @return list<FilterShape>
@@ -192,6 +200,24 @@ readonly class FilterShape
         }
 
         return $drivers;
+    }
+
+    /**
+     * An AND stops at its first false arm, while a NOT and every arm of an OR are tested on each entry reaching them.
+     */
+    private function leavesTestedOnMostEntries(bool $underNotOrAny): int
+    {
+        if (!$this->isComposite()) {
+            return $underNotOrAny && $this->kind !== FilterShapeKind::Nothing ? 1 : 0;
+        }
+        $within = $underNotOrAny || $this->kind !== FilterShapeKind::All;
+        $count = 0;
+
+        foreach ($this->parts as $part) {
+            $count += $part->leavesTestedOnMostEntries($within);
+        }
+
+        return $count;
     }
 
     /**
