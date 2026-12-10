@@ -18,10 +18,12 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortBoundary;
@@ -1252,6 +1254,368 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
+    public function test_a_filtered_subtree_search_at_its_naming_context_root_is_scoped_by_the_context_key_alone(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            namingContextId: 7,
+            wholeContext: true,
+        ));
+
+        self::assertStringNotContainsString(
+            'LIKE',
+            $query->sql,
+        );
+        self::assertStringEndsWith(
+            ' AND naming_context_id = ? ORDER BY entry_id',
+            self::flat($query->sql),
+        );
+        self::assertSame(
+            [
+                'smith',
+                7,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_an_unfiltered_subtree_search_at_its_naming_context_root_reads_the_context_without_walking_the_tree(): void
+    {
+        $dialect = new SqliteDialect();
+        $query = (new PdoListQueryBuilder($dialect))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            subentries: SubentryVisibility::Hide,
+            namingContextId: 7,
+            wholeContext: true,
+        ));
+
+        self::assertSame(
+            self::flat($dialect->queryFetchAll(ListColumns::forEntries(false))
+                . ' WHERE ' . $dialect->querySubentryCondition(
+                    'entry_id',
+                    true,
+                )
+                . ' AND naming_context_id = ? ORDER BY entry_id'),
+            self::flat($query->sql),
+        );
+        self::assertSame(
+            [7],
+            $query->params,
+        );
+    }
+
+    public function test_a_bounded_search_at_its_naming_context_root_reads_its_candidates_without_joining_the_entries(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 10,
+            namingContextId: 7,
+            wholeContext: true,
+        ));
+
+        self::assertStringNotContainsString(
+            'entries scope',
+            $query->sql,
+        );
+        self::assertSame(
+            [
+                'smith',
+                7,
+                10,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_mysql_keeps_the_dn_suffix_on_a_filtered_list_at_its_naming_context_root(): void
+    {
+        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildCount(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            namingContextId: 7,
+            wholeContext: true,
+        ));
+
+        self::assertSame(
+            [
+                'smith',
+                'dc=foo,dc=bar',
+                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
+                7,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_mysql_reads_an_unfiltered_list_at_its_naming_context_root_by_the_context_key_alone(): void
+    {
+        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildCount(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            namingContextId: 7,
+            wholeContext: true,
+        ));
+
+        self::assertStringNotContainsString(
+            'WITH RECURSIVE',
+            $query->sql,
+        );
+        self::assertSame(
+            [7],
+            $query->params,
+        );
+    }
+
+    public function test_mysql_reads_a_context_roots_candidates_off_the_context_led_value_index_alone(): void
+    {
+        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            limit: 500,
+            namingContextId: 7,
+            wholeContext: true,
+        ))->sql);
+
+        self::assertStringContainsString(
+            'FROM entry_attribute_values s FORCE INDEX (idx_eav_nc_value) WHERE ',
+            $sql,
+        );
+        self::assertStringNotContainsString(
+            'STRAIGHT_JOIN',
+            $sql,
+        );
+    }
+
+    public function test_a_read_by_key_at_its_naming_context_root_checks_only_the_context_key(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
+            self::querySpec(
+                base: 'dc=foo,dc=bar',
+                namingContextId: 7,
+                wholeContext: true,
+            ),
+            [3],
+        );
+
+        self::assertStringNotContainsString(
+            'LIKE',
+            $query->sql,
+        );
+        self::assertStringEndsWith(
+            ' AND naming_context_id = ?',
+            $query->sql,
+        );
+        self::assertSame(
+            [7],
+            array_slice(
+                $query->params,
+                -1,
+            ),
+        );
+    }
+
+    public function test_an_entry_walk_at_its_naming_context_root_checks_only_the_context_key_up_to_its_boundary(): void
+    {
+        $builder = new PdoListQueryBuilder(new SqliteDialect());
+        $query = $builder->buildEntryWalk(
+            $builder->perRowCheck(new SidecarLeaf(
+                "s.attr_name_lower = 'cn'",
+                ['smith'],
+            )),
+            self::querySpec(
+                base: 'dc=foo,dc=bar',
+                limit: 500,
+                namingContextId: 9,
+                wholeContext: true,
+            )->resumingAfter(PageCursor::afterEntry(7)),
+            20,
+        );
+
+        self::assertSame(
+            [
+                'SELECT entry_id, lc_dn, dn, attributes FROM entries '
+                    . 'WHERE (EXISTS ( SELECT 1 FROM entry_attribute_values s '
+                    . "WHERE s.owner_entry_id = entry_id AND s.attr_name_lower = 'cn')) "
+                    . 'AND naming_context_id = ? AND entry_id > ? AND entry_id <= ? '
+                    . 'ORDER BY entry_id LIMIT ?',
+                [
+                    'smith',
+                    9,
+                    7,
+                    20,
+                    500,
+                ],
+            ],
+            [
+                self::flat($query->sql),
+                $query->params,
+            ],
+        );
+    }
+
+    public function test_a_list_at_its_naming_context_root_resumes_past_its_cursor_after_the_context_key(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            limit: 10,
+            namingContextId: 9,
+            wholeContext: true,
+        )->resumingAfter(PageCursor::afterEntry(7)));
+
+        self::assertStringEndsWith(
+            'WHERE naming_context_id = ? AND entry_id > ? ORDER BY entry_id LIMIT ?',
+            self::flat($query->sql),
+        );
+        self::assertSame(
+            [
+                9,
+                7,
+                10,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_a_bounded_search_at_its_naming_context_root_seeks_each_value_within_the_context_past_its_cursor(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'dc=foo,dc=bar',
+            filter: $this->seekLeaf(
+                'a',
+                'b',
+            ),
+            limit: 10,
+            namingContextId: 9,
+            wholeContext: true,
+        )->resumingAfter(PageCursor::afterEntry(7)));
+
+        self::assertStringNotContainsString(
+            'entries scope',
+            $query->sql,
+        );
+        self::assertSame(
+            [
+                'a',
+                9,
+                7,
+                10,
+                'b',
+                9,
+                7,
+                10,
+                10,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_sorted_keys_at_its_naming_context_root_are_scoped_by_the_context_key_alone(): void
+    {
+        $query = self::sortedKeys(
+            new PdoListQueryBuilder(new SqliteDialect()),
+            self::querySpec(
+                base: 'dc=foo,dc=bar',
+                filter: $this->sidecarLeaf(),
+                sortKeys: [self::spec(SortKey::ascending('sn'))],
+                namingContextId: 9,
+                wholeContext: true,
+            ),
+        );
+
+        self::assertStringNotContainsString(
+            'LIKE',
+            $query->sql,
+        );
+        self::assertSame(
+            [
+                'smith',
+                9,
+                'sn',
+                self::COUNT,
+                self::OFFSET,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_an_ahead_count_at_its_naming_context_root_binds_the_context_key_in_place_of_the_dn_suffix(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildAheadCount(
+            self::querySpec(
+                base: 'dc=foo,dc=bar',
+                filter: $this->sidecarLeaf(),
+                namingContextId: 9,
+                wholeContext: true,
+            ),
+            new SortBoundary(
+                self::spec(SortKey::ascending('sn')),
+                'smith',
+            ),
+        );
+
+        self::assertStringNotContainsString(
+            'LIKE',
+            $query->sql,
+        );
+        self::assertSame(
+            [
+                'sn',
+                'smith',
+                9,
+                'smith',
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_mysql_keeps_the_dn_suffix_on_an_ahead_count_at_its_naming_context_root(): void
+    {
+        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildAheadCount(
+            self::querySpec(
+                base: 'dc=foo,dc=bar',
+                filter: $this->sidecarLeaf(),
+                namingContextId: 9,
+                wholeContext: true,
+            ),
+            new SortBoundary(
+                self::spec(SortKey::ascending('sn')),
+                'smith',
+            ),
+        );
+
+        self::assertSame(
+            [
+                'sn',
+                'smith',
+                'dc=foo,dc=bar',
+                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
+                9,
+                'smith',
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_a_search_below_its_naming_context_root_still_matches_the_dn_suffix(): void
+    {
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            base: 'ou=people,dc=foo,dc=bar',
+            filter: $this->sidecarLeaf(),
+            namingContextId: 7,
+        ));
+
+        self::assertSame(
+            [
+                'smith',
+                'ou=people,dc=foo,dc=bar',
+                DescendantScope::DnSuffix->bindingFor('ou=people,dc=foo,dc=bar'),
+                7,
+            ],
+            $query->params,
+        );
+    }
+
     /**
      * The candidate selects a list over a leaf holding the given number of values is read with.
      */
@@ -1375,6 +1739,7 @@ final class PdoListQueryBuilderTest extends TestCase
         bool $withChildFlag = false,
         SubentryVisibility $subentries = SubentryVisibility::All,
         ?int $namingContextId = null,
+        bool $wholeContext = false,
     ): ListQuerySpec {
         return new ListQuerySpec(
             scope: new ListScope(
@@ -1386,7 +1751,12 @@ final class PdoListQueryBuilderTest extends TestCase
             limit: $limit,
             sortKeys: $sortKeys,
             withChildFlag: $withChildFlag,
-            namingContextId: $namingContextId,
+            namingContext: $namingContextId === null
+                ? null
+                : new NamingContextScope(
+                    $namingContextId,
+                    $wholeContext,
+                ),
         );
     }
 

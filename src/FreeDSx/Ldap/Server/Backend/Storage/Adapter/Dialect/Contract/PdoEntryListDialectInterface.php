@@ -74,6 +74,11 @@ interface PdoEntryListDialectInterface
     public function readsSubqueriesWhole(): bool;
 
     /**
+     * Whether a filtered list at a naming context's root is scoped by the context's key alone, without its DN suffix.
+     */
+    public function filtersWholeContextByKey(): bool;
+
+    /**
      * A parameterless condition restricting $dnColumn to entries that lack, or carry, the subentry object class.
      */
     public function querySubentryCondition(

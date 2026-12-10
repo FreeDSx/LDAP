@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
@@ -116,6 +117,39 @@ final class NamingContextKeysTest extends TestCase
             [
                 $keys->scopeOf(new Dn('dc=elsewhere')),
                 $keys->scopeOf(new Dn(self::EXAMPLE)),
+            ],
+        );
+    }
+
+    public function test_only_a_search_base_written_as_its_contexts_root_reads_the_whole_context(): void
+    {
+        $keys = $this->keyed([self::EXAMPLE])->get(NamingContextKeys::class);
+        $key = $keys->keyOf(new Dn(self::EXAMPLE));
+
+        self::assertEquals(
+            [
+                new NamingContextScope(
+                    $key,
+                    true,
+                ),
+                new NamingContextScope(
+                    $key,
+                    true,
+                ),
+                new NamingContextScope(
+                    $key,
+                    false,
+                ),
+                new NamingContextScope(
+                    $key,
+                    false,
+                ),
+            ],
+            [
+                $keys->scopeOf(new Dn(self::EXAMPLE)),
+                $keys->scopeOf(new Dn('DC=Example,DC=Com')),
+                $keys->scopeOf(new Dn('domainComponent=example,dc=com')),
+                $keys->scopeOf(new Dn('ou=people,' . self::EXAMPLE)),
             ],
         );
     }

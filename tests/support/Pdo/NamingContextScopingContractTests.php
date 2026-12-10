@@ -740,10 +740,99 @@ trait NamingContextScopingContractTests
         );
     }
 
+    public function test_a_search_at_its_naming_context_root_reads_the_context_and_its_candidates_by_its_key_alone(): void
+    {
+        $this->storePeople();
+        $this->storeOther(
+            5,
+            self::held(),
+        );
+
+        self::assertSame(
+            [
+                [
+                    'dc=example,dc=com',
+                    'ou=people,dc=example,dc=com',
+                    'cn=here,ou=people,dc=example,dc=com',
+                ],
+                ['cn=here,ou=people,dc=example,dc=com'],
+                [],
+                [],
+            ],
+            [
+                self::dnsOf($this->subject->list(StorageListOptions::matchAll(
+                    new Dn('dc=example,dc=com'),
+                    true,
+                ))),
+                $this->search(
+                    'dc=example,dc=com',
+                    Filters::equal(
+                        'sn',
+                        'held',
+                    ),
+                ),
+                $this->pdo->runsMatching("LIKE ? ESCAPE '!'"),
+                $this->pdo->runsMatching('WITH RECURSIVE subtree'),
+            ],
+        );
+    }
+
+    public function test_a_filtered_search_at_its_naming_context_root_drops_its_dn_suffix_where_its_dialect_allows(): void
+    {
+        $this->storePeople();
+        $this->storeOther(
+            5,
+            self::held(),
+        );
+
+        self::assertSame(
+            [
+                ['cn=here,ou=people,dc=example,dc=com'],
+                1,
+                $this->filtersWholeContextByKey(),
+            ],
+            [
+                self::dnsOf($this->subject->list(self::sortedByCn(self::heldByName()))),
+                $this->subject->countListed(self::sortedByCn(Filters::equal(
+                    'sn',
+                    'held',
+                ))),
+                $this->pdo->runsMatching("LIKE ? ESCAPE '!'") === [],
+            ],
+        );
+    }
+
+    public function test_a_search_below_its_naming_context_root_keeps_to_the_subtree_beneath_its_base(): void
+    {
+        $this->storePeople();
+        $this->storeNamed(
+            'cn=beside,dc=example,dc=com',
+            'beside',
+            self::held(),
+        );
+
+        self::assertSame(
+            ['cn=here,ou=people,dc=example,dc=com'],
+            $this->search(
+                'ou=people,dc=example,dc=com',
+                Filters::equal(
+                    'sn',
+                    'held',
+                ),
+            ),
+        );
+        self::assertNotEmpty($this->pdo->runsMatching("LIKE ? ESCAPE '!'"));
+    }
+
     /**
      * Whether the store's dialect scopes value sets to the naming context.
      */
     abstract private function scopesValueSets(): bool;
+
+    /**
+     * Whether the store's dialect scopes a filtered list at a naming context's root by the context's key alone.
+     */
+    abstract private function filtersWholeContextByKey(): bool;
 
     /**
      * The value the value-set tests hold in one context and, in most of them, in its sibling too.
@@ -858,6 +947,25 @@ trait NamingContextScopingContractTests
                 $name,
             ),
             ...$attributes,
+        );
+    }
+
+    /**
+     * A container below the base holding one entry with the held value.
+     */
+    private function storePeople(): void
+    {
+        $this->store(
+            'ou=people,dc=example,dc=com',
+            new Attribute(
+                'ou',
+                'people',
+            ),
+        );
+        $this->storeNamed(
+            'cn=here,ou=people,dc=example,dc=com',
+            'here',
+            self::held(),
         );
     }
 

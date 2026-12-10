@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
@@ -57,18 +58,18 @@ readonly class UnsortedReads
      */
     public function stream(
         StorageListOptions $options,
-        ?int $namingContextId = null,
+        ?NamingContextScope $namingContext = null,
     ): EntryStream {
         $filterResult = $this->translator->translate(
             $options->filter,
-            $namingContextId,
+            $namingContext?->key,
         );
 
         // A composed filter with a narrow driver streams off it; PHP re-evaluates the full filter.
         $composed = $this->tryComposedStreamingQuery(
             $filterResult,
             $options,
-            $namingContextId,
+            $namingContext,
         );
         if ($composed !== null) {
             return EntryStream::positioned(
@@ -83,7 +84,7 @@ readonly class UnsortedReads
         return $this->keysetStream(
             $options,
             $filterResult,
-            $namingContextId,
+            $namingContext,
         );
     }
 
@@ -93,7 +94,7 @@ readonly class UnsortedReads
     private function keysetStream(
         StorageListOptions $options,
         ?SqlFilterResult $filterResult,
-        ?int $namingContextId,
+        ?NamingContextScope $namingContext,
     ): EntryStream {
         $maxRows = $options->bounds->rowsToRead();
         $batchSize = $maxRows === null
@@ -107,7 +108,7 @@ readonly class UnsortedReads
             $filterResult,
             $batchSize,
             [],
-            $namingContextId,
+            $namingContext,
         );
         $walk = $filterResult !== null && $spec->scope->subtree
             ? $this->selectivity->walkOf(
@@ -142,14 +143,14 @@ readonly class UnsortedReads
     private function tryComposedStreamingQuery(
         ?SqlFilterResult $filterResult,
         StorageListOptions $options,
-        ?int $namingContextId,
+        ?NamingContextScope $namingContext,
     ): ?SqlQuery {
         if ($filterResult === null || !$options->scope->subtree) {
             return null;
         }
         $driver = $this->selectDriver(
             $filterResult->shape->drivers(),
-            $namingContextId,
+            $namingContext?->key,
         );
 
         if ($driver === null) {
@@ -164,7 +165,7 @@ readonly class UnsortedReads
                 $filterResult,
                 self::COMPOSED_DRIVER_PROBE_LIMIT,
                 [],
-                $namingContextId,
+                $namingContext,
             ),
         );
     }

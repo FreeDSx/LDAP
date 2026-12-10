@@ -423,7 +423,7 @@ final readonly class PdoListQueryBuilder
     ): SqlQuery {
         // Read within the context first, for the scan to seek its matches rather than every context's.
         $namingContext = $this->namingContextClause(
-            $spec->namingContextId,
+            $spec->namingContextId(),
             's.naming_context_id',
         );
         $namingContextClause = $namingContext->sql === ''
@@ -494,6 +494,11 @@ final readonly class PdoListQueryBuilder
                 'scope.lc_dn',
             );
         }
+
+        // The candidates are already read within the context, which holds exactly the entries below its root.
+        if ($spec->readsWholeContext()) {
+            return new SqlQuery('');
+        }
         $query = new SqlQuery(
             "(scope.lc_dn = ? OR scope.lc_dn LIKE ? ESCAPE '!')",
             [
@@ -502,7 +507,7 @@ final readonly class PdoListQueryBuilder
             ],
         );
         $namingContext = $this->namingContextClause(
-            $spec->namingContextId,
+            $spec->namingContextId(),
             'scope.naming_context_id',
         );
 
@@ -584,10 +589,21 @@ final readonly class PdoListQueryBuilder
                 $seek,
                 $columns,
             ),
-            $base === '' => $this->buildRootQuery(
+            $base === '' => $this->buildRowScopedQuery(
                 $spec->filter,
                 $subentryCondition,
                 $excluded,
+                $seek,
+                $columns,
+            ),
+            // A context holds exactly the entries below its root, so its key alone scopes a list based there.
+            $this->scopesByKeyAlone($spec) => $this->buildRowScopedQuery(
+                $spec->filter,
+                $subentryCondition,
+                $this->namingContextClause(
+                    $spec->namingContextId(),
+                    'naming_context_id',
+                ),
                 $seek,
                 $columns,
             ),
@@ -597,9 +613,18 @@ final readonly class PdoListQueryBuilder
                 $subentryCondition,
                 $seek,
                 $columns,
-                $spec->namingContextId,
+                $spec->namingContextId(),
             ),
         };
+    }
+
+    /**
+     * Whether the list reads its whole naming context, scoped by the context's key in place of a DN suffix or tree walk.
+     */
+    private function scopesByKeyAlone(ListQuerySpec $spec): bool
+    {
+        return $spec->readsWholeContext()
+            && ($spec->filter === null || $this->dialect->filtersWholeContextByKey());
     }
 
     /**
@@ -672,10 +697,13 @@ final readonly class PdoListQueryBuilder
         );
     }
 
-    private function buildRootQuery(
+    /**
+     * A list whose scope each row's own columns decide, with no tree to walk or DN suffix to match.
+     */
+    private function buildRowScopedQuery(
         ?SqlFilterResult $filterResult,
         ?string $subentryCondition,
-        SqlQuery $excluded,
+        SqlQuery $scope,
         ?SqlQuery $seek,
         ListColumns $columns,
     ): SqlQuery {
@@ -691,11 +719,11 @@ final readonly class PdoListQueryBuilder
             $conditions[] = $subentryCondition;
         }
 
-        if ($excluded->sql !== '') {
-            $conditions[] = $excluded->sql;
+        if ($scope->sql !== '') {
+            $conditions[] = $scope->sql;
             $params = array_merge(
                 $params,
-                $excluded->params,
+                $scope->params,
             );
         }
 
@@ -895,16 +923,20 @@ final readonly class PdoListQueryBuilder
         if ($base === '') {
             return null;
         }
+        $namingContext = $this->namingContextClause(
+            $spec->namingContextId(),
+            'naming_context_id',
+        );
+
+        if ($spec->readsWholeContext()) {
+            return $namingContext;
+        }
         $query = new SqlQuery(
             "(lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')",
             [
                 $base,
                 DescendantScope::DnSuffix->bindingFor($base),
             ],
-        );
-        $namingContext = $this->namingContextClause(
-            $spec->namingContextId,
-            'naming_context_id',
         );
 
         return $namingContext->sql === ''

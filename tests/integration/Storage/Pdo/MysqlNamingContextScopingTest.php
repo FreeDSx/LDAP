@@ -48,4 +48,9 @@ final class MysqlNamingContextScopingTest extends TestCase
     {
         return false;
     }
+
+    private function filtersWholeContextByKey(): bool
+    {
+        return false;
+    }
 }

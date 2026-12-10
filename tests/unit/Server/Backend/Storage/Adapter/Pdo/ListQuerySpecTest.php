@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
@@ -47,7 +48,53 @@ final class ListQuerySpecTest extends TestCase
             scope: $scope,
             filter: $this->filter->scopedTo(7),
             limit: null,
-            namingContextId: $namingContextId,
+            namingContext: self::contextOf($namingContextId),
+        );
+    }
+
+    public function test_only_a_subtree_at_its_naming_context_root_reads_the_whole_context(): void
+    {
+        self::assertSame(
+            [
+                true,
+                false,
+                false,
+                false,
+            ],
+            [
+                (new ListQuerySpec(
+                    scope: self::subtreeOf('dc=example,dc=com'),
+                    filter: null,
+                    limit: null,
+                    namingContext: new NamingContextScope(
+                        7,
+                        true,
+                    ),
+                ))->readsWholeContext(),
+                (new ListQuerySpec(
+                    scope: self::subtreeOf('ou=people,dc=example,dc=com'),
+                    filter: null,
+                    limit: null,
+                    namingContext: self::contextOf(7),
+                ))->readsWholeContext(),
+                (new ListQuerySpec(
+                    scope: new ListScope(
+                        baseDn: new Dn('dc=example,dc=com'),
+                        subtree: false,
+                    ),
+                    filter: null,
+                    limit: null,
+                    namingContext: new NamingContextScope(
+                        7,
+                        true,
+                    ),
+                ))->readsWholeContext(),
+                (new ListQuerySpec(
+                    scope: self::subtreeOf('dc=example,dc=com'),
+                    filter: null,
+                    limit: null,
+                ))->readsWholeContext(),
+            ],
         );
     }
 
@@ -63,13 +110,13 @@ final class ListQuerySpecTest extends TestCase
                     scope: self::subtreeOf('dc=example,dc=com'),
                     filter: $this->filter->scopedTo(7),
                     limit: null,
-                    namingContextId: 7,
+                    namingContext: self::contextOf(7),
                 ))->filter?->namingContextId,
                 (new ListQuerySpec(
                     scope: self::subtreeOf('dc=example,dc=com'),
                     filter: $this->filter,
                     limit: null,
-                    namingContextId: 7,
+                    namingContext: self::contextOf(7),
                 ))->filter?->namingContextId,
             ],
         );
@@ -111,5 +158,15 @@ final class ListQuerySpecTest extends TestCase
             baseDn: new Dn($base),
             subtree: true,
         );
+    }
+
+    private static function contextOf(?int $key): ?NamingContextScope
+    {
+        return $key === null
+            ? null
+            : new NamingContextScope(
+                $key,
+                false,
+            );
     }
 }
