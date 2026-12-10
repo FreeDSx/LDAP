@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use LogicException;
 
@@ -45,6 +46,7 @@ final readonly class WriteCommandFactory
         private GeneratedEntryGuard $generatedEntries = new GeneratedEntryGuard(),
         private ReservedContextWriteGuard $reservedContexts = new ReservedContextWriteGuard(
             new NamingContextRegistry([]),
+            new SeededEntries(),
         ),
     ) {}
 

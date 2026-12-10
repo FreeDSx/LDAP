@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
+
+use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use PHPUnit\Framework\TestCase;
+
+final class SeededEntriesTest extends TestCase
+{
+    private SeededEntries $subject;
+
+    protected function setUp(): void
+    {
+        $this->subject = new SeededEntries([
+            new SectionSeededEntry(new SearchLimitsSection()),
+            new SectionSeededEntry(new PasswordSection()),
+        ]);
+    }
+
+    public function test_a_seeded_entry_is_recognised_however_its_name_is_cased(): void
+    {
+        self::assertTrue($this->subject->isSeededEntry(new Dn('CN=Limits,CN=Config')));
+    }
+
+    public function test_a_change_to_a_setting_marks_it_as_seeded_once(): void
+    {
+        $entry = Entry::fromArray(
+            'cn=limits,cn=config',
+            [SeededEntryInitializer::SEEDED_SETTING => ['freeDSxLimitSize']],
+        );
+
+        $this->subject->markChangedSettings(
+            $entry,
+            [
+                Change::reset('freeDSxLimitLinkedValues'),
+                Change::replace(
+                    'freeDSxLimitSize',
+                    '5',
+                ),
+                Change::replace(
+                    'description',
+                    'not a setting',
+                ),
+            ],
+        );
+
+        self::assertSame(
+            ['freeDSxLimitSize', 'freeDSxLimitLinkedValues'],
+            $entry->get(SeededEntryInitializer::SEEDED_SETTING)?->getValues(),
+        );
+    }
+
+    public function test_a_change_outside_every_seeded_entry_marks_nothing(): void
+    {
+        $entry = Entry::fromArray(
+            'cn=user,dc=foo,dc=bar',
+            ['cn' => ['user']],
+        );
+
+        $this->subject->markChangedSettings(
+            $entry,
+            [Change::replace(
+                'freeDSxLimitSize',
+                '5',
+            )],
+        );
+
+        self::assertFalse($entry->has(SeededEntryInitializer::SEEDED_SETTING));
+    }
+
+    public function test_an_entry_beneath_a_seeded_entry_is_not_seeded(): void
+    {
+        self::assertFalse($this->subject->isSeededEntry(new Dn('cn=extra,cn=limits,cn=config')));
+    }
+
+    public function test_a_section_entry_holding_a_value_its_section_refuses_is_a_constraint_violation(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('freeDSxLimitSize');
+
+        $this->subject->assertValid(Entry::fromArray(
+            'cn=limits,cn=config',
+            ['freeDSxLimitSize' => ['-1']],
+        ));
+    }
+
+    public function test_an_entry_outside_every_seeded_entry_is_not_held_to_one(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertValid(Entry::fromArray(
+            'cn=user,dc=foo,dc=bar',
+            ['freeDSxLimitSize' => ['-1']],
+        ));
+    }
+}

@@ -14,9 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use PHPUnit\Framework\TestCase;
@@ -38,27 +35,5 @@ final class ConfigSectionsTest extends TestCase
     public function test_an_entry_beneath_a_section_is_not_a_section_entry(): void
     {
         self::assertFalse($this->subject->isSectionEntry(new Dn('cn=extra,cn=limits,cn=config')));
-    }
-
-    public function test_a_section_entry_holding_a_value_its_section_refuses_is_a_constraint_violation(): void
-    {
-        $this->expectException(OperationException::class);
-        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
-        $this->expectExceptionMessage('freeDSxLimitSize');
-
-        $this->subject->assertValid(Entry::fromArray(
-            'cn=limits,cn=config',
-            ['freeDSxLimitSize' => ['-1']],
-        ));
-    }
-
-    public function test_an_entry_outside_every_section_is_not_held_to_one(): void
-    {
-        $this->expectNotToPerformAssertions();
-
-        $this->subject->assertValid(Entry::fromArray(
-            'cn=user,dc=foo,dc=bar',
-            ['freeDSxLimitSize' => ['-1']],
-        ));
     }
 }

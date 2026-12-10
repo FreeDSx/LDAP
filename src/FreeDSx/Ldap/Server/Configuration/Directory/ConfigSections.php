@@ -14,14 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 
 /**
- * The sections of the options the directory owns, each the one entry in cn=config a modify may change.
+ * The sections of the options the directory owns, each one entry in cn=config whose change the server reloads.
  *
  * @internal
  *
@@ -51,28 +47,5 @@ readonly class ConfigSections
         }
 
         return false;
-    }
-
-    /**
-     * Refuses a change that leaves a section's entry holding a value the section does not accept.
-     *
-     * @throws OperationException
-     */
-    public function assertValid(Entry $updated): void
-    {
-        foreach ($this->sections as $section) {
-            if (!$section->dn()->equals($updated->getDn())) {
-                continue;
-            }
-
-            try {
-                $section->assertValid($updated);
-            } catch (InvalidArgumentException $e) {
-                throw new OperationException(
-                    $e->getMessage(),
-                    ResultCode::CONSTRAINT_VIOLATION,
-                );
-            }
-        }
     }
 }

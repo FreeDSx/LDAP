@@ -32,8 +32,9 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
@@ -61,7 +62,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
         );
         $this->subject = new ReadOnlyMiddleware(
             $this->consumerConfig,
-            new ConfigSections([new SearchLimitsSection()]),
+            new SeededEntries([new SectionSeededEntry(new SearchLimitsSection())]),
         );
     }
 
