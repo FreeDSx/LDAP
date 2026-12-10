@@ -47,6 +47,8 @@ final class TargetBench
 
     public readonly string $writeBaseDn;
 
+    private readonly SeedDn $seedDn;
+
     private LdapClient $client;
 
     private bool $bound = false;
@@ -62,24 +64,17 @@ final class TargetBench
     ) {
         $this->benchBaseDn = "ou={$this->benchOu},{$this->rootBaseDn}";
         $this->writeBaseDn = "ou={$this->peopleOu},{$this->benchBaseDn}";
+        $this->seedDn = SeedDn::fromBaseDn(
+            $this->rootBaseDn,
+            $this->writeBaseDn,
+            "ou=groups,{$this->benchBaseDn}",
+        );
         $this->client = $this->buildClient();
     }
 
     public function compareDn(): string
     {
         return "cn=alice,{$this->writeBaseDn}";
-    }
-
-    public function mailDomain(): string
-    {
-        if (preg_match_all('/dc=([^,]+)/i', $this->rootBaseDn, $matches) === 0) {
-            return 'example.com';
-        }
-
-        return implode(
-            '.',
-            array_map('strtolower', $matches[1]),
-        );
     }
 
     /**
@@ -111,13 +106,11 @@ final class TargetBench
     ): void {
         $this->ensureSubtree();
 
-        $mailDomain = $this->mailDomain();
-
         $this->ensurePerson(
             $this->compareDn(),
             'alice',
             'Alice',
-            "alice@{$mailDomain}",
+            $this->seedDn->mail('alice'),
             '1',
         );
 
@@ -370,13 +363,7 @@ final class TargetBench
 
     private function people(): PersonSeedEntries
     {
-        return new PersonSeedEntries(
-            dn: new SeedDn(
-                people: $this->writeBaseDn,
-                groups: "ou=groups,{$this->benchBaseDn}",
-                mailDomain: $this->mailDomain(),
-            ),
-        );
+        return new PersonSeedEntries(dn: $this->seedDn);
     }
 
     /**

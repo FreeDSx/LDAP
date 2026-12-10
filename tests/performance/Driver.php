@@ -20,8 +20,9 @@ use Tests\Performance\FreeDSx\Ldap\Config\ServerMode;
 use Tests\Performance\FreeDSx\Ldap\Server\ServerManager;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsCollector;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsSnapshot;
-use Tests\Performance\FreeDSx\Ldap\Workload\Worker;
-use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Connector;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\WorkerFactory;
 use Throwable;
 
 /**
@@ -46,7 +47,12 @@ final class Driver
         $this->assertPcntlAvailable();
 
         $progress = $this->progressChannel($output);
-        $mix = new WorkloadMix($this->config->run->mix);
+        $connector = new Connector($this->config);
+        $workers = new WorkerFactory(
+            $this->config,
+            new WorkloadMix($this->config->run->mix),
+            $connector,
+        );
         $serverManager = $this->config->server->mode === ServerMode::Spawn
             ? new ServerManager($this->config)
             : null;
@@ -66,7 +72,10 @@ final class Driver
         $progress->writeln($this->describeRunStart());
 
         try {
-            $snapshot = $this->runForkPool($mix);
+            $snapshot = $this->runForkPool(
+                $workers,
+                $connector,
+            );
             // While the server is still up, let the caller read cn=monitor for an apples-to-apples cross-check.
             if ($afterRun !== null) {
                 $afterRun();
@@ -142,11 +151,16 @@ final class Driver
     /**
      * Fork one process per client, barrier on readiness, broadcast the schedule, then merge their snapshots.
      */
-    private function runForkPool(WorkloadMix $mix): StatsSnapshot
-    {
+    private function runForkPool(
+        WorkerFactory $workers,
+        Connector $connector,
+    ): StatsSnapshot {
         pcntl_signal(SIGPIPE, SIG_IGN);
 
-        $children = $this->forkChildren($mix);
+        $children = $this->forkChildren(
+            $workers,
+            $connector,
+        );
         $allReady = $this->awaitReady($children);
 
         $goTime = microtime(true);
@@ -190,8 +204,10 @@ final class Driver
     /**
      * @return list<array{pid: int, ready: resource, go: resource, result: string, id: int}>
      */
-    private function forkChildren(WorkloadMix $mix): array
-    {
+    private function forkChildren(
+        WorkerFactory $workers,
+        Connector $connector,
+    ): array {
         $children = [];
 
         for ($i = 0; $i < $this->config->run->clients; $i++) {
@@ -214,7 +230,8 @@ final class Driver
                 fclose($parentGo);
                 $this->runChild(
                     $this->config->run->workerIdOffset + $i,
-                    $mix,
+                    $workers,
+                    $connector,
                     $childReady,
                     $childGo,
                     $resultPath,
@@ -243,7 +260,8 @@ final class Driver
      */
     private function runChild(
         int $workerId,
-        WorkloadMix $mix,
+        WorkerFactory $workers,
+        Connector $connector,
         $readySocket,
         $goSocket,
         string $resultPath,
@@ -251,16 +269,13 @@ final class Driver
         $this->seedChildRng($workerId);
 
         $stats = new StatsCollector();
-        $worker = new Worker(
-            workerId: $workerId,
-            config: $this->config,
-            mix: $mix,
-            stats: $stats,
-            opsCap: $this->config->run->ops,
+        $worker = $workers->create(
+            $workerId,
+            $stats,
         );
 
         try {
-            $client = $worker->connect();
+            $client = $connector->connect();
         } catch (Throwable) {
             fwrite($readySocket, '0');
             fgets($goSocket); // wait for the broadcast so the parent's write never SIGPIPEs

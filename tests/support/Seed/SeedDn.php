@@ -30,13 +30,53 @@ final readonly class SeedDn
         public string $mailDomain = self::MAIL_DOMAIN,
     ) {}
 
+    /**
+     * A layout mailing under the base DN's dc components, falling back to example.com when it names none.
+     */
+    public static function fromBaseDn(
+        string $baseDn,
+        string $people,
+        string $groups,
+    ): self {
+        return new self(
+            people: $people,
+            groups: $groups,
+            mailDomain: self::mailDomainOf($baseDn),
+        );
+    }
+
+    public function personCn(int $index): string
+    {
+        return 'seed-' . $index;
+    }
+
     public function person(int $index): string
     {
-        return 'cn=seed-' . $index . ',' . $this->people;
+        return 'cn=' . $this->personCn($index) . ',' . $this->people;
+    }
+
+    public function mail(string $localPart): string
+    {
+        return $localPart . '@' . $this->mailDomain;
     }
 
     public function group(string $cn): string
     {
         return 'cn=' . $cn . ',' . $this->groups;
+    }
+
+    private static function mailDomainOf(string $baseDn): string
+    {
+        if (preg_match_all('/dc=([^,]+)/i', $baseDn, $matches) === 0) {
+            return 'example.com';
+        }
+
+        return implode(
+            '.',
+            array_map(
+                'strtolower',
+                $matches[1],
+            ),
+        );
     }
 }

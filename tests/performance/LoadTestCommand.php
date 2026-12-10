@@ -41,7 +41,8 @@ use Tests\Performance\FreeDSx\Ldap\Threshold\CiThresholds;
 use Tests\Performance\FreeDSx\Ldap\Threshold\ThresholdEvaluator;
 use Tests\Performance\FreeDSx\Ldap\Threshold\ThresholdResult;
 use Tests\Performance\FreeDSx\Ldap\Threshold\ThresholdSet;
-use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\DefaultMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\WorkloadMix;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
 use Throwable;
@@ -103,7 +104,7 @@ final class LoadTestCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Op mix, comma-separated weights',
-                RunSettings::defaultMix(),
+                DefaultMix::spec(),
             )
             ->addOption(
                 'host',
