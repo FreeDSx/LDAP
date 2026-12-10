@@ -23,8 +23,8 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
-use Tests\Support\FreeDSx\Ldap\Server\Process\RecordingProcessControl;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\RecordingProcessControl;
 
 use function round;
 use function sprintf;

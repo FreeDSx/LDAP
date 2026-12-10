@@ -15,7 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue;
 
 use FreeDSx\Ldap\Protocol\Queue\DecodeAllocation;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Resources\ScriptedProcessHeap;
+use Tests\Support\FreeDSx\Ldap\Server\System\Resources\ScriptedProcessHeap;
 
 final class DecodeAllocationTest extends TestCase
 {

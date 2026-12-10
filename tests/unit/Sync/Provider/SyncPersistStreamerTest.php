@@ -60,7 +60,7 @@ use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
 use Generator;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\UidLinkSchema;
 

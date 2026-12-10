@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\Resources\OpenFileLimit;
+use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 

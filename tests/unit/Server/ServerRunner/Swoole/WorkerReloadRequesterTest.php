@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Swoole;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
-use Tests\Support\FreeDSx\Ldap\Server\Process\RecordingProcessControl;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\RecordingProcessControl;
 
 use function getmypid;
 

@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica;
 use DateInterval;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;

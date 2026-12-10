@@ -18,7 +18,7 @@ use DateTimeImmutable;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;

@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use PHPUnit\Framework\TestCase;
 
 final class NoMemoryLimitAdvisoryTest extends TestCase

@@ -14,9 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Metrics\File;
 
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
-use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Utility\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 
 use function clearstatcache;
 use function file_exists;

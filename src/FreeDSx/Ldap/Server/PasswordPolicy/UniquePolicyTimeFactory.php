@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy;
 
 use DateTimeImmutable;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 
 /**
  * Stamps pwdFailureTime / pwdGraceUseTime values with real microseconds, unique for the entry as draft-behera password

@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -46,7 +46,7 @@ use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class SaslBindPolicyEnforcerTest extends TestCase

@@ -15,11 +15,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Budget;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
-use FreeDSx\Ldap\Server\Resources\MemoryLimit;
-use FreeDSx\Ldap\Server\Resources\SystemResources;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 
 final class RequestBudgetTest extends TestCase
 {

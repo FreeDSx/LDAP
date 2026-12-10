@@ -15,7 +15,7 @@ namespace Tests\Support\FreeDSx\Ldap\Clock;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 
 use function count;
 use function min;

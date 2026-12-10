@@ -15,8 +15,8 @@ namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
-use FreeDSx\Ldap\Server\Process\Channel\ChannelMessageFactory;
-use FreeDSx\Ldap\Server\Process\Channel\ChildChannel;
+use FreeDSx\Ldap\Server\System\Process\Channel\ChannelMessageFactory;
+use FreeDSx\Ldap\Server\System\Process\Channel\ChildChannel;
 use WeakMap;
 
 /**

@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
-use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
+use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 use PHPUnit\Framework\TestCase;
 
 final class JsonLinesAuditSinkTest extends TestCase

@@ -19,9 +19,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\Transacti
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
-use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Utility\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use PDO;
 use PDOException;
 use Throwable;

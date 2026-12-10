@@ -22,10 +22,10 @@ use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
-use FreeDSx\Ldap\Server\Process\Child\ChildProcess;
-use FreeDSx\Ldap\Server\Process\Child\ChildReporter;
-use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
-use FreeDSx\Ldap\Server\Process\Child\ReapedChild;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
+use FreeDSx\Ldap\Server\System\Process\Child\ReapedChild;
 
 use function getmypid;
 use function time;

@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
-use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
+use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 
 /**
  * Appends each record as one JSON line, redacting the pre-image; appends are lock-guarded for multi-process safety.

@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\File;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\File\SnapshotFile;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 
 final class SnapshotFileTest extends TestCase
 {

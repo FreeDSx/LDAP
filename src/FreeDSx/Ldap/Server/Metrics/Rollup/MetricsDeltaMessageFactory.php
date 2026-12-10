@@ -17,8 +17,8 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
-use FreeDSx\Ldap\Server\Process\Channel\ChannelMessage;
-use FreeDSx\Ldap\Server\Process\Channel\ChannelMessageFactory;
+use FreeDSx\Ldap\Server\System\Process\Channel\ChannelMessage;
+use FreeDSx\Ldap\Server\System\Process\Channel\ChannelMessageFactory;
 
 use function is_array;
 

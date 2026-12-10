@@ -1275,7 +1275,7 @@ server a sync provider, which is what you want for auditing alone. Sync requests
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
-use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
+use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 
 $options->setChangeJournalConfig(new ChangeJournalConfig(
     retention: new RetentionPolicy(maxRecords: 1_000_000),
