@@ -72,6 +72,15 @@ readonly class AuthSection implements ConfigSectionInterface
         return $this->dn;
     }
 
+    public function settings(): array
+    {
+        return [
+            self::REQUIRED,
+            self::ALLOW_ANONYMOUS,
+            self::CONFIDENTIALITY,
+        ];
+    }
+
     public function seed(ServerOptions $options): Entry
     {
         return Entry::fromArray(

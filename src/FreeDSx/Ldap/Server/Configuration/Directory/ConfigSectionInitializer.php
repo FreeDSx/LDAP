@@ -26,8 +26,11 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\ServerOptions;
 
+use function array_filter;
+use function array_values;
+
 /**
- * Stores each section the directory owns from the configured options once, and warns when they later differ.
+ * Stores each setting the directory owns from the configured options once, and warns when they later differ.
  *
  * @internal
  *
@@ -35,6 +38,11 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
 {
+    /**
+     * The attribute naming each setting an entry was seeded with, telling one a newer version adds from one removed.
+     */
+    public const SEEDED_SETTING = 'freeDSxConfigSeededSetting';
+
     public function __construct(
         private WriteEntryInterface $writes,
         private ReadEntryInterface $storage,
@@ -65,9 +73,12 @@ readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
         $seed = $section->seed($this->options);
 
         try {
-            $this->writes->insert($seed);
+            $this->writes->insert((clone $seed)->set(
+                self::SEEDED_SETTING,
+                ...$section->settings(),
+            ));
         } catch (EntryAlreadyExistsException) {
-            $this->warnWhenOverridden(
+            $this->reconcile(
                 $section,
                 $seed,
             );
@@ -77,7 +88,7 @@ readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
     /**
      * @throws InvalidArgumentException
      */
-    private function warnWhenOverridden(
+    private function reconcile(
         ConfigSectionInterface $section,
         Entry $seed,
     ): void {
@@ -87,6 +98,77 @@ readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
             return;
         }
 
+        $this->seedNewSettings(
+            $section,
+            $seed,
+            $stored,
+        );
+        $this->warnWhenOverridden(
+            $section,
+            $seed,
+            $stored,
+        );
+    }
+
+    /**
+     * Stores each setting the entry was never seeded with, leaving out one a manager removed since.
+     */
+    private function seedNewSettings(
+        ConfigSectionInterface $section,
+        Entry $seed,
+        Entry $stored,
+    ): void {
+        $newSettings = self::unseeded(
+            $section->settings(),
+            $stored,
+        );
+
+        if ($newSettings === []) {
+            return;
+        }
+
+        foreach ($newSettings as $setting) {
+            $value = $seed->get($setting);
+
+            // A value already there was set by the manager while the setting went unmarked, and is kept.
+            if ($value !== null && !$stored->has($setting)) {
+                $stored->set($value);
+            }
+        }
+        $stored->add(
+            self::SEEDED_SETTING,
+            ...$newSettings,
+        );
+        $this->writes->store($stored);
+    }
+
+    /**
+     * @param list<string> $settings
+     * @return list<string>
+     */
+    private static function unseeded(
+        array $settings,
+        Entry $stored,
+    ): array {
+        $seeded = $stored->get(self::SEEDED_SETTING);
+
+        return array_values(array_filter(
+            $settings,
+            static fn(string $setting): bool => $seeded?->has(
+                $setting,
+                false,
+            ) !== true,
+        ));
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function warnWhenOverridden(
+        ConfigSectionInterface $section,
+        Entry $seed,
+        Entry $stored,
+    ): void {
         $served = clone $this->options;
         $section->applyTo(
             $served,

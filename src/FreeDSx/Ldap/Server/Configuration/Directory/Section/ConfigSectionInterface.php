@@ -30,6 +30,13 @@ interface ConfigSectionInterface
     public function dn(): Dn;
 
     /**
+     * The attribute of each setting the section holds, whether or not its entry carries a value for it.
+     *
+     * @return list<string>
+     */
+    public function settings(): array;
+
+    /**
      * The entry first stored for the section, holding the values the options give it.
      */
     public function seed(ServerOptions $options): Entry;

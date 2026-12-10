@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
@@ -88,6 +90,104 @@ final class ConfigSectionInitializerTest extends TestCase
         );
     }
 
+    public function test_the_first_start_marks_every_setting_of_the_section_as_seeded(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+
+        self::assertSame(
+            (new SearchLimitsSection())->settings(),
+            $this->storedEntry()->get(ConfigSectionInitializer::SEEDED_SETTING)?->getValues(),
+        );
+    }
+
+    public function test_a_later_start_stores_the_configured_value_of_a_setting_the_entry_was_never_seeded_with(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $this->leaveAsAnOlderVersionWould('freeDSxLimitTime');
+
+        $this->start($this->optionsWithLimits(new SearchLimitsConfig(
+            maxSearchSize: 7,
+            maxSearchTimeLimit: 42,
+        )));
+
+        self::assertSame(
+            '42',
+            $this->storedEntry()->get('freeDSxLimitTime')?->firstValue(),
+        );
+        self::assertTrue($this->storedEntry()->get(ConfigSectionInitializer::SEEDED_SETTING)?->has('freeDSxLimitTime'));
+    }
+
+    public function test_a_value_the_entry_holds_for_a_setting_it_was_never_marked_with_is_kept(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $this->storage->store($this->storedEntry()->remove(
+            ConfigSectionInitializer::SEEDED_SETTING,
+            'freeDSxLimitSize',
+        ));
+
+        $this->start($this->optionsWithMaxSearchSize(3));
+
+        self::assertSame(
+            '7',
+            $this->storedMaxSearchSize(),
+        );
+    }
+
+    public function test_a_newly_seeded_setting_does_not_warn_that_the_directory_serves_its_own(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $this->leaveAsAnOlderVersionWould('freeDSxLimitTime');
+
+        $this->start($this->optionsWithLimits(new SearchLimitsConfig(
+            maxSearchSize: 7,
+            maxSearchTimeLimit: 42,
+        )));
+
+        self::assertSame(
+            [],
+            $this->logger->valuesOf(
+                ServerEvent::ConfigOverridden,
+                EventContext::DN,
+            ),
+        );
+    }
+
+    public function test_a_setting_a_manager_removed_stays_absent_on_a_later_start(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $this->storage->store($this->storedEntry()->reset('freeDSxLimitSize'));
+
+        $this->start($this->optionsWithMaxSearchSize(7));
+
+        self::assertNull($this->storedMaxSearchSize());
+    }
+
+    public function test_a_later_start_with_every_setting_seeded_leaves_the_entry_as_stored(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $before = $this->storedEntry()->toArray();
+
+        $this->start($this->optionsWithMaxSearchSize(7));
+
+        self::assertSame(
+            $before,
+            $this->storedEntry()->toArray(),
+        );
+    }
+
+    /**
+     * Drops the setting's value and its mark, as a version predating the setting would have stored the entry.
+     */
+    private function leaveAsAnOlderVersionWould(string $setting): void
+    {
+        $this->storage->store($this->storedEntry()
+            ->reset($setting)
+            ->remove(
+                ConfigSectionInitializer::SEEDED_SETTING,
+                $setting,
+            ));
+    }
+
     private function start(ServerOptions $options): void
     {
         (new ConfigSectionInitializer(
@@ -107,15 +207,24 @@ final class ConfigSectionInitializerTest extends TestCase
      */
     private function optionsWithMaxSearchSize(int $maxSearchSize): ServerOptions
     {
-        return TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(
-            maxSearchSize: $maxSearchSize,
-        ));
+        return $this->optionsWithLimits(new SearchLimitsConfig(maxSearchSize: $maxSearchSize));
+    }
+
+    private function optionsWithLimits(SearchLimitsConfig $limits): ServerOptions
+    {
+        return TestServerOptions::defaults()->setSearchLimitsConfig($limits);
     }
 
     private function storedMaxSearchSize(): ?string
     {
-        return $this->storage->find((new Dn(SearchLimitsSection::DN))->normalize())
-            ?->get('freeDSxLimitSize')
+        return $this->storedEntry()
+            ->get('freeDSxLimitSize')
             ?->firstValue();
+    }
+
+    private function storedEntry(): Entry
+    {
+        return $this->storage->find((new Dn(SearchLimitsSection::DN))->normalize())
+            ?? throw new RuntimeException('The search limits entry is not stored.');
     }
 }

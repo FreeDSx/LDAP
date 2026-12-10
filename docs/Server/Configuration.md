@@ -1168,7 +1168,8 @@ $options->getSearchLimitsConfig()->setSearchLimitRules($rules);
 Some settings are stored in the directory, as entries beneath `cn=config`, rather than read from `ServerOptions` alone.
 The first time the server starts, it stores each of them with the value it is configured with. From then on the server
 serves the stored value and ignores the configured one; a start whose configured value differs logs
-`server.config.overridden`.
+`server.config.overridden`. A setting that a newer version of the server adds is stored the same way, with its
+configured value, the first time that version starts; a setting the manager removed stays removed.
 
 The [manager](Access-Control.md#manager-break-glass-super-user) changes a stored setting with a modify of its entry.
 Once the change is stored the server reloads its configuration, as it would on `SIGHUP`, and new connections are served
