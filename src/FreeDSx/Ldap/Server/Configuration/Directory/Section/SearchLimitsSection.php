@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryUuid;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
+use function array_keys;
 use function count;
 use function filter_var;
 use function sprintf;
@@ -70,6 +71,11 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
     public function dn(): Dn
     {
         return $this->dn;
+    }
+
+    public function settings(): array
+    {
+        return array_keys(self::CAPS);
     }
 
     public function seed(ServerOptions $options): Entry

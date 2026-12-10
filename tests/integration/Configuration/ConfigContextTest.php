@@ -31,12 +31,14 @@ use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
@@ -75,28 +77,31 @@ final class ConfigContextTest extends TestCase
 
     private ManagerAwareAuthenticator $authenticator;
 
+    private InMemoryStorage $storage;
+
     protected function setUp(): void
     {
         $this->options = TestServerOptions::defaults()->setDseVendorName('Acme');
-        $this->graph = $this->containerFor(
-            EntryFixture::inMemoryStorage(
-                Entry::fromArray(
-                    'dc=foo,dc=bar',
-                    [
-                        'objectClass' => ['domain'],
-                        'dc' => ['foo'],
-                    ],
-                ),
-                Entry::fromArray(
-                    self::USER_DN,
-                    [
-                        'objectClass' => ['inetOrgPerson'],
-                        'cn' => ['user'],
-                        'sn' => ['User'],
-                        'userPassword' => [self::HASH],
-                    ],
-                ),
+        $this->storage = EntryFixture::inMemoryStorage(
+            Entry::fromArray(
+                'dc=foo,dc=bar',
+                [
+                    'objectClass' => ['domain'],
+                    'dc' => ['foo'],
+                ],
             ),
+            Entry::fromArray(
+                self::USER_DN,
+                [
+                    'objectClass' => ['inetOrgPerson'],
+                    'cn' => ['user'],
+                    'sn' => ['User'],
+                    'userPassword' => [self::HASH],
+                ],
+            ),
+        );
+        $this->graph = $this->containerFor(
+            $this->storage,
             $this->options,
         );
 
@@ -132,6 +137,32 @@ final class ConfigContextTest extends TestCase
                 ->find(new Dn(self::LIMITS_DN))
                 ?->get('freeDSxLimitSize')
                 ?->firstValue(),
+        );
+    }
+
+    public function test_a_setting_an_older_version_never_stored_is_stored_and_served_on_the_next_start(): void
+    {
+        $stored = $this->storage->find((new Dn(self::LIMITS_DN))->normalize());
+        self::assertNotNull($stored);
+        $this->storage->store($stored
+            ->reset('freeDSxLimitTime')
+            ->remove(
+                ConfigSectionInitializer::SEEDED_SETTING,
+                'freeDSxLimitTime',
+            ));
+        $options = (clone $this->options)->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchTimeLimit: 42));
+        $restarted = $this->containerFor(
+            $this->storage,
+            $options,
+        );
+
+        $restarted->get(ConfigSectionInitializer::class)->initialize();
+        $served = clone $options;
+        $restarted->get(DirectorySettings::class)->applyTo($served);
+
+        self::assertSame(
+            42,
+            $served->getSearchLimitsConfig()->getMaxSearchTimeLimit(),
         );
     }
 

@@ -44,6 +44,34 @@ final class AuthSectionTest extends TestCase
         );
     }
 
+    public function test_its_settings_are_every_attribute_it_holds(): void
+    {
+        self::assertSame(
+            [
+                'freeDSxAuthRequired',
+                'freeDSxAuthAllowAnonymous',
+                'freeDSxAuthConfidentiality',
+            ],
+            $this->subject->settings(),
+        );
+    }
+
+    public function test_every_setting_the_seed_stores_is_one_of_its_settings(): void
+    {
+        $seed = $this->subject->seed(TestServerOptions::defaults());
+
+        self::assertSame(
+            [],
+            array_values(array_diff(
+                array_keys(array_diff_key(
+                    $seed->toArray(),
+                    array_flip(['objectClass', 'cn', 'entryUUID']),
+                )),
+                $this->subject->settings(),
+            )),
+        );
+    }
+
     public function test_the_seed_holds_every_configured_setting(): void
     {
         $seed = $this->subject->seed(TestServerOptions::defaults()

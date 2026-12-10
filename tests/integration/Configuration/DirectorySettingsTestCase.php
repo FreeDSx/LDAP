@@ -20,6 +20,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -143,6 +144,44 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
             '5',
             $this->storedMaxSearchSize(),
         );
+    }
+
+    public function test_a_limit_the_manager_removed_stays_removed_across_a_restart(): void
+    {
+        $this->startServer(
+            maxSearchSize: 5,
+            keepStorage: false,
+        );
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::LIMITS_DN,
+            Change::reset(self::MAX_SEARCH_SIZE),
+        )));
+
+        $this->startServer(
+            maxSearchSize: 5,
+            keepStorage: true,
+        );
+
+        self::assertNull($this->storedMaxSearchSize());
+    }
+
+    public function test_the_manager_cannot_change_which_settings_the_server_has_seeded(): void
+    {
+        $this->startServer(
+            maxSearchSize: 5,
+            keepStorage: false,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::LIMITS_DN,
+            Change::delete(
+                ConfigSectionInitializer::SEEDED_SETTING,
+                self::MAX_SEARCH_SIZE,
+            ),
+        )));
     }
 
     public function test_an_administrator_other_than_the_manager_cannot_change_the_limits(): void

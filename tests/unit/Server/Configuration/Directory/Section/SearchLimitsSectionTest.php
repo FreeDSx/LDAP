@@ -43,6 +43,48 @@ final class SearchLimitsSectionTest extends TestCase
         );
     }
 
+    public function test_its_settings_are_every_cap_it_holds(): void
+    {
+        self::assertSame(
+            [
+                'freeDSxLimitSize',
+                'freeDSxLimitTime',
+                'freeDSxLimitPageSize',
+                'freeDSxLimitLookthrough',
+                'freeDSxLimitPagedLookthrough',
+                'freeDSxLimitVlvLookthrough',
+                'freeDSxLimitPagingSessions',
+                'freeDSxLimitLinkedValues',
+            ],
+            $this->subject->settings(),
+        );
+    }
+
+    public function test_every_setting_the_seed_stores_is_one_of_its_settings(): void
+    {
+        $seed = $this->subject->seed($this->optionsWith(new SearchLimitsConfig(
+            maxSearchSize: 1,
+            maxSearchTimeLimit: 2,
+            maxSearchPageSize: 3,
+            maxSearchLookthrough: 4,
+            maxSearchPagedLookthrough: 5,
+            maxSearchVlvLookthrough: 6,
+            maxPagingSessions: 7,
+            maxLinkedValues: 8,
+        )));
+
+        self::assertSame(
+            [],
+            array_values(array_diff(
+                array_keys(array_diff_key(
+                    $seed->toArray(),
+                    array_flip(['objectClass', 'cn', 'entryUUID']),
+                )),
+                $this->subject->settings(),
+            )),
+        );
+    }
+
     public function test_the_seed_holds_every_configured_cap(): void
     {
         $seed = $this->subject->seed($this->optionsWith(new SearchLimitsConfig(
