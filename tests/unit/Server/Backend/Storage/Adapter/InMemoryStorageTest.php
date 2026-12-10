@@ -764,6 +764,23 @@ final class InMemoryStorageTest extends TestCase
         );
     }
 
+    public function test_a_stored_entry_holds_no_pending_changes(): void
+    {
+        $storage = new InMemoryStorage();
+        $entry = EntryFixture::withUuid(Entry::fromArray(
+            'cn=alice,dc=example,dc=com',
+            ['cn' => ['alice']],
+        ));
+        $entry->reset('cn');
+
+        $storage->store($entry);
+
+        self::assertSame(
+            [],
+            $storage->find(new Dn('cn=alice,dc=example,dc=com'))?->changes()->toArray(),
+        );
+    }
+
     protected function makeStorageContainer(Entry ...$entries): Container
     {
         return $this->containerFor(EntryFixture::inMemoryStorage(...$entries));

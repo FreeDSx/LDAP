@@ -43,12 +43,16 @@ final readonly class WriteEntryOperationHandler
         Entry $entry,
         WriteRequestInterface $command,
     ): Entry {
-        // Work on a copy so a command rejected by later validation leaves the stored entry untouched.
-        $target = $entry->makeCopy();
-
         return match (true) {
-            $command instanceof UpdateCommand => $this->update->execute($target, $command),
-            $command instanceof MoveCommand => $this->move->execute($target, $command),
+            $command instanceof UpdateCommand => $this->update->execute(
+                $entry,
+                $command,
+            ),
+            // A move alters the entry it is given before building the moved one.
+            $command instanceof MoveCommand => $this->move->execute(
+                $entry->makeCopy(),
+                $command,
+            ),
             default => throw new LogicException(
                 sprintf('No entry operation handler for %s', $command::class),
             ),

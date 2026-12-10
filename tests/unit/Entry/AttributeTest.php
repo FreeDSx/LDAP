@@ -378,4 +378,12 @@ class AttributeTest extends TestCase
             $this->subject->getOptions(),
         );
     }
+
+    public function test_an_empty_option_strictly_equals_the_plain_name(): void
+    {
+        self::assertTrue($this->subject->equals(
+            new Attribute('CN;'),
+            true,
+        ));
+    }
 }

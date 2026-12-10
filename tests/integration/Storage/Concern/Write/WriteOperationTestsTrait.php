@@ -254,6 +254,65 @@ trait WriteOperationTestsTrait
         }
     }
 
+    public function testModifyIndexesValuesHeldUnderSeveralOptionsOfOneAttribute(): void
+    {
+        $dn = $this->seedNamingPerson('modify-option-variants');
+
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                $dn,
+                Change::add(
+                    'description;x-1',
+                    'one',
+                ),
+                Change::add(
+                    'description;x-2',
+                    'two',
+                ),
+            ));
+
+            self::assertSame(
+                $dn,
+                $this->peopleSearch(Filters::equal(
+                    'description',
+                    'two',
+                ))->first()?->getDn()->toString(),
+            );
+
+            $this->ldapClient()->send(Operations::modify(
+                $dn,
+                Change::replace(
+                    'description;x-2',
+                    'three',
+                ),
+            ));
+
+            self::assertSame(
+                $dn,
+                $this->peopleSearch(Filters::equal(
+                    'description',
+                    'three',
+                ))->first()?->getDn()->toString(),
+            );
+
+            $this->ldapClient()->send(Operations::modify(
+                $dn,
+                Change::delete('description;x-1'),
+                Change::delete('description;x-2'),
+            ));
+
+            self::assertCount(
+                0,
+                $this->peopleSearch(Filters::equal(
+                    'description',
+                    'one',
+                )),
+            );
+        } finally {
+            $this->ldapClient()->delete($dn);
+        }
+    }
+
     public function testNothingCanBeAddedOrMovedBeneathAnAlias(): void
     {
         $this->authenticateAdmin();

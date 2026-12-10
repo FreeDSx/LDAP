@@ -168,18 +168,21 @@ final class UpdateOperationTest extends TestCase
         );
     }
 
-    public function test_returns_the_same_entry_instance(): void
+    public function test_does_not_modify_the_source_entry(): void
     {
         $command = new UpdateCommand(
             new Dn('cn=alice,dc=example,dc=com'),
             [new Change(Change::TYPE_REPLACE, 'userPassword', 'newpassword')],
         );
 
-        $result = $this->subject->execute($this->entry, $command);
+        $this->subject->execute(
+            $this->entry,
+            $command,
+        );
 
         self::assertSame(
-            $this->entry,
-            $result,
+            ['{SHA}secret'],
+            $this->entry->get('userPassword')?->getValues(),
         );
     }
 
@@ -652,5 +655,53 @@ final class UpdateOperationTest extends TestCase
                 'x',
             ),
         ];
+    }
+
+    public function test_changes_match_options_regardless_of_case_and_order(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=alice,dc=example,dc=com'),
+            new Attribute(
+                'cn',
+                'alice',
+            ),
+            new Attribute(
+                'description;x-b;x-a',
+                'v1',
+            ),
+        );
+        $command = new UpdateCommand(
+            new Dn('cn=alice,dc=example,dc=com'),
+            [
+                Change::add(
+                    'DESCRIPTION;X-A;X-B',
+                    'v2',
+                ),
+                Change::delete(
+                    'description;x-a;x-b',
+                    'v1',
+                ),
+            ],
+        );
+
+        $result = $this->subject->execute(
+            $entry,
+            $command,
+        );
+
+        self::assertSame(
+            ['v2'],
+            $result->get(
+                'description;x-b;x-a',
+                true,
+            )?->getValues(),
+        );
+        self::assertSame(
+            'description;x-b;x-a',
+            $result->get(
+                'description;x-a;x-b',
+                true,
+            )?->getDescription(),
+        );
     }
 }
