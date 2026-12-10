@@ -21,10 +21,10 @@ use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +38,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
 {
     use ServerContainerTrait;
 
-    private const MANAGER_DN = 'cn=manager';
+    private const MANAGER_DN = ManagerEntry::DN;
 
     private const PASSWORD = '12345';
 
@@ -80,15 +80,21 @@ final class DefaultAccessControlEnforcementTest extends TestCase
                     'userPassword' => [self::HASH],
                 ],
             ),
+            Entry::fromArray(
+                ManagerEntry::DN,
+                [
+                    'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxManager'],
+                    'cn' => ['manager'],
+                    'userPassword' => [self::HASH],
+                ],
+            ),
         ));
 
-        $this->authenticator = new ManagerAwareAuthenticator(
-            $container->get(PasswordAuthenticatableInterface::class),
-            new ManagerIdentity(
-                new Dn(self::MANAGER_DN),
-                self::HASH,
-            ),
-            $container->get(PasswordStorageService::class),
+        $stored = $container->get(PasswordAuthenticatableInterface::class);
+        $this->authenticator = new ManagerElevatingAuthenticator(
+            $stored,
+            null,
+            new ManagerElevation(),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(
             new RuleBasedAccessControl(AclRules::secureDefault()),

@@ -722,7 +722,8 @@ a restart; see [Changing the Naming Contexts](Database-Schema.md#changing-the-na
 #### setPasswordAuthenticator
 
 This should be an object instance that implements `FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface`.
-It handles all password-based bind authentication through two methods:
+It handles password-based bind authentication for every name but the [manager](Access-Control.md#manager), which is
+always checked against its own entry. An identity it returns naming the manager is refused. It has two methods:
 
 * `authenticate(string $name, string $password): AuthenticatedTokenInterface` — called for simple binds
 * `getSaslIdentity(string $username, MechanismName $mechanism): ?SaslIdentity` — called for all SASL mechanisms
@@ -735,8 +736,7 @@ mechanisms when the first stored value is hashed, and a custom one should do the
 The server resolves an authenticator in this order:
 
 1. An explicit instance set via `setPasswordAuthenticator()`
-2. The backend, if it implements `PasswordAuthenticatableInterface`
-3. A built-in `PasswordAuthenticator` that resolves the bind name to an entry via the configured
+2. A built-in `PasswordAuthenticator` that resolves the bind name to an entry via the configured
    `BindNameResolverInterface` and verifies the entry's `userPassword` attribute
 
 Use this option when you need to delegate authentication to an external system (a database, an upstream LDAP server,
@@ -1183,7 +1183,7 @@ configured value, the first time that version starts; a setting the manager remo
 configured value at the first start is stored on the first start that configures one, unless the manager has changed
 it since.
 
-The [manager](Access-Control.md#manager-break-glass-super-user) changes a stored setting with a modify of its entry.
+The [manager](Access-Control.md#manager) changes a stored setting with a modify of its entry.
 Once the change is stored the server reloads its configuration, as it would on `SIGHUP`, and new connections are served
 with the new value; connections already open keep the values they started with. A change made offline with
 `LdapServer::applyChanges()`, once the server has started once, is read on the next start or `SIGHUP`. A value the
@@ -1192,9 +1192,10 @@ setting does not accept is refused before anything is stored, and an attribute r
 A stored value the server cannot read stops it from starting. To repair one, replay a modify of its entry with
 [setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs), which writes under the configured options alone.
 
-Only the manager can read or change these entries. They cannot be deleted or renamed, and no entry can be added beneath
-them. They are not replicated: a read-only replica stores its own, and its manager changes them the same way. A dump
-with no base DN leaves them out (see [Dumping the Directory](General-Usage.md#dumping-the-directory)).
+The [manager](Access-Control.md#manager) and its password policy are stored here too, though changing them reloads
+nothing. Only the manager can read or change these entries. They cannot be deleted or renamed, and no entry can be
+added beneath them. They are not replicated: a read-only replica stores its own, and its manager changes them the same
+way. A dump with no base DN leaves them out (see [Dumping the Directory](General-Usage.md#dumping-the-directory)).
 
 ### Stored Search Limits
 
@@ -1502,7 +1503,8 @@ mapper returns an `AuthzId` (a `dn:`/`u:` identity) that is resolved through the
 reject the certificate.
 
 The default (`SubjectDnCredentialMapper`) reconstructs the certificate subject DN (X.509 order reversed to LDAP order)
-and resolves it as a DN. Provide a custom mapper to instead map a SAN/UPN, rewrite the DN, or gate on the issuer:
+and resolves it as a DN. It never maps to an entry in `cn=config`, such as the [manager](Access-Control.md#manager).
+Provide a custom mapper to instead map a SAN/UPN, rewrite the DN, or gate on the issuer:
 
 ```php
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;

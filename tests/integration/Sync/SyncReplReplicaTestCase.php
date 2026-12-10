@@ -25,6 +25,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
@@ -110,6 +111,36 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 ));
             }
         });
+    }
+
+    public function test_the_replicas_manager_changes_its_own_password_rather_than_being_referred(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::passwordModify(
+            AuthOptionGroup::MANAGER_DN,
+            AuthOptionGroup::MANAGER_PASSWORD,
+            'a-replica-manager-secret',
+        )));
+
+        $client = $this->buildClient('tcp');
+        $client->bind(
+            AuthOptionGroup::MANAGER_DN,
+            'a-replica-manager-secret',
+        );
+
+        try {
+            $server = $client->read('cn=server,cn=config');
+        } finally {
+            $client->sendAndReceive(Operations::modify(
+                AuthOptionGroup::MANAGER_DN,
+                Change::replace(
+                    'userPassword',
+                    AuthOptionGroup::MANAGER_PASSWORD,
+                ),
+            ));
+            $client->unbind();
+        }
+
+        self::assertNotNull($server);
     }
 
     /**

@@ -49,6 +49,31 @@ final class SubjectDnCredentialMapperTest extends TestCase
         PEM;
 
     /**
+     * Throwaway self-signed cert: openssl req -x509 -subj "/CN=config/CN=manager".
+     */
+    private const MANAGER_PEM = <<<'PEM'
+        -----BEGIN CERTIFICATE-----
+        MIIDBjCCAe6gAwIBAgIUNGYCI2hevLTRpTLmgHAZFy7Yd5kwDQYJKoZIhvcNAQEL
+        BQAwIzEPMA0GA1UEAwwGY29uZmlnMRAwDgYDVQQDDAdtYW5hZ2VyMB4XDTI2MTIx
+        MDIxNDIxN1oXDTI2MTIxMTIxNDIxN1owIzEPMA0GA1UEAwwGY29uZmlnMRAwDgYD
+        VQQDDAdtYW5hZ2VyMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzFXu
+        IgOu/+L+W3w/kBr7WdMufH+3hxuvVD3DCdch8L4ejKPg/wZz99hfIf4zwQGgUH/J
+        3Mp5byjDNRQzl9F8d6x122mlCAkEdjf4rhH8B5RYizLjOQG6nDUX59FJz3ddDzMU
+        o7xQOj3FNeNDc94zNQdTOyIdqgn6Aps8GqPpCMjzUrOQalitE0dNvXkY2yirn69D
+        Y1okyXBCvpdsW5kH6jTTKjGVYrBGBt5ZqT/AUsD6EQOReLxI7e6+1UI6NxZ/je/+
+        SqNvS4GHUELlrcQlGCMyPHXfsPm9MxrliD3AQg8lKpRS1ieiOak5TX/3Ek0RIKnG
+        qzqRnDVD1wbb9OvSrwIDAQABozIwMDAdBgNVHQ4EFgQUnDT7jVAuxi7wAqaseEBr
+        ZwOd020wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEATUovKLbs
+        Tzsarwxmyk+33Rav9f/FuosInWZXItLvZLRVeSCTHBuA9rooavlxLs7JbBSxBoKy
+        uEZP5n8N/oG9kA2Z95WK6GWvj/E8+1w22cpQojRgfLSusHt03y1JVWZONNPcdBYZ
+        Cw/McagA/qbB5+U/jxNYA7d8JS3yKMCw4wanYxBfb8Ewd4A2ZkKllL0cmNslEajR
+        LQLKj7+dcSQsfoC0C9RTMJE9EbMthhyKFy52vhQ4Nna6obAnXm4hi9zO5oyrP+kV
+        W2k1KUETR1srnAS4TaU0s7V8v1je6cxpPKqua9/BQleXrSfiPat8Tuyd9b///OhI
+        ypbYWBlGs/iycQ==
+        -----END CERTIFICATE-----
+        PEM;
+
+    /**
      * Throwaway self-signed cert: openssl req -x509 -subj "/DC=com/DC=example/CN=bar".
      */
     private const DC_PEM = <<<'PEM'
@@ -97,6 +122,11 @@ final class SubjectDnCredentialMapperTest extends TestCase
         Kc6pXWX5L+cYSveR9Wx5xt1JguPyxOTyhpMSs084RGRLuZCWl8Xpew==
         -----END CERTIFICATE-----
         PEM;
+
+    public function test_a_subject_naming_an_entry_in_the_configuration_tree_is_refused(): void
+    {
+        self::assertNull((new SubjectDnCredentialMapper())->map($this->certificate(self::MANAGER_PEM)));
+    }
 
     public function test_it_reverses_the_subject_into_an_ldap_dn(): void
     {

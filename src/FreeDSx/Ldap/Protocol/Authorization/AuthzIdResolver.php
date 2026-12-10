@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Exception\UnexpectedValueException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -47,6 +48,7 @@ final readonly class AuthzIdResolver
         private BindNameResolverInterface $identityResolver,
         private AttributeTypeSpelling $spelling,
         private EventLogger $eventLogger,
+        private ManagerElevation $elevation = new ManagerElevation(),
     ) {}
 
     /**
@@ -108,6 +110,14 @@ final readonly class AuthzIdResolver
             );
         }
         $proxiedDn = $entry->getDn();
+
+        // No identity may act as the manager: only a bind as it grants its privileges.
+        if ($this->elevation->isManager($proxiedDn)) {
+            $this->deny(
+                $token,
+                $authzId->toString(),
+            );
+        }
         $this->authorize(
             $token,
             $proxiedDn,

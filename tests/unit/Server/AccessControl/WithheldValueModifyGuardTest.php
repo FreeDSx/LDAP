@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Entry\Change;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
@@ -110,7 +109,7 @@ final class WithheldValueModifyGuardTest extends TestCase
 
         $guard->assertAllowed(
             Operations::modify(self::TARGET, Change::add('userPassword', '{SHA}guess')),
-            new ManagerToken(new Dn('cn=manager')),
+            ManagerToken::of(BindToken::fromDn('cn=manager,cn=config')),
         );
     }
 }

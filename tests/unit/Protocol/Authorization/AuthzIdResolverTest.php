@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -324,6 +325,27 @@ final class AuthzIdResolverTest extends TestCase
         $this->subject->assume(
             $this->boundToken,
             AuthzId::fromString('dn:' . self::PROXIED_DN),
+        );
+    }
+
+    public function test_assume_is_denied_when_the_target_is_the_manager_even_with_every_grant(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->accessControl
+            ->expects(self::never())
+            ->method('authorizeControl');
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(ManagerEntry::DN)));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
+
+        $this->subject->assume(
+            $this->boundToken,
+            AuthzId::fromString('dn:' . ManagerEntry::DN),
         );
     }
 

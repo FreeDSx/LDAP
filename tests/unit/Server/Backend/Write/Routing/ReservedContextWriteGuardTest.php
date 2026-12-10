@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
@@ -40,6 +41,7 @@ final class ReservedContextWriteGuardTest extends TestCase
             NamingContextRegistry::forServer(),
             new SeededEntries([
                 new SectionSeededEntry(new SearchLimitsSection()),
+                new ManagerEntry(),
             ]),
         );
     }
@@ -53,6 +55,19 @@ final class ReservedContextWriteGuardTest extends TestCase
             Change::replace(
                 'freeDSxLimitSize',
                 '2',
+            ),
+        ));
+    }
+
+    public function test_a_modify_of_the_manager_entry_is_allowed(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertWritable(new ModifyRequest(
+            'cn=manager,cn=config',
+            Change::replace(
+                'userPassword',
+                'new-secret',
             ),
         ));
     }

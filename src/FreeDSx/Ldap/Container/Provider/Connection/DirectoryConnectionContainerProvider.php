@@ -16,7 +16,6 @@ namespace FreeDSx\Ldap\Container\Provider\Connection;
 use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
-use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Protocol\Authorization\DispatchAuthorizer;
@@ -49,10 +48,11 @@ use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
@@ -143,7 +143,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             AccountLockWriteHandler::class => $this->makeAccountLockWriteHandler(...),
             PasswordPolicyWriteHandler::class => $this->makePasswordPolicyWriteHandler(...),
             PasswordPolicyAwareAuthenticator::class => $this->makePasswordPolicyAwareAuthenticator(...),
-            ManagerAwareAuthenticator::class => $this->makeManagerAwareAuthenticator(...),
+            ManagerElevation::class => static fn(): ManagerElevation => new ManagerElevation(),
+            ManagerElevatingAuthenticator::class => $this->makeManagerElevatingAuthenticator(...),
             AuthzIdResolver::class => $this->makeAuthzIdResolver(...),
             SimpleBind::class => $this->makeSimpleBind(...),
             SaslBindPolicyEnforcer::class => $this->makeSaslBindPolicyEnforcer(...),
@@ -151,6 +152,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             SaslExchange::class => $this->makeSaslExchange(...),
             SaslAuthorizer::class => static fn(Container $container): SaslAuthorizer => new SaslAuthorizer(
                 $container->get(AuthzIdResolver::class),
+                $container->get(ManagerElevation::class),
             ),
             SaslBind::class => $this->makeSaslBind(...),
             Authenticator::class => $this->makeAuthenticator(...),
@@ -287,42 +289,42 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
 
     private function makePasswordPolicyAwareAuthenticator(Container $container): PasswordPolicyAwareAuthenticator
     {
-        return new PasswordPolicyAwareAuthenticator(
+        return $this->policyAware(
+            $container,
             $container->get(PasswordAuthenticatableInterface::class),
+        );
+    }
+
+    /**
+     * The authenticator a bind checks a password against, with the manager always checked against its stored entry.
+     */
+    private function makeManagerElevatingAuthenticator(Container $container): ManagerElevatingAuthenticator
+    {
+        $hasCustom = $container->get(ServerOptions::class)->getPasswordAuthenticator() !== null;
+
+        return new ManagerElevatingAuthenticator(
+            $this->policyAware(
+                $container,
+                $container->get(PasswordAuthenticator::class),
+            ),
+            $hasCustom
+                ? $container->get(PasswordPolicyAwareAuthenticator::class)
+                : null,
+            $container->get(ManagerElevation::class),
+        );
+    }
+
+    private function policyAware(
+        Container $container,
+        PasswordAuthenticatableInterface $authenticator,
+    ): PasswordPolicyAwareAuthenticator {
+        return new PasswordPolicyAwareAuthenticator(
+            $authenticator,
             $container->get(BindNameResolverInterface::class),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordPolicyBindGuard::class),
         );
-    }
-
-    private function makeManagerAwareAuthenticator(Container $container): ManagerAwareAuthenticator
-    {
-        $manager = $container->get(ServerOptions::class)->getManager()
-            ?? throw new RuntimeException('A manager-aware authenticator requires a configured manager.');
-
-        return new ManagerAwareAuthenticator(
-            $container->get(PasswordPolicyAwareAuthenticator::class),
-            // Compared spelled by primary names, the way a bind name arrives.
-            new ManagerIdentity(
-                $container->get(AttributeTypeSpelling::class)->dn($manager->dn()),
-                $manager->hashedPassword(),
-            ),
-            $container->get(PasswordStorageService::class),
-        );
-    }
-
-    /**
-     * The authenticator a bind checks a password against.
-     */
-    private function bindAuthenticator(Container $container): PasswordAuthenticatableInterface
-    {
-        if ($container->get(ServerOptions::class)->getManager() === null) {
-            return $container->get(PasswordPolicyAwareAuthenticator::class);
-        }
-
-        // Outermost: the manager is recognized before the backend and password policy and is exempt from lockout.
-        return $container->get(ManagerAwareAuthenticator::class);
     }
 
     private function makeAuthzIdResolver(Container $container): AuthzIdResolver
@@ -333,6 +335,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(BindNameResolverInterface::class),
             $container->get(AttributeTypeSpelling::class),
             $container->get(EventLogger::class),
+            $container->get(ManagerElevation::class),
         );
     }
 
@@ -340,7 +343,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return new SimpleBind(
             queue: $container->get(ServerQueue::class),
-            authenticator: $this->bindAuthenticator($container),
+            authenticator: $container->get(ManagerElevatingAuthenticator::class),
             eventLogger: $container->get(EventLogger::class),
         );
     }
@@ -358,7 +361,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
 
     private function makeMechanismOptionsBuilderFactory(Container $container): MechanismOptionsBuilderFactory
     {
-        $authenticator = $this->bindAuthenticator($container);
+        $authenticator = $container->get(ManagerElevatingAuthenticator::class);
         $passwordStorage = $container->get(PasswordStorageService::class);
 
         if (!in_array(ServerOptions::SASL_EXTERNAL, $container->get(ServerOptions::class)->getSaslMechanisms(), true)) {

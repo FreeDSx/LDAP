@@ -289,13 +289,13 @@ which counts.
 
 Any client write to a replica (add, modify, delete, rename, password modify) is refused. By default it is returned as a
 referral to the provider. Call `ConsumerConfig::setReferWrites(false)` to reject it with `unwillingToPerform` instead.
-The one exception is the replica's own configuration: its manager may modify the
-[settings stored in its directory](Configuration.md#directory-stored-configuration). They are not replicated.
-Reads, binds, compares, and StartTLS are served normally.
+The one exception is the replica's own configuration: its manager may change the
+[entries stored in its cn=config](Configuration.md#directory-stored-configuration), its own password included. They
+are not replicated. Reads, binds, compares, and StartTLS are served normally.
 
-In-process writes are refused for the same reason. `seed()` and `applyChanges()` both fail on a replica, since the
-provider owns the content and the next refresh would sweep away anything written locally. Apply changes to the provider
-and let them replicate.
+In-process writes are refused for the same reason, since the provider owns the content and the next refresh would sweep
+away anything written locally. `seed()` fails on a replica, and `applyChanges()` refuses every record but a change to
+the replica's own cn=config entries. Apply other changes to the provider and let them replicate.
 
 ### Storage Requirement
 

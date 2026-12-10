@@ -1,0 +1,225 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Write\Replay;
+
+use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Write\Command\DeleteCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayedPasswordResetHandler;
+use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\Token\BindToken;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+
+use function array_map;
+
+final class ReplayedPasswordResetHandlerTest extends TestCase
+{
+    use ServerContainerTrait;
+
+    private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const LOCKED_AT = '20261210000000Z';
+
+    private InMemoryStorage $storage;
+
+    private ?WriteRequestInterface $handled = null;
+
+    private ReplayedPasswordResetHandler $subject;
+
+    protected function setUp(): void
+    {
+        $this->storage = EntryFixture::inMemoryStorage(
+            Entry::fromArray(
+                'dc=foo,dc=bar',
+                [
+                    'objectClass' => ['domain'],
+                    'dc' => ['foo'],
+                ],
+            ),
+            Entry::fromArray(
+                self::USER_DN,
+                [
+                    'objectClass' => ['inetOrgPerson'],
+                    'cn' => ['user'],
+                    'sn' => ['User'],
+                    'userPassword' => ['{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ='],
+                    'pwdPolicySubentry' => [ManagerPolicyEntry::DN],
+                    'pwdAccountLockedTime' => [self::LOCKED_AT],
+                ],
+            ),
+        );
+        $graph = $this->containerFor(
+            $this->storage,
+            TestServerOptions::defaults()->setManagerPassword('{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ='),
+        );
+        $graph->get(ConfigContextInitializer::class)->initialize();
+        $graph->get(SeededEntryInitializer::class)->initialize();
+        $this->storeManagerWith(
+            'pwdAccountLockedTime',
+            self::LOCKED_AT,
+        );
+
+        $writes = $this->createMock(WriteHandlerInterface::class);
+        $writes
+            ->method('handle')
+            ->willReturnCallback(function (WriteRequestInterface $request): void {
+                $this->handled = $request;
+            });
+        $this->subject = new ReplayedPasswordResetHandler(
+            $graph->get(ReadBackendInterface::class),
+            $writes,
+            $graph->get(SeededEntries::class),
+            $graph->get(PasswordPolicyResolver::class),
+            new PasswordChangeRecorder(FrozenClock::fromString('2026-12-10 12:00:00')),
+        );
+    }
+
+    public function test_a_new_password_for_a_seeded_entry_is_recorded_as_a_reset_lifting_its_lockout(): void
+    {
+        $handled = $this->handle(new UpdateCommand(
+            new Dn(ManagerEntry::DN),
+            [Change::replace(
+                'userPassword',
+                'a-new-secret',
+            )],
+        ));
+
+        self::assertInstanceOf(
+            UpdateCommand::class,
+            $handled,
+        );
+        self::assertSame(
+            ['pwdChangedTime', 'pwdAccountLockedTime'],
+            array_map(
+                static fn(Change $change): string => $change->getAttribute()->getName(),
+                $handled->systemChanges,
+            ),
+        );
+    }
+
+    public function test_a_new_password_for_an_entry_the_server_does_not_seed_passes_through_unchanged(): void
+    {
+        $request = new UpdateCommand(
+            new Dn(self::USER_DN),
+            [Change::replace(
+                'userPassword',
+                'a-new-secret',
+            )],
+        );
+
+        self::assertSame(
+            $request,
+            $this->handle($request),
+        );
+    }
+
+    public function test_a_write_other_than_a_modify_passes_through_unchanged(): void
+    {
+        $request = new DeleteCommand(new Dn(ManagerEntry::DN));
+
+        self::assertSame(
+            $request,
+            $this->handle($request),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Change}>
+     */
+    public static function noNewPasswordProvider(): iterable
+    {
+        yield 'a delete of the password' => [Change::delete('userPassword')];
+        yield 'a replace with no password' => [Change::reset('userPassword')];
+        yield 'a change to another attribute' => [Change::replace(
+            'description',
+            'not a password',
+        )];
+    }
+
+    #[DataProvider('noNewPasswordProvider')]
+    public function test_a_change_that_sets_no_new_password_passes_through_unchanged(Change $change): void
+    {
+        $request = new UpdateCommand(
+            new Dn(ManagerEntry::DN),
+            [$change],
+        );
+
+        self::assertSame(
+            $request,
+            $this->handle($request),
+        );
+    }
+
+    public function test_a_seeded_entry_no_policy_governs_passes_through_unchanged(): void
+    {
+        $request = new UpdateCommand(
+            new Dn(SearchLimitsSection::DN),
+            [Change::replace(
+                'userPassword',
+                'a-new-secret',
+            )],
+        );
+
+        self::assertSame(
+            $request,
+            $this->handle($request),
+        );
+    }
+
+    private function handle(WriteRequestInterface $request): ?WriteRequestInterface
+    {
+        $this->subject->handle(
+            $request,
+            new WriteContext(
+                BindToken::fromDn('cn=system'),
+                new ControlBag(),
+            ),
+        );
+
+        return $this->handled;
+    }
+
+    private function storeManagerWith(
+        string $attribute,
+        string $value,
+    ): void {
+        $manager = $this->storage->find((new Dn(ManagerEntry::DN))->normalize());
+        self::assertNotNull($manager);
+
+        $this->storage->store($manager->set(
+            $attribute,
+            $value,
+        ));
+    }
+}

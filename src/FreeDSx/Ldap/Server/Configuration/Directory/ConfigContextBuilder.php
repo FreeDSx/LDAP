@@ -29,6 +29,8 @@ readonly class ConfigContextBuilder
 {
     public const OBJECT_CLASS = 'freeDSxServerConfig';
 
+    public const PASSWORD_POLICIES_DN = 'cn=password policies,' . NamingContextRegistry::CONFIG_SUFFIX;
+
     private const VENDOR_NAME_ATTRIBUTE = 'freeDSxVendorName';
 
     public function __construct(private ServerOptions $options) {}
@@ -54,6 +56,13 @@ readonly class ConfigContextBuilder
                     'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
                     'cn' => ['server'],
                     self::VENDOR_NAME_ATTRIBUTE => [$this->options->getDseVendorName()],
+                ],
+            ),
+            Entry::fromArray(
+                self::PASSWORD_POLICIES_DN,
+                [
+                    'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
+                    'cn' => ['password policies'],
                 ],
             ),
         ];

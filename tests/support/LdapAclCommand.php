@@ -18,8 +18,6 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
@@ -32,6 +30,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 
 class LdapAclCommand extends Command
 {
@@ -69,9 +68,9 @@ class LdapAclCommand extends Command
     public const CONFIGURED_SPELLING_DN = 'cn=configured-spelling,dc=foo,dc=bar';
 
     /**
-     * Configured as commonName=manager, and binds only once a configured DN is spelled by primary names.
+     * The manager's name with its naming type spelled by an alias, which binds once spelled by primary names.
      */
-    public const MANAGER_DN = 'cn=manager,dc=foo,dc=bar';
+    public const MANAGER_ALIAS_DN = 'commonName=manager,cn=config';
 
     public const MANAGER_PASSWORD = 'managerpass';
 
@@ -172,13 +171,7 @@ class LdapAclCommand extends Command
             ),
         ))
                 ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL))
-                ->setManager(new ManagerIdentity(
-                    new Dn('commonName=manager,dc=foo,dc=bar'),
-                    '{SHA}' . base64_encode(sha1(
-                        self::MANAGER_PASSWORD,
-                        true,
-                    )),
-                ))
+                ->setManagerPassword(AuthOptionGroup::ssha(self::MANAGER_PASSWORD))
                 ->setSearchLimitsConfig(new SearchLimitsConfig(
                     searchLimitRules: (new SearchLimitRules())->withRules(
                         SearchLimitRule::for(

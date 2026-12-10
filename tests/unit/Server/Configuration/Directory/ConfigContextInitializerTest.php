@@ -90,7 +90,7 @@ final class ConfigContextInitializerTest extends TestCase
     {
         return array_map(
             fn(string $dn): ?string => $this->storage->find((new Dn($dn))->normalize())?->getUuid(),
-            ['cn=config', 'cn=server,cn=config'],
+            ['cn=config', 'cn=server,cn=config', 'cn=password policies,cn=config'],
         );
     }
 }

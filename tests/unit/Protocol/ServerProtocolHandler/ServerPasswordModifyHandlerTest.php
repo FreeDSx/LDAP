@@ -32,7 +32,10 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\PasswordModifyOperationResult;
@@ -95,6 +98,10 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                 writeDispatcher: $this->mockWriteHandler,
                 selector: new FixedPasswordStorageSelector($passwordStorage),
                 accountChanges: new AccountChangeReporter(new EventLogger(null)),
+                reservedContexts: new ReservedContextWriteGuard(
+                    NamingContextRegistry::forServer(),
+                    new SeededEntries(),
+                ),
             ),
             requestReader: new PasswordModifyRequestReader(
                 $this->fromContainer(PasswordModifyRequestDecoder::class),

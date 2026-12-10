@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\Bind\Sasl;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
@@ -30,7 +31,10 @@ use FreeDSx\Sasl\SaslContext;
  */
 readonly class SaslAuthorizer
 {
-    public function __construct(private AuthzIdResolver $authzIdResolver) {}
+    public function __construct(
+        private AuthzIdResolver $authzIdResolver,
+        private ManagerElevation $elevation = new ManagerElevation(),
+    ) {}
 
     /**
      * Returns the token to bind as, which is the authenticated one unless the client asked to act as another.
@@ -41,17 +45,18 @@ readonly class SaslAuthorizer
         SaslContext $context,
         BindToken $authenticated,
     ): AuthenticatedTokenInterface {
+        $bound = $this->elevation->elevate($authenticated);
         $rawAuthzId = $this->requestedAuthzId(
             $context->getAuthzId(),
-            $authenticated->getUsername(),
+            $bound->getUsername(),
         );
         if ($rawAuthzId === null) {
-            return $authenticated;
+            return $bound;
         }
 
         try {
             return $this->assume(
-                $authenticated,
+                $bound,
                 $rawAuthzId,
             );
         } catch (OperationException $e) {

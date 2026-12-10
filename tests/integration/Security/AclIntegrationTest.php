@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -910,16 +911,19 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
-    public function testAManagerConfiguredWithAnAliasBindsAsTheManager(): void
+    public function testABindNamingTheManagerByAnAliasIsThePrivilegedManager(): void
     {
         $this->ldapClient()->bind(
-            LdapAclCommand::MANAGER_DN,
+            LdapAclCommand::MANAGER_ALIAS_DN,
             LdapAclCommand::MANAGER_PASSWORD,
         );
 
         self::assertSame(
-            'dn:' . LdapAclCommand::MANAGER_DN,
-            $this->ldapClient()->whoami(),
+            ['dn:' . ManagerEntry::DN, 'cn=server,cn=config'],
+            [
+                $this->ldapClient()->whoami(),
+                $this->ldapClient()->read('cn=server,cn=config')?->getDn()->toString(),
+            ],
         );
     }
 

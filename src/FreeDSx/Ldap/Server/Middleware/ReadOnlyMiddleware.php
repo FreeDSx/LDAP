@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Middleware;
 
+use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\OperationType;
@@ -35,16 +36,19 @@ use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 
 use function in_array;
 
 /**
- * Rejects or refers client write operations on a read-only replica, except a change to its own configuration.
+ * Rejects or refers write operations on a read-only replica, except a change to its own configuration.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ReadOnlyMiddleware implements MiddlewareInterface
+readonly class ReadOnlyMiddleware implements MiddlewareInterface
 {
     private const DIAGNOSTIC = 'This server is a read-only replica.';
 
@@ -59,9 +63,15 @@ final readonly class ReadOnlyMiddleware implements MiddlewareInterface
         OperationType::PasswordModify,
     ];
 
+    /**
+     * @param bool $mayRefer false to refuse what it would refer, for a write with no client to follow a referral.
+     */
     public function __construct(
         private ConsumerConfig $consumerConfig,
         private SeededEntries $seeded,
+        private PasswordModifyRequestReader $passwordModifyReader,
+        private PasswordModifyTargetResolver $passwordModifyTargets,
+        private bool $mayRefer = true,
     ) {}
 
     public function process(
@@ -69,18 +79,20 @@ final readonly class ReadOnlyMiddleware implements MiddlewareInterface
         MiddlewareHandlerInterface $next,
     ): ResponseStream {
         $request = $context->message->getRequest();
+        $operation = OperationType::classify($request);
 
         $isWrite = in_array(
-            OperationType::classify($request),
+            $operation,
             self::WRITE_OPERATIONS,
             true,
         );
 
-        if (!$isWrite || $this->isOwnConfiguration($request)) {
+        // The provider owns the replicated content but not the replica's cn=config, which is never replicated.
+        if (!$isWrite || $this->isOwnConfigurationChange($operation, $context)) {
             return $next->handle($context);
         }
 
-        if (!$this->consumerConfig->shouldReferWrites()) {
+        if (!$this->mayRefer || !$this->consumerConfig->shouldReferWrites()) {
             throw new OperationException(
                 self::DIAGNOSTIC,
                 ResultCode::UNWILLING_TO_PERFORM,
@@ -97,12 +109,33 @@ final readonly class ReadOnlyMiddleware implements MiddlewareInterface
     }
 
     /**
-     * The provider owns the replicated content but not the replica's cn=config, since cn=config is never replicated.
+     * Whether the write only changes a seeded entry: a modify of one, or a password modify the handler aims at one.
      */
-    private function isOwnConfiguration(RequestInterface $request): bool
-    {
-        return $request instanceof ModifyRequest
-            && $this->seeded->isSeededEntry($request->getDn());
+    private function isOwnConfigurationChange(
+        OperationType $operation,
+        ServerRequestContext $context,
+    ): bool {
+        $request = $context->message->getRequest();
+
+        if ($request instanceof ModifyRequest) {
+            return $this->seeded->isSeededEntry($request->getDn());
+        }
+        $token = $context->token();
+
+        if ($operation !== OperationType::PasswordModify || !$token instanceof AuthenticatedTokenInterface) {
+            return false;
+        }
+
+        try {
+            $target = $this->passwordModifyTargets->find(
+                $this->passwordModifyReader->read($request),
+                $token,
+            );
+        } catch (AnswerableExceptionInterface) {
+            return false;
+        }
+
+        return $target !== null && $this->seeded->isSeededEntry($target->getDn());
     }
 
     private function referralResponse(

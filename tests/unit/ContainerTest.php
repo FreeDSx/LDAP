@@ -87,7 +87,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -144,7 +144,6 @@ use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
@@ -191,6 +190,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketPool;
@@ -495,14 +495,6 @@ class ContainerTest extends TestCase
             ServerProtocolHandler::class,
             $scope->get(ServerProtocolHandler::class),
         );
-    }
-
-    public function test_a_manager_aware_authenticator_is_refused_without_a_manager(): void
-    {
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('A manager-aware authenticator requires a configured manager.');
-
-        $this->openConnectionScope($this->subject)->get(ManagerAwareAuthenticator::class);
     }
 
     public function test_a_replica_resolves_the_read_only_middleware(): void
@@ -896,39 +888,32 @@ class ContainerTest extends TestCase
         $this->subject->get(ReplicaPasswordStateStoreInterface::class);
     }
 
-    public function test_a_manager_password_under_an_unsupported_scheme_is_refused_naming_the_scheme(): void
+    public function test_a_manager_password_under_an_unsalted_scheme_is_refused(): void
     {
         $this->requirePcntl();
         $this->requirePosix();
         $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())->setManager(new ManagerIdentity(
-                new Dn('cn=manager'),
-                '{PBKDF2-SHA512}10000$c2FsdA$aGFzaA',
-            )),
+            TestServerOptions::forStorage($this->sharedStorage())->setManagerPassword('{SHA}aGFzaA=='),
         );
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The manager password can never be verified. The "{PBKDF2-SHA512}" password scheme is not supported.');
+        $this->expectExceptionMessage(
+            'The manager password must be a well-formed salted {ARGON2}, {BCRYPT}, {SSHA} or {CRYPT} hash.',
+        );
 
         $container->get(ServerInitialization::class)->start();
     }
 
-    public function test_a_cleartext_manager_password_over_the_length_limit_is_refused(): void
+    public function test_a_cleartext_manager_password_is_refused(): void
     {
         $this->requirePcntl();
         $this->requirePosix();
         $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())->setManager(new ManagerIdentity(
-                new Dn('cn=manager'),
-                str_repeat(
-                    'a',
-                    513,
-                ),
-            )),
+            TestServerOptions::forStorage($this->sharedStorage())->setManagerPassword('a-cleartext-secret'),
         );
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('A cleartext password is longer than the configured hash limits allow.');
+        $this->expectExceptionMessage('The manager password must be given hashed, under a one-way {SCHEME} prefix.');
 
         $container->get(ServerInitialization::class)->start();
     }
@@ -997,10 +982,9 @@ class ContainerTest extends TestCase
         $this->requirePcntl();
         $this->requirePosix();
         $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())->setManager(new ManagerIdentity(
-                new Dn('cn=manager'),
-                '{SHA}aGFzaA==',
-            )),
+            TestServerOptions::forStorage($this->sharedStorage())->setManagerPassword(
+                AuthOptionGroup::managerPassword(),
+            ),
         );
 
         $container->get(ServerInitialization::class)->start();
@@ -1308,7 +1292,7 @@ class ContainerTest extends TestCase
             [PasswordPolicyWriteHandler::class],
             [PasswordPolicyAwareAuthenticator::class],
             [AuthzIdResolver::class],
-            [ManagerAwareAuthenticator::class],
+            [ManagerElevation::class],
             [SimpleBind::class],
             [SaslBindPolicyEnforcer::class],
             [MechanismOptionsBuilderFactory::class],
@@ -1378,10 +1362,7 @@ class ContainerTest extends TestCase
             )],
             'sasl plain' => [TestServerOptions::defaults()->setSaslMechanisms(ServerOptions::SASL_PLAIN)],
             'sasl external' => [TestServerOptions::defaults()->setSaslMechanisms(ServerOptions::SASL_EXTERNAL)],
-            'manager' => [TestServerOptions::defaults()->setManager(new ManagerIdentity(
-                new Dn('cn=manager'),
-                '{SHA}aGFzaA==',
-            ))],
+            'manager' => [TestServerOptions::defaults()->setManagerPassword('{SHA}aGFzaA==')],
             'monitor' => [TestServerOptions::defaults()->setMonitorEnabled(true)],
             'replica' => [(new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))))
                 ->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())))],
@@ -2166,10 +2147,7 @@ class ContainerTest extends TestCase
     {
         return $this->containerFor(TestServerOptions::defaults()
             ->setSaslMechanisms(ServerOptions::SASL_PLAIN)
-            ->setManager(new ManagerIdentity(
-                new Dn('cn=manager'),
-                '{SHA}aGFzaA==',
-            )));
+            ->setManagerPassword('{SHA}aGFzaA=='));
     }
 
     private function proxyContainer(): Container

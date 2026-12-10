@@ -18,12 +18,14 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class SeededEntriesTest extends TestCase
 {
@@ -33,13 +35,14 @@ final class SeededEntriesTest extends TestCase
     {
         $this->subject = new SeededEntries([
             new SectionSeededEntry(new SearchLimitsSection()),
-            new SectionSeededEntry(new PasswordSection()),
+            new ManagerPolicyEntry(),
+            new ManagerEntry(),
         ]);
     }
 
     public function test_a_seeded_entry_is_recognised_however_its_name_is_cased(): void
     {
-        self::assertTrue($this->subject->isSeededEntry(new Dn('CN=Limits,CN=Config')));
+        self::assertTrue($this->subject->isSeededEntry(new Dn('CN=Manager,CN=Config')));
     }
 
     public function test_a_change_to_a_setting_marks_it_as_seeded_once(): void
@@ -90,7 +93,7 @@ final class SeededEntriesTest extends TestCase
 
     public function test_an_entry_beneath_a_seeded_entry_is_not_seeded(): void
     {
-        self::assertFalse($this->subject->isSeededEntry(new Dn('cn=extra,cn=limits,cn=config')));
+        self::assertFalse($this->subject->isSeededEntry(new Dn('cn=extra,cn=manager,cn=config')));
     }
 
     public function test_a_section_entry_holding_a_value_its_section_refuses_is_a_constraint_violation(): void
@@ -103,6 +106,16 @@ final class SeededEntriesTest extends TestCase
             'cn=limits,cn=config',
             ['freeDSxLimitSize' => ['-1']],
         ));
+    }
+
+    public function test_a_manager_policy_that_is_no_usable_policy_is_a_constraint_violation(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->subject->assertValid((new ManagerPolicyEntry())
+            ->seed(TestServerOptions::defaults())
+            ->reset('pwdAttribute'));
     }
 
     public function test_an_entry_outside_every_seeded_entry_is_not_held_to_one(): void

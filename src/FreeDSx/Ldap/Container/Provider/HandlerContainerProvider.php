@@ -57,6 +57,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
@@ -195,6 +196,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 writeDispatcher: $container->get(WriteOperationDispatcher::class),
                 selector: $container->get(PasswordStorageSelector::class),
                 accountChanges: $context->accountChanges,
+                reservedContexts: $container->get(ReservedContextWriteGuard::class),
                 changeGuard: $context->changeGuard,
                 passwordPolicyContext: $context->passwordPolicyContext,
             ),

@@ -75,7 +75,7 @@ final class RequestLimitsTest extends TestCase
 
     public function testItHoldsASessionBoundAsTheManagerToTheFullSize(): void
     {
-        $this->authorization->setToken(new ManagerToken(new Dn('cn=manager')));
+        $this->authorization->setToken(ManagerToken::of(BindToken::fromDn('cn=manager,cn=config')));
 
         self::assertSame(
             1_024,
