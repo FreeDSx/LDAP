@@ -1163,10 +1163,11 @@ The first time the server starts, it stores each of them with the value it is co
 serves the stored value and ignores the configured one; a start whose configured value differs logs
 `server.config.overridden`.
 
-The [manager](Access-Control.md#manager-break-glass-super-user) changes a stored setting with a modify of its entry, or
-offline with `LdapServer::applyChanges()` once the server has started once. A change reaches new connections on the
-next `SIGHUP` or restart, and connections already open keep the values they started with. A value the setting does not
-accept is refused before anything is stored, and an attribute removed from an entry takes its default.
+The [manager](Access-Control.md#manager-break-glass-super-user) changes a stored setting with a modify of its entry.
+Once the change is stored the server reloads its configuration, as it would on `SIGHUP`, and new connections are served
+with the new value; connections already open keep the values they started with. A change made offline with
+`LdapServer::applyChanges()`, once the server has started once, is read on the next start or `SIGHUP`. A value the
+setting does not accept is refused before anything is stored, and an attribute removed from an entry takes its default.
 
 Only the manager can read or change these entries. They cannot be deleted or renamed, and no entry can be added beneath
 them. They are not replicated: a read-only replica stores its own, and its manager changes them the same way. A dump

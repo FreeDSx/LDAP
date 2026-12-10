@@ -20,7 +20,6 @@ use function array_map;
 use function exec;
 use function posix_kill;
 
-use const SIGHUP;
 use const SIGKILL;
 
 final class DirectorySettingsSwooleTest extends DirectorySettingsTestCase
@@ -41,10 +40,6 @@ final class DirectorySettingsSwooleTest extends DirectorySettingsTestCase
         );
         $this->changeMaxSearchSize('2');
         $workers = $this->workerPids();
-        posix_kill(
-            $workers[0],
-            SIGHUP,
-        );
         $this->waitForServerOutputCount(
             'Server configuration reloaded',
             2,

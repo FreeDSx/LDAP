@@ -63,6 +63,8 @@ use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
@@ -73,6 +75,7 @@ use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AuthorizationResolutionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
+use FreeDSx\Ldap\Server\Middleware\ConfigChangeReloadMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
@@ -162,6 +165,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             OperationAuditMiddleware::class => static fn(Container $container): OperationAuditMiddleware => new OperationAuditMiddleware(
                 new OperationAuditor($container->get(EventLogger::class)),
             ),
+            ConfigChangeReloadMiddleware::class => $this->makeConfigChangeReloadMiddleware(...),
             ResponseWriterMiddleware::class => $this->makeResponseWriterMiddleware(...),
             MiddlewareChain::class => $this->makeMiddlewareChain(...),
         ];
@@ -502,6 +506,14 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         );
     }
 
+    private function makeConfigChangeReloadMiddleware(Container $container): ConfigChangeReloadMiddleware
+    {
+        return new ConfigChangeReloadMiddleware(
+            $container->get(ConfigSections::class),
+            $container->get(ReloadRequesterInterface::class),
+        );
+    }
+
     private function makeResponseWriterMiddleware(Container $container): ResponseWriterMiddleware
     {
         return new ResponseWriterMiddleware(
@@ -532,6 +544,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $container->get(ResourceLimitMiddleware::class),
                 // Audits from above the writer, where a streamed result's count is final.
                 $container->get(OperationAuditMiddleware::class),
+                // Above the writer: a stored setting's change is answered and committed before the reload it asks for.
+                $container->get(ConfigChangeReloadMiddleware::class),
                 // The single sink: drains every operation response and renders any thrown failure.
                 $container->get(ResponseWriterMiddleware::class),
                 // Ahead of the access check to give every identity the same answer for a DN the grammar rejects.

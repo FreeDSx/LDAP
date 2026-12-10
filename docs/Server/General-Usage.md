@@ -254,7 +254,9 @@ $server = new LdapServer($options);
 $server->run();
 ```
 
-Trigger a reload by sending a signal to the server process, e.g. `kill -HUP <pid>`.
+Trigger a reload by sending a signal to the server process, e.g. `kill -HUP <pid>`. A change the manager makes to a
+[setting stored in the directory](Configuration.md#directory-stored-configuration) triggers the same reload, reloader
+included.
 
 **Cloning the current options** (`clone $current`) is the simplest way to write a reloader. It preserves the backend
 and everything else already configured while you change only the settings you care about. Returning a brand-new
