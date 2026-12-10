@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Queue;
 
-use FreeDSx\Ldap\Server\Resources\ProcessHeap;
+use FreeDSx\Ldap\Server\System\Resources\ProcessHeap;
 
 use function max;
 

@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Performance\FreeDSx\Ldap\Report;
 
-use FreeDSx\Ldap\Server\Resources\SystemResources;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;

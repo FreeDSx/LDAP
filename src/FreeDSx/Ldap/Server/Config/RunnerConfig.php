@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
-use FreeDSx\Ldap\Server\Resources\SystemResources;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 
 /**
  * The process model a server runs under.

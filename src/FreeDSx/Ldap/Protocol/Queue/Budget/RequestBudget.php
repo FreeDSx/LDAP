@@ -14,9 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\Queue\Budget;
 
 use Closure;
-use FreeDSx\Ldap\Server\Clock\Sleeper\BlockingSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Resources\SystemResources;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 
 use function intdiv;
 use function microtime;

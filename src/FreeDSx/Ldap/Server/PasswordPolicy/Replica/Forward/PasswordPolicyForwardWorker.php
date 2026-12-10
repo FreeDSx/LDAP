@@ -14,12 +14,12 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
 use FreeDSx\Ldap\Exception\ForwardStateException;
-use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BackoffSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Ldap\Server\Process\Signals\ShutdownSignalsInterface;
+use FreeDSx\Ldap\Server\System\Process\Signals\ShutdownSignalsInterface;
 
 /**
  * Runs the password-policy forwarder on a loop, sleeping the poll interval and backing off when the primary is down.

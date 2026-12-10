@@ -28,13 +28,13 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Resources\SystemResources;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Socket\Exception\ConnectionException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\CallbackSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class HeldRequestsTest extends TestCase

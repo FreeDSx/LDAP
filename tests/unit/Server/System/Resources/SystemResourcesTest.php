@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\System\Resources;
+
+use FreeDSx\Ldap\Server\System\Resources\CpuCount;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
+use PHPUnit\Framework\TestCase;
+use stdClass;
+
+final class SystemResourcesTest extends TestCase
+{
+    private string $affinityFile = '';
+
+    protected function setUp(): void
+    {
+        $path = tempnam(
+            sys_get_temp_dir(),
+            'freedsx_cpu_',
+        );
+        if ($path === false) {
+            self::fail('Could not create a temporary file.');
+        }
+        $this->affinityFile = $path;
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink($this->affinityFile);
+    }
+
+    public function test_it_counts_the_cpus_this_process_may_run_on(): void
+    {
+        $this->allowCpus('0-2');
+
+        self::assertSame(
+            3,
+            $this->subjectWithCpus()->cpuCount(),
+        );
+    }
+
+    public function test_it_reads_the_cpu_count_once(): void
+    {
+        $this->allowCpus('0-2');
+        $subject = $this->subjectWithCpus();
+        $subject->cpuCount();
+
+        $this->allowCpus('0-5');
+
+        self::assertSame(
+            3,
+            $subject->cpuCount(),
+        );
+    }
+
+    public function test_it_gives_the_open_file_limit_it_was_given(): void
+    {
+        $openFileLimit = new OpenFileLimit(64);
+
+        self::assertSame(
+            $openFileLimit,
+            (new SystemResources(openFileLimit: $openFileLimit))->openFileLimit(),
+        );
+    }
+
+    public function test_it_reads_the_open_file_limit_of_this_process_when_none_is_given(): void
+    {
+        self::assertSame(
+            OpenFileLimit::ofThisProcess()->getSoftLimit(),
+            (new SystemResources())->openFileLimit()->getSoftLimit(),
+        );
+    }
+
+    public function test_it_gives_the_memory_limit_it_was_given(): void
+    {
+        $memoryLimit = new MemoryLimit(1_000_000);
+
+        self::assertSame(
+            $memoryLimit,
+            (new SystemResources(memoryLimit: $memoryLimit))->memoryLimit(),
+        );
+    }
+
+    public function test_it_reads_the_memory_limit_of_this_process_when_none_is_given(): void
+    {
+        self::assertSame(
+            MemoryLimit::ofThisProcess()->getBytes(),
+            (new SystemResources())->memoryLimit()->getBytes(),
+        );
+    }
+
+    public function test_macos_does_not_spread_connections_across_the_processes_sharing_a_port(): void
+    {
+        self::assertFalse((new SystemResources(osFamily: 'Darwin'))->spreadsSharedPortConnections());
+    }
+
+    public function test_freebsd_does_not_spread_connections_across_the_processes_sharing_a_port(): void
+    {
+        self::assertFalse((new SystemResources(osFamily: 'BSD'))->spreadsSharedPortConnections());
+    }
+
+    public function test_linux_spreads_connections_across_the_processes_sharing_a_port(): void
+    {
+        self::assertTrue((new SystemResources(osFamily: 'Linux'))->spreadsSharedPortConnections());
+    }
+
+    public function test_it_reclaims_memory_held_only_by_reference_cycles(): void
+    {
+        $cycle = new stdClass();
+        $cycle->self = $cycle;
+        unset($cycle);
+
+        self::assertGreaterThanOrEqual(
+            1,
+            (new SystemResources())->reclaimMemory(),
+        );
+    }
+
+    private function allowCpus(string $list): void
+    {
+        file_put_contents(
+            $this->affinityFile,
+            "Cpus_allowed_list:\t{$list}\n",
+        );
+    }
+
+    private function subjectWithCpus(): SystemResources
+    {
+        return new SystemResources(new CpuCount(
+            $this->affinityFile,
+            '/nonexistent/cpu.max',
+        ));
+    }
+}

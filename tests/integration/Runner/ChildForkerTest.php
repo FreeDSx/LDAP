@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner;
 
-use FreeDSx\Ldap\Server\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;

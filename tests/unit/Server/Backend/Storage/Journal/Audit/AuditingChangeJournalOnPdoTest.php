@@ -36,7 +36,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 
 final class AuditingChangeJournalOnPdoTest extends TestCase
 {

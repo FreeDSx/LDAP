@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
 use FreeDSx\Ldap\Exception\ForwardStateException;
-use FreeDSx\Ldap\Server\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\Clock\Sleeper\StoppableSleeperInterface;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BackoffSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;

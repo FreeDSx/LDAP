@@ -24,14 +24,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
-use FreeDSx\Ldap\Server\Utility\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
-use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 use Tests\Support\FreeDSx\Ldap\Storage\FailingTransactionListener;
 use Tests\Support\FreeDSx\Ldap\Storage\RecordingTransactionListener;
 

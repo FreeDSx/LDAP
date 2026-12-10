@@ -40,7 +40,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
-use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
+use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use InvalidArgumentException;

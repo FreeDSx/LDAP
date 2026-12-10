@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 
 /**
  * Without a memory limit, an unset held request size falls back to a fixed size the process may not have.

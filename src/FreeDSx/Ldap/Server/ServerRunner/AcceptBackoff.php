@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner;
 
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Ldap\Server\Utility\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Socket\Exception\AcceptException;
 
 /**

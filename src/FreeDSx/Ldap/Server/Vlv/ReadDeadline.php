@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\Vlv;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\SearchLimits;
 
 use function ceil;
