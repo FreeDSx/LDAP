@@ -922,10 +922,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
     private function makeListenerContributor(Container $container): ListenerContributorInterface
     {
-        // The concrete keys, since the reloaded generation resolves its interface aliases through these instances.
-        $instances = [
-            StorageReadBackend::class => $container->get(StorageReadBackend::class),
-        ];
+        // The concrete keys a reloaded generation resolves its aliases through; each builds its own read backend.
+        $instances = [];
 
         // Only a connection is held across a fork; in-memory storage lives in the process either way.
         $resettable = new NonResettable();
