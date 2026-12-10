@@ -1181,24 +1181,24 @@ per-identity rules from [setSearchLimitRules](#setsearchlimitrules) stay in PHP.
 ```ldif
 dn: cn=limits,cn=config
 changetype: modify
-replace: freeDSxSizeLimit
-freeDSxSizeLimit: 500
+replace: freeDSxLimitSize
+freeDSxLimitSize: 500
 -
 ```
 
 A value that is not an integer is refused with `invalidAttributeSyntax`, and a negative or too large one with
 `constraintViolation`.
 
-| Attribute                 | Cap                                                           |
-|---------------------------|---------------------------------------------------------------|
-| `freeDSxSizeLimit`        | [setMaxSearchSize](#setmaxsearchsize)                         |
-| `freeDSxTimeLimit`        | [setMaxSearchTimeLimit](#setmaxsearchtimelimit)               |
-| `freeDSxPageSize`         | [setMaxSearchPageSize](#setmaxsearchpagesize)                 |
-| `freeDSxLookthrough`      | [setMaxSearchLookthrough](#setmaxsearchlookthrough)           |
-| `freeDSxPagedLookthrough` | [setMaxSearchPagedLookthrough](#setmaxsearchpagedlookthrough) |
-| `freeDSxVlvLookthrough`   | [setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)     |
-| `freeDSxPagingSessions`   | [setMaxPagingSessions](#setmaxpagingsessions)                 |
-| `freeDSxLinkedValues`     | [setMaxLinkedValues](#setmaxlinkedvalues)                     |
+| Attribute                      | Cap                                                           |
+|--------------------------------|---------------------------------------------------------------|
+| `freeDSxLimitSize`             | [setMaxSearchSize](#setmaxsearchsize)                         |
+| `freeDSxLimitTime`             | [setMaxSearchTimeLimit](#setmaxsearchtimelimit)               |
+| `freeDSxLimitPageSize`         | [setMaxSearchPageSize](#setmaxsearchpagesize)                 |
+| `freeDSxLimitLookthrough`      | [setMaxSearchLookthrough](#setmaxsearchlookthrough)           |
+| `freeDSxLimitPagedLookthrough` | [setMaxSearchPagedLookthrough](#setmaxsearchpagedlookthrough) |
+| `freeDSxLimitVlvLookthrough`   | [setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)     |
+| `freeDSxLimitPagingSessions`   | [setMaxPagingSessions](#setmaxpagingsessions)                 |
+| `freeDSxLimitLinkedValues`     | [setMaxLinkedValues](#setmaxlinkedvalues)                     |
 
 ## Directory Synchronization
 

@@ -391,9 +391,9 @@ final class ReloadCoordinatorTest extends TestCase
             EntryFixture::inMemoryStorage(Entry::fromArray(
                 SearchLimitsSection::DN,
                 [
-                    'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxSearchLimits'],
+                    'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
                     'cn' => ['limits'],
-                    'freeDSxSizeLimit' => [$maxSearchSize],
+                    'freeDSxLimitSize' => [$maxSearchSize],
                 ],
             )),
             new ConfigSections([new SearchLimitsSection()]),

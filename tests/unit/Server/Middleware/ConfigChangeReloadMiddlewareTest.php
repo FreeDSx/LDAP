@@ -141,7 +141,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
         return Operations::modify(
             'cn=limits,cn=config',
             Change::replace(
-                'freeDSxSizeLimit',
+                'freeDSxLimitSize',
                 '2',
             ),
         );

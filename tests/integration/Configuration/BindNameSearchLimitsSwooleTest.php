@@ -61,7 +61,7 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
             'cn=limits,cn=config',
             Change::replace(
-                'freeDSxLookthrough',
+                'freeDSxLimitLookthrough',
                 '0',
             ),
         )));

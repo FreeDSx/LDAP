@@ -171,7 +171,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
         $context = $this->context(Operations::modify(
             'cn=limits,cn=config',
             Change::replace(
-                'freeDSxSizeLimit',
+                'freeDSxLimitSize',
                 '2',
             ),
         ));

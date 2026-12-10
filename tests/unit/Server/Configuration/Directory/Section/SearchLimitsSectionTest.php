@@ -58,14 +58,14 @@ final class SearchLimitsSectionTest extends TestCase
 
         self::assertSame(
             [
-                'freeDSxSizeLimit' => ['1'],
-                'freeDSxTimeLimit' => ['2'],
-                'freeDSxPageSize' => ['3'],
-                'freeDSxLookthrough' => ['4'],
-                'freeDSxPagedLookthrough' => ['5'],
-                'freeDSxVlvLookthrough' => ['6'],
-                'freeDSxPagingSessions' => ['7'],
-                'freeDSxLinkedValues' => ['8'],
+                'freeDSxLimitSize' => ['1'],
+                'freeDSxLimitTime' => ['2'],
+                'freeDSxLimitPageSize' => ['3'],
+                'freeDSxLimitLookthrough' => ['4'],
+                'freeDSxLimitPagedLookthrough' => ['5'],
+                'freeDSxLimitVlvLookthrough' => ['6'],
+                'freeDSxLimitPagingSessions' => ['7'],
+                'freeDSxLimitLinkedValues' => ['8'],
             ],
             array_diff_key(
                 $seed->toArray(),
@@ -78,13 +78,13 @@ final class SearchLimitsSectionTest extends TestCase
     {
         $seed = $this->subject->seed($this->optionsWith(new SearchLimitsConfig()));
 
-        self::assertFalse($seed->has('freeDSxLinkedValues'));
+        self::assertFalse($seed->has('freeDSxLimitLinkedValues'));
     }
 
     public function test_the_seed_is_a_search_limits_entry_in_the_configuration_tree(): void
     {
         self::assertSame(
-            ['top', 'freeDSxServerConfig', 'freeDSxSearchLimits'],
+            ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
             $this->subject->seed($this->optionsWith(new SearchLimitsConfig()))->get('objectClass')?->getValues(),
         );
     }
@@ -96,8 +96,8 @@ final class SearchLimitsSectionTest extends TestCase
         $this->subject->applyTo(
             $options,
             $this->limitsEntry([
-                'freeDSxSizeLimit' => ['25'],
-                'freeDSxLinkedValues' => ['0'],
+                'freeDSxLimitSize' => ['25'],
+                'freeDSxLimitLinkedValues' => ['0'],
             ]),
         );
 
@@ -120,7 +120,7 @@ final class SearchLimitsSectionTest extends TestCase
 
         $this->subject->applyTo(
             $options,
-            $this->limitsEntry(['freeDSxSizeLimit' => ['25']]),
+            $this->limitsEntry(['freeDSxLimitSize' => ['25']]),
         );
 
         self::assertSame(
@@ -135,7 +135,7 @@ final class SearchLimitsSectionTest extends TestCase
 
         $this->subject->applyTo(
             $options,
-            $this->limitsEntry(['freeDSxSizeLimit' => ['25']]),
+            $this->limitsEntry(['freeDSxLimitSize' => ['25']]),
         );
 
         self::assertSame(
@@ -151,9 +151,9 @@ final class SearchLimitsSectionTest extends TestCase
     public function test_a_value_the_cap_does_not_accept_is_refused_naming_the_attribute(array $values): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('freeDSxTimeLimit');
+        $this->expectExceptionMessage('freeDSxLimitTime');
 
-        $this->subject->assertValid($this->limitsEntry(['freeDSxTimeLimit' => $values]));
+        $this->subject->assertValid($this->limitsEntry(['freeDSxLimitTime' => $values]));
     }
 
     /**
@@ -171,7 +171,7 @@ final class SearchLimitsSectionTest extends TestCase
     public function test_a_refused_value_is_left_out_of_the_message(): void
     {
         try {
-            $this->subject->assertValid($this->limitsEntry(['freeDSxSizeLimit' => ['-12345']]));
+            $this->subject->assertValid($this->limitsEntry(['freeDSxLimitSize' => ['-12345']]));
             self::fail('A negative cap should have been refused.');
         } catch (InvalidArgumentException $e) {
             self::assertStringNotContainsString(
@@ -186,8 +186,8 @@ final class SearchLimitsSectionTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $this->subject->assertValid($this->limitsEntry([
-            'freeDSxSizeLimit' => ['0'],
-            'freeDSxPagingSessions' => ['10'],
+            'freeDSxLimitSize' => ['0'],
+            'freeDSxLimitPagingSessions' => ['10'],
         ]));
     }
 
@@ -204,7 +204,7 @@ final class SearchLimitsSectionTest extends TestCase
         return Entry::fromArray(
             'cn=limits,cn=config',
             [
-                'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxSearchLimits'],
+                'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
                 'cn' => ['limits'],
                 ...$caps,
             ],
