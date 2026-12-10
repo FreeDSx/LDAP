@@ -445,10 +445,14 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeSnapshotFile(Container $container): SnapshotFile
     {
         $path = $container->get(ServerListenerOptionsInterface::class)->getMonitorSnapshotPath();
+        $sleeper = $container->get(SleeperInterface::class);
 
         return $path === null
-            ? SnapshotFile::inTempDirectory()
-            : SnapshotFile::at($path);
+            ? SnapshotFile::inTempDirectory($sleeper)
+            : SnapshotFile::at(
+                $path,
+                sleeper: $sleeper,
+            );
     }
 
     /**

@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\File;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\File\SnapshotFile;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Clock\RecordingSleeper;
 
 final class SnapshotFileTest extends TestCase
 {
@@ -29,6 +30,7 @@ final class SnapshotFileTest extends TestCase
     protected function tearDown(): void
     {
         @unlink($this->path);
+        @rmdir($this->path);
     }
 
     public function test_a_temp_directory_file_has_no_path_until_it_is_prepared(): void
@@ -53,6 +55,42 @@ final class SnapshotFileTest extends TestCase
             dirname($path),
         );
         self::assertFileDoesNotExist($path);
+    }
+
+    public function test_removing_a_file_that_is_already_gone_does_not_pause(): void
+    {
+        $sleeper = new RecordingSleeper();
+
+        SnapshotFile::at(
+            $this->path,
+            sleeper: $sleeper,
+        )->remove();
+
+        self::assertSame(
+            [],
+            $sleeper->durations,
+        );
+    }
+
+    public function test_a_file_that_cannot_be_removed_is_retried_with_doubling_pauses_up_to_a_ceiling(): void
+    {
+        mkdir($this->path);
+        $sleeper = new RecordingSleeper();
+
+        SnapshotFile::at(
+            $this->path,
+            sleeper: $sleeper,
+        )->remove();
+
+        self::assertSame(
+            [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.32],
+            $sleeper->durations,
+        );
+    }
+
+    public function test_a_replacement_that_cannot_be_made_is_reported(): void
+    {
+        self::assertFalse(SnapshotFile::at($this->path)->replaceWith($this->path . '.missing'));
     }
 
     public function test_each_temp_directory_file_gets_its_own_name(): void
@@ -115,5 +153,21 @@ final class SnapshotFileTest extends TestCase
         $subject->prepare();
 
         self::assertFileDoesNotExist($this->path);
+    }
+
+    public function test_a_configured_path_this_process_created_is_accepted_without_naming_its_owner(): void
+    {
+        file_put_contents(
+            $this->path,
+            '{}',
+        );
+        $subject = SnapshotFile::at($this->path);
+
+        $subject->prepare();
+
+        self::assertSame(
+            $this->path,
+            $subject->path(),
+        );
     }
 }
