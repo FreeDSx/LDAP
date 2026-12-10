@@ -178,11 +178,14 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -298,7 +301,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ConfigSections::class),
             ),
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
-            ConfigSectionInitializer::class => $this->makeConfigSectionInitializer(...),
+            SeededEntryInitializer::class => $this->makeSeededEntryInitializer(...),
             EntryLocator::class => static fn(Container $c): EntryLocator => new EntryLocator(
                 $c->get(ReadEntryInterface::class),
                 $c->get(NamingContextRegistry::class),
@@ -749,14 +752,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
-    private function makeConfigSectionInitializer(Container $container): ConfigSectionInitializer
+    private function makeSeededEntryInitializer(Container $container): SeededEntryInitializer
     {
         $options = $container->get(ServerOptions::class);
 
-        return new ConfigSectionInitializer(
+        return new SeededEntryInitializer(
             $this->startupWrites($container),
             $container->get(ReadEntryInterface::class),
-            $container->get(ConfigSections::class),
+            array_map(
+                static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
+                $container->get(ConfigSections::class)->all(),
+            ),
             $options,
             new EventLogger(
                 $options->getLogger(),
@@ -1057,7 +1063,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             [new NamingContextKeyInitializer($container->get(NamingContextKeyStoreInterface::class))],
             [
                 $container->get(ConfigContextInitializer::class),
-                $container->get(ConfigSectionInitializer::class),
+                $container->get(SeededEntryInitializer::class),
             ],
             $container->get(StartupTaskRunnerInterface::class),
         );

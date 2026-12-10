@@ -40,8 +40,8 @@ use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -115,7 +115,7 @@ final class ConfigContextTest extends TestCase
         );
 
         $this->graph->get(ConfigContextInitializer::class)->initialize();
-        $this->graph->get(ConfigSectionInitializer::class)->initialize();
+        $this->graph->get(SeededEntryInitializer::class)->initialize();
     }
 
     public function test_the_configuration_tree_is_built_in_storage_from_the_configuration(): void
@@ -147,7 +147,7 @@ final class ConfigContextTest extends TestCase
         $this->storage->store($stored
             ->reset('freeDSxLimitTime')
             ->remove(
-                ConfigSectionInitializer::SEEDED_SETTING,
+                SeededEntryInitializer::SEEDED_SETTING,
                 'freeDSxLimitTime',
             ));
         $options = (clone $this->options)->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchTimeLimit: 42));
@@ -156,7 +156,7 @@ final class ConfigContextTest extends TestCase
             $options,
         );
 
-        $restarted->get(ConfigSectionInitializer::class)->initialize();
+        $restarted->get(SeededEntryInitializer::class)->initialize();
         $served = clone $options;
         $restarted->get(DirectorySettings::class)->applyTo($served);
 
@@ -197,7 +197,7 @@ final class ConfigContextTest extends TestCase
             $this->options,
         );
         $this->graph->get(ConfigContextInitializer::class)->initialize();
-        $this->graph->get(ConfigSectionInitializer::class)->initialize();
+        $this->graph->get(SeededEntryInitializer::class)->initialize();
 
         $this->replayMaxSearchSize('3');
 
