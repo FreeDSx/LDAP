@@ -7,7 +7,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 use Symfony\Component\Console\Command\Command;
 
 /**
- * One area of the test server's console options.
+ * One area of a test command's console options.
  */
 interface OptionGroupInterface
 {

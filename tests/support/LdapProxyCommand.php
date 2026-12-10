@@ -9,22 +9,20 @@ use FreeDSx\Ldap\LdapProxyServer;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
-use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\Process;
-use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Command\ListenerOptionGroupInterface;
+use Tests\Support\FreeDSx\Ldap\Server\Command\NetworkOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\RequestLimitOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 
 final class LdapProxyCommand extends Command
 {
     use ConsoleOptionsTrait;
-
-    private const SSL_KEY = __DIR__ . '/../resources/cert/test-cases/server.key';
-
-    private const SSL_CERT = __DIR__ . '/../resources/cert/test-cases/server.crt';
 
     private const VALID_CONFIDENTIALITY = ['none', 'bind', 'all'];
 
@@ -73,55 +71,6 @@ final class LdapProxyCommand extends Command
                 'Forward operations for sessions that have not bound',
             )
             ->addOption(
-                'runner',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Server runner the proxy accepts clients on (pcntl, swoole)',
-                'pcntl',
-            )
-            ->addOption(
-                'workers',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Swoole worker processes to accept on; more than one uses the pooled runner',
-                '1',
-            )
-            ->addOption(
-                'write-timeout',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Seconds a write may stall before the connection is closed; the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'request-read-timeout',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Seconds a request may take to finish arriving; the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'max-held-request-size',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Bytes of requests one process holds at once (0 = no limit); the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'max-request-size',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Bytes one request may take (0 = no limit); the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'max-request-elements',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'ASN.1 elements one request may hold (0 = no limit); the library default when omitted',
-                '',
-            )
-            ->addOption(
                 'entry-padding',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -140,68 +89,115 @@ final class LdapProxyCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Let the standard user run content synchronization searches against the upstream',
-            )
-            ->addOption(
-                'log',
-                null,
-                InputOption::VALUE_NONE,
-                'Write proxy log messages to stdout, so a test can wait on one instead of sleeping',
             );
+
+        foreach ($this->optionGroups() as $group) {
+            $group->define($this);
+        }
     }
 
     protected function execute(
         InputInterface $input,
         OutputInterface $output,
     ): int {
-        $upstreamStartTls = $input->getOption('upstream-start-tls') === true;
-        $upstreamConfidentiality = $this->getStringOption($input, 'upstream-require-confidentiality');
-
-        if (!in_array($upstreamConfidentiality, self::VALID_CONFIDENTIALITY, true)) {
-            $output->writeln(sprintf(
-                '<error>Invalid --upstream-require-confidentiality value: %s. Expected one of: %s.</error>',
-                $upstreamConfidentiality,
-                implode(', ', self::VALID_CONFIDENTIALITY),
-            ));
-
-            return Command::FAILURE;
-        }
-
-        $runner = $this->getStringOption($input, 'runner');
-        if (!in_array($runner, ['pcntl', 'swoole'], true)) {
-            $output->writeln("<error>Invalid --runner value: {$runner}. Expected one of: pcntl, swoole.</error>");
-
-            return Command::FAILURE;
-        }
-
-        $upstreamPort = TestWorker::port(TestWorker::OFFSET_UPSTREAM);
-        $upstream = $this->startUpstream(
-            $upstreamPort,
-            $upstreamStartTls,
-            $upstreamConfidentiality,
-            $this->getStringOption($input, 'entries'),
-            $this->getStringOption($input, 'entry-padding'),
-            $this->upstreamArgs($input),
+        $options = $this->makeServerOptions(
+            $input,
+            $output,
         );
-
-        register_shutdown_function(static fn() => $upstream->stop());
-
-        $server = new LdapProxyServer(new ProxyOptions(
-            serverOptions: $this->makeServerOptions(
+        try {
+            $upstreamConfidentiality = $this->upstreamConfidentiality($input);
+            foreach ($this->optionGroups() as $group) {
+                $group->apply(
+                    $input,
+                    $options,
+                );
+            }
+        } catch (InvalidOptionException $e) {
+            return $this->failOnInvalidOption(
+                $e,
                 $input,
                 $output,
+            );
+        }
+
+        $upstreamStartTls = $input->getOption('upstream-start-tls') === true;
+        $server = new LdapProxyServer(new ProxyOptions(
+            serverOptions: $options,
+            clientOptions: $this->spawnUpstream(
+                $input,
+                $upstreamConfidentiality,
+                $upstreamStartTls,
             ),
-            clientOptions: (new ClientOptions())
-                ->setServers(['127.0.0.1'])
-                ->setPort($upstreamPort)
-                ->setUseSsl(!$upstreamStartTls)
-                ->setSslValidateCert(false)
-                ->setSslAllowSelfSigned(true),
             useStartTls: $upstreamStartTls,
             requireUpstreamConfidentiality: $input->getOption('require-upstream-confidentiality') === true,
         ));
         $server->run();
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Starts the upstream the proxy forwards to and returns the client options that reach it.
+     */
+    private function spawnUpstream(
+        InputInterface $input,
+        string $confidentiality,
+        bool $useStartTls,
+    ): ClientOptions {
+        $upstreamPort = TestWorker::port(TestWorker::OFFSET_UPSTREAM);
+        $upstream = $this->startUpstream(
+            $upstreamPort,
+            $useStartTls,
+            $confidentiality,
+            $this->getStringOption(
+                $input,
+                'entries',
+            ),
+            $this->getStringOption(
+                $input,
+                'entry-padding',
+            ),
+            $this->upstreamArgs($input),
+        );
+        register_shutdown_function(static fn() => $upstream->stop());
+
+        return (new ClientOptions())
+            ->setServers(['127.0.0.1'])
+            ->setPort($upstreamPort)
+            ->setUseSsl(!$useStartTls)
+            ->setSslValidateCert(false)
+            ->setSslAllowSelfSigned(true);
+    }
+
+    /**
+     * @return list<ListenerOptionGroupInterface>
+     */
+    private function optionGroups(): array
+    {
+        return [
+            new RunnerOptionGroup(),
+            new RequestLimitOptionGroup(),
+        ];
+    }
+
+    private function upstreamConfidentiality(InputInterface $input): string
+    {
+        $confidentiality = $this->getStringOption(
+            $input,
+            'upstream-require-confidentiality',
+        );
+        if (in_array($confidentiality, self::VALID_CONFIDENTIALITY, true)) {
+            return $confidentiality;
+        }
+
+        throw new InvalidOptionException(sprintf(
+            'Invalid --upstream-require-confidentiality value: %s. Expected one of: %s.',
+            $confidentiality,
+            implode(
+                ', ',
+                self::VALID_CONFIDENTIALITY,
+            ),
+        ));
     }
 
     private function makeServerOptions(
@@ -211,38 +207,12 @@ final class LdapProxyCommand extends Command
         $network = (new NetworkConfig())
             ->setPort(TestWorker::port())
             ->setUseSsl($this->getStringOption($input, 'transport') === 'ssl')
-            ->setSslCert(self::SSL_CERT)
-            ->setSslCertKey(self::SSL_KEY)
+            ->setSslCert(NetworkOptionGroup::SSL_CERT)
+            ->setSslCertKey(NetworkOptionGroup::SSL_KEY)
             ->setSocketAcceptTimeout(0.1);
 
-        $writeTimeout = $this->getStringOption($input, 'write-timeout');
-        if ($writeTimeout !== '') {
-            $network->setWriteTimeout((int) $writeTimeout);
-        }
-        $requestReadTimeout = $this->getStringOption($input, 'request-read-timeout');
-        if ($requestReadTimeout !== '') {
-            $network->setRequestReadTimeout((int) $requestReadTimeout);
-        }
-        $maxHeldRequestSize = $this->getStringOption($input, 'max-held-request-size');
-        if ($maxHeldRequestSize !== '') {
-            $network->setMaxHeldRequestSize((int) $maxHeldRequestSize);
-        }
-        $maxRequestSize = $this->getStringOption($input, 'max-request-size');
-        if ($maxRequestSize !== '') {
-            $network->setMaxRequestSize((int) $maxRequestSize);
-        }
-        $maxRequestElements = $this->getStringOption($input, 'max-request-elements');
-        if ($maxRequestElements !== '') {
-            $network->setMaxRequestElements((int) $maxRequestElements);
-        }
-
         return (new ProxyServerOptions($network))
-            ->setRunnerConfig(new RunnerConfig(
-                $this->getStringOption($input, 'runner') === 'swoole' ? RunnerMode::Swoole : RunnerMode::Pcntl,
-                (int) $this->getStringOption($input, 'workers'),
-            ))
             ->setRequireAuthentication($input->getOption('no-require-authentication') !== true)
-            ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setOnServerReady(fn() => $output->writeln('server starting...'));
     }
 

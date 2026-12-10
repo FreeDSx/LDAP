@@ -78,6 +78,20 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
         return $input->getOption('keep-db') === true;
     }
 
+    /**
+     * A SQLite database at the path, emptied first unless the last run's is kept.
+     */
+    public static function sqliteAt(
+        string $dbPath,
+        bool $keepExisting,
+    ): PdoConfig {
+        if (!$keepExisting) {
+            self::removeSqliteFiles($dbPath);
+        }
+
+        return PdoConfig::forSqlite($dbPath);
+    }
+
     public function apply(
         InputInterface $input,
         ServerOptions $options,
@@ -121,12 +135,10 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
 
     private function sqliteConfig(InputInterface $input): PdoConfig
     {
-        $dbPath = TestWorker::path('server.sqlite');
-        if (!self::keepsDatabase($input)) {
-            $this->removeSqliteFiles($dbPath);
-        }
-
-        $config = PdoConfig::forSqlite($dbPath);
+        $config = self::sqliteAt(
+            TestWorker::path('server.sqlite'),
+            self::keepsDatabase($input),
+        );
         $heapLimit = $this->getStringOption(
             $input,
             'sqlite-heap-limit',
@@ -143,7 +155,7 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
         return $config->setSqliteHeapLimit($bytes);
     }
 
-    private function removeSqliteFiles(string $dbPath): void
+    private static function removeSqliteFiles(string $dbPath): void
     {
         foreach ([$dbPath, $dbPath . '-wal', $dbPath . '-shm'] as $path) {
             if (file_exists($path)) {

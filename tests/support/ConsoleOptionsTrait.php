@@ -5,10 +5,30 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use BackedEnum;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Style\SymfonyStyle;
 
 trait ConsoleOptionsTrait
 {
+    /**
+     * Reports an option value a group refused as the command's error.
+     */
+    private function failOnInvalidOption(
+        InvalidOptionException $exception,
+        InputInterface $input,
+        OutputInterface $output,
+    ): int {
+        (new SymfonyStyle(
+            $input,
+            $output,
+        ))->error($exception->getMessage());
+
+        return Command::FAILURE;
+    }
+
     private function getStringOption(InputInterface $input, string $name): string
     {
         $value = $input->getOption($name);
