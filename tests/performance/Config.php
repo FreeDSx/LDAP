@@ -20,7 +20,9 @@ use Tests\Performance\FreeDSx\Ldap\Config\RunSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SearchSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SeedSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
-use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationFlag;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationRegistry;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
 
 /**
@@ -71,7 +73,9 @@ final readonly class Config
 
     private function assertPeopleSeeded(): void
     {
-        if (!(new WorkloadMix($this->run->mix))->drawsAny(WorkloadMix::PERSON_OPS)) {
+        $personOps = OperationRegistry::namesFlagged(OperationFlag::BindsAsPerson);
+
+        if (!(new WorkloadMix($this->run->mix))->drawsAny($personOps)) {
             return;
         }
 
@@ -82,7 +86,7 @@ final readonly class Config
                 SeedProfile::Person->value,
                 implode(
                     ', ',
-                    WorkloadMix::PERSON_OPS,
+                    $personOps,
                 ),
             ));
         }
@@ -90,14 +94,19 @@ final readonly class Config
 
     private function assertGroupsSeeded(): void
     {
-        if (!(new WorkloadMix($this->run->mix))->drawsAny(WorkloadMix::GROUP_OPS)) {
+        $groupOps = OperationRegistry::namesFlagged(OperationFlag::NeedsGroups);
+
+        if (!(new WorkloadMix($this->run->mix))->drawsAny($groupOps)) {
             return;
         }
 
         if ($this->seed->groups < 1) {
             throw new InvalidArgumentException(sprintf(
                 'The mix draws a group op. Set --seed-groups to at least 1. Group ops: %s.',
-                implode(', ', WorkloadMix::GROUP_OPS),
+                implode(
+                    ', ',
+                    $groupOps,
+                ),
             ));
         }
 

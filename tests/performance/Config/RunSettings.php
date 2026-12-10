@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Performance\FreeDSx\Ldap\Config;
 
 use InvalidArgumentException;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\DefaultMix;
 
 /**
  * How many clients the driver runs, for how long, and which operations they draw from.
@@ -21,33 +22,6 @@ use InvalidArgumentException;
 final readonly class RunSettings
 {
     use AssertsSettingsTrait;
-
-    /**
-     * Every op that needs no seeded group, weighted toward the reads a directory mostly serves.
-     *
-     * @var list<string>
-     */
-    public const DEFAULT_MIX = [
-        'bind=5',
-        'auth=5',
-        'connect=2',
-        'search-read=35',
-        'search-eq=20',
-        'search-sub=8',
-        'search-list=4',
-        'search-sort=3',
-        'search-paged=2',
-        'search-vlv=2',
-        'search-and=2',
-        'search-or=2',
-        'search-substr=1',
-        'search-suffix=1',
-        'search-range=1',
-        'compare=2',
-        'add=2',
-        'modify=2',
-        'delete=1',
-    ];
 
     public const DEFAULT_CLIENTS = 16;
 
@@ -74,7 +48,7 @@ final readonly class RunSettings
         public int $workerIdOffset = 0,
         public bool $jit = true,
     ) {
-        $this->mix = $mix ?? self::defaultMix();
+        $this->mix = $mix ?? DefaultMix::spec();
         self::assertPositive(
             'clients',
             $clients,
@@ -103,17 +77,6 @@ final readonly class RunSettings
                 $ops,
             );
         }
-    }
-
-    /**
-     * The default mix as the comma-separated weights a --mix option takes.
-     */
-    public static function defaultMix(): string
-    {
-        return implode(
-            ',',
-            self::DEFAULT_MIX,
-        );
     }
 
     /**

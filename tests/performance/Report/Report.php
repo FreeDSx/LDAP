@@ -21,7 +21,9 @@ use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Config\OutputFormat;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerMode;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsSnapshot;
-use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationFlag;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationRegistry;
 
 /**
  * Formats a StatsSnapshot as either a human-readable table or machine-readable JSON.
@@ -220,7 +222,7 @@ final class Report
 
     private function renderBarrenOps(): string
     {
-        $barren = $this->snapshot->opsReturningNothing(WorkloadMix::ENTRY_OPS);
+        $barren = $this->snapshot->opsReturningNothing(OperationRegistry::namesFlagged(OperationFlag::ReturnsEntries));
 
         if ($barren === []) {
             return '';

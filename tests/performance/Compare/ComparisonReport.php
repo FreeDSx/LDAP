@@ -16,7 +16,8 @@ namespace Tests\Performance\FreeDSx\Ldap\Compare;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsSnapshot;
-use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationFlag;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationRegistry;
 
 /**
  * Side-by-side renderer for a target LDAP server vs the source server (FreeDSx by default) benchmark run.
@@ -68,6 +69,7 @@ final class ComparisonReport
     public function invalidReasons(): array
     {
         $reasons = [];
+        $entryOps = OperationRegistry::namesFlagged(OperationFlag::ReturnsEntries);
         $sides = [
             [$this->targetLabel, $this->target, $this->targetAccessProblems],
             [$this->sourceLabel, $this->source, $this->sourceAccessProblems],
@@ -82,7 +84,7 @@ final class ComparisonReport
                 ),
             );
 
-            $barren = $snapshot?->opsReturningNothing(WorkloadMix::ENTRY_OPS) ?? [];
+            $barren = $snapshot?->opsReturningNothing($entryOps) ?? [];
 
             if ($barren !== []) {
                 $reasons[] = sprintf(

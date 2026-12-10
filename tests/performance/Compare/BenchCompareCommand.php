@@ -32,7 +32,8 @@ use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
 use Tests\Performance\FreeDSx\Ldap\Driver;
 use Tests\Performance\FreeDSx\Ldap\Report\Report;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsSnapshot;
-use Tests\Performance\FreeDSx\Ldap\Workload\WorkloadMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\DefaultMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Mix\WorkloadMix;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Throwable;
 
@@ -101,7 +102,7 @@ final class BenchCompareCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Op mix, comma-separated weights',
-                RunSettings::defaultMix(),
+                DefaultMix::spec(),
             )
             ->addOption(
                 'seed-entries',
