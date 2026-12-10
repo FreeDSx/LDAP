@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedReads;
@@ -408,7 +408,7 @@ final class SortedReadsTest extends TestCase
     private function readsSortingWindowsOf(int $keys): SortedReads
     {
         return $this->listContainer([SortedListReader::class => new SortedListReader(
-            $this->container->get(PdoConnection::class),
+            $this->container->get(KeyedRows::class),
             $this->container->get(PdoListQueryBuilder::class),
             $keys,
         )])->get(SortedReads::class);

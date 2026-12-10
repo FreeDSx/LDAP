@@ -1111,18 +1111,117 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
-    public function test_an_unfiltered_subtree_walks_the_stored_parent_links(): void
+    public function test_an_unfiltered_subtree_walks_the_stored_parent_links_for_its_keys_alone(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(base: 'ou=people,dc=foo,dc=bar'));
+        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildKeys(
+            self::querySpec(
+                base: 'ou=people,dc=foo,dc=bar',
+                withChildFlag: true,
+            )->resumingAfter(PageCursor::afterEntry(41)),
+            500,
+        );
 
         self::assertStringContainsString(
             'WITH RECURSIVE subtree',
             $query->sql,
         );
+        self::assertStringNotContainsString(
+            'attributes',
+            $query->sql,
+        );
+        self::assertStringNotContainsString(
+            'has_children',
+            $query->sql,
+        );
+        self::assertStringEndsWith(
+            'WHERE entry_id > ? ORDER BY entry_id LIMIT ?',
+            $query->sql,
+        );
         self::assertSame(
-            ['ou=people,dc=foo,dc=bar'],
+            [
+                'ou=people,dc=foo,dc=bar',
+                41,
+                500,
+            ],
             $query->params,
         );
+    }
+
+    public function test_a_subtree_walked_by_its_parent_links_is_not_read_with_its_entries(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(base: 'ou=people,dc=foo,dc=bar'));
+    }
+
+    #[DataProvider('parentLinkWalks')]
+    public function test_only_an_unfiltered_subtree_below_a_context_root_on_a_primary_walks_parent_links(
+        DescendantScope $subtreeScope,
+        ListQuerySpec $spec,
+        bool $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            (new PdoListQueryBuilder(
+                new SqliteDialect(),
+                $subtreeScope,
+            ))->walksParentLinks($spec),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{DescendantScope, ListQuerySpec, bool}>
+     */
+    public static function parentLinkWalks(): iterable
+    {
+        $base = 'ou=people,dc=foo,dc=bar';
+
+        yield 'unfiltered below a context root' => [
+            DescendantScope::ParentLinks,
+            self::querySpec(
+                base: $base,
+                namingContextId: 7,
+            ),
+            true,
+        ];
+        yield 'scoped by DN suffix' => [
+            DescendantScope::DnSuffix,
+            self::querySpec(base: $base),
+            false,
+        ];
+        yield 'filtered' => [
+            DescendantScope::ParentLinks,
+            self::querySpec(
+                base: $base,
+                filter: new SqlFilterResult(
+                    '1 = 1',
+                    [],
+                ),
+            ),
+            false,
+        ];
+        yield 'one level' => [
+            DescendantScope::ParentLinks,
+            self::querySpec(
+                base: $base,
+                subtree: false,
+            ),
+            false,
+        ];
+        yield 'from the root' => [
+            DescendantScope::ParentLinks,
+            self::querySpec(),
+            false,
+        ];
+        yield 'at a context root' => [
+            DescendantScope::ParentLinks,
+            self::querySpec(
+                base: 'dc=foo,dc=bar',
+                namingContextId: 7,
+                wholeContext: true,
+            ),
+            false,
+        ];
     }
 
     public function test_an_unfiltered_subtree_scoped_by_dn_suffix_matches_every_dn_ending_in_the_base(): void

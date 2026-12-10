@@ -35,9 +35,9 @@ interface PdoEntryListDialectInterface
     public function queryFetchChildren(ListColumns $columns): string;
 
     /**
-     * The base entry and its descendants. Parameters: [lc_dn]
+     * The keys of the base entry and the descendants its stored parent links reach. Parameters: [lc_dn]
      */
-    public function querySubtree(ListColumns $columns): string;
+    public function querySubtree(): string;
 
     /**
      * The lc_dn of every entry directly below any of $count parents.
