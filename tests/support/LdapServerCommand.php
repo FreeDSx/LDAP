@@ -15,12 +15,13 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\Console\Style\SymfonyStyle;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AdministrationOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\DirectoryDataOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\FaultOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\NetworkOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\OptionGroupInterface;
+use Tests\Support\FreeDSx\Ldap\Server\Command\RequestLimitOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SearchLimitOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerOptionGroupInterface;
@@ -31,6 +32,8 @@ use function Swoole\Coroutine\run;
 
 final class LdapServerCommand extends Command
 {
+    use ConsoleOptionsTrait;
+
     /**
      * Writes are denied by default, so tests that write bind as this identity.
      */
@@ -66,12 +69,11 @@ final class LdapServerCommand extends Command
                 );
             }
         } catch (InvalidOptionException $e) {
-            (new SymfonyStyle(
+            return $this->failOnInvalidOption(
+                $e,
                 $input,
                 $output,
-            ))->error($e->getMessage());
-
-            return Command::FAILURE;
+            );
         }
 
         $server = new LdapServer(
@@ -144,7 +146,9 @@ final class LdapServerCommand extends Command
     {
         return [
             new NetworkOptionGroup(),
+            new RequestLimitOptionGroup(),
             new RunnerOptionGroup(),
+            new AdministrationOptionGroup(),
             new StorageOptionGroup(),
             new SearchLimitOptionGroup(),
             new AuthOptionGroup(),

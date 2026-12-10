@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
-use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -13,15 +12,15 @@ use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 /**
- * The listener, its TLS material and the per-connection request limits.
+ * The listener, its TLS material and how many connections it serves.
  */
 final class NetworkOptionGroup implements ServerOptionGroupInterface
 {
     use ConsoleOptionsTrait;
 
-    private const SSL_KEY = __DIR__ . '/../../../resources/cert/test-cases/server.key';
+    public const SSL_KEY = __DIR__ . '/../../../resources/cert/test-cases/server.key';
 
-    private const SSL_CERT = __DIR__ . '/../../../resources/cert/test-cases/server.crt';
+    public const SSL_CERT = __DIR__ . '/../../../resources/cert/test-cases/server.crt';
 
     public function define(Command $command): void
     {
@@ -39,41 +38,6 @@ final class NetworkOptionGroup implements ServerOptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'Port to listen on',
                 (string) TestWorker::port(),
-            )
-            ->addOption(
-                'write-timeout',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Seconds a write may stall before the connection is closed; the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'request-read-timeout',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Seconds a request may take to finish arriving; the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'max-held-request-size',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Bytes of requests one process holds at once (0 = no limit); the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'max-request-size',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Bytes one request may take (0 = no limit); the library default when omitted',
-                '',
-            )
-            ->addOption(
-                'max-request-elements',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'ASN.1 elements one request may hold (0 = no limit); the library default when omitted',
-                '',
             )
             ->addOption(
                 'shutdown-timeout',
@@ -128,45 +92,10 @@ final class NetworkOptionGroup implements ServerOptionGroupInterface
                 'shutdown-timeout',
             ));
 
-        $this->applyLimits(
-            $input,
-            $network,
-        );
-    }
-
-    private function applyLimits(
-        InputInterface $input,
-        NetworkConfig $network,
-    ): void {
         $this->applyIntWhenGiven(
             $input,
             'max-connections',
             $network->setMaxConnections(...),
-        );
-        $this->applyIntWhenGiven(
-            $input,
-            'write-timeout',
-            $network->setWriteTimeout(...),
-        );
-        $this->applyIntWhenGiven(
-            $input,
-            'request-read-timeout',
-            $network->setRequestReadTimeout(...),
-        );
-        $this->applyIntWhenGiven(
-            $input,
-            'max-held-request-size',
-            $network->setMaxHeldRequestSize(...),
-        );
-        $this->applyIntWhenGiven(
-            $input,
-            'max-request-size',
-            $network->setMaxRequestSize(...),
-        );
-        $this->applyIntWhenGiven(
-            $input,
-            'max-request-elements',
-            $network->setMaxRequestElements(...),
         );
     }
 }

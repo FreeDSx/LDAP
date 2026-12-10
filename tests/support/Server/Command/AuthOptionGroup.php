@@ -105,6 +105,30 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         return $input->getOption('external') === true;
     }
 
+    public static function managerIdentity(): ManagerIdentity
+    {
+        return new ManagerIdentity(
+            new Dn(self::MANAGER_DN),
+            '{SHA}' . base64_encode(sha1(
+                self::MANAGER_PASSWORD,
+                true,
+            )),
+        );
+    }
+
+    /**
+     * The lockout policy a provider forwards bind state under, which a replica mirrors.
+     */
+    public static function lockoutPolicy(): PasswordPolicy
+    {
+        return new PasswordPolicy(
+            lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 2,
+            ),
+        );
+    }
+
     public function apply(
         InputInterface $input,
         ServerOptions $options,
@@ -129,7 +153,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             $this->applyPasswordPolicyForward($options);
         }
         if ($input->getOption('manager') === true) {
-            $options->setManager($this->managerIdentity());
+            $options->setManager(self::managerIdentity());
         }
     }
 
@@ -166,17 +190,6 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             ));
     }
 
-    private function managerIdentity(): ManagerIdentity
-    {
-        return new ManagerIdentity(
-            new Dn(self::MANAGER_DN),
-            '{SHA}' . base64_encode(sha1(
-                self::MANAGER_PASSWORD,
-                true,
-            )),
-        );
-    }
-
     private function applyExternal(
         InputInterface $input,
         ServerOptions $options,
@@ -202,12 +215,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
     private function applyPasswordPolicyForward(ServerOptions $options): void
     {
         $options->getPasswordConfig()
-            ->setPolicy(new PasswordPolicy(
-                lockout: new PasswordLockoutRules(
-                    enabled: true,
-                    maxFailure: 2,
-                ),
-            ));
+            ->setPolicy(self::lockoutPolicy());
         $options->setAclRules(
             $options->getAclRules()
                 ->appendExtendedOperationRules(

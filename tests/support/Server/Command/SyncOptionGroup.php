@@ -28,6 +28,8 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
 
     public const SYNC_IDENTITY = 'cn=user,dc=foo,dc=bar';
 
+    public const SYNC_PASSWORD = '12345';
+
     /**
      * Tests assert on replicated state, so they should not wait a production poll for it.
      */
