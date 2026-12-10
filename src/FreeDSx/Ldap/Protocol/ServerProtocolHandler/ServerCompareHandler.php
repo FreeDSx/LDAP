@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 
 use FreeDSx\Asn1\Exception\EncoderException;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
@@ -21,8 +22,11 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Operation\CompareOperationResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -37,6 +41,8 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
         private ReadBackendInterface $backend,
         private AssertionEvaluator $assertions,
         private WithheldAttributePolicy $withheld,
+        private AccessControlInterface $accessControl,
+        private LinkedAttributes $linked,
         private ResponseFactory $responseFactory = new ResponseFactory(),
     ) {}
 
@@ -68,9 +74,16 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
         );
 
         $filter = $request->getFilter();
+        $scope = $this->accessControl->readScope($token);
+        $withheldLinks = $this->withheldLinks(
+            $scope,
+            $entry->getDn(),
+            $filter->getAttribute(),
+        );
         $match = !$this->withheld->isWithheldFromFilter($filter->getAttribute(), $token) && $this->backend->compare(
-            $entry,
+            $scope->readable($entry),
             $filter,
+            $withheldLinks,
         );
 
         return ResponseStream::of(
@@ -85,5 +98,24 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
                 $match,
             ),
         );
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function withheldLinks(
+        ReadScopeInterface $scope,
+        Dn $dn,
+        string $attribute,
+    ): array {
+        $withheld = [];
+
+        foreach ($this->linked->heldApartUnder($attribute) as $type) {
+            if (!$scope->isReadableOn($type, $dn)) {
+                $withheld[$type] = true;
+            }
+        }
+
+        return $withheld;
     }
 }

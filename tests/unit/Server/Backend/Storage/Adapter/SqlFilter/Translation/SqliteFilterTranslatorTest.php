@@ -14,6 +14,11 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
+use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
+use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
@@ -37,6 +42,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringI
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContext;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -1989,10 +1995,18 @@ final class SqliteFilterTranslatorTest extends TestCase
         string $value,
         string $uid,
     ): void {
-        $result = $this->translator(
-            $this->attributeContext(),
-            linked: new LinkedAttributes(UidLinkSchema::load()),
-        )->translate(new EqualityFilter(
+        $schema = UidLinkSchema::load();
+        $result = Container::forServer(
+            $this->options,
+            [
+                AttributeContextInterface::class => $this->attributeContext(),
+                AttributeIndexForms::class => new AttributeIndexForms(
+                    $schema,
+                    new EqualityComparatorResolver($schema),
+                ),
+                LinkedAttributes::class => new LinkedAttributes($schema),
+            ],
+        )->get(FilterTranslatorInterface::class)->translate(new EqualityFilter(
             UidLinkSchema::ATTRIBUTE,
             $value,
         ));
@@ -2238,6 +2252,550 @@ final class SqliteFilterTranslatorTest extends TestCase
         ];
     }
 
+    public function test_or_merges_identical_presence_subqueries(): void
+    {
+        $result = $this->subject->translate(new OrFilter(
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'alpha',
+            ),
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'beta',
+            ),
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'gamma',
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertSame(
+            1,
+            substr_count(
+                $result->sql,
+                'entry_attribute_values',
+            ),
+        );
+        self::assertNotNull($result->sidecarCondition);
+    }
+
+    public function test_and_merges_identical_presence_subqueries(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'alpha',
+            ),
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'beta',
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertSame(
+            1,
+            substr_count(
+                $result->sql,
+                'entry_attribute_values',
+            ),
+        );
+        self::assertNotNull($result->sidecarCondition);
+    }
+
+    public function test_or_merging_exact_and_inexact_presence_stays_inexact_and_refuses_negation(): void
+    {
+        $or = new OrFilter(
+            new PresentFilter('description'),
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'alpha',
+            ),
+        );
+        $result = $this->subject->translate($or);
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertSame(
+            1,
+            substr_count(
+                $result->sql,
+                'entry_attribute_values',
+            ),
+        );
+        self::assertNull($this->subject->translate(new NotFilter($or)));
+    }
+
+    public function test_or_deduplicates_identical_equality_values(): void
+    {
+        $result = $this->subject->translate(new OrFilter(
+            new EqualityFilter(
+                'cn',
+                'Alice',
+            ),
+            new EqualityFilter(
+                'cn',
+                'alice',
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertSame(
+            ['alice'],
+            $result->params,
+        );
+        self::assertStringContainsString(
+            's.value_lower = ?',
+            $result->sql,
+        );
+    }
+
+    public function test_partial_and_holding_a_single_or_keeps_its_drivers(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            new OrFilter(
+                new EqualityFilter(
+                    'cn',
+                    'alice',
+                ),
+                new EqualityFilter(
+                    'sn',
+                    'smith',
+                ),
+            ),
+            new MatchingRuleFilter(
+                '1.2.840.113556.1.4.803',
+                'memberOf',
+                '2',
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertSame(
+            [[
+                ["s.attr_name_lower = 'cn' AND s.value_lower = ?", ['alice']],
+                ["s.attr_name_lower = 'sn' AND s.value_lower = ?", ['smith']],
+            ]],
+            self::driversOf($result),
+        );
+    }
+
+    public function test_supertype_equality_expands_to_primary_subtypes_without_sidecar_seeks(): void
+    {
+        $result = $this->translateWith(
+            new EqualityFilter(
+                'name',
+                'Alice',
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertSame(
+            ['alice'],
+            $result->params,
+        );
+        self::assertSame(
+            [],
+            $result->sidecarSeeks,
+        );
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('name', 'cn', 'sn'",
+            $result->sql,
+        );
+    }
+
+    public function test_supertype_or_equalities_merge_by_expanded_attribute_set(): void
+    {
+        $result = $this->translateWith(
+            new OrFilter(
+                new EqualityFilter(
+                    'postalAddress',
+                    '1 Main St$City',
+                ),
+                new EqualityFilter(
+                    'postalAddress',
+                    '2 Oak Ave$Town',
+                ),
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertSame(
+            1,
+            substr_count(
+                $result->sql,
+                'entry_attribute_values',
+            ),
+        );
+        self::assertSame(
+            [
+                '1 main st$city',
+                '2 oak ave$town',
+            ],
+            $result->params,
+        );
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('postaladdress', 'registeredaddress')",
+            $result->sql,
+        );
+    }
+
+    public function test_supertype_prefix_substring_and_ordering_translate_on_the_expanded_set(): void
+    {
+        $prefix = $this->translateWith(
+            new SubstringFilter(
+                'name',
+                'Ali',
+            ),
+            $this->schemaContext,
+        );
+        $gte = $this->translateWith(
+            new GreaterThanOrEqualFilter(
+                'name',
+                'Ali',
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($prefix);
+        self::assertTrue($prefix->isExact);
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('name', 'cn', 'sn'",
+            $prefix->sql,
+        );
+        self::assertNotNull($gte);
+        self::assertTrue($gte->isExact);
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('name', 'cn', 'sn'",
+            $gte->sql,
+        );
+    }
+
+    public function test_distinguished_name_equality_queries_both_sidecar_and_linked_subtypes(): void
+    {
+        $result = $this->translateWith(
+            new EqualityFilter(
+                'distinguishedName',
+                'CN=Alice,DC=example,DC=com',
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('distinguishedname', 'member', 'seealso', 'owner', 'roleoccupant')",
+            $result->sql,
+        );
+        self::assertStringContainsString(
+            "l.attr_name_lower IN ('member', 'seealso', 'owner', 'roleoccupant')",
+            $result->sql,
+        );
+        self::assertSame(
+            [
+                'cn=alice,dc=example,dc=com',
+                'cn=alice,dc=example,dc=com',
+            ],
+            $result->params,
+        );
+    }
+
+    public function test_option_bearing_distinguished_name_queries_sidecar_only_and_is_inexact(): void
+    {
+        $result = $this->translateWith(
+            new EqualityFilter(
+                'distinguishedName;lang-en',
+                'CN=Alice,DC=example,DC=com',
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertStringContainsString(
+            'entry_attribute_values',
+            $result->sql,
+        );
+        self::assertStringNotContainsString(
+            'entry_attribute_links',
+            $result->sql,
+        );
+    }
+
+    public function test_supertype_with_mismatched_subtype_equality_rule_falls_back_to_evaluator_except_presence(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.10',
+            names: ['exactName'],
+            equalityOid: MatchingRuleOid::OID_CASE_EXACT_MATCH,
+            superTypeOid: 'name',
+        ));
+        $subject = $this->translatorForSchema($schema);
+
+        self::assertNull($subject->translate(new EqualityFilter(
+            'name',
+            'Alice',
+        )));
+        self::assertNull($subject->translate(new GreaterThanOrEqualFilter(
+            'name',
+            'Alice',
+        )));
+        self::assertNotNull($subject->translate(new PresentFilter('name')));
+    }
+
+    public function test_supertype_with_backlink_subtype_includes_backward_link_arm(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.20',
+            names: ['dnBacklink'],
+            superTypeOid: 'distinguishedName',
+            noUserModification: true,
+            extensions: [AttributeType::EXTENSION_LINKED_BY => ['member']],
+        ));
+        $subject = $this->translatorForSchema($schema);
+        $result = $subject->translate(new EqualityFilter(
+            'distinguishedName',
+            'cn=admins,dc=example,dc=com',
+        ));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertStringContainsString(
+            'SELECT l.target_entry_id',
+            $result->sql,
+        );
+        self::assertStringContainsString(
+            "l.attr_name_lower = 'member'",
+            $result->sql,
+        );
+    }
+
+    public function test_supertype_with_mismatched_uid_carrying_linked_subtype_falls_back_to_evaluator(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.30',
+            names: ['uidMember'],
+            equalityOid: MatchingRuleOid::OID_DISTINGUISHED_NAME_MATCH,
+            syntaxOid: SyntaxOid::OID_NAME_AND_OPTIONAL_UID,
+            superTypeOid: 'distinguishedName',
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $subject = $this->translatorForSchema($schema);
+
+        self::assertNull($subject->translate(new EqualityFilter(
+            'distinguishedName',
+            'cn=alice,dc=example,dc=com',
+        )));
+    }
+
+    public function test_non_dn_equality_supertype_with_forward_linked_subtype_falls_back_to_evaluator(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.31',
+            names: ['exactRef'],
+            equalityOid: MatchingRuleOid::OID_CASE_EXACT_MATCH,
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.32',
+            names: ['exactLinkedRef'],
+            superTypeOid: 'exactRef',
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $subject = $this->translatorForSchema($schema);
+
+        self::assertNull($subject->translate(new EqualityFilter(
+            'exactRef',
+            'cn=target,dc=example,dc=com',
+        )));
+    }
+
+    public function test_non_dn_equality_supertype_with_backlink_subtype_falls_back_to_evaluator(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.33',
+            names: ['ciRef'],
+            equalityOid: MatchingRuleOid::OID_CASE_IGNORE_MATCH,
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.34',
+            names: ['ciBacklink'],
+            superTypeOid: 'ciRef',
+            noUserModification: true,
+            extensions: [AttributeType::EXTENSION_LINKED_BY => ['member']],
+        ));
+        $subject = $this->translatorForSchema($schema);
+
+        self::assertNull($subject->translate(new EqualityFilter(
+            'ciRef',
+            'cn=holder,dc=example,dc=com',
+        )));
+    }
+
+    public function test_integer_supertype_with_non_integer_subtype_falls_back_to_evaluator(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.35',
+            names: ['superNum'],
+            equalityOid: MatchingRuleOid::OID_INTEGER_MATCH,
+            orderingOid: MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
+            syntaxOid: SyntaxOid::OID_INTEGER,
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.36',
+            names: ['subText'],
+            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+            superTypeOid: 'superNum',
+        ));
+        $subject = $this->translatorForSchema($schema);
+
+        self::assertNull($subject->translate(new GreaterThanOrEqualFilter(
+            'superNum',
+            '0',
+        )));
+        self::assertNull($subject->translate(new LessThanOrEqualFilter(
+            'superNum',
+            '-1',
+        )));
+        self::assertNull($subject->translate(new EqualityFilter(
+            'superNum',
+            '0',
+        )));
+    }
+
+    public function test_integer_supertype_with_integer_subtype_translates_ordering_as_exact(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.37',
+            names: ['superInt'],
+            equalityOid: MatchingRuleOid::OID_INTEGER_MATCH,
+            orderingOid: MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
+            syntaxOid: SyntaxOid::OID_INTEGER,
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.38',
+            names: ['subInt'],
+            superTypeOid: 'superInt',
+        ));
+        $subject = $this->translatorForSchema($schema);
+        $result = $subject->translate(new GreaterThanOrEqualFilter(
+            'superInt',
+            '5',
+        ));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('superint', 'subint')",
+            $result->sql,
+        );
+    }
+
+    public function test_single_non_integer_syntax_attribute_with_integer_ordering_falls_back_to_evaluator(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.39',
+            names: ['strIntOrder'],
+            equalityOid: MatchingRuleOid::OID_CASE_IGNORE_MATCH,
+            orderingOid: MatchingRuleOid::OID_INTEGER_ORDERING_MATCH,
+            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+        ));
+        $subject = $this->translatorForSchema($schema);
+
+        self::assertNull($subject->translate(new GreaterThanOrEqualFilter(
+            'strIntOrder',
+            '5',
+        )));
+        self::assertNull($subject->translate(new LessThanOrEqualFilter(
+            'strIntOrder',
+            '5',
+        )));
+        self::assertNull($subject->translate(new EqualityFilter(
+            'strIntOrder',
+            '5',
+        )));
+    }
+
+    public function test_non_linked_unique_member_supertype_with_uid_linked_subtype_translates_to_sql(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.40',
+            names: ['uidSuper'],
+            equalityOid: MatchingRuleOid::OID_UNIQUE_MEMBER_MATCH,
+            syntaxOid: SyntaxOid::OID_NAME_AND_OPTIONAL_UID,
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.41',
+            names: ['uidSub'],
+            superTypeOid: 'uidSuper',
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $subject = $this->translatorForSchema($schema);
+        $result = $subject->translate(new EqualityFilter(
+            'uidSuper',
+            "CN=Alice,DC=example,DC=com#'0101'B",
+        ));
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertStringContainsString(
+            't.lc_dn = ? AND l.target_uid = ?',
+            $result->sql,
+        );
+    }
+
+    private function translatorForSchema(Schema $schema): FilterTranslatorInterface
+    {
+        return Container::forServer(
+            $this->options,
+            [
+                AttributeContextInterface::class => new AttributeContext(
+                    $schema,
+                    new AttributeSyntaxResolver($schema),
+                    new UndefinedAttributeTypes(
+                        $schema,
+                        SchemaValidationMode::Strict,
+                    ),
+                ),
+                AttributeIndexForms::class => new AttributeIndexForms(
+                    $schema,
+                    new EqualityComparatorResolver($schema),
+                ),
+                LinkedAttributes::class => new LinkedAttributes($schema),
+            ],
+        )->get(FilterTranslatorInterface::class);
+    }
+
     /**
      * The context is fixed at construction, so a test wanting different schema answers needs its own translator.
      */
@@ -2277,6 +2835,7 @@ final class SqliteFilterTranslatorTest extends TestCase
     ): AttributeContextInterface {
         $context = $this->createMock(AttributeContextInterface::class);
         $context->method('isIntegerOrdered')->willReturn($integerOrdered);
+        $context->method('hasIntegerSyntax')->willReturn($integerOrdered === true);
         $context->method('filterSupport')->willReturn($support);
         $context->method('assertionValueConforms')->willReturn($assertionConforms);
         $context->method('hasSubstringRule')->willReturn($hasSubstringRule);
@@ -2337,14 +2896,14 @@ final class SqliteFilterTranslatorTest extends TestCase
     }
 
     /**
-     * Items binding no value, which no OR merges.
+     * Distinct presence items binding no value, which no OR merges.
      *
      * @return list<PresentFilter>
      */
     private static function presences(int $count): array
     {
         return array_map(
-            static fn(): PresentFilter => new PresentFilter('sn'),
+            static fn(int $i): PresentFilter => new PresentFilter("attr{$i}"),
             range(
                 1,
                 $count,

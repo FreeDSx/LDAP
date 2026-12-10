@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Schema;
 
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
@@ -113,11 +114,57 @@ final class AttributeContextTest extends TestCase
         );
     }
 
-    public function test_a_type_with_subtypes_needs_the_evaluator(): void
+    public function test_a_type_with_stored_subtypes_is_answerable_in_sql(): void
     {
         self::assertSame(
-            AttributeFilterSupport::NeedsEvaluator,
+            AttributeFilterSupport::Exact,
             $this->subject->filterSupport('name'),
+        );
+    }
+
+    public function test_a_supertype_with_a_derived_subtype_needs_the_evaluator(): void
+    {
+        $schema = clone $this->schema;
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.1',
+            names: ['customSuper'],
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.1.20',
+            names: ['entryDN'],
+            superTypeOid: 'customSuper',
+        ));
+        $subject = new AttributeContext(
+            $schema,
+            new AttributeSyntaxResolver($schema),
+            new UndefinedAttributeTypes(
+                $schema,
+                SchemaValidationMode::Lenient,
+            ),
+        );
+
+        self::assertSame(
+            AttributeFilterSupport::NeedsEvaluator,
+            $subject->filterSupport('customSuper'),
+        );
+    }
+
+    public function test_subtype_primary_names_returns_empty_for_a_leaf_attribute(): void
+    {
+        self::assertSame(
+            [],
+            $this->subject->subtypePrimaryNames('cn'),
+        );
+    }
+
+    public function test_subtype_primary_names_lists_a_supertype_and_its_descendants(): void
+    {
+        self::assertSame(
+            [
+                'postaladdress',
+                'registeredaddress',
+            ],
+            $this->subject->subtypePrimaryNames('postalAddress'),
         );
     }
 
@@ -165,5 +212,12 @@ final class AttributeContextTest extends TestCase
     public function test_an_unresolved_type_has_no_case_answer(): void
     {
         self::assertNull($this->subject->isCaseInsensitive('shoeSize'));
+    }
+
+    public function test_has_integer_syntax_identifies_integer_and_non_integer_types(): void
+    {
+        self::assertTrue($this->subject->hasIntegerSyntax('supportedLDAPVersion'));
+        self::assertTrue($this->subject->hasIntegerSyntax('supportedLDAPVersion;x-tag'));
+        self::assertFalse($this->subject->hasIntegerSyntax('cn'));
     }
 }

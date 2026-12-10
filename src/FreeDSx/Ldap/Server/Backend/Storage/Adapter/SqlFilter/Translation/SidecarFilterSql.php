@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
 use function array_map;
 use function count;
+use function implode;
 use function sprintf;
 
 /**
@@ -53,83 +54,98 @@ final readonly class SidecarFilterSql
     }
 
     /**
-     * Builds a sidecar presence result for a pre-validated lowercased attribute name.
+     * Builds a sidecar presence result for pre-validated lowercased attribute names.
+     *
+     * @param non-empty-list<string> $attributes
      */
     public function presence(
-        string $attribute,
+        array $attributes,
         bool $isExact,
     ): SqlFilterResult {
+        $attrCondition = SqlFilterUtility::attributePredicate(
+            's.attr_name_lower',
+            $attributes,
+        );
+
         return new SqlFilterResult(
-            $this->valueSet("s.attr_name_lower = '$attribute'"),
+            $this->valueSet($attrCondition),
             [],
             isExact: $isExact,
-            sidecarCondition: $this->sidecarCondition(
-                $attribute,
-                null,
-            ),
+            sidecarCondition: $attrCondition,
         );
     }
 
     /**
-     * Builds a sidecar value-condition result for a pre-validated lowercased attribute name.
+     * Builds a sidecar value-condition result for pre-validated lowercased attribute names.
      *
+     * @param non-empty-list<string> $attributes
      * @param list<string> $params
      */
     public function value(
-        string $attribute,
+        array $attributes,
         string $innerCondition,
         array $params,
         bool $isExact,
     ): SqlFilterResult {
+        $condition = $this->sidecarCondition(
+            $attributes,
+            $innerCondition,
+        );
+
         return new SqlFilterResult(
-            $this->valueSet("s.attr_name_lower = '$attribute' AND $innerCondition"),
+            $this->valueSet($condition),
             $params,
             isExact: $isExact,
-            sidecarCondition: $this->sidecarCondition(
-                $attribute,
-                $innerCondition,
-            ),
+            sidecarCondition: $condition,
         );
     }
 
     /**
-     * Builds a leaf selecting entries that hold any of the prepared values under one attribute.
+     * Builds a leaf selecting entries that hold any of the prepared values under the attributes.
      *
+     * @param non-empty-list<string> $attributes
      * @param list<string> $values
      */
     public function valueList(
-        string $attribute,
+        array $attributes,
         array $values,
         bool $isExact,
     ): SqlFilterResult {
         $seekCondition = $this->sidecarCondition(
-            $attribute,
+            $attributes,
             self::VALUE_ALIAS . ' = ?',
         );
-        $condition = count($values) === 1
+        $inner = count($values) === 1
             ? self::VALUE_ALIAS . ' = ?'
             : sprintf(
                 '%s IN (%s)',
                 self::VALUE_ALIAS,
                 SqlFilterUtility::markers(count($values)),
             );
-
-        return new SqlFilterResult(
-            $this->valueSet("s.attr_name_lower = '$attribute' AND $condition"),
-            $values,
-            isExact: $isExact,
-            sidecarCondition: $this->sidecarCondition(
-                $attribute,
-                $condition,
-            ),
-            valuesOf: $attribute,
-            sidecarSeeks: array_map(
+        $condition = $this->sidecarCondition(
+            $attributes,
+            $inner,
+        );
+        $sidecarSeeks = count($attributes) === 1
+            ? array_map(
                 static fn(string $value): SidecarLeaf => new SidecarLeaf(
                     $seekCondition,
                     [$value],
                 ),
                 $values,
+            )
+            : [];
+
+        return new SqlFilterResult(
+            $this->valueSet($condition),
+            $values,
+            isExact: $isExact,
+            sidecarCondition: $condition,
+            valuesOf: implode(
+                ',',
+                $attributes,
             ),
+            sidecarSeeks: $sidecarSeeks,
         );
     }
 
@@ -146,14 +162,18 @@ final readonly class SidecarFilterSql
             SQL;
     }
 
+    /**
+     * @param non-empty-list<string> $attributes
+     */
     private function sidecarCondition(
-        string $attribute,
-        ?string $inner,
+        array $attributes,
+        string $inner,
     ): string {
-        $condition = "s.attr_name_lower = '$attribute'";
+        $attrCondition = SqlFilterUtility::attributePredicate(
+            's.attr_name_lower',
+            $attributes,
+        );
 
-        return $inner !== null
-            ? "$condition AND $inner"
-            : $condition;
+        return "$attrCondition AND $inner";
     }
 }

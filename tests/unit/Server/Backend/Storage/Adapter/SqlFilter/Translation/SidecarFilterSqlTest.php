@@ -24,14 +24,14 @@ final class SidecarFilterSqlTest extends TestCase
         $scoped = (new SidecarFilterSql(true))
             ->inContext(7)
             ->presence(
-                'cn',
+                ['cn'],
                 true,
             );
         $unscopedSubject = new SidecarFilterSql(false);
         $unscoped = $unscopedSubject
             ->inContext(7)
             ->presence(
-                'cn',
+                ['cn'],
                 false,
             );
 
@@ -59,7 +59,7 @@ final class SidecarFilterSqlTest extends TestCase
     {
         $subject = new SidecarFilterSql(true);
         $result = $subject->value(
-            'cn',
+            ['cn'],
             's.value_lower >= ? AND s.value_lower < ?',
             ['al', 'am'],
             true,
@@ -88,12 +88,12 @@ final class SidecarFilterSqlTest extends TestCase
     {
         $subject = new SidecarFilterSql(true);
         $single = $subject->valueList(
-            'cn',
+            ['cn'],
             ['alice'],
             true,
         );
         $multi = $subject->inContext(4)->valueList(
-            'cn',
+            ['cn'],
             ['alice', 'bob'],
             true,
         );
@@ -129,6 +129,29 @@ final class SidecarFilterSqlTest extends TestCase
         self::assertSame(
             ['bob'],
             $multi->sidecarSeeks[1]->params,
+        );
+    }
+
+    public function test_value_list_for_multiple_attributes_omits_sidecar_seeks_and_joins_values_of(): void
+    {
+        $subject = new SidecarFilterSql(true);
+        $result = $subject->valueList(
+            ['name', 'cn'],
+            ['alice'],
+            true,
+        );
+
+        self::assertSame(
+            "s.attr_name_lower IN ('name', 'cn') AND s.value_lower = ?",
+            $result->sidecarCondition,
+        );
+        self::assertSame(
+            'name,cn',
+            $result->valuesOf,
+        );
+        self::assertSame(
+            [],
+            $result->sidecarSeeks,
         );
     }
 }

@@ -379,6 +379,22 @@ final class StrippedEntryMatcherTest extends TestCase
         ];
     }
 
+    public function test_linked_types_expands_a_supertype_to_its_linked_subtypes(): void
+    {
+        self::assertEqualsCanonicalizing(
+            [
+                'member',
+                'seealso',
+                'owner',
+                'roleoccupant',
+            ],
+            $this->subject->linkedTypes(Filters::equal(
+                'distinguishedName',
+                self::BOB,
+            )),
+        );
+    }
+
     /**
      * @param array<string, true> $withheld
      */

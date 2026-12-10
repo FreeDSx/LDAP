@@ -1127,6 +1127,55 @@ final class SchemaTest extends TestCase
         self::assertFalse($this->subject->isSubstringRule('2.5.13.2'));
     }
 
+    public function test_has_subtypes_recognizes_a_supertype_named_by_descriptor(): void
+    {
+        $this->subject->addAttributeType(new AttributeType(
+            oid: '1.2.3.30',
+            names: ['customName'],
+        ));
+        $this->subject->addAttributeType(new AttributeType(
+            oid: '1.2.3.31',
+            names: ['customAlias'],
+            superTypeOid: 'customName',
+        ));
+
+        self::assertTrue($this->subject->hasSubtypes('customName'));
+        self::assertSame(
+            [
+                'customname',
+                'customalias',
+            ],
+            $this->subject->typeAndSubtypePrimaryNames('customName'),
+        );
+    }
+
+    public function test_subtype_primary_names_resets_when_a_subtype_is_added(): void
+    {
+        $this->subject->addAttributeType(new AttributeType(
+            oid: '1.2.3.40',
+            names: ['leafType'],
+        ));
+
+        self::assertSame(
+            [],
+            $this->subject->typeAndSubtypePrimaryNames('leafType'),
+        );
+
+        $this->subject->addAttributeType(new AttributeType(
+            oid: '1.2.3.41',
+            names: ['childType'],
+            superTypeOid: 'leafType',
+        ));
+
+        self::assertSame(
+            [
+                'leaftype',
+                'childtype',
+            ],
+            $this->subject->typeAndSubtypePrimaryNames('leafType'),
+        );
+    }
+
     private function customOrderingRule(): MatchingRule
     {
         return new MatchingRule(

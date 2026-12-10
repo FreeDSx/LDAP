@@ -1529,6 +1529,167 @@ trait FilterEvaluationTestsTrait
         yield 'off' => ['off'];
     }
 
+    public function testSupertypeFiltersOnNameAndPostalAddressMatchSubtypesAndNegations(): void
+    {
+        $dn = 'cn=supertype-probe,dc=foo,dc=bar';
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => ['top', 'inetOrgPerson'],
+                'cn' => 'supertype-probe',
+                'sn' => 'Quuxberg',
+                'registeredAddress' => '742 Evergreen Terrace$Springfield',
+            ],
+        )));
+
+        try {
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::equal(
+                    'name',
+                    'quuxberg',
+                )),
+            );
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::startsWith(
+                    'name',
+                    'quux',
+                )),
+            );
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::contains(
+                    'name',
+                    'uxbe',
+                )),
+            );
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::equal(
+                    'postalAddress',
+                    '742 evergreen terrace $ springfield',
+                )),
+            );
+            self::assertNotContains(
+                $dn,
+                $this->dnsMatching(Filters::not(Filters::equal(
+                    'name',
+                    'quuxberg',
+                ))),
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    public function testDistinguishedNameFilterMatchesLinkedAndOptionBearingSubtypes(): void
+    {
+        $memberDn = 'cn=user,dc=foo,dc=bar';
+        $linkedGroup = 'cn=dn-linked-group,dc=foo,dc=bar';
+        $optionGroup = 'cn=dn-option-group,dc=foo,dc=bar';
+        $this->asAdmin(static function (LdapClient $admin) use ($memberDn, $linkedGroup, $optionGroup): void {
+            $admin->create(Entry::fromArray(
+                $linkedGroup,
+                [
+                    'objectClass' => ['top', 'groupOfNames'],
+                    'cn' => 'dn-linked-group',
+                    'member' => $memberDn,
+                ],
+            ));
+            $admin->create(Entry::fromArray(
+                $optionGroup,
+                [
+                    'objectClass' => ['top', 'groupOfNames'],
+                    'cn' => 'dn-option-group',
+                    'member;lang-en' => $memberDn,
+                ],
+            ));
+        });
+
+        try {
+            $matched = $this->dnsMatching(Filters::equal(
+                'distinguishedName',
+                $memberDn,
+            ));
+            $negated = $this->dnsMatching(Filters::not(Filters::equal(
+                'distinguishedName',
+                $memberDn,
+            )));
+
+            self::assertContains(
+                $linkedGroup,
+                $matched,
+            );
+            self::assertContains(
+                $optionGroup,
+                $matched,
+            );
+            self::assertNotContains(
+                $linkedGroup,
+                $negated,
+            );
+            self::assertNotContains(
+                $optionGroup,
+                $negated,
+            );
+        } finally {
+            $this->asAdmin(static function (LdapClient $admin) use ($linkedGroup, $optionGroup): void {
+                $admin->delete($linkedGroup);
+                $admin->delete($optionGroup);
+            });
+        }
+    }
+
+    public function testRepeatedNonPrefixSubstringFiltersMatchCorrectly(): void
+    {
+        $dn = 'cn=substr-dedup,dc=foo,dc=bar';
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => ['top', 'inetOrgPerson'],
+                'cn' => 'substr-dedup',
+                'sn' => 'Dedup',
+                'description' => 'alpha beta gamma',
+            ],
+        )));
+
+        try {
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::or(
+                    Filters::contains(
+                        'description',
+                        'nomatch1',
+                    ),
+                    Filters::contains(
+                        'description',
+                        'beta',
+                    ),
+                    Filters::contains(
+                        'description',
+                        'nomatch2',
+                    ),
+                )),
+            );
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::and(
+                    Filters::contains(
+                        'description',
+                        'alpha',
+                    ),
+                    Filters::contains(
+                        'description',
+                        'gamma',
+                    ),
+                )),
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
     /**
      * The DNs the filter matches by a subtree search and by a base read of each entry, under every attribute selection.
      *

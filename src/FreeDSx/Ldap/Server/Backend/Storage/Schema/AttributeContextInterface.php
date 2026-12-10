@@ -29,6 +29,11 @@ interface AttributeContextInterface
     public function isIntegerOrdered(string $attribute): ?bool;
 
     /**
+     * Whether the attribute uses the LDAP Integer syntax.
+     */
+    public function hasIntegerSyntax(string $attribute): bool;
+
+    /**
      * Whether the attribute matches without regard to case, or null when it cannot be resolved.
      */
     public function isCaseInsensitive(string $attribute): ?bool;
@@ -75,4 +80,11 @@ interface AttributeContextInterface
         string $attribute,
         string $value,
     ): ?array;
+
+    /**
+     * Lowercased primary names of a supertype and every type descending from it, or empty when none descend.
+     *
+     * @return list<string>
+     */
+    public function subtypePrimaryNames(string $attribute): array;
 }

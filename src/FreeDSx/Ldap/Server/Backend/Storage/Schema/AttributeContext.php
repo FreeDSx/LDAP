@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Schema;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
+use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
@@ -72,9 +73,13 @@ final readonly class AttributeContext implements AttributeContextInterface
             return AttributeFilterSupport::NeverMatches;
         }
 
-        return $this->schema->hasSubtypes($type)
-            ? AttributeFilterSupport::NeedsEvaluator
-            : AttributeFilterSupport::Exact;
+        foreach ($this->schema->typeAndSubtypePrimaryNames($type) as $subtype) {
+            if (self::describesAnyDerivedAttribute($subtype)) {
+                return AttributeFilterSupport::NeedsEvaluator;
+            }
+        }
+
+        return AttributeFilterSupport::Exact;
     }
 
     public function matchesByOctets(FilterAttributeInterface $filter): bool
@@ -86,6 +91,11 @@ final readonly class AttributeContext implements AttributeContextInterface
     {
         // The schema answers for the type, and options are not part of it.
         return $this->schema->isIntegerOrdered(Attribute::normalizeName($attribute));
+    }
+
+    public function hasIntegerSyntax(string $attribute): bool
+    {
+        return $this->schema->getSyntaxOid(Attribute::normalizeName($attribute)) === SyntaxOid::OID_INTEGER;
     }
 
     public function isCaseInsensitive(string $attribute): ?bool
@@ -115,5 +125,10 @@ final readonly class AttributeContext implements AttributeContextInterface
         return $equalityOid === MatchingRuleOid::OID_OBJECT_IDENTIFIER_MATCH
             ? $this->schema->oidSpellings($value)
             : null;
+    }
+
+    public function subtypePrimaryNames(string $attribute): array
+    {
+        return $this->schema->typeAndSubtypePrimaryNames($attribute);
     }
 }

@@ -19,7 +19,10 @@ use FreeDSx\Ldap\Schema\Matching\StringPrep;
 use FreeDSx\Ldap\Schema\Text;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\InvalidAttributeException;
 
+use function array_map;
+use function count;
 use function explode;
+use function implode;
 use function sprintf;
 use function str_contains;
 use function strtolower;
@@ -221,6 +224,29 @@ final class SqlFilterUtility
             $attribute,
             ';',
         );
+    }
+
+    /**
+     * Formats an equality or IN predicate for pre-validated lowercased attribute names.
+     *
+     * @param non-empty-list<string> $attributes
+     */
+    public static function attributePredicate(
+        string $column,
+        array $attributes,
+    ): string {
+        if (count($attributes) === 1) {
+            return "$column = '{$attributes[0]}'";
+        }
+        $quoted = implode(
+            ', ',
+            array_map(
+                static fn(string $name): string => "'$name'",
+                $attributes,
+            ),
+        );
+
+        return "$column IN ($quoted)";
     }
 
     private static function prep(): StringPrep

@@ -32,11 +32,14 @@ readonly class CompareEvaluator
     ) {}
 
     /**
+     * @param array<string, true> $withheld Lowercased linked types left unwitnessed on the entry.
+     *
      * @throws OperationException
      */
     public function matches(
         Entry $entry,
         EqualityFilter $filter,
+        array $withheld = [],
     ): bool {
         // RFC 4511 4.10: only compareTrue and compareFalse may report a match, so Undefined needs its own code.
         $this->assertComparable($filter);
@@ -45,6 +48,7 @@ readonly class CompareEvaluator
             $this->linkedLeaves->witness(
                 $entry,
                 $filter,
+                $withheld,
             ),
             $filter,
         );

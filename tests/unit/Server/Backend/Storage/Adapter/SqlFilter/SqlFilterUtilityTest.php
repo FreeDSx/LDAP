@@ -261,4 +261,22 @@ final class SqlFilterUtilityTest extends TestCase
         self::assertFalse(SqlFilterUtility::hasOption('cn'));
         self::assertTrue(SqlFilterUtility::hasOption('cn;lang-en'));
     }
+
+    public function test_attribute_predicate_uses_equality_for_one_and_in_for_many(): void
+    {
+        self::assertSame(
+            "s.attr_name_lower = 'cn'",
+            SqlFilterUtility::attributePredicate(
+                's.attr_name_lower',
+                ['cn'],
+            ),
+        );
+        self::assertSame(
+            "s.attr_name_lower IN ('name', 'cn', 'sn')",
+            SqlFilterUtility::attributePredicate(
+                's.attr_name_lower',
+                ['name', 'cn', 'sn'],
+            ),
+        );
+    }
 }

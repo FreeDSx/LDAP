@@ -1842,6 +1842,55 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
+    public function testCompareOnNameSupertypeAnswersFalseWhenMatchingSubtypeIsDeniedRead(): void
+    {
+        $this->authenticateUser();
+
+        self::assertFalse($this->ldapClient()->compare(
+            LdapAclCommand::NICKNAMED_DN,
+            'name',
+            'Zephyrine',
+        ));
+    }
+
+    public function testSearchAndCompareOnDistinguishedNameRespectReadDenyOnMember(): void
+    {
+        $memberDn = 'cn=alice,ou=people,dc=foo,dc=bar';
+        $groupDn = LdapAclCommand::PRIVATE_MEMBERS_GROUP_DN;
+        $this->authenticateAdmin();
+        $this->ldapClient()->create(Entry::fromArray(
+            $groupDn,
+            [
+                'objectClass' => ['top', 'groupOfNames'],
+                'cn' => 'private-members',
+                'member' => $memberDn,
+            ],
+        ));
+
+        try {
+            $this->authenticateUser();
+
+            self::assertNotContains(
+                $groupDn,
+                $this->dnsMatching(
+                    Filters::equal(
+                        'distinguishedName',
+                        $memberDn,
+                    ),
+                    'cn',
+                ),
+            );
+            self::assertFalse($this->ldapClient()->compare(
+                $groupDn,
+                'distinguishedName',
+                $memberDn,
+            ));
+        } finally {
+            $this->authenticateAdmin();
+            $this->ldapClient()->delete($groupDn);
+        }
+    }
+
     private function passwordModifyCodeFor(string $dn): int
     {
         try {

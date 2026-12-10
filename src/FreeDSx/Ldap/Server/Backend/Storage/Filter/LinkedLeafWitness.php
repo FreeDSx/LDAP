@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter;
 
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filter\AttributeValueAssertionInterface;
 use FreeDSx\Ldap\Search\Filter\FilterAttributeInterface;
@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Search\Filter\GreaterThanOrEqualFilter;
 use FreeDSx\Ldap\Search\Filter\LessThanOrEqualFilter;
 use FreeDSx\Ldap\Search\Filter\MatchingRuleFilter;
 use FreeDSx\Ldap\Search\Filter\NotFilter;
+use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
@@ -238,24 +239,28 @@ final readonly class LinkedLeafWitness
             return;
         }
         // Held apart from the entry, so a bounded read may have stopped short of the values asserted.
-        if (!$this->linked->heldApart(new Attribute($name))) {
+        $heldTypes = $this->linked->heldApartUnder($name);
+
+        if ($heldTypes === []) {
             return;
         }
-        $normalized = Attribute::normalizeName($name);
-        $asserted[$normalized] ??= [];
 
-        if ($this->testsEveryValue($filter, $normalized)) {
-            $everyValue[$normalized] = true;
+        foreach ($heldTypes as $normalized) {
+            $asserted[$normalized] ??= [];
 
-            return;
-        }
-        $value = $this->assertedValueOf(
-            $filter,
-            $normalized,
-        );
+            if ($this->testsEveryValue($filter, $normalized)) {
+                $everyValue[$normalized] = true;
 
-        if ($value !== null) {
-            $asserted[$normalized][] = $value;
+                continue;
+            }
+            $value = $this->assertedValueOf(
+                $filter,
+                $normalized,
+            );
+
+            if ($value !== null) {
+                $asserted[$normalized][] = $value;
+            }
         }
     }
 
@@ -266,7 +271,23 @@ final readonly class LinkedLeafWitness
         FilterAttributeInterface $filter,
         string $name,
     ): bool {
-        if ($filter instanceof GreaterThanOrEqualFilter || $filter instanceof LessThanOrEqualFilter) {
+        if (
+            $filter instanceof GreaterThanOrEqualFilter
+            || $filter instanceof LessThanOrEqualFilter
+            || $filter instanceof SubstringFilter
+        ) {
+            return true;
+        }
+        $assertedAttribute = $filter->getAttribute();
+        $linkRule = $this->linkEqualityRuleOid($name);
+        $usesTypeEquality = $filter instanceof AttributeValueAssertionInterface
+            || ($filter instanceof MatchingRuleFilter && $filter->getMatchingRule() === null);
+
+        if (
+            $usesTypeEquality
+            && $assertedAttribute !== null
+            && $this->equalityRuleOid($assertedAttribute) !== $linkRule
+        ) {
             return true;
         }
         if (!$filter instanceof MatchingRuleFilter || $filter->getMatchingRule() === null) {
@@ -276,7 +297,7 @@ final readonly class LinkedLeafWitness
         $rule = $this->schema->getMatchingRule($filter->getMatchingRule())?->oid;
 
         return $rule !== null
-            && $rule !== $this->schema->getEqualityRuleOid($name);
+            && $rule !== $linkRule;
     }
 
     /**
@@ -299,10 +320,25 @@ final readonly class LinkedLeafWitness
         if ($rule === null) {
             return $filter->getValue();
         }
-        $equality = $this->schema->getEqualityRuleOid($name);
 
-        return $equality !== null && $this->schema->getMatchingRule($rule)?->oid === $equality
+        return $this->schema->getMatchingRule($rule)?->oid === $this->linkEqualityRuleOid($name)
             ? $filter->getValue()
             : null;
+    }
+
+    private function equalityRuleOid(string $attribute): ?string
+    {
+        $equality = $this->schema->getEqualityRuleOid($attribute);
+
+        return $equality === null
+            ? null
+            : ($this->schema->getMatchingRule($equality)->oid ?? $equality);
+    }
+
+    private function linkEqualityRuleOid(string $name): string
+    {
+        return $this->linked->carriesUid($name)
+            ? MatchingRuleOid::OID_UNIQUE_MEMBER_MATCH
+            : MatchingRuleOid::OID_DISTINGUISHED_NAME_MATCH;
     }
 }

@@ -31,12 +31,16 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShapeKind;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
 
 use function array_push;
+use function array_unique;
+use function array_values;
 use function count;
+use function explode;
+
+use const SORT_STRING;
 
 /**
  * Translates LDAP filter trees to SQL by coordinating leaf translators and boolean combinators.
@@ -187,8 +191,15 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
         if ($kept === []) {
             return null;
         }
+        $kept = SqlFilterComposite::deduplicateParameterless($kept);
 
-        return $this->composite(
+        if (count($kept) === 1 && $kept[0]->shape->kind !== FilterShapeKind::Any) {
+            return $isComplete
+                ? $kept[0]
+                : $kept[0]->inexact();
+        }
+
+        return SqlFilterComposite::combine(
             $kept,
             'AND',
             $isComplete,
@@ -240,13 +251,20 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
             $isExact[$attribute] = ($isExact[$attribute] ?? true) && $result->isExact;
         }
 
+        $children = SqlFilterComposite::deduplicateParameterless($children);
         $sidecar = $this->sidecar->inContext($namingContextId);
 
-        foreach ($values as $attribute => $list) {
+        foreach ($values as $key => $list) {
             $children[] = $sidecar->valueList(
-                $attribute,
-                $list,
-                $isExact[$attribute] ?? false,
+                explode(
+                    ',',
+                    $key,
+                ),
+                array_values(array_unique(
+                    $list,
+                    SORT_STRING,
+                )),
+                $isExact[$key] ?? false,
             );
         }
 
@@ -266,7 +284,7 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
         $or = match (count($children)) {
             0 => $nothing,
             1 => $children[0],
-            default => $this->composite(
+            default => SqlFilterComposite::combine(
                 $children,
                 'OR',
             ),
@@ -275,56 +293,6 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
         return $nothing?->isExact === false
             ? $or?->inexact()
             : $or;
-    }
-
-    /**
-     * @param list<SqlFilterResult> $children
-     */
-    private function composite(
-        array $children,
-        string $operator,
-        bool $isComplete = true,
-    ): SqlFilterResult {
-        $parts = [];
-        $correlatedParts = [];
-        $shapes = [];
-        $params = [];
-        $isExact = $isComplete;
-        $allCorrelatable = true;
-
-        foreach ($children as $child) {
-            $parts[] = '(' . $child->sql . ')';
-            $shapes[] = $child->shape;
-            array_push(
-                $params,
-                ...$child->params,
-            );
-            $isExact = $isExact && $child->isExact;
-
-            if ($child->correlatedSql === null) {
-                $allCorrelatable = false;
-            } else {
-                $correlatedParts[] = '(' . $child->correlatedSql . ')';
-            }
-        }
-
-        return new SqlFilterResult(
-            SqlFilterUtility::grouped(
-                $parts,
-                $operator,
-            ),
-            $params,
-            isExact: $isExact,
-            shape: $operator === 'AND'
-                ? FilterShape::all($shapes)
-                : FilterShape::any($shapes),
-            correlatedSql: $allCorrelatable
-                ? SqlFilterUtility::grouped(
-                    $correlatedParts,
-                    $operator,
-                )
-                : null,
-        );
     }
 
     private function translateNot(

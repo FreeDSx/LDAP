@@ -158,6 +158,37 @@ final class LinkedAttributes
     }
 
     /**
+     * Lowercased linked and back-link types covered by an optionless attribute description.
+     *
+     * @return list<string>
+     */
+    public function heldApartUnder(string $attributeDescription): array
+    {
+        if ($this->isEmpty()) {
+            return [];
+        }
+        $attribute = new Attribute($attributeDescription);
+
+        if ($attribute->hasOptions()) {
+            return [];
+        }
+        $candidates = $this->schema->typeAndSubtypePrimaryNames($attribute->getName());
+
+        if ($candidates === []) {
+            $candidates = [Attribute::normalizeName($this->schema->canonicalAttributeName($attribute->getName()))];
+        }
+        $held = [];
+
+        foreach ($candidates as $candidate) {
+            if ($this->heldApart(new Attribute($candidate))) {
+                $held[$candidate] = true;
+            }
+        }
+
+        return array_keys($held);
+    }
+
+    /**
      * Refuses a schema no store could keep: removing an entry removes every link naming it, which would leave an
      * object class without an attribute it requires.
      *
@@ -302,7 +333,11 @@ final class LinkedAttributes
             }
 
             $linked = Attribute::normalizeName($forward);
-            foreach ($type->names as $name) {
+            $names = $type->names !== []
+                ? $type->names
+                : [$type->oid];
+
+            foreach ($names as $name) {
                 $reverses[Attribute::normalizeName($name)] = $linked;
             }
 
@@ -333,7 +368,11 @@ final class LinkedAttributes
             // Resolved through the supertype, since a type declaring no syntax inherits it.
             $carriesUid = $this->schema->getSyntaxOid($type->oid) === SyntaxOid::OID_NAME_AND_OPTIONAL_UID;
 
-            foreach ($type->names as $name) {
+            $typeNames = $type->names !== []
+                ? $type->names
+                : [$type->oid];
+
+            foreach ($typeNames as $name) {
                 $names[Attribute::normalizeName($name)] = $carriesUid;
             }
         }

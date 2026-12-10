@@ -45,7 +45,10 @@ trait SearchLimitTestsTrait
         $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
 
         $this->ldapClient()->search(
-            Operations::search(Filters::equal('name', 'no-entry-has-this'))
+            Operations::search(Filters::equal(
+                'entryDN',
+                'cn=no-entry-has-this,dc=foo,dc=bar',
+            ))
                 ->base('dc=foo,dc=bar')
                 ->useSubtreeScope(),
         );

@@ -61,6 +61,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\MysqlFilterDia
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\SqlFilterDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\SqliteFilterDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\AttributeTargetResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\LeafFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\LinkedFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SidecarFilterSql;
@@ -108,9 +109,15 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             SidecarFilterSql::class => static fn(Container $container): SidecarFilterSql => new SidecarFilterSql(
                 $container->get(PdoDialectInterface::class)->readsSubqueriesWhole(),
             ),
+            AttributeTargetResolver::class => static fn(Container $container): AttributeTargetResolver
+                => new AttributeTargetResolver(
+                    $container->get(AttributeContextInterface::class),
+                    $container->get(LinkedAttributes::class),
+                ),
             LinkedFilterTranslator::class => static fn(Container $container): LinkedFilterTranslator
                 => new LinkedFilterTranslator(
                     $container->get(LinkedAttributes::class),
+                    $container->get(AttributeIndexForms::class),
                 ),
             LeafFilterTranslator::class => $this->makeLeafFilterTranslator(...),
             SubstringFilterTranslator::class => $this->makeSubstringFilterTranslator(...),
@@ -233,6 +240,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(LinkedFilterTranslator::class),
             $container->get(AttributeContextInterface::class),
             $container->get(AttributeIndexForms::class),
+            $container->get(AttributeTargetResolver::class),
         );
     }
 
@@ -244,6 +252,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(AttributeContextInterface::class),
             $container->get(AttributeIndexForms::class),
             $container->get(SubstringIndexInterface::class),
+            $container->get(AttributeTargetResolver::class),
         );
     }
 

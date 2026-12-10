@@ -268,6 +268,43 @@ final class LinkedAttributesTest extends TestCase
         self::assertFalse($this->subject->heldApart(new Attribute('cn')));
     }
 
+    public function test_held_apart_under_expands_a_supertype_to_its_linked_subtypes(): void
+    {
+        self::assertEqualsCanonicalizing(
+            [
+                'member',
+                'seealso',
+                'owner',
+                'roleoccupant',
+            ],
+            $this->subject->heldApartUnder('distinguishedName'),
+        );
+    }
+
+    public function test_held_apart_under_returns_empty_when_an_option_is_present(): void
+    {
+        self::assertSame(
+            [],
+            $this->subject->heldApartUnder('distinguishedName;lang-en'),
+        );
+    }
+
+    public function test_held_apart_under_returns_a_plain_linked_or_backlink_attribute_and_empty_for_unlinked(): void
+    {
+        self::assertSame(
+            ['member'],
+            $this->subject->heldApartUnder('member'),
+        );
+        self::assertSame(
+            ['memberof'],
+            $this->subject->heldApartUnder('memberOf'),
+        );
+        self::assertSame(
+            [],
+            $this->subject->heldApartUnder('cn'),
+        );
+    }
+
     public function test_the_shipped_schema_derives_every_backlink_it_declares(): void
     {
         $this->expectNotToPerformAssertions();
@@ -418,6 +455,103 @@ final class LinkedAttributesTest extends TestCase
     public function test_the_core_schema_is_not_empty(): void
     {
         self::assertFalse($this->subject->isEmpty());
+    }
+
+    public function test_held_apart_under_resolves_numeric_oids_for_linked_and_backlink_types(): void
+    {
+        self::assertSame(
+            ['member'],
+            $this->subject->heldApartUnder('2.5.4.31'),
+        );
+        self::assertSame(
+            ['memberof'],
+            $this->subject->heldApartUnder('1.2.840.113556.1.2.102'),
+        );
+        self::assertSame(
+            [
+                'member',
+                'seealso',
+                'owner',
+                'roleoccupant',
+            ],
+            $this->subject->heldApartUnder('2.5.4.49'),
+        );
+    }
+
+    public function test_held_apart_under_returns_primary_names_for_linked_and_backlink_aliases(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.41',
+            names: [
+                'customMember',
+                'customMemberAlias',
+            ],
+            equalityOid: '2.5.13.1',
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.42',
+            names: [
+                'customMemberOf',
+                'customMemberOfAlias',
+            ],
+            equalityOid: '2.5.13.1',
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+            noUserModification: true,
+            extensions: [AttributeType::EXTENSION_LINKED_BY => ['customMember']],
+        ));
+        $subject = new LinkedAttributes($schema);
+
+        self::assertSame(
+            ['custommember'],
+            $subject->heldApartUnder('customMemberAlias'),
+        );
+        self::assertSame(
+            ['custommemberof'],
+            $subject->heldApartUnder('customMemberOfAlias'),
+        );
+    }
+
+    public function test_held_apart_under_handles_oid_only_linked_and_backlink_types(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.70',
+            names: [],
+            equalityOid: '2.5.13.1',
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+            superTypeOid: 'distinguishedName',
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.71',
+            names: [],
+            equalityOid: '2.5.13.1',
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+            superTypeOid: 'distinguishedName',
+            noUserModification: true,
+            extensions: [AttributeType::EXTENSION_LINKED_BY => ['member']],
+        ));
+        $subject = new LinkedAttributes($schema);
+
+        self::assertSame(
+            ['1.3.6.1.4.1.99999.70'],
+            $subject->heldApartUnder('1.3.6.1.4.1.99999.70'),
+        );
+        self::assertSame(
+            ['1.3.6.1.4.1.99999.71'],
+            $subject->heldApartUnder('1.3.6.1.4.1.99999.71'),
+        );
+        self::assertContains(
+            '1.3.6.1.4.1.99999.70',
+            $subject->heldApartUnder('distinguishedName'),
+        );
+        self::assertContains(
+            '1.3.6.1.4.1.99999.71',
+            $subject->heldApartUnder('distinguishedName'),
+        );
     }
 
     private function derivableFor(

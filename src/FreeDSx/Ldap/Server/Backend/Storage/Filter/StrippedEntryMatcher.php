@@ -149,14 +149,14 @@ class StrippedEntryMatcher
         $linked = [];
 
         foreach ($types ?? [] as $type) {
-            if ($this->linked->heldApart(new Attribute($type))) {
-                $linked[] = $type;
+            foreach ($this->linked->heldApartUnder($type) as $heldType) {
+                $linked[$heldType] = true;
             }
         }
 
         return new FilterReadSet(
             $types,
-            $linked,
+            array_keys($linked),
             new BoundedMemo(
                 self::MAX_REMEMBERED_CONCERNS,
                 MemoScope::Request,
