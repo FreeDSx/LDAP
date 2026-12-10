@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\InvalidAttributeException;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -230,5 +231,34 @@ final class SqlFilterUtilityTest extends TestCase
                 '(x)',
             ),
         );
+    }
+
+    public function test_validate_attribute_lowercases_and_strips_options(): void
+    {
+        self::assertSame(
+            'cn',
+            SqlFilterUtility::validateAttribute('CN'),
+        );
+        self::assertSame(
+            'cn',
+            SqlFilterUtility::validateAttribute('CN;lang-en;binary'),
+        );
+        self::assertSame(
+            '2.5.4.3',
+            SqlFilterUtility::validateAttribute('2.5.4.3;lang-fr'),
+        );
+    }
+
+    public function test_validate_attribute_refuses_invalid_descriptions(): void
+    {
+        $this->expectException(InvalidAttributeException::class);
+
+        SqlFilterUtility::validateAttribute("cn' OR '1'='1");
+    }
+
+    public function test_has_option_detects_semicolon_options(): void
+    {
+        self::assertFalse(SqlFilterUtility::hasOption('cn'));
+        self::assertTrue(SqlFilterUtility::hasOption('cn;lang-en'));
     }
 }

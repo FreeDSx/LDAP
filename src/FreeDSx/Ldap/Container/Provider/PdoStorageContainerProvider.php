@@ -57,9 +57,15 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlSortKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\PdoReplicaPasswordStateStore;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\MysqlFilterDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\SqlFilterDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\SqliteFilterDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\MysqlFilterTranslator;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqliteFilterTranslator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\LeafFilterTranslator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\LinkedFilterTranslator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SidecarFilterSql;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SqlFilterTranslator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SubstringFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
@@ -98,6 +104,16 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $this->requirePdoConfig($container)->getDriver(),
             ),
             SubstringIndexInterface::class => $this->makeSubstringIndex(...),
+            SqlFilterDialectInterface::class => $this->makeFilterDialect(...),
+            SidecarFilterSql::class => static fn(Container $container): SidecarFilterSql => new SidecarFilterSql(
+                $container->get(PdoDialectInterface::class)->readsSubqueriesWhole(),
+            ),
+            LinkedFilterTranslator::class => static fn(Container $container): LinkedFilterTranslator
+                => new LinkedFilterTranslator(
+                    $container->get(LinkedAttributes::class),
+                ),
+            LeafFilterTranslator::class => $this->makeLeafFilterTranslator(...),
+            SubstringFilterTranslator::class => $this->makeSubstringFilterTranslator(...),
             FilterTranslatorInterface::class => $this->makeFilterTranslator(...),
             PdoSchema::class => $this->makeSchema(...),
             PdoConnector::class => $this->makeConnector(...),
@@ -201,30 +217,44 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         };
     }
 
+    private function makeFilterDialect(Container $container): SqlFilterDialectInterface
+    {
+        return match ($this->requirePdoConfig($container)->getDriver()) {
+            PdoDriver::Sqlite => new SqliteFilterDialect(),
+            PdoDriver::Mysql => new MysqlFilterDialect(),
+        };
+    }
+
+    private function makeLeafFilterTranslator(Container $container): LeafFilterTranslator
+    {
+        return new LeafFilterTranslator(
+            $container->get(SqlFilterDialectInterface::class),
+            $container->get(SidecarFilterSql::class),
+            $container->get(LinkedFilterTranslator::class),
+            $container->get(AttributeContextInterface::class),
+            $container->get(AttributeIndexForms::class),
+        );
+    }
+
+    private function makeSubstringFilterTranslator(Container $container): SubstringFilterTranslator
+    {
+        return new SubstringFilterTranslator(
+            $container->get(SqlFilterDialectInterface::class),
+            $container->get(SidecarFilterSql::class),
+            $container->get(AttributeContextInterface::class),
+            $container->get(AttributeIndexForms::class),
+            $container->get(SubstringIndexInterface::class),
+        );
+    }
+
     private function makeFilterTranslator(Container $container): FilterTranslatorInterface
     {
-        $attributeContext = $container->get(AttributeContextInterface::class);
-        $indexForms = $container->get(AttributeIndexForms::class);
-        $linked = $container->get(LinkedAttributes::class);
-        $substringIndex = $container->get(SubstringIndexInterface::class);
-        $readsValueSetsWhole = $container->get(PdoDialectInterface::class)->readsSubqueriesWhole();
-
-        return match ($this->requirePdoConfig($container)->getDriver()) {
-            PdoDriver::Sqlite => new SqliteFilterTranslator(
-                $attributeContext,
-                $indexForms,
-                $linked,
-                $readsValueSetsWhole,
-                $substringIndex,
-            ),
-            PdoDriver::Mysql => new MysqlFilterTranslator(
-                $attributeContext,
-                $indexForms,
-                $linked,
-                $readsValueSetsWhole,
-                $substringIndex,
-            ),
-        };
+        return new SqlFilterTranslator(
+            $container->get(AttributeContextInterface::class),
+            $container->get(SidecarFilterSql::class),
+            $container->get(LeafFilterTranslator::class),
+            $container->get(SubstringFilterTranslator::class),
+        );
     }
 
     private function makeSchema(Container $container): PdoSchema
