@@ -13,12 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\LeafRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 
 /**
@@ -30,73 +31,116 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
  */
 final readonly class LinkedFilterTranslator
 {
-    public function __construct(private LinkedAttributes $linked) {}
+    public function __construct(
+        private LinkedAttributes $linked,
+        private AttributeIndexForms $indexForms,
+    ) {}
 
     /**
-     * Translates a presence check when the description targets a linked attribute or back-link.
+     * Translates presence checks for any forward-linked or back-link targets.
+     *
+     * @return list<SqlFilterResult>
      */
-    public function translatePresent(ValidatedAttribute $attribute): ?SqlFilterResult
+    public function translatePresent(AttributeTargets $targets): array
     {
-        $parsed = new Attribute($attribute->raw);
+        $arms = [];
 
-        if ($this->linked->links($parsed)) {
-            return $this->result(
-                $attribute->name,
+        if ($targets->forward !== []) {
+            $arms[] = $this->result(
+                $targets->forward,
                 null,
                 [],
             );
         }
-        $reversed = $this->reversedBy($parsed);
 
-        if ($reversed === null) {
-            return null;
+        if ($targets->backward !== []) {
+            $arms[] = $this->result(
+                $targets->backward,
+                null,
+                [],
+                LinkDirection::Backward,
+            );
         }
 
-        return $this->result(
-            $reversed,
-            null,
-            [],
-            LinkDirection::Backward,
-        );
+        return $arms;
     }
 
     /**
-     * Translates an equality check when the description targets a linked attribute or back-link.
+     * Translates equality checks for any forward-linked or back-link targets, or null when link semantics differ.
+     *
+     * @return list<SqlFilterResult>|null
      */
     public function translateEquality(
-        ValidatedAttribute $attribute,
+        AttributeTargets $targets,
         string $value,
-    ): ?SqlFilterResult {
-        $parsed = new Attribute($attribute->raw);
+    ): ?array {
+        $canLinkForward = $targets->forward === [] || $this->canUseForwardLinks(
+            $targets->attribute->raw,
+            $targets->forward,
+        );
 
-        if ($this->linked->links($parsed)) {
-            return $this->equality(
-                $attribute->name,
+        if (!$canLinkForward) {
+            return null;
+        }
+        $canLinkBackward = $targets->backward === [] || $this->indexForms->matchesByLink(
+            $targets->attribute->raw,
+            false,
+        );
+
+        if (!$canLinkBackward) {
+            return null;
+        }
+        $arms = [];
+
+        if ($targets->forward !== []) {
+            $arms[] = $this->equality(
+                $targets->forward,
                 $value,
             );
         }
-        $reversed = $this->reversedBy($parsed);
 
-        if ($reversed === null) {
-            return null;
+        if ($targets->backward !== []) {
+            $arms[] = $this->equality(
+                $targets->backward,
+                $value,
+                LinkDirection::Backward,
+            );
         }
 
-        return $this->equality(
-            $reversed,
-            $value,
-            LinkDirection::Backward,
+        return $arms;
+    }
+
+    /**
+     * @param non-empty-list<string> $forward
+     */
+    private function canUseForwardLinks(
+        string $rawAttribute,
+        array $forward,
+    ): bool {
+        $expected = $this->linked->carriesUid($forward[0]);
+        $matchesByLink = $this->indexForms->matchesByLink(
+            $rawAttribute,
+            $expected,
         );
+
+        if (!$matchesByLink) {
+            return false;
+        }
+
+        foreach ($forward as $attribute) {
+            if ($this->linked->carriesUid($attribute) !== $expected) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    private function reversedBy(Attribute $attribute): ?string
-    {
-        return $this->linked->isBacklink($attribute)
-            ? $this->linked->linkedBy($attribute->getName())
-            : null;
-    }
-
+    /**
+     * @param non-empty-list<string> $attributes
+     */
     private function equality(
-        string $attribute,
+        array $attributes,
         string $value,
         LinkDirection $direction = LinkDirection::Forward,
     ): SqlFilterResult {
@@ -104,9 +148,9 @@ final readonly class LinkedFilterTranslator
             ? 't'
             : 'o';
 
-        if ($direction === LinkDirection::Backward || !$this->linked->carriesUid($attribute)) {
+        if ($direction === LinkDirection::Backward || !$this->linked->carriesUid($attributes[0])) {
             return $this->result(
-                $attribute,
+                $attributes,
                 "$alias.lc_dn = ?",
                 [Dn::normalized($value)],
                 $direction,
@@ -115,12 +159,12 @@ final readonly class LinkedFilterTranslator
 
         // RFC 4517 4.2.34: the uid must be absent from both sides or equal in both.
         $target = $this->linked->targetOf(
-            $attribute,
+            $attributes[0],
             $value,
         );
 
         return $this->result(
-            $attribute,
+            $attributes,
             't.lc_dn = ? AND l.target_uid = ?',
             [
                 $target->lcDn,
@@ -130,10 +174,11 @@ final readonly class LinkedFilterTranslator
     }
 
     /**
+     * @param non-empty-list<string> $attributes
      * @param list<string> $params
      */
     private function result(
-        string $attribute,
+        array $attributes,
         ?string $target,
         array $params,
         LinkDirection $direction = LinkDirection::Forward,
@@ -142,6 +187,10 @@ final readonly class LinkedFilterTranslator
             LinkDirection::Forward => ['l.owner_entry_id', 'l.target_entry_id', 't'],
             LinkDirection::Backward => ['l.target_entry_id', 'l.owner_entry_id', 'o'],
         };
+        $attrCondition = SqlFilterUtility::attributePredicate(
+            'l.attr_name_lower',
+            $attributes,
+        );
         $join = $target === null
             ? ''
             : "JOIN entries $alias ON $alias.entry_id = $joined";
@@ -153,7 +202,7 @@ final readonly class LinkedFilterTranslator
         $shape = $target === null
             ? FilterShape::opaque()
             : FilterShape::counted(new LeafRows(
-                "SELECT 1 FROM entry_attribute_links l $join WHERE l.attr_name_lower = '$attribute'$match",
+                "SELECT 1 FROM entry_attribute_links l $join WHERE $attrCondition$match",
                 $params,
             ));
 
@@ -163,7 +212,7 @@ final readonly class LinkedFilterTranslator
                     SELECT $selected
                     FROM entry_attribute_links l
                     $join
-                    WHERE l.attr_name_lower = '$attribute'$match)
+                    WHERE $attrCondition$match)
                 SQL,
             $params,
             shape: $shape,
@@ -173,7 +222,7 @@ final readonly class LinkedFilterTranslator
                     FROM entry_attribute_links l
                     $join
                     WHERE $selected = entries.entry_id
-                      AND l.attr_name_lower = '$attribute'$match)
+                      AND $attrCondition$match)
                 SQL,
         );
     }

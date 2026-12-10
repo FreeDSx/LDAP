@@ -999,6 +999,84 @@ final class MysqlFilterTranslatorTest extends TestCase
         );
     }
 
+    public function test_or_merges_identical_presence_subqueries(): void
+    {
+        $result = $this->subject->translate(new OrFilter(
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'alpha',
+            ),
+            new SubstringFilter(
+                'description',
+                null,
+                null,
+                'beta',
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertSame(
+            1,
+            substr_count(
+                $result->sql,
+                'entry_attribute_values',
+            ),
+        );
+    }
+
+    public function test_supertype_equality_and_prefix_translate_on_mysql(): void
+    {
+        $subject = $this->translator($this->schemaContext);
+        $equality = $subject->translate(new EqualityFilter(
+            'name',
+            'Alice',
+        ));
+        $prefix = $subject->translate(new SubstringFilter(
+            'name',
+            'Ali',
+        ));
+
+        self::assertNotNull($equality);
+        self::assertTrue($equality->isExact);
+        self::assertSame(
+            [],
+            $equality->sidecarSeeks,
+        );
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('name', 'cn', 'sn'",
+            $equality->sql,
+        );
+        self::assertNotNull($prefix);
+        self::assertTrue($prefix->isExact);
+        self::assertStringContainsString(
+            "LIKE ? ESCAPE '!'",
+            $prefix->sql,
+        );
+    }
+
+    public function test_distinguished_name_equality_queries_sidecar_and_links_on_mysql(): void
+    {
+        $subject = $this->translator($this->schemaContext);
+        $result = $subject->translate(new EqualityFilter(
+            'distinguishedName',
+            'CN=Alice,DC=example,DC=com',
+        ));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertStringContainsString(
+            "s.attr_name_lower IN ('distinguishedname', 'member', 'seealso', 'owner', 'roleoccupant')",
+            $result->sql,
+        );
+        self::assertStringContainsString(
+            "l.attr_name_lower IN ('member', 'seealso', 'owner', 'roleoccupant')",
+            $result->sql,
+        );
+    }
+
     private function translator(
         AttributeContextInterface $context,
         ?SubstringIndexInterface $substringIndex = null,
@@ -1023,6 +1101,7 @@ final class MysqlFilterTranslatorTest extends TestCase
     ): AttributeContextInterface {
         $context = $this->createMock(AttributeContextInterface::class);
         $context->method('isIntegerOrdered')->willReturn($integerOrdered);
+        $context->method('hasIntegerSyntax')->willReturn($integerOrdered === true);
         $context->method('filterSupport')->willReturn($support);
         $context->method('assertionValueConforms')->willReturn($assertionConforms);
         $context->method('hasSubstringRule')->willReturn($hasSubstringRule);

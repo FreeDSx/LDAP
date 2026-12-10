@@ -130,4 +130,53 @@ final class AttributeIndexFormsTest extends TestCase
             ),
         );
     }
+
+    public function test_shares_equality_key_is_true_when_every_subtype_uses_the_same_comparator(): void
+    {
+        self::assertTrue($this->subject->sharesEqualityKey(
+            'name',
+            [
+                'name',
+                'cn',
+                'sn',
+                'ou',
+            ],
+        ));
+    }
+
+    public function test_shares_equality_key_is_false_when_a_subtype_uses_a_different_comparator(): void
+    {
+        self::assertFalse($this->subject->sharesEqualityKey(
+            'name',
+            [
+                'name',
+                'cn',
+                'labeleduri',
+            ],
+        ));
+    }
+
+    public function test_matches_by_link_accepts_distinguished_name_and_unique_member_rules_only(): void
+    {
+        self::assertTrue($this->subject->matchesByLink(
+            'member',
+            false,
+        ));
+        self::assertFalse($this->subject->matchesByLink(
+            'member',
+            true,
+        ));
+        self::assertTrue($this->subject->matchesByLink(
+            'uniqueMember',
+            true,
+        ));
+        self::assertFalse($this->subject->matchesByLink(
+            'uniqueMember',
+            false,
+        ));
+        self::assertFalse($this->subject->matchesByLink(
+            'cn',
+            false,
+        ));
+    }
 }

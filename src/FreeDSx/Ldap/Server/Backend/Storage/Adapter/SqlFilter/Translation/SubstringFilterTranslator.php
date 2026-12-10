@@ -39,41 +39,51 @@ final readonly class SubstringFilterTranslator
         private AttributeContextInterface $attributeContext,
         private AttributeIndexForms $indexForms,
         private SubstringIndexInterface $substringIndex,
+        private AttributeTargetResolver $targets,
     ) {}
 
     public function translate(
         SubstringFilter $filter,
         ?int $namingContextId,
     ): ?SqlFilterResult {
-        $attribute = ValidatedAttribute::from($filter->getAttribute());
+        $targets = $this->targets->resolve($filter->getAttribute());
+
+        if (!$targets->isSidecarOnly()) {
+            return null;
+        }
 
         if ($filter->getStartsWith() === null && $filter->getContains() === [] && $filter->getEndsWith() === null) {
             return null;
         }
-        $indexed = $this->indexedSubstring(
-            $filter,
-            $attribute->name,
-            $namingContextId,
-        );
+        $indexed = $targets->isSingle()
+            ? $this->indexedSubstring(
+                $filter,
+                $targets->expanded[0],
+                $namingContextId,
+            )
+            : null;
 
         if ($indexed !== null) {
             return $indexed;
         }
-        $prefix = $this->preparedPrefix($filter);
+        $prefix = $this->preparedPrefix(
+            $filter,
+            $targets,
+        );
         $sidecar = $this->sidecar->inContext($namingContextId);
 
         if ($prefix === '') {
             return $sidecar->presence(
-                $attribute->name,
+                $targets->sidecar,
                 false,
             );
         }
         $isExact = $this->isExactSubstring($filter)
-            && ($this->attributeContext->isCaseInsensitive($attribute->name) ?? true)
-            && !$attribute->hasOption;
+            && ($this->attributeContext->isCaseInsensitive($targets->attribute->name) ?? true)
+            && !$targets->attribute->hasOption;
 
         return $sidecar->value(
-            $attribute->name,
+            $targets->sidecar,
             $this->dialect->prefixCondition(SidecarFilterSql::VALUE_ALIAS),
             $this->dialect->prefixParams($prefix),
             $isExact,
@@ -127,17 +137,27 @@ final readonly class SubstringFilterTranslator
         return $fragments;
     }
 
-    private function preparedPrefix(SubstringFilter $filter): string
-    {
+    private function preparedPrefix(
+        SubstringFilter $filter,
+        AttributeTargets $targets,
+    ): string {
         $startsWith = $filter->getStartsWith();
 
         if ($startsWith === null) {
             return '';
         }
+        $sharesKey = $targets->isSingle() || $this->indexForms->sharesEqualityKey(
+            $targets->attribute->raw,
+            $targets->expanded,
+        );
+
+        if (!$sharesKey) {
+            return '';
+        }
 
         // Only a prefix-anchored match is a valid superset under sidecar truncation.
         $fragment = $this->indexForms->fragment(
-            $filter->getAttribute(),
+            $targets->attribute->raw,
             $startsWith,
         );
 

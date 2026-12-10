@@ -115,6 +115,13 @@ final class Schema
     private BoundedMemo $subtypeNames;
 
     /**
+     * The lowercased primary names each supertype seen covers, dropped whenever the type set changes.
+     *
+     * @var BoundedMemo<string, list<string>>
+     */
+    private BoundedMemo $subtypePrimaryNames;
+
+    /**
      * An empty memo of stored descriptions, copied for each description asked about.
      *
      * @var ArrayAccessMemo<bool>
@@ -355,6 +362,16 @@ final class Schema
     }
 
     /**
+     * The lowercased primary names of a supertype and every type descending from it, or empty when none descend.
+     *
+     * @return list<string>
+     */
+    public function typeAndSubtypePrimaryNames(string $nameOrOid): array
+    {
+        return $this->subtypePrimaryNames->for(Attribute::normalizeName($nameOrOid));
+    }
+
+    /**
      * Whether any other attribute type names this one as its SUP, so an assertion on it must also cover theirs.
      */
     public function hasSubtypes(string $nameOrOid): bool
@@ -368,9 +385,11 @@ final class Schema
         if ($this->superTypeOids === null) {
             $oids = [];
             foreach ($this->attributeTypes as $type) {
-                if ($type->superTypeOid !== null) {
-                    $oids[$type->superTypeOid] = true;
+                if ($type->superTypeOid === null) {
+                    continue;
                 }
+                $super = $this->getAttributeType($type->superTypeOid);
+                $oids[$super !== null ? $super->oid : $type->superTypeOid] = true;
             }
             $this->superTypeOids = $oids;
         }
@@ -644,6 +663,33 @@ final class Schema
     }
 
     /**
+     * Primary names of a supertype and every type descending from it, with the supertype first.
+     *
+     * @return list<string>
+     */
+    private function collectSubtypePrimaryNames(string $type): array
+    {
+        if (!$this->hasSubtypes($type)) {
+            return [];
+        }
+        $root = $this->getAttributeType($type);
+
+        if ($root === null) {
+            return [];
+        }
+        $names = [strtolower($root->primaryName()) => true];
+
+        foreach ($this->uniqueObjects($this->attributeTypes) as $candidate) {
+            if (!$this->isTypeOrSubtypeOf($candidate->oid, $root->oid)) {
+                continue;
+            }
+            $names[strtolower($candidate->primaryName())] = true;
+        }
+
+        return array_keys($names);
+    }
+
+    /**
      * Whether every option the wanted description carries is also carried by the one being tested.
      */
     private static function optionsCover(
@@ -779,6 +825,11 @@ final class Schema
             self::MAX_REMEMBERED_DESCRIPTIONS,
             MemoScope::Process,
             $this->collectSubtypeNames(...),
+        );
+        $this->subtypePrimaryNames = new BoundedMemo(
+            self::MAX_REMEMBERED_DESCRIPTIONS,
+            MemoScope::Process,
+            $this->collectSubtypePrimaryNames(...),
         );
     }
 

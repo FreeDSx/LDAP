@@ -314,6 +314,8 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             backend: $container->get(ReadBackendInterface::class),
             assertions: $container->get(AssertionEvaluator::class),
             withheld: $container->get(WithheldAttributePolicy::class),
+            accessControl: $container->get(AccessControlInterface::class),
+            linked: $container->get(LinkedAttributes::class),
         );
     }
 

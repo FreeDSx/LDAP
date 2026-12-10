@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 
 use function array_map;
+use function array_push;
 use function sprintf;
 use function strtoupper;
 
@@ -49,12 +50,13 @@ final readonly class LeafFilterTranslator
         private LinkedFilterTranslator $linked,
         private AttributeContextInterface $attributeContext,
         private AttributeIndexForms $indexForms,
+        private AttributeTargetResolver $targets,
     ) {}
 
     public function translatePresent(
         PresentFilter $filter,
         ?int $namingContextId,
-    ): SqlFilterResult {
+    ): ?SqlFilterResult {
         $rawAttribute = $filter->getAttribute();
 
         // Every entry has a subordinate state, making presence unconditionally true.
@@ -66,17 +68,21 @@ final readonly class LeafFilterTranslator
                 correlatedSql: '1 = 1',
             );
         }
-        $attribute = ValidatedAttribute::from($rawAttribute);
-        $linked = $this->linked->translatePresent($attribute);
+        $targets = $this->targets->resolve($rawAttribute);
+        $arms = [];
 
-        if ($linked !== null) {
-            return $linked;
+        if ($targets->sidecar !== []) {
+            $arms[] = $this->sidecar->inContext($namingContextId)->presence(
+                $targets->sidecar,
+                !$targets->attribute->hasOption,
+            );
         }
-
-        return $this->sidecar->inContext($namingContextId)->presence(
-            $attribute->name,
-            !$attribute->hasOption,
+        array_push(
+            $arms,
+            ...$this->linked->translatePresent($targets),
         );
+
+        return SqlFilterComposite::orAll($arms);
     }
 
     public function translateEquality(
@@ -89,16 +95,94 @@ final readonly class LeafFilterTranslator
         if ($this->isSubordinateCheck($rawAttribute)) {
             return $this->translateHasSubordinates($value);
         }
-        $attribute = ValidatedAttribute::from($rawAttribute);
-        $linked = $this->linked->translateEquality(
-            $attribute,
+        $targets = $this->targets->resolve($rawAttribute);
+        $sharesKey = $targets->isSingle() || $this->indexForms->sharesEqualityKey(
+            $targets->attribute->raw,
+            $targets->expanded,
+        );
+
+        if (!$sharesKey) {
+            return null;
+        }
+        $linkedArms = $this->linked->translateEquality(
+            $targets,
             $value,
         );
 
-        if ($linked !== null) {
-            return $linked;
+        if ($linkedArms === null) {
+            return null;
+        }
+        $sidecar = $targets->sidecar !== []
+            ? $this->translateSidecarEquality(
+                $targets->attribute,
+                $targets->sidecar,
+                $value,
+                $namingContextId,
+            )
+            : null;
+
+        if ($targets->sidecar !== [] && $sidecar === null) {
+            return null;
+        }
+        $arms = $sidecar === null
+            ? $linkedArms
+            : [
+                $sidecar,
+                ...$linkedArms,
+            ];
+
+        return SqlFilterComposite::orAll($arms);
+    }
+
+    public function translateOrdered(
+        GreaterThanOrEqualFilter|LessThanOrEqualFilter $filter,
+        ?int $namingContextId,
+    ): ?SqlFilterResult {
+        $targets = $this->targets->resolve($filter->getAttribute());
+
+        if (!$targets->isSidecarOnly()) {
+            return null;
+        }
+        $sharesKey = $targets->isSingle() || $this->indexForms->sharesEqualityKey(
+            $targets->attribute->raw,
+            $targets->expanded,
+        );
+
+        if (!$sharesKey) {
+            return null;
+        }
+        $integerOrdered = $this->attributeContext->isIntegerOrdered($targets->attribute->raw) === true;
+
+        if ($integerOrdered && !$this->allIntegerBacked($targets->sidecar)) {
+            return null;
         }
 
+        if ($integerOrdered) {
+            return $this->translateIntegerOrdered(
+                $filter,
+                $targets->attribute,
+                $targets->sidecar,
+                $namingContextId,
+            );
+        }
+
+        return $this->translateLexicalOrdered(
+            $filter,
+            $targets->attribute,
+            $targets->sidecar,
+            $namingContextId,
+        );
+    }
+
+    /**
+     * @param non-empty-list<string> $sidecar
+     */
+    private function translateSidecarEquality(
+        ValidatedAttribute $attribute,
+        array $sidecar,
+        string $value,
+        ?int $namingContextId,
+    ): ?SqlFilterResult {
         // One object identifier has several spellings that must all be offered to the index.
         $spellings = $this->attributeContext->oidSpellings(
             $attribute->raw,
@@ -108,14 +192,20 @@ final readonly class LeafFilterTranslator
         if ($spellings !== null) {
             return $this->translateOidEquality(
                 $attribute,
+                $sidecar,
                 $spellings,
                 $namingContextId,
             );
         }
+        $integerOrdered = $this->attributeContext->isIntegerOrdered($attribute->raw) === true;
 
-        if ($this->attributeContext->isIntegerOrdered($attribute->raw) === true) {
+        if ($integerOrdered && !$this->allIntegerBacked($sidecar)) {
+            return null;
+        }
+
+        if ($integerOrdered) {
             return $this->translateIntegerEquality(
-                $attribute->name,
+                $sidecar,
                 $value,
                 $namingContextId,
             );
@@ -123,28 +213,8 @@ final readonly class LeafFilterTranslator
 
         return $this->translateRuleEquality(
             $attribute,
+            $sidecar,
             $value,
-            $namingContextId,
-        );
-    }
-
-    public function translateOrdered(
-        GreaterThanOrEqualFilter|LessThanOrEqualFilter $filter,
-        ?int $namingContextId,
-    ): ?SqlFilterResult {
-        $attribute = ValidatedAttribute::from($filter->getAttribute());
-
-        if ($this->attributeContext->isIntegerOrdered($attribute->raw) === true) {
-            return $this->translateIntegerOrdered(
-                $filter,
-                $attribute,
-                $namingContextId,
-            );
-        }
-
-        return $this->translateLexicalOrdered(
-            $filter,
-            $attribute,
             $namingContextId,
         );
     }
@@ -185,10 +255,12 @@ final readonly class LeafFilterTranslator
     }
 
     /**
+     * @param non-empty-list<string> $sidecar
      * @param list<string> $spellings
      */
     private function translateOidEquality(
         ValidatedAttribute $attribute,
+        array $sidecar,
         array $spellings,
         ?int $namingContextId,
     ): SqlFilterResult {
@@ -199,28 +271,35 @@ final readonly class LeafFilterTranslator
         $isExact = !$attribute->hasOption && $this->spellingsIndexWhole($spellings);
 
         return $this->sidecar->inContext($namingContextId)->valueList(
-            $attribute->name,
+            $sidecar,
             $values,
             $isExact,
         );
     }
 
+    /**
+     * @param non-empty-list<string> $sidecar
+     */
     private function translateIntegerEquality(
-        string $attribute,
+        array $sidecar,
         string $value,
         ?int $namingContextId,
     ): SqlFilterResult {
         // Numeric casts saturate at the dialect limit and stay inexact for the evaluator to verify.
         return $this->sidecar->inContext($namingContextId)->value(
-            $attribute,
+            $sidecar,
             $this->numericCondition('='),
             [SqlFilterUtility::normalize($value)],
             false,
         );
     }
 
+    /**
+     * @param non-empty-list<string> $sidecar
+     */
     private function translateRuleEquality(
         ValidatedAttribute $attribute,
+        array $sidecar,
         string $value,
         ?int $namingContextId,
     ): ?SqlFilterResult {
@@ -239,15 +318,19 @@ final readonly class LeafFilterTranslator
             && !$attribute->hasOption;
 
         return $this->sidecar->inContext($namingContextId)->valueList(
-            $attribute->name,
+            $sidecar,
             [SqlFilterUtility::truncate($key)],
             $isExact,
         );
     }
 
+    /**
+     * @param non-empty-list<string> $sidecar
+     */
     private function translateIntegerOrdered(
         GreaterThanOrEqualFilter|LessThanOrEqualFilter $filter,
         ValidatedAttribute $attribute,
+        array $sidecar,
         ?int $namingContextId,
     ): SqlFilterResult {
         $operator = $filter instanceof GreaterThanOrEqualFilter
@@ -260,16 +343,20 @@ final readonly class LeafFilterTranslator
         );
 
         return $this->sidecar->inContext($namingContextId)->value(
-            $attribute->name,
+            $sidecar,
             $this->numericCondition($operator),
             [$prepared],
             $isExact,
         );
     }
 
+    /**
+     * @param non-empty-list<string> $sidecar
+     */
     private function translateLexicalOrdered(
         GreaterThanOrEqualFilter|LessThanOrEqualFilter $filter,
         ValidatedAttribute $attribute,
+        array $sidecar,
         ?int $namingContextId,
     ): ?SqlFilterResult {
         $key = $this->indexForms->orderingKey(
@@ -292,11 +379,31 @@ final readonly class LeafFilterTranslator
             && !$attribute->hasOption;
 
         return $this->sidecar->inContext($namingContextId)->value(
-            $attribute->name,
+            $sidecar,
             SidecarFilterSql::VALUE_ALIAS . " $operator ?",
             [SqlFilterUtility::truncate($key)],
             $isExact,
         );
+    }
+
+    /**
+     * @param non-empty-list<string> $attributes
+     */
+    private function allIntegerBacked(array $attributes): bool
+    {
+        foreach ($attributes as $attribute) {
+            if (!$this->isIntegerBacked($attribute)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isIntegerBacked(string $attribute): bool
+    {
+        return $this->attributeContext->isIntegerOrdered($attribute) === true
+            && $this->attributeContext->hasIntegerSyntax($attribute);
     }
 
     private function numericCondition(string $operator): string

@@ -26,9 +26,11 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerCompareHandler;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -65,6 +67,10 @@ final class ServerCompareHandlerTest extends TestCase
         $this->mockAccessControl
             ->method('mayFilterOnAttribute')
             ->willReturnCallback(static fn(TokenInterface $token, string $attribute): bool => $attribute !== 'secret');
+        $this->mockAccessControl
+            ->method('readScope')
+            ->willReturn(new UnrestrictedReadScope());
+        $schema = new Schema();
 
         $this->subject = new ServerCompareHandler(
             backend: $this->mockBackend,
@@ -74,12 +80,14 @@ final class ServerCompareHandlerTest extends TestCase
                 $this->mockAccessControl,
                 new LinkedLeafWitness(
                     new NoLinkedValues(),
-                    new LinkedAttributes(new Schema()),
-                    new Schema(),
+                    new LinkedAttributes($schema),
+                    $schema,
                 ),
                 $this->fromContainer(AssertionControlDecoder::class),
             ),
             withheld: new WithheldAttributePolicy($this->mockAccessControl),
+            accessControl: $this->mockAccessControl,
+            linked: new LinkedAttributes($schema),
         );
     }
 
@@ -105,6 +113,7 @@ final class ServerCompareHandlerTest extends TestCase
             ->with(
                 $entry,
                 self::isInstanceOf(EqualityFilter::class),
+                [],
             )
             ->willReturn(true);
 
@@ -238,6 +247,93 @@ final class ServerCompareHandlerTest extends TestCase
         $this->subject->handleRequest(
             new LdapMessageRequest(1, new DeleteRequest('cn=foo,dc=bar')),
             $this->mockToken,
+        );
+    }
+
+    public function test_compare_strips_unreadable_attributes_and_withholds_unreadable_linked_subtypes(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $entry = Entry::fromArray(
+            'cn=admins,dc=bar',
+            [
+                'cn' => ['admins'],
+                'member' => ['cn=alice,dc=bar'],
+            ],
+        );
+        $stripped = Entry::fromArray(
+            'cn=admins,dc=bar',
+            ['cn' => ['admins']],
+        );
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope
+            ->method('readable')
+            ->with($entry)
+            ->willReturn($stripped);
+        $scope
+            ->method('isReadableOn')
+            ->willReturnCallback(static fn(string $type): bool => $type !== 'member');
+
+        $accessControl = $this->createMock(AccessControlInterface::class);
+        $accessControl
+            ->method('mayFilterOnAttribute')
+            ->willReturn(true);
+        $accessControl
+            ->method('readScope')
+            ->willReturn($scope);
+
+        $linked = new LinkedAttributes($schema);
+        $subject = new ServerCompareHandler(
+            backend: $this->mockBackend,
+            assertions: new AssertionEvaluator(
+                $this->mockFilterEvaluator,
+                $this->mockBackend,
+                $accessControl,
+                new LinkedLeafWitness(
+                    new NoLinkedValues(),
+                    $linked,
+                    $schema,
+                ),
+                $this->fromContainer(AssertionControlDecoder::class),
+            ),
+            withheld: new WithheldAttributePolicy($accessControl),
+            accessControl: $accessControl,
+            linked: $linked,
+        );
+
+        $this->mockBackend
+            ->method('getOrFail')
+            ->willReturn($entry);
+        $this->mockBackend
+            ->expects(self::once())
+            ->method('compare')
+            ->with(
+                $stripped,
+                self::isInstanceOf(EqualityFilter::class),
+                ['member' => true],
+            )
+            ->willReturn(false);
+
+        $outcome = $subject->handleRequest(
+            new LdapMessageRequest(
+                1,
+                new CompareRequest(
+                    'cn=admins,dc=bar',
+                    Filters::equal(
+                        'distinguishedName',
+                        'cn=alice,dc=bar',
+                    ),
+                ),
+            ),
+            $this->mockToken,
+        )->outcome();
+
+        self::assertInstanceOf(
+            CompareOperationResult::class,
+            $outcome,
+        );
+        self::assertSame(
+            ResultCode::COMPARE_FALSE,
+            $outcome->resultCode(),
         );
     }
 }

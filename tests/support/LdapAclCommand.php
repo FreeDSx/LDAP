@@ -117,6 +117,11 @@ class LdapAclCommand extends Command
     public const QUIET_GROUP_DN = 'cn=quiet-members,dc=foo,dc=bar';
 
     /**
+     * Created and removed by tests verifying that a member read-deny applies through distinguishedName.
+     */
+    public const PRIVATE_MEMBERS_GROUP_DN = 'cn=private-members,dc=foo,dc=bar';
+
+    /**
      * Defines secretCode as confidential; loaded so the harness exercises the same path an operator would.
      */
     private const SECRET_CODE_SCHEMA = __DIR__ . '/../resources/schema/acl-secret-code.ldif';
@@ -327,6 +332,11 @@ class LdapAclCommand extends Command
                                 Subject::anyone(),
                                 Target::dn(self::NICKNAMED_DN),
                                 'memberOf',
+                            )->forRead(),
+                            AttributeRule::deny(
+                                Subject::anyone(),
+                                Target::dn(self::PRIVATE_MEMBERS_GROUP_DN),
+                                'member',
                             )->forRead(),
                             // Built through the public constructor with a mixed-case name, so the rule only bites
                             // if names are normalized wherever a rule is made.

@@ -455,7 +455,10 @@ final class SyncResultProjectorTest extends TestCase
     public function test_a_visible_delete_with_a_pre_image_becomes_a_delete(): void
     {
         $result = $this->subject->projectDeleted(
-            $this->deleteChange($this->entry('cn=a,dc=example,dc=com', self::UUID)),
+            $this->deleteChange($this->entry(
+                'cn=a,dc=example,dc=com',
+                self::UUID,
+            )),
             new Dn('cn=a,dc=example,dc=com'),
             false,
             $this->request(),
@@ -496,10 +499,39 @@ final class SyncResultProjectorTest extends TestCase
         $this->filterMatches = false;
 
         $result = $this->subject->projectDeleted(
-            $this->deleteChange($this->entry('cn=a,dc=example,dc=com', self::UUID)),
+            $this->deleteChange($this->entry(
+                'cn=a,dc=example,dc=com',
+                self::UUID,
+            )),
             new Dn('cn=a,dc=example,dc=com'),
             false,
             (new SearchRequest(Filters::equal('member', 'cn=a,dc=example,dc=com')))
+                ->base('dc=example,dc=com')
+                ->useSubtreeScope(),
+        );
+
+        self::assertNotNull($result);
+        self::assertSame(
+            SyncStateControl::STATE_DELETE,
+            $result->control->getState(),
+        );
+    }
+
+    public function test_a_delete_is_announced_when_the_filter_names_a_supertype_of_linked_attributes(): void
+    {
+        $this->filterMatches = false;
+
+        $result = $this->subject->projectDeleted(
+            $this->deleteChange($this->entry(
+                'cn=a,dc=example,dc=com',
+                self::UUID,
+            )),
+            new Dn('cn=a,dc=example,dc=com'),
+            false,
+            (new SearchRequest(Filters::equal(
+                'distinguishedName',
+                'cn=a,dc=example,dc=com',
+            )))
                 ->base('dc=example,dc=com')
                 ->useSubtreeScope(),
         );

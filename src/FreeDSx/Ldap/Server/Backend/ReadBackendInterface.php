@@ -94,10 +94,13 @@ interface ReadBackendInterface
     /**
      * Evaluate a compare assertion against an entry already read.
      *
+     * @param array<string, true> $withheld Lowercased linked types the caller may not read on the entry.
+     *
      * @throws OperationException
      */
     public function compare(
         Entry $entry,
         EqualityFilter $filter,
+        array $withheld = [],
     ): bool;
 }

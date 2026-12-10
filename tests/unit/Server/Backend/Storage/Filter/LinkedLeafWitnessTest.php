@@ -17,6 +17,10 @@ use ArrayObject;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
+use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
@@ -235,6 +239,270 @@ final class LinkedLeafWitnessTest extends TestCase
                 true,
             )?->getValues(),
         );
+    }
+
+    public function test_an_assertion_on_distinguished_name_witnesses_linked_subtypes(): void
+    {
+        self::assertSame(
+            [self::ALICE],
+            $this->subject->witness(
+                $this->group('a'),
+                Filters::equal(
+                    'distinguishedName',
+                    self::ALICE,
+                ),
+            )->get('member')?->getValues(),
+        );
+    }
+
+    public function test_withholding_a_linked_subtype_skips_witnessing_it_under_distinguished_name(): void
+    {
+        self::assertNull($this->subject->witness(
+            $this->group('a'),
+            Filters::equal(
+                'distinguishedName',
+                self::ALICE,
+            ),
+            ['member' => true],
+        )->get('member'));
+    }
+
+    public function test_an_option_bearing_distinguished_name_assertion_does_not_witness_links(): void
+    {
+        self::assertNull($this->subject->witness(
+            $this->group('a'),
+            Filters::equal(
+                'distinguishedName;lang-en',
+                self::ALICE,
+            ),
+        )->get('member'));
+    }
+
+    #[DataProvider('mismatchedSupertypeFilterProvider')]
+    public function test_a_supertype_with_a_different_equality_rule_witnesses_every_linked_value(
+        FilterInterface $filter,
+    ): void {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.51',
+            names: ['phoneRef'],
+            equalityOid: MatchingRuleOid::OID_TELEPHONE_NUMBER_MATCH,
+            substringOid: MatchingRuleOid::OID_TELEPHONE_NUMBER_SUBSTRINGS_MATCH,
+            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.52',
+            names: ['phoneLink'],
+            equalityOid: MatchingRuleOid::OID_DISTINGUISHED_NAME_MATCH,
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+            superTypeOid: 'phoneRef',
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $linked = new LinkedAttributes($schema);
+        $storage = new InMemoryStorage(linkedAttributes: $linked);
+        $first = 'cn=000,dc=example,dc=com';
+        $second = 'cn=123-456,dc=example,dc=com';
+        $groupDn = 'cn=ref-group,dc=example,dc=com';
+
+        foreach (EntryFixture::allWithUuid(
+            Entry::fromArray(
+                $first,
+                ['cn' => '000'],
+            ),
+            Entry::fromArray(
+                $second,
+                ['cn' => '123-456'],
+            ),
+            Entry::fromArray(
+                $groupDn,
+                [
+                    'cn' => 'ref-group',
+                    'phoneLink' => [
+                        $first,
+                        $second,
+                    ],
+                ],
+            ),
+        ) as $entry) {
+            $storage->store($entry);
+        }
+        $subject = new LinkedLeafWitness(
+            $storage,
+            $linked,
+            $schema,
+        );
+        $ranged = new Entry(
+            new Dn($groupDn),
+            new Attribute(
+                'cn',
+                'ref-group',
+            ),
+            new Attribute(
+                'phoneLink;range=0-0',
+                $first,
+            ),
+        );
+        $witnessed = $subject->witness(
+            $ranged,
+            $filter,
+        );
+
+        self::assertSame(
+            [
+                $first,
+                $second,
+            ],
+            $witnessed->get(
+                'phoneLink',
+                true,
+            )?->getValues(),
+        );
+    }
+
+    public function test_a_non_dn_equality_linked_attribute_loads_stored_values_instead_of_asserted_spelling(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.53',
+            names: ['exactRef'],
+            equalityOid: MatchingRuleOid::OID_CASE_EXACT_MATCH,
+            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+        ));
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.54',
+            names: ['exactLink'],
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+            superTypeOid: 'exactRef',
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $linked = new LinkedAttributes($schema);
+        $storage = new InMemoryStorage(linkedAttributes: $linked);
+        $targetDn = 'cn=Target,dc=example,dc=com';
+        $holderDn = 'cn=Holder,dc=example,dc=com';
+
+        foreach (EntryFixture::allWithUuid(
+            Entry::fromArray(
+                $targetDn,
+                ['cn' => 'Target'],
+            ),
+            Entry::fromArray(
+                $holderDn,
+                [
+                    'cn' => 'Holder',
+                    'exactLink' => $targetDn,
+                ],
+            ),
+        ) as $entry) {
+            $storage->store($entry);
+        }
+        $subject = new LinkedLeafWitness(
+            $storage,
+            $linked,
+            $schema,
+        );
+        $bare = new Entry(
+            new Dn($holderDn),
+            new Attribute(
+                'cn',
+                'Holder',
+            ),
+        );
+        $witnessed = $subject->witness(
+            $bare,
+            Filters::equal(
+                'exactRef',
+                'cn=target,dc=example,dc=com',
+            ),
+        );
+
+        self::assertSame(
+            [$targetDn],
+            $witnessed->get('exactLink')?->getValues(),
+        );
+    }
+
+    public function test_named_distinguished_name_equality_rule_uses_targeted_link_lookup(): void
+    {
+        $schema = SchemaResource::Core->load();
+        $schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.55',
+            names: ['teamMember'],
+            equalityOid: 'distinguishedNameMatch',
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+        $calls = new ArrayObject();
+        $lookup = new class ($calls) implements LinkedValueLookupInterface {
+            /**
+             * @param ArrayObject<int, string> $calls
+             */
+            public function __construct(private readonly ArrayObject $calls) {}
+
+            public function heldLinkValues(
+                Dn $entryDn,
+                string $attribute,
+                AskedLinks $asked,
+            ): array {
+                $this->calls[] = "held:$attribute";
+
+                return ['cn=alice,dc=example,dc=com'];
+            }
+
+            public function anyLinkValue(
+                Dn $entryDn,
+                string $attribute,
+            ): ?string {
+                $this->calls[] = "any:$attribute";
+
+                return null;
+            }
+
+            public function linkValues(
+                Dn $entryDn,
+                string $attribute,
+            ): array {
+                $this->calls[] = "all:$attribute";
+
+                return [];
+            }
+        };
+        $subject = new LinkedLeafWitness(
+            $lookup,
+            new LinkedAttributes($schema),
+            $schema,
+        );
+        $subject->witness(
+            $this->group('a'),
+            Filters::equal(
+                'teamMember',
+                self::ALICE,
+            ),
+        );
+
+        self::assertSame(
+            ['held:teammember'],
+            $calls->getArrayCopy(),
+        );
+    }
+
+    /**
+     * @return Generator<string, array{FilterInterface}>
+     */
+    public static function mismatchedSupertypeFilterProvider(): Generator
+    {
+        yield 'equality on supertype' => [Filters::equal(
+            'phoneRef',
+            'cn=123456,dc=example,dc=com',
+        )];
+        yield 'extensible match without rule on supertype' => [Filters::extensible(
+            'phoneRef',
+            'cn=123456,dc=example,dc=com',
+            null,
+        )];
+        yield 'substring on supertype' => [Filters::contains(
+            'phoneRef',
+            '123456',
+        )];
     }
 
     /**

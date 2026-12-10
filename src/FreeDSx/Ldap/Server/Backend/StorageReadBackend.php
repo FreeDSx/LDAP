@@ -77,15 +77,19 @@ final readonly class StorageReadBackend implements ReadBackendInterface
     }
 
     /**
+     * @param array<string, true> $withheld
+     *
      * @throws OperationException
      */
     public function compare(
         Entry $entry,
         EqualityFilter $filter,
+        array $withheld = [],
     ): bool {
         return $this->comparer->matches(
             $entry,
             $filter,
+            $withheld,
         );
     }
 

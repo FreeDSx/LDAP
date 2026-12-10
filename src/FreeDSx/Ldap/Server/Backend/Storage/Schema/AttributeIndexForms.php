@@ -15,6 +15,8 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Schema;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Matching\CanonicalIndexKeyInterface;
+use FreeDSx\Ldap\Schema\Matching\Comparator\DistinguishedNameComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\NameAndOptionalUidComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Matching\IndexableComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
@@ -56,6 +58,40 @@ readonly class AttributeIndexForms
     public function hasCanonicalEqualityKey(string $attribute): bool
     {
         return $this->equality->for($attribute) instanceof CanonicalIndexKeyInterface;
+    }
+
+    /**
+     * Whether the link table's normalized DN comparison answers equality for this attribute.
+     */
+    public function matchesByLink(
+        string $attribute,
+        bool $carriesUid,
+    ): bool {
+        $comparator = $this->equality->for($attribute);
+
+        return $carriesUid
+            ? $comparator instanceof NameAndOptionalUidComparator
+            : $comparator instanceof DistinguishedNameComparator;
+    }
+
+    /**
+     * Whether every type in the set resolves to the same equality comparator as the asserted attribute.
+     *
+     * @param list<string> $types
+     */
+    public function sharesEqualityKey(
+        string $attribute,
+        array $types,
+    ): bool {
+        $expected = $this->equality->for($attribute);
+
+        foreach ($types as $type) {
+            if ($this->equality->for($type) !== $expected) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

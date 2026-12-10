@@ -321,8 +321,14 @@ final readonly class SyncResultProjector
      */
     private function namesSomethingHeldApart(FilterInterface $filter): bool
     {
-        foreach (FilterAttributes::referenced($filter) ?? [] as $attribute) {
-            if ($this->linked->heldApart(new Attribute($attribute))) {
+        $referenced = FilterAttributes::referenced($filter);
+
+        if ($referenced === null) {
+            return true;
+        }
+
+        foreach ($referenced as $attribute) {
+            if ($this->linked->heldApartUnder($attribute) !== []) {
                 return true;
             }
         }
