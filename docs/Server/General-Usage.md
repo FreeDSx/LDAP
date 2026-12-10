@@ -413,6 +413,9 @@ $server->seedEntries([
 $server->run();
 ```
 
+Searches scan every entry in scope, except an equality on a back-link such as `memberOf` or on the bind-name attribute
+(`uid` by default), which reads only the entries holding the value.
+
 #### SQLite
 
 A SQLite-backed `PdoStorage` that persists the directory in a SQLite database file via PDO. Suitable for
@@ -851,8 +854,8 @@ no additional configuration required.
 
 ### Custom Bind Name Resolution
 
-By default, the built-in `PasswordAuthenticator` treats the bind name as a literal DN. If clients bind with a
-non-DN identifier (a bare username, an email address, etc.), configure `AttributeSearchBindNameResolver` or
+By default, the built-in `PasswordAuthenticator` resolves a bind name as a DN first, then as the `uid` of an entry. If
+clients bind with another identifier (an email address, etc.), configure `AttributeSearchBindNameResolver` or
 supply a custom `BindNameResolverInterface` via `setIdentityResolver()`:
 
 ```php

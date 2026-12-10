@@ -141,7 +141,6 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
-use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverChain;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
@@ -405,11 +404,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeIdentityResolverChain(Container $container): BindNameResolverInterface
     {
-        $configured = $container->get(ServerOptions::class)->getIdentityResolver();
-
         return new BindNameResolverChain([
             new DnBindNameResolver($container->get(AttributeTypeSpelling::class)),
-            $configured ?? new AttributeSearchBindNameResolver(),
+            $container->get(ServerOptions::class)->getIdentityResolver(),
         ]);
     }
 

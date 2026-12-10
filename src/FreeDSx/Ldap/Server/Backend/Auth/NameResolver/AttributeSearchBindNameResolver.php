@@ -38,6 +38,14 @@ final class AttributeSearchBindNameResolver implements BindNameResolverInterface
     ) {}
 
     /**
+     * The attribute a bind name is matched against.
+     */
+    public function attribute(): string
+    {
+        return $this->attribute;
+    }
+
+    /**
      * {@inheritDoc}
      *
      * @throws OperationException if more than one entry matches the identity.

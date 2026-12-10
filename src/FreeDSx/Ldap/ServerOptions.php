@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\SchemaParseException;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
@@ -246,12 +247,15 @@ final class ServerOptions implements ServerListenerOptionsInterface
         return $this;
     }
 
-    public function getIdentityResolver(): ?BindNameResolverInterface
+    /**
+     * The resolver tried after a bind name fails to resolve as a DN, by default an attribute search on `uid`.
+     */
+    public function getIdentityResolver(): BindNameResolverInterface
     {
-        return $this->identityResolver;
+        return $this->identityResolver ??= new AttributeSearchBindNameResolver();
     }
 
-    public function setIdentityResolver(?BindNameResolverInterface $identityResolver): self
+    public function setIdentityResolver(BindNameResolverInterface $identityResolver): self
     {
         $this->identityResolver = $identityResolver;
 

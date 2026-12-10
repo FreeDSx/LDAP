@@ -20,32 +20,37 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryCandidateNarrower;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryDataset;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class MemoryCandidateNarrowerTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private LinkedAttributes $linked;
+
+    private MemoryEqualityKeys $equalityKeys;
 
     private MemoryCandidateNarrower $subject;
 
     protected function setUp(): void
     {
-        $schema = SchemaResource::Core->load();
-        $this->linked = new LinkedAttributes($schema);
+        $this->linked = $this->fromContainer(LinkedAttributes::class);
+        $this->equalityKeys = $this->fromContainer(MemoryEqualityKeys::class);
         $this->subject = new MemoryCandidateNarrower(
-            $schema,
+            $this->fromContainer(ServerOptions::class)->getSchema(),
             $this->linked,
-            new AttributeIndexForms(
-                $schema,
-                new EqualityComparatorResolver($schema),
-            ),
+            $this->fromContainer(AttributeIndexForms::class),
         );
     }
 
@@ -277,6 +282,68 @@ final class MemoryCandidateNarrowerTest extends TestCase
         );
     }
 
+    public function test_it_narrows_an_indexed_equality_to_every_spelling_of_the_value_in_key_order(): void
+    {
+        $dataset = $this->dataset(
+            [
+                Entry::fromArray(
+                    'cn=carol,dc=ex,dc=com',
+                    ['cn' => ['carol'], 'uid' => ['BOB']],
+                ),
+                Entry::fromArray(
+                    'cn=alice,dc=ex,dc=com',
+                    ['cn' => ['alice'], 'uid' => ['alice']],
+                ),
+                Entry::fromArray(
+                    'cn=bob,dc=ex,dc=com',
+                    ['cn' => ['bob'], 'userid' => ['bob']],
+                ),
+                Entry::fromArray(
+                    'cn=dave,dc=ex,dc=com',
+                    ['cn' => ['dave'], 'uid;lang-en' => ['Bob']],
+                ),
+            ],
+        );
+
+        self::assertSame(
+            [
+                'cn=carol,dc=ex,dc=com',
+                'cn=bob,dc=ex,dc=com',
+                'cn=dave,dc=ex,dc=com',
+            ],
+            $this->subject->narrow(
+                Filters::equal(
+                    'uid',
+                    'bob',
+                ),
+                $dataset,
+            ),
+        );
+    }
+
+    public function test_it_returns_empty_list_when_no_entry_holds_the_indexed_value(): void
+    {
+        $dataset = $this->dataset(
+            [
+                Entry::fromArray(
+                    'cn=alice,dc=ex,dc=com',
+                    ['cn' => ['alice'], 'uid' => ['alice']],
+                ),
+            ],
+        );
+
+        self::assertSame(
+            [],
+            $this->subject->narrow(
+                Filters::equal(
+                    'uid',
+                    'nobody',
+                ),
+                $dataset,
+            ),
+        );
+    }
+
     #[DataProvider('nonNarrowableFilters')]
     public function test_it_returns_null_for_non_narrowable_filters(FilterInterface $filter): void
     {
@@ -351,6 +418,12 @@ final class MemoryCandidateNarrowerTest extends TestCase
                 Filters::equal(
                     'memberOf;lang-en',
                     'cn=admins,dc=ex,dc=com',
+                ),
+            ],
+            'option-bearing indexed attribute' => [
+                Filters::equal(
+                    'uid;lang-en',
+                    'bob',
                 ),
             ],
         ];
@@ -431,6 +504,7 @@ final class MemoryCandidateNarrowerTest extends TestCase
         $byDn = [];
         $keys = [];
         $links = new MemoryLinkIndex($this->linked);
+        $equality = new MemoryEqualityIndex($this->equalityKeys);
         $nextKey = 1;
 
         foreach ($entries as $entry) {
@@ -442,6 +516,11 @@ final class MemoryCandidateNarrowerTest extends TestCase
                 $lcDn,
                 $withUuid,
             );
+            $equality->recordWrite(
+                $lcDn,
+                $withUuid,
+                null,
+            );
         }
 
         return new MemoryDataset(
@@ -449,6 +528,7 @@ final class MemoryCandidateNarrowerTest extends TestCase
             $keys,
             [],
             $links,
+            $equality,
         );
     }
 }

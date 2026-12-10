@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
@@ -1271,6 +1272,122 @@ final class InMemoryStorageTest extends TestCase
         );
     }
 
+    public function test_a_uid_list_finds_an_entry_under_its_renamed_dn(): void
+    {
+        $this->subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'ou=people,dc=ex,dc=com',
+            ['ou' => ['people']],
+        )));
+        $this->subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=alice,ou=people,dc=ex,dc=com',
+            ['cn' => ['alice'], 'uid' => ['alice']],
+        )));
+
+        $this->subject->renameSubtree(
+            new Dn('ou=people,dc=ex,dc=com'),
+            new Dn('ou=staff,dc=ex,dc=com'),
+        );
+
+        self::assertSame(
+            ['cn=alice,ou=staff,dc=ex,dc=com'],
+            $this->equalityHolders(
+                $this->subject,
+                'uid',
+                'alice',
+            ),
+        );
+    }
+
+    public function test_a_uid_list_does_not_find_an_entry_by_a_uid_a_rewrite_dropped(): void
+    {
+        $this->storeAlice('alice');
+        $this->storeAlice('bob');
+
+        self::assertSame(
+            [],
+            $this->equalityHolders(
+                $this->subject,
+                'uid',
+                'alice',
+            ),
+        );
+    }
+
+    public function test_a_uid_list_does_not_find_an_entry_by_a_uid_its_removed_predecessor_held(): void
+    {
+        $this->storeAlice('alice');
+        $this->subject->remove(new Dn('cn=alice,dc=ex,dc=com'));
+        $this->storeAlice('bob');
+
+        self::assertSame(
+            [],
+            $this->equalityHolders(
+                $this->subject,
+                'uid',
+                'alice',
+            ),
+        );
+    }
+
+    public function test_an_indexed_supertype_list_still_reads_the_values_of_its_subtypes(): void
+    {
+        $storage = $this->storageSearchingBy('name');
+        $storage->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=alice,dc=ex,dc=com',
+            ['cn' => ['alice']],
+        )));
+
+        self::assertSame(
+            ['cn=alice,dc=ex,dc=com'],
+            $this->equalityHolders(
+                $storage,
+                'name',
+                'alice',
+            ),
+        );
+    }
+
+    public function test_an_assertion_the_indexed_rule_does_not_key_still_reads_every_entry(): void
+    {
+        $storage = $this->storageSearchingBy('dITStructureRules');
+        $storage->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=rules,dc=ex,dc=com',
+            ['cn' => ['rules'], 'dITStructureRules' => ['( 1 NAME x FORM y )']],
+        )));
+
+        self::assertSame(
+            ['cn=rules,dc=ex,dc=com'],
+            $this->equalityHolders(
+                $storage,
+                'dITStructureRules',
+                '1',
+            ),
+        );
+    }
+
+    public function test_atomic_rollback_restores_the_entries_a_uid_list_finds(): void
+    {
+        $this->storeAlice('alice');
+
+        try {
+            $this->subject->atomic(function (): void {
+                $this->storeAlice('carol');
+
+                throw new RuntimeException('rollback');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            ['cn=alice,dc=ex,dc=com'],
+            $this->equalityHolders(
+                $this->subject,
+                'uid',
+                'alice',
+            ),
+        );
+    }
+
     protected function makeStorageContainer(Entry ...$entries): Container
     {
         return $this->containerFor(EntryFixture::inMemoryStorage(...$entries));
@@ -1279,6 +1396,53 @@ final class InMemoryStorageTest extends TestCase
     protected function uidLinkStorage(): StorageConfigInterface
     {
         return new InMemoryStorageConfig();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function equalityHolders(
+        InMemoryStorage $storage,
+        string $attribute,
+        string $value,
+    ): array {
+        $entries = $storage->list(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(''),
+                subtree: true,
+            ),
+            filter: Filters::equal(
+                $attribute,
+                $value,
+            ),
+        ))->entries();
+
+        return array_map(
+            static fn(Entry $entry): string => $entry->getDn()->toString(),
+            iterator_to_array(
+                $entries,
+                false,
+            ),
+        );
+    }
+
+    private function storageSearchingBy(string $attribute): InMemoryStorage
+    {
+        return $this->fromContainer(
+            InMemoryStorage::class,
+            options: TestServerOptions::defaults()->setIdentityResolver(new AttributeSearchBindNameResolver(
+                '',
+                $attribute,
+            )),
+        );
+    }
+
+    private function storeAlice(string $uid): void
+    {
+        $this->subject->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=alice,dc=ex,dc=com',
+            ['cn' => ['alice'], 'uid' => [$uid]],
+        )));
     }
 
     private function storageWithTypes(AttributeType ...$types): InMemoryStorage

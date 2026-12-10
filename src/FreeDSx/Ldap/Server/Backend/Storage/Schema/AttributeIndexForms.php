@@ -27,7 +27,7 @@ use FreeDSx\Ldap\Schema\Schema;
  *
  * Null means the rule cannot be represented, which leaves the assertion to be evaluated in PHP instead.
  *
- * @internal used by the PDO index writer and filter translators
+ * @internal used by the PDO index writer, the filter translators and the in-memory equality index
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -50,6 +50,14 @@ readonly class AttributeIndexForms
         return $comparator instanceof IndexableComparatorInterface
             ? $comparator->indexKey($value)
             : null;
+    }
+
+    /**
+     * Whether the attribute's equality rule is a keyed one, which may still decline to key a given value.
+     */
+    public function hasEqualityKey(string $attribute): bool
+    {
+        return $this->equality->for($attribute) instanceof IndexableComparatorInterface;
     }
 
     /**
