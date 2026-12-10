@@ -173,29 +173,30 @@ trait ConnectionTestsTrait
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{bool}>
      */
     public static function transportProvider(): array
     {
         return [
-            'plain' => ['tcp'],
-            'tls' => ['ssl'],
+            'plain' => [false],
+            'tls' => [true],
         ];
     }
 
     #[DataProvider('transportProvider')]
-    public function testARequestThatTakesTooLongToArriveEndsTheSessionAndOthersAreStillServed(string $transport): void
+    public function testARequestThatTakesTooLongToArriveEndsTheSessionAndOthersAreStillServed(bool $ldaps): void
     {
         $this->createServerProcess(
-            $transport,
+            'tcp',
             [
+                ...($ldaps ? ['--tls=ldaps'] : []),
                 '--log',
                 '--request-read-timeout=' . self::REQUEST_READ_TIMEOUT,
             ],
         );
 
         $closedAfter = $this->dripRequestUntilClosed(
-            $transport,
+            $ldaps,
             4 * self::REQUEST_READ_TIMEOUT,
         );
 

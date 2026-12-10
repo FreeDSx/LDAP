@@ -19,6 +19,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\ListenerOptionGroupInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Command\NetworkOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RequestLimitOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 
 final class LdapProxyCommand extends Command
 {
@@ -31,13 +33,6 @@ final class LdapProxyCommand extends Command
         $this
             ->setName('ldap-proxy')
             ->setDescription('Run the test LDAP proxy and the upstream it forwards to')
-            ->addOption(
-                'transport',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Transport clients connect to the proxy over (tcp, ssl)',
-                'tcp',
-            )
             ->addOption(
                 'entries',
                 null,
@@ -175,6 +170,7 @@ final class LdapProxyCommand extends Command
     private function optionGroups(): array
     {
         return [
+            NetworkOptionGroup::withLibraryShutdownTimeout(TlsMode::StartTls),
             new RunnerOptionGroup(),
             new RequestLimitOptionGroup(),
         ];
@@ -204,16 +200,9 @@ final class LdapProxyCommand extends Command
         InputInterface $input,
         OutputInterface $output,
     ): ProxyServerOptions {
-        $network = (new NetworkConfig())
-            ->setPort(TestWorker::port())
-            ->setUseSsl($this->getStringOption($input, 'transport') === 'ssl')
-            ->setSslCert(NetworkOptionGroup::SSL_CERT)
-            ->setSslCertKey(NetworkOptionGroup::SSL_KEY)
-            ->setSocketAcceptTimeout(0.1);
-
-        return (new ProxyServerOptions($network))
+        return (new ProxyServerOptions(new NetworkConfig()))
             ->setRequireAuthentication($input->getOption('no-require-authentication') !== true)
-            ->setOnServerReady(fn() => $output->writeln('server starting...'));
+            ->setOnServerReady(fn() => $output->writeln(ServerLauncher::READY_MARKER));
     }
 
     /**
@@ -256,8 +245,8 @@ final class LdapProxyCommand extends Command
             'php',
             '-dpcov.enabled=0',
             __DIR__ . '/../bin/ldap-server.php',
-            // StartTLS upgrades a cleartext listener, while LDAPS needs the socket encrypted from the start.
-            '--transport=' . ($useStartTls ? 'tcp' : 'ssl'),
+            '--transport=tcp',
+            '--tls=' . ($useStartTls ? TlsMode::StartTls->value : TlsMode::Ldaps->value),
             '--port=' . $port,
             '--entries=' . $entries,
             '--entry-padding=' . $entryPadding,
@@ -268,7 +257,7 @@ final class LdapProxyCommand extends Command
 
         $deadline = microtime(true) + 10.0;
         while ($upstream->isRunning()) {
-            if (str_contains($upstream->getOutput(), 'server starting...')) {
+            if (str_contains($upstream->getOutput(), ServerLauncher::READY_MARKER)) {
                 break;
             }
             if (microtime(true) >= $deadline) {

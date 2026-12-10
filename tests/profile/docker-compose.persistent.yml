@@ -7,7 +7,7 @@ services:
   freedsx-server:
     tmpfs: !reset []
     environment:
-      FREEDSX_SERVER_ARGS: "--keep-storage"
+      FREEDSX_SERVER_ARGS: "--keep-db"
     volumes:
       - freedsx-server-data:/tmp
 

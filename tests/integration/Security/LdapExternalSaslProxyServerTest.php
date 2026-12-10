@@ -45,8 +45,9 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
         parent::setUp();
 
         $this->createServerProcess(
-            'ssl',
+            'tcp',
             [
+                '--tls=ldaps',
                 '--external',
                 '--external-allow-proxy',
             ],

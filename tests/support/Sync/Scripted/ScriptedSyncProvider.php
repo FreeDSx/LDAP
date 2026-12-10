@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Decoder\RequestMessageDecoder;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use RuntimeException;
 
@@ -70,7 +71,7 @@ final class ScriptedSyncProvider
         }
         fwrite(
             STDOUT,
-            'server starting...' . PHP_EOL,
+            ServerLauncher::READY_MARKER . PHP_EOL,
         );
 
         while (true) {

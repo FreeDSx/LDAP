@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -15,35 +16,70 @@ use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 
 /**
- * The lookthrough and paging caps a search runs under.
+ * The size, lookthrough and paging caps a search runs under.
  */
 final class SearchLimitOptionGroup implements ServerOptionGroupInterface
 {
     use ConsoleOptionsTrait;
 
+    /**
+     * The limits each option defaults to when it is not given.
+     */
+    private function __construct(private readonly SearchLimitsConfig $defaults) {}
+
+    public static function libraryDefaults(): self
+    {
+        return new self(new SearchLimitsConfig());
+    }
+
+    /**
+     * No cap on how many entries a search returns or examines unless an option sets one.
+     */
+    public static function unlimited(): self
+    {
+        return new self(new SearchLimitsConfig(
+            maxSearchSize: 0,
+            maxSearchLookthrough: 0,
+        ));
+    }
+
     public function define(Command $command): void
     {
         $command
+            ->addOption(
+                'max-search-size',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Maximum entries returned per search (0 = no limit)',
+                (string) $this->defaults->getMaxSearchSize(),
+            )
             ->addOption(
                 'max-search-lookthrough',
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Maximum entries examined per search before adminLimitExceeded (0 = no limit)',
-                '5000',
+                (string) $this->defaults->getMaxSearchLookthrough(),
             )
             ->addOption(
                 'max-search-paged-lookthrough',
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Lookthrough cap for paged searches (0 = fall back to the regular lookthrough)',
-                '0',
+                (string) $this->defaults->getMaxSearchPagedLookthrough(),
+            )
+            ->addOption(
+                'max-search-vlv-lookthrough',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Lookthrough cap for VLV searches (0 = fall back to the regular lookthrough)',
+                (string) $this->defaults->getMaxSearchVlvLookthrough(),
             )
             ->addOption(
                 'max-paging-sessions',
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Unfinished paged searches a connection may hold before the least recent is discarded (0 = no cap)',
-                '25',
+                (string) $this->defaults->getMaxPagingSessions(),
             )
             ->addOption(
                 'authenticated-lookthrough',
@@ -59,6 +95,10 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
         ServerOptions $options,
     ): void {
         $limits = $options->getSearchLimitsConfig()
+            ->setMaxSearchSize($this->getCountOption(
+                $input,
+                'max-search-size',
+            ))
             ->setMaxSearchLookthrough($this->getCountOption(
                 $input,
                 'max-search-lookthrough',
@@ -66,6 +106,10 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
             ->setMaxSearchPagedLookthrough($this->getCountOption(
                 $input,
                 'max-search-paged-lookthrough',
+            ))
+            ->setMaxSearchVlvLookthrough($this->getCountOption(
+                $input,
+                'max-search-vlv-lookthrough',
             ))
             ->setMaxPagingSessions($this->getCountOption(
                 $input,

@@ -19,7 +19,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
-use Tests\Support\FreeDSx\Ldap\LdapBackendStorageCommand;
+use Tests\Support\FreeDSx\Ldap\Seed\BackendSeedGrants;
 
 /**
  * Renaming and moving an entry that has subordinates, which travel with it (RFC 4511 §4.9).
@@ -204,7 +204,7 @@ trait SubtreeMoveTestsTrait
                 'cn=renamed,ou=pinned,dc=foo,dc=bar',
                 'ou=pinned,dc=foo,dc=bar',
             ],
-            $this->dnsUnder(LdapBackendStorageCommand::PINNED_CONTAINER_DN),
+            $this->dnsUnder(BackendSeedGrants::PINNED_CONTAINER_DN),
         );
 
         $this->cleanUpRelocationFixtures();
@@ -246,7 +246,7 @@ trait SubtreeMoveTestsTrait
 
         try {
             $this->ldapClient()->move(
-                LdapBackendStorageCommand::PINNED_CONTAINER_DN,
+                BackendSeedGrants::PINNED_CONTAINER_DN,
                 'ou=elsewhere,dc=foo,dc=bar',
             );
             self::fail('Moving the pinned container itself should have been refused.');
@@ -297,7 +297,7 @@ trait SubtreeMoveTestsTrait
         $this->seedPinnedContainer();
         $this->asAdmin(function (LdapClient $admin): void {
             $admin->create(Entry::fromArray(
-                LdapBackendStorageCommand::SEALED_CONTAINER_DN,
+                BackendSeedGrants::SEALED_CONTAINER_DN,
                 ['ou' => 'sealed', 'objectClass' => 'organizationalUnit'],
             ));
             $admin->create(Entry::fromArray(
@@ -309,7 +309,10 @@ trait SubtreeMoveTestsTrait
         $this->authenticateMover();
 
         try {
-            $this->ldapClient()->move('cn=loose,dc=foo,dc=bar', LdapBackendStorageCommand::SEALED_CONTAINER_DN);
+            $this->ldapClient()->move(
+                'cn=loose,dc=foo,dc=bar',
+                BackendSeedGrants::SEALED_CONTAINER_DN,
+            );
             self::fail('Moving into a sealed container should have been refused.');
         } catch (OperationException $e) {
             self::assertSame(
@@ -323,7 +326,7 @@ trait SubtreeMoveTestsTrait
 
         $this->asAdmin(function (LdapClient $admin): void {
             $admin->delete('cn=loose,dc=foo,dc=bar');
-            $admin->delete(LdapBackendStorageCommand::SEALED_CONTAINER_DN);
+            $admin->delete(BackendSeedGrants::SEALED_CONTAINER_DN);
         });
         $this->cleanUpRelocationFixtures();
     }
@@ -335,19 +338,19 @@ trait SubtreeMoveTestsTrait
     {
         $this->asAdmin(function (LdapClient $admin): void {
             $admin->create(Entry::fromArray(
-                LdapBackendStorageCommand::MOVER_DN,
+                BackendSeedGrants::MOVER_DN,
                 [
                     'cn' => 'mover',
                     'sn' => 'Mover',
-                    'userPassword' => LdapBackendStorageCommand::MOVER_PASSWORD,
+                    'userPassword' => BackendSeedGrants::MOVER_PASSWORD,
                     'objectClass' => 'inetOrgPerson',
                 ],
             ));
             $admin->create(Entry::fromArray(
-                LdapBackendStorageCommand::MOVERS_GROUP_DN,
+                BackendSeedGrants::MOVERS_GROUP_DN,
                 [
                     'cn' => 'movers',
-                    'member' => LdapBackendStorageCommand::MOVER_DN,
+                    'member' => BackendSeedGrants::MOVER_DN,
                     'objectClass' => 'groupOfNames',
                 ],
             ));
@@ -357,16 +360,16 @@ trait SubtreeMoveTestsTrait
     private function removeMover(): void
     {
         $this->asAdmin(function (LdapClient $admin): void {
-            $admin->delete(LdapBackendStorageCommand::MOVERS_GROUP_DN);
-            $admin->delete(LdapBackendStorageCommand::MOVER_DN);
+            $admin->delete(BackendSeedGrants::MOVERS_GROUP_DN);
+            $admin->delete(BackendSeedGrants::MOVER_DN);
         });
     }
 
     private function authenticateMover(): void
     {
         $this->ldapClient()->bind(
-            LdapBackendStorageCommand::MOVER_DN,
-            LdapBackendStorageCommand::MOVER_PASSWORD,
+            BackendSeedGrants::MOVER_DN,
+            BackendSeedGrants::MOVER_PASSWORD,
         );
     }
 
@@ -377,7 +380,7 @@ trait SubtreeMoveTestsTrait
     {
         $this->asAdmin(function (LdapClient $admin): void {
             $admin->create(Entry::fromArray(
-                LdapBackendStorageCommand::PINNED_CONTAINER_DN,
+                BackendSeedGrants::PINNED_CONTAINER_DN,
                 ['ou' => 'pinned', 'objectClass' => 'organizationalUnit'],
             ));
             $admin->create(Entry::fromArray(
@@ -389,7 +392,7 @@ trait SubtreeMoveTestsTrait
 
     private function cleanUpRelocationFixtures(): void
     {
-        $this->deleteSubtree(LdapBackendStorageCommand::PINNED_CONTAINER_DN);
+        $this->deleteSubtree(BackendSeedGrants::PINNED_CONTAINER_DN);
         $this->removeMover();
     }
 

@@ -23,6 +23,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\Process;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AdministrationOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerOptionGroupInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Command\StorageOptionGroup;
@@ -69,12 +70,6 @@ final class LdapReplicaCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Report a locked account in the password policy response control.',
-            )
-            ->addOption(
-                'keep-replica-db',
-                null,
-                InputOption::VALUE_NONE,
-                'Start the replica on the database a previous run left behind.',
             )
             ->addOption(
                 'keep-provider-db',
@@ -156,10 +151,7 @@ final class LdapReplicaCommand extends Command
             );
         }
 
-        $options->getDatabaseConfig()->setStorageConfig(StorageOptionGroup::sqliteAt(
-            TestWorker::path('replica.sqlite'),
-            $input->getOption('keep-replica-db') === true,
-        ));
+        $this->storage()->prepareStorage($input);
         $this->replicateFromProvider(
             $input,
             $options,
@@ -177,7 +169,13 @@ final class LdapReplicaCommand extends Command
         return [
             new RunnerOptionGroup(),
             new AdministrationOptionGroup(),
+            $this->storage(),
         ];
+    }
+
+    private function storage(): StorageOptionGroup
+    {
+        return new StorageOptionGroup('replica.sqlite');
     }
 
     /**
@@ -229,7 +227,7 @@ final class LdapReplicaCommand extends Command
             ),
             networkConfig: $network,
             passwordConfig: (new PasswordConfig())
-                ->setPolicy(AuthOptionGroup::lockoutPolicy())
+                ->setPolicy(PasswordOptionGroup::lockoutPolicy())
                 ->setReportAccountLock($input->getOption('report-account-lock') === true),
         ))
             // The only identity here allowed to read the replicated policy state.

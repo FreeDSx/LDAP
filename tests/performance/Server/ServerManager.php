@@ -19,14 +19,13 @@ use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SqliteTempStore;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
+use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 
 /**
  * Spawns ldap-backend-storage.php, waits for the readiness marker, and stops it on destruction.
  */
 final class ServerManager
 {
-    private const READY_MARKER = 'server starting...';
-
     private const POLL_INTERVAL_US = 15_000;
 
     private const BOOTSTRAP_PATH = __DIR__ . '/../../bin/ldap-backend-storage.php';
@@ -67,7 +66,7 @@ final class ServerManager
         $command[] = '--transport=tcp';
         $command[] = '--storage=' . $server->backend->value;
         $command[] = '--runner=' . $server->runner->value;
-        $command[] = '--swoole-workers=' . $server->swooleWorkers;
+        $command[] = '--workers=' . $server->swooleWorkers;
         $command[] = '--port=' . $server->port;
         $command[] = '--seed-entries=' . $seed->entries;
         $command[] = '--seed-attributes=' . $seed->attributes;
@@ -142,7 +141,7 @@ final class ServerManager
         $arguments = ['--substring-index=' . $server->substringIndex->value];
 
         if ($server->keepStorage) {
-            $arguments[] = '--keep-storage';
+            $arguments[] = '--keep-db';
         }
         if ($server->sqliteHeapLimit > 0) {
             $arguments[] = '--sqlite-heap-limit=' . $server->sqliteHeapLimit;
@@ -226,7 +225,7 @@ final class ServerManager
         while ($process->isRunning()) {
             $output = $process->getOutput();
 
-            if (str_contains($output, self::READY_MARKER)) {
+            if (str_contains($output, ServerLauncher::READY_MARKER)) {
                 $process->clearOutput();
 
                 return;
@@ -242,7 +241,7 @@ final class ServerManager
         $process->stop();
         throw new RuntimeException(sprintf(
             "Server did not emit '%s' within %d seconds. Stderr: %s",
-            self::READY_MARKER,
+            ServerLauncher::READY_MARKER,
             $waitSeconds,
             PHP_EOL . $process->getErrorOutput(),
         ));

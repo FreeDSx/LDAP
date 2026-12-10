@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 use Throwable;
 
@@ -227,7 +228,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 $first,
                 SIGHUP,
             );
-            $this->waitForServerOutput('server starting...');
+            $this->waitForServerOutput(ServerLauncher::READY_MARKER);
 
             self::assertTrue($this->servesTheReloadedConfiguration());
         } finally {
@@ -304,7 +305,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 $flagFile,
                 'reloaded',
             );
-            $this->reloadPool('server starting...');
+            $this->reloadPool(ServerLauncher::READY_MARKER);
 
             self::assertSame(
                 FileFlagConfigReloader::ALT_SERVER,

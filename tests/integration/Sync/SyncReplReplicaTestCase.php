@@ -1140,7 +1140,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
             'tcp',
             [
                 ...static::runnerArgs(),
-                '--keep-replica-db',
+                '--keep-db',
                 '--keep-provider-db',
                 '--provider-changes=' . $changes,
             ],

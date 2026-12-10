@@ -58,14 +58,17 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             );
     }
 
+    public static function provider(): ReplicationConfig
+    {
+        return ReplicationConfig::forProvider((new ProviderConfig())->setPollInterval(self::SYNC_POLL_INTERVAL));
+    }
+
     public function apply(
         InputInterface $input,
         ServerOptions $options,
     ): void {
         if ($input->getOption('no-provider') !== true) {
-            $options->setReplicationConfig(ReplicationConfig::forProvider(
-                (new ProviderConfig())->setPollInterval(self::SYNC_POLL_INTERVAL),
-            ));
+            $options->setReplicationConfig(self::provider());
         }
         if ($input->getOption('allow-sync') === true) {
             $options->setAclRules($options->getAclRules()->appendControlRules(
