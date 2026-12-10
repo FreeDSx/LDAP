@@ -70,7 +70,7 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
         );
         file_put_contents(
             $flagFile,
-            'allow-anonymous',
+            'reloaded',
         );
         $this->createServerProcess(
             'tcp',

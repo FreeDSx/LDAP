@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
@@ -803,6 +804,26 @@ class ContainerTest extends TestCase
                 ->useSubtreeScope(),
             SubentryVisibility::Hide,
         )->entries());
+    }
+
+    public function test_the_first_configuration_served_warns_of_a_confidentiality_requirement_it_cannot_satisfy(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $logger = new RecordingLogger();
+
+        $this->containerFor(TestServerOptions::defaults()
+            ->setLogger($logger)
+            ->setRequireConfidentiality(ConfidentialityRequirement::CredentialBind))
+            ->get(ServerRunnerInterface::class);
+
+        self::assertContains(
+            ServerEvent::ConfidentialityUnsatisfiable->value,
+            array_map(
+                static fn(array $record): mixed => $record['context'][EventContext::EVENT] ?? null,
+                $logger->records,
+            ),
+        );
     }
 
     public function test_a_fork_resets_the_pdo_connection_so_no_child_keeps_one_opened_before_it(): void

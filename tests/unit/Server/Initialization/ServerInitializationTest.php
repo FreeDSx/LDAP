@@ -35,6 +35,8 @@ final class ServerInitializationTest extends TestCase
 
     private AdvisoryInterface&MockObject $advisory;
 
+    private AdvisoryInterface&MockObject $servedAdvisory;
+
     private DirectoryPreparationInterface&MockObject $directory;
 
     private RecordingLogger $logger;
@@ -45,12 +47,14 @@ final class ServerInitializationTest extends TestCase
     {
         $this->requirement = $this->createMock(RequirementInterface::class);
         $this->advisory = $this->createMock(AdvisoryInterface::class);
+        $this->servedAdvisory = $this->createMock(AdvisoryInterface::class);
         $this->directory = $this->createMock(DirectoryPreparationInterface::class);
         $this->logger = new RecordingLogger();
 
         $this->subject = new ServerInitialization(
             [$this->requirement],
             [$this->advisory],
+            [$this->servedAdvisory],
             $this->directory,
             new EventLogger(
                 $this->logger,
@@ -130,6 +134,38 @@ final class ServerInitializationTest extends TestCase
                     $record['level'],
                     $record['context'],
                 ],
+                $this->logger->records,
+            ),
+        );
+    }
+
+    public function test_starting_leaves_the_warnings_about_the_served_configuration_to_its_adoption(): void
+    {
+        $this->servedAdvisory
+            ->expects(self::never())
+            ->method('warnings');
+
+        $this->subject->start();
+    }
+
+    public function test_adopting_a_configuration_records_only_the_warnings_about_the_served_configuration(): void
+    {
+        $this->advisory
+            ->expects(self::never())
+            ->method('warnings');
+        $this->servedAdvisory
+            ->method('warnings')
+            ->willReturn([InitializationWarning::concurrencyLimited(
+                ConcurrencyLimitReason::OpenFileLimit,
+                ['open_file_limit' => 256],
+            )]);
+
+        $this->subject->adopt();
+
+        self::assertSame(
+            [ServerEvent::ConcurrencyLimited->value],
+            array_map(
+                static fn(array $record): mixed => $record['context'][EventContext::EVENT] ?? null,
                 $this->logger->records,
             ),
         );

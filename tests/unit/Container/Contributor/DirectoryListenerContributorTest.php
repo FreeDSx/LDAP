@@ -37,6 +37,8 @@ final class DirectoryListenerContributorTest extends TestCase
 
     private AdvisoryInterface $advisory;
 
+    private AdvisoryInterface $servedAdvisory;
+
     private DirectorySettingsInterface $directorySettings;
 
     private DirectoryListenerContributor $subject;
@@ -47,6 +49,7 @@ final class DirectoryListenerContributorTest extends TestCase
         $this->accessControlReloader = $this->createMock(AccessControlReloader::class);
         $this->requirement = $this->createStub(RequirementInterface::class);
         $this->advisory = $this->createStub(AdvisoryInterface::class);
+        $this->servedAdvisory = $this->createStub(AdvisoryInterface::class);
         $this->directorySettings = $this->createStub(DirectorySettingsInterface::class);
 
         $this->subject = new DirectoryListenerContributor(
@@ -57,6 +60,7 @@ final class DirectoryListenerContributorTest extends TestCase
             new StartupChecks(
                 [$this->requirement],
                 [$this->advisory],
+                [$this->servedAdvisory],
             ),
             $this->directorySettings,
         );
@@ -73,8 +77,8 @@ final class DirectoryListenerContributorTest extends TestCase
     public function test_it_contributes_the_checks_it_was_given(): void
     {
         self::assertSame(
-            [[$this->requirement], [$this->advisory]],
-            [$this->subject->requirements(), $this->subject->advisories()],
+            [[$this->requirement], [$this->advisory], [$this->servedAdvisory]],
+            [$this->subject->requirements(), $this->subject->advisories(), $this->subject->servedAdvisories()],
         );
     }
 

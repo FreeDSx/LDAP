@@ -25,10 +25,12 @@ readonly class StartupChecks
     /**
      * @param list<RequirementInterface> $requirements
      * @param list<AdvisoryInterface> $advisories
+     * @param list<AdvisoryInterface> $servedAdvisories Judged against each configuration the server adopts.
      */
     public function __construct(
         private array $requirements = [],
         private array $advisories = [],
+        private array $servedAdvisories = [],
     ) {}
 
     /**
@@ -45,5 +47,13 @@ readonly class StartupChecks
     public function advisories(): array
     {
         return $this->advisories;
+    }
+
+    /**
+     * @return list<AdvisoryInterface>
+     */
+    public function servedAdvisories(): array
+    {
+        return $this->servedAdvisories;
     }
 }

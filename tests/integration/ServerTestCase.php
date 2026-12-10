@@ -355,6 +355,25 @@ class ServerTestCase extends LdapTestCase
         $this->serverMode = $mode;
     }
 
+    /**
+     * The Root DSE altServer a new connection reads, advertised once a reload from the flag file is adopted.
+     */
+    protected function advertisedAltServer(): ?string
+    {
+        $client = $this->buildClient('tcp');
+
+        try {
+            return $client->read(
+                '',
+                ['altServer'],
+            )
+                ?->get('altServer')
+                ?->firstValue();
+        } finally {
+            $client->close();
+        }
+    }
+
     protected function ldapClient(): LdapClient
     {
         return $this->client ?? throw new RuntimeException('The test LDAP client is not set.');

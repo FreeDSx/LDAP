@@ -23,15 +23,20 @@ use FreeDSx\Ldap\ServerOptions;
 use RuntimeException;
 
 /**
- * Reloads from a flag file: "allow-anonymous" enables anonymous bind, "deny-sn" withholds sn, and "invalid" fails.
+ * Reloads from a flag file: "reloaded" advertises an altServer, "deny-sn" withholds sn, and "invalid" fails.
  *
  * "deny-sn-parent-only" withholds sn in the process that built the reloader and fails in any process forked from it.
- * "unstartable" enables anonymous bind alongside a manager password no bind could verify.
- * "allow-anonymous-except:<pid>" enables anonymous bind in every process but the one with that pid, where it fails.
+ * "unstartable" advertises the altServer alongside a manager password no bind could verify.
+ * "reloaded-except:<pid>" advertises the altServer in every process but the one with that pid, where it fails.
  */
 final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
 {
-    private const EXCEPT_PREFIX = 'allow-anonymous-except:';
+    /**
+     * The Root DSE altServer a reloaded configuration advertises, a setting the directory never stores.
+     */
+    public const ALT_SERVER = 'ldap://reloaded.example.com';
+
+    private const EXCEPT_PREFIX = 'reloaded-except:';
 
     private int $ownerPid;
 
@@ -51,7 +56,7 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
                 strlen(self::EXCEPT_PREFIX),
             ) === getmypid()
                 ? 'invalid'
-                : 'allow-anonymous';
+                : 'reloaded';
         }
 
         if ($flag === 'invalid' || ($flag === 'deny-sn-parent-only' && getmypid() !== $this->ownerPid)) {
@@ -59,7 +64,10 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
         }
 
         fwrite(STDOUT, 'configuration reloaded...' . PHP_EOL);
-        $reloaded = (clone $current)->setAllowAnonymous($flag === 'allow-anonymous' || $flag === 'unstartable');
+        $altServer = $flag === 'reloaded' || $flag === 'unstartable'
+            ? self::ALT_SERVER
+            : null;
+        $reloaded = (clone $current)->setDseAltServer($altServer);
 
         if ($flag === 'unstartable') {
             return $reloaded->setManager(new ManagerIdentity(

@@ -56,4 +56,9 @@ readonly class InitializationWarning
     {
         return new self(ServerEvent::CleartextBindsAllowed);
     }
+
+    public static function confidentialityUnsatisfiable(): self
+    {
+        return new self(ServerEvent::ConfidentialityUnsatisfiable);
+    }
 }

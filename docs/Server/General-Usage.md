@@ -233,8 +233,7 @@ final class FileConfigReloader implements ConfigReloaderInterface
 
         // Clone the current options so the backend and other wiring carry forward,
         // then apply just the settings your config file controls.
-        $options = (clone $current)
-            ->setAllowAnonymous($config['allow_anonymous'] ?? false);
+        $options = clone $current;
         $options->getPasswordConfig()
             ->setAllowPreHashedPasswords($config['allow_pre_hashed_passwords'] ?? false);
 
@@ -268,7 +267,8 @@ the running options untouched until the reload succeeds.
 * **Authorization:** access control rules and privileged controls
 * **Schema and validation:** schema, validation mode, and password policy
 * **Limits and logging:** search limits, logger, and event-log policy
-* **Session and capabilities:** SASL mechanisms, RootDSE settings, and the authentication flags (require-authentication, allow-anonymous)
+* **Session and capabilities:** SASL mechanisms, RootDSE settings, and the authentication settings read from the
+  directory (see [Stored Auth Settings](Configuration.md#stored-auth-settings))
 
 **What does not reload.** The listening socket and the naming contexts are fixed once the server is running:
 

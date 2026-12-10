@@ -31,11 +31,12 @@ trait ServerListenerOptionsTrait
 {
     private NetworkConfig $networkConfig;
 
-    private bool $requireAuthentication = true;
+    private bool $requireAuthentication = ServerListenerOptionsInterface::DEFAULT_REQUIRE_AUTHENTICATION;
 
-    private bool $allowAnonymous = false;
+    private bool $allowAnonymous = ServerListenerOptionsInterface::DEFAULT_ALLOW_ANONYMOUS;
 
-    private ConfidentialityRequirement $requireConfidentiality = ConfidentialityRequirement::None;
+    private ConfidentialityRequirement $requireConfidentiality
+        = ServerListenerOptionsInterface::DEFAULT_REQUIRE_CONFIDENTIALITY;
 
     private ?LoggerInterface $logger = null;
 

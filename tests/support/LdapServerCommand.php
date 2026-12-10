@@ -356,7 +356,7 @@ final class LdapServerCommand extends Command
                 'reload-flag-file',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'On SIGHUP, re-read this file and enable anonymous bind when it contains "allow-anonymous"',
+                'On SIGHUP, re-read this file and advertise a Root DSE altServer when it contains "reloaded"',
                 '',
             )
             ->addOption(

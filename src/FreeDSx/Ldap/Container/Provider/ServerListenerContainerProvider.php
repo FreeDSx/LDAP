@@ -214,10 +214,13 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $contributor->directorySettings(),
         );
         $buildGeneration = $this->makeGenerationBuilder($container);
+        $generation = $buildGeneration($options);
+        $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
+        $generation->get(ServerInitialization::class)->adopt();
 
         return new RunnerConfiguration(
             $options,
-            $buildGeneration($options)->get(ServerProtocolFactoryInterface::class),
+            $protocolFactory,
             self::makeReloadedProtocolFactoryProvider($buildGeneration),
             $contributor->applyReload(...),
             new ReloadCoordinator($contributor->directorySettings()),
@@ -265,6 +268,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ...$this->makeListenerAdvisories($container),
                 ...$contributor->advisories(),
             ],
+            $contributor->servedAdvisories(),
             $container->get(DirectoryPreparationInterface::class),
             $this->makeEventLogger($options),
         );
@@ -346,9 +350,13 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ServerListenerOptionsInterface $options,
         ) use ($buildGeneration): ServerProtocolFactoryInterface {
             $generation = $buildGeneration($options);
-            $generation->get(ServerInitialization::class)->reload();
+            $initialization = $generation->get(ServerInitialization::class);
+            $initialization->reload();
+            // Warned about only once it has built, since a configuration that fails to build is never served.
+            $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
+            $initialization->adopt();
 
-            return $generation->get(ServerProtocolFactoryInterface::class);
+            return $protocolFactory;
         };
     }
 
