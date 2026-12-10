@@ -33,8 +33,10 @@ objectClass: inetOrgPerson
 objectClass: extensibleObject
 cn: alice
 sn: Smith
+initials: QZ
 userPassword: {SHA}Ib9wL039Cd3QkElouncuPd0/kag=
 secretCode: S3CR3T-alice
+secretHandle: shadow-alice
 
 # A uniqueMember a test renames, to show its group still names it under the new DN.
 dn: cn=unique-renamee,ou=people,dc=foo,dc=bar

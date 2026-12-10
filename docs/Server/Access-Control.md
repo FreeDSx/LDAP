@@ -471,6 +471,9 @@ A denied assertion is folded away before the query runs, so the attribute behave
 
 The search itself still runs as usual. Its base must exist and its controls still apply.
 
+An assertion on a supertype is folded away too while any of its subtypes is denied, since it would read that subtype's
+values. Once `sn` is denied, `(name=bob)` matches nothing, even for an entry whose `cn` is bob.
+
 This is what stops a value being recovered a guess at a time. Reads are unaffected: denying the filter does not strip
 the value, and denying the read does not stop the filter. Pair the two, or use `withholdAttributes()`, to get both. A
 value-level modify on a filter-denied attribute is gated the same way; see [Value-Level Modify](#value-level-modify).
@@ -509,6 +512,8 @@ appears in a result:
 (&(cn=alice)(userPassword=x))   -> no entries
 (|(cn=alice)(userPassword=x))   -> the cn=alice branch still matches
 ```
+
+A filter on one of its supertypes matches nothing too, since that filter would also read the withheld values.
 
 Access is granted with a subject-only rule:
 

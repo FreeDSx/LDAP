@@ -122,7 +122,7 @@ class LdapAclCommand extends Command
     public const PRIVATE_MEMBERS_GROUP_DN = 'cn=private-members,dc=foo,dc=bar';
 
     /**
-     * Defines secretCode as confidential; loaded so the harness exercises the same path an operator would.
+     * Defines secretCode and a confidential descendant of a readable supertype, the way an operator would load them.
      */
     private const SECRET_CODE_SCHEMA = __DIR__ . '/../resources/schema/acl-secret-code.ldif';
 
@@ -403,6 +403,7 @@ class LdapAclCommand extends Command
                         ->withholdAttributes(
                             Subject::dn('cn=user,dc=foo,dc=bar'),
                             'employeeNumber',
+                            'initials',
                         ),
                 );
 

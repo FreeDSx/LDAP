@@ -75,7 +75,7 @@ final readonly class WithheldFilterRewriter
         }
 
         foreach ($referenced as $attribute) {
-            if ($this->policy->isWithheldFromFilter($attribute, $token)) {
+            if ($this->policy->filterReadsWithheldType($attribute, $token)) {
                 return true;
             }
         }
@@ -168,7 +168,13 @@ final readonly class WithheldFilterRewriter
             return $filter;
         }
 
-        return $this->policy->isWithheldFromFilter($attribute, $token)
+        // An assertion on a supertype reads its subtypes too, and one withheld subtype makes the whole assertion false.
+        $withheld = $this->policy->filterReadsWithheldType(
+            $attribute,
+            $token,
+        );
+
+        return $withheld
             ? self::never()
             : $filter;
     }
