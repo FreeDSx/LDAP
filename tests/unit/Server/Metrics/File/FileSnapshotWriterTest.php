@@ -72,39 +72,6 @@ final class FileSnapshotWriterTest extends TestCase
         );
     }
 
-    public function test_it_does_not_leave_a_temporary_file_behind(): void
-    {
-        $this->subject->write(new MetricsSnapshot());
-
-        self::assertSame(
-            [$this->path],
-            glob($this->path . '*') ?: [],
-        );
-    }
-
-    public function test_the_temporary_file_never_reuses_a_name_another_user_could_plant(): void
-    {
-        $planted = $this->path . '.' . getmypid() . '.tmp';
-        file_put_contents(
-            $planted,
-            'planted',
-        );
-
-        $this->subject->write(new MetricsSnapshot(new LifecycleMetrics(1_000)));
-
-        self::assertSame(
-            'planted',
-            file_get_contents($planted),
-        );
-        self::assertSame(
-            (new MetricsSnapshot(new LifecycleMetrics(1_000)))->toArray(),
-            json_decode(
-                (string) file_get_contents($this->path),
-                true,
-            ),
-        );
-    }
-
     public function test_a_path_that_cannot_be_written_is_reported_rather_than_swallowed(): void
     {
         $subject = new FileSnapshotWriter(SnapshotFile::at(

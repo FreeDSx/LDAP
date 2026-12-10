@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Files;
 
 use ErrorException;
-use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
+use FreeDSx\Ldap\Server\System\Files\FileException;
 use PHPUnit\Framework\TestCase;
 
 final class AppendOnlyFileTest extends TestCase
@@ -148,7 +148,7 @@ final class AppendOnlyFileTest extends TestCase
     {
         $subject = AppendOnlyFile::fromPath(sys_get_temp_dir());
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(FileException::class);
         $this->expectExceptionMessage('Failed to open stream');
 
         $subject->append("first\n");

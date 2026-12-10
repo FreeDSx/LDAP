@@ -15,15 +15,10 @@ namespace FreeDSx\Ldap\Server\Metrics\File;
 
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
+use FreeDSx\Ldap\Server\System\Files\FileException;
 
-use function basename;
-use function dirname;
-use function file_put_contents;
 use function json_encode;
-use function realpath;
 use function sprintf;
-use function tempnam;
-use function unlink;
 
 /**
  * Publishes a metrics snapshot to a file for another process to read.
@@ -52,53 +47,22 @@ final readonly class FileSnapshotWriter
             throw new MetricsSnapshotException('The metrics snapshot could not be encoded.');
         }
 
-        $path = $this->file->path();
-        $temporaryPath = $this->createTemporaryFileBeside($path);
-
-        if (@file_put_contents($temporaryPath, $json) !== false && $this->file->replaceWith($temporaryPath)) {
-            return;
+        try {
+            $this->file->replaceContents($json);
+        } catch (FileException $e) {
+            throw new MetricsSnapshotException(
+                sprintf(
+                    'The metrics snapshot could not be published at "%s".',
+                    $this->file->path(),
+                ),
+                0,
+                $e,
+            );
         }
-        @unlink($temporaryPath);
-
-        throw new MetricsSnapshotException(sprintf(
-            'The metrics snapshot could not be published at "%s".',
-            $path,
-        ));
     }
 
     public function remove(): void
     {
         $this->file->remove();
-    }
-
-    /**
-     * The temporary file is created exclusively, so no other user can plant it first.
-     *
-     * @throws MetricsSnapshotException
-     */
-    private function createTemporaryFileBeside(string $path): string
-    {
-        // Compared resolved, since tempnam resolves symlinks in the path it returns.
-        $directory = realpath(dirname($path));
-        $temporaryPath = $directory === false
-            ? false
-            : @tempnam(
-                $directory,
-                basename($path) . '.',
-            );
-
-        // An unwritable directory makes tempnam fall back to the system temp directory, where a rename may not land.
-        if ($temporaryPath !== false && dirname($temporaryPath) === $directory) {
-            return $temporaryPath;
-        }
-
-        if ($temporaryPath !== false) {
-            @unlink($temporaryPath);
-        }
-
-        throw new MetricsSnapshotException(sprintf(
-            'The metrics snapshot could not be written beside "%s".',
-            $path,
-        ));
     }
 }
