@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Protocol\Decoder\Request\PasswordModifyRequestDecoder;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -28,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -75,6 +77,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             ForwardedStateMerger::class => $this->makeForwardedStateMerger(...),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
             PasswordModifyTargetResolver::class => $this->makePasswordModifyTargetResolver(...),
+            PasswordModifyRequestReader::class => $this->makePasswordModifyRequestReader(...),
             PasswordStorageService::class => $this->makePasswordStorageService(...),
             PasswordStorageServices::class => $this->makePasswordStorageServices(...),
             PasswordStorageSelector::class => $this->makePasswordStorageSelector(...),
@@ -159,6 +162,18 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new PasswordModifyTargetResolver(
             $container->get(ReadBackendInterface::class),
             $container->get(BindNameResolverInterface::class),
+        );
+    }
+
+    private function makePasswordModifyRequestReader(Container $container): PasswordModifyRequestReader
+    {
+        $maxElements = $container->get(ServerOptions::class)
+            ->getNetworkConfig()
+            ->getMaxRequestElements();
+
+        return new PasswordModifyRequestReader(
+            $container->get(PasswordModifyRequestDecoder::class),
+            $maxElements === 0 ? null : $maxElements,
         );
     }
 

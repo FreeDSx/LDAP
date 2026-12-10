@@ -17,6 +17,8 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
@@ -38,6 +40,19 @@ use function unlink;
  */
 final class ConfigSectionSeedingSqliteTest extends TestCase
 {
+    private const SET_THEN_REMOVE_LINKED_VALUES = <<<LDIF
+        dn: cn=limits,cn=config
+        changetype: modify
+        replace: freeDSxLimitLinkedValues
+        freeDSxLimitLinkedValues: 100
+        -
+
+        dn: cn=limits,cn=config
+        changetype: modify
+        delete: freeDSxLimitLinkedValues
+        -
+        LDIF;
+
     private string $path;
 
     protected function setUp(): void
@@ -73,6 +88,17 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
         self::assertTrue($this->storedLimits()
             ->get(SeededEntryInitializer::SEEDED_SETTING)
             ?->has('freeDSxLimitTime'));
+    }
+
+    public function test_a_setting_the_manager_set_and_removed_stays_removed_once_a_value_is_configured(): void
+    {
+        $this->start(new SearchLimitsConfig());
+        (new LdapServer($this->options(new SearchLimitsConfig())))
+            ->applyChanges(new StringLdifLoader(self::SET_THEN_REMOVE_LINKED_VALUES));
+
+        $this->start(new SearchLimitsConfig(maxLinkedValues: 50));
+
+        self::assertFalse($this->storedLimits()->has('freeDSxLimitLinkedValues'));
     }
 
     private function start(SearchLimitsConfig $limits): void

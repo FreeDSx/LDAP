@@ -50,4 +50,9 @@ interface SeededEntryInterface
         Entry $stored,
         ServerOptions $options,
     ): bool;
+
+    /**
+     * @throws InvalidArgumentException when a change leaves the entry holding a value it does not accept
+     */
+    public function assertValid(Entry $entry): void;
 }

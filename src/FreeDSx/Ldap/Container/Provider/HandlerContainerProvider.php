@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Protocol\Decoder\Request\PasswordModifyRequestDecoder;
 use FreeDSx\Ldap\Protocol\Factory\HandlerContext;
 use FreeDSx\Ldap\Protocol\Factory\HandlerId;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerFactoryMap;
@@ -66,6 +65,7 @@ use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -188,10 +188,6 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         Container $container,
         HandlerContext $context,
     ): ServerPasswordModifyHandler {
-        $maxElements = $container->get(ServerOptions::class)
-            ->getNetworkConfig()
-            ->getMaxRequestElements();
-
         return new ServerPasswordModifyHandler(
             service: new PasswordModifyService(
                 targetResolver: $container->get(PasswordModifyTargetResolver::class),
@@ -202,8 +198,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 changeGuard: $context->changeGuard,
                 passwordPolicyContext: $context->passwordPolicyContext,
             ),
-            requestDecoder: $container->get(PasswordModifyRequestDecoder::class),
-            elementBudget: $maxElements === 0 ? null : $maxElements,
+            requestReader: $container->get(PasswordModifyRequestReader::class),
         );
     }
 

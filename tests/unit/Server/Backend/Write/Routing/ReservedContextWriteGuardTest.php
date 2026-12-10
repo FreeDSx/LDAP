@@ -23,8 +23,9 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -37,7 +38,9 @@ final class ReservedContextWriteGuardTest extends TestCase
     {
         $this->subject = new ReservedContextWriteGuard(
             NamingContextRegistry::forServer(),
-            new ConfigSections([new SearchLimitsSection()]),
+            new SeededEntries([
+                new SectionSeededEntry(new SearchLimitsSection()),
+            ]),
         );
     }
 
@@ -124,7 +127,9 @@ final class ReservedContextWriteGuardTest extends TestCase
     {
         $this->expectNotToPerformAssertions();
 
-        (new ReservedContextWriteGuard(new NamingContextRegistry([])))
-            ->assertWritable(new AddRequest(Entry::create('cn=config')));
+        (new ReservedContextWriteGuard(
+            new NamingContextRegistry([]),
+            new SeededEntries(),
+        ))->assertWritable(new AddRequest(Entry::create('cn=config')));
     }
 }

@@ -57,4 +57,9 @@ readonly class SectionSeededEntry implements SeededEntryInterface
         // Comparing what is served ignores a value spelled another way or a setting left to its default.
         return $this->section->seed($served)->toArray() !== $this->section->seed($options)->toArray();
     }
+
+    public function assertValid(Entry $entry): void
+    {
+        $this->section->assertValid($entry);
+    }
 }

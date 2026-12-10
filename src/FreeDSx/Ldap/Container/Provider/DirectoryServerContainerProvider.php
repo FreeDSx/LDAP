@@ -180,6 +180,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
@@ -280,7 +281,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: new ReservedContextWriteGuard(
                     $c->get(NamingContextRegistry::class),
-                    $c->get(ConfigSections::class),
+                    $c->get(SeededEntries::class),
                 ),
             ),
             ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
@@ -291,6 +292,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new AuthSection($c->get(ListenerProtection::class)),
                 new PasswordSection(),
             ]),
+            SeededEntries::class => $this->makeSeededEntries(...),
             ListenerProtection::class => static fn(Container $c): ListenerProtection => new ListenerProtection(
                 $c->get(ServerOptions::class)->getNetworkConfig(),
                 extension_loaded('openssl'),
@@ -349,7 +351,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(SchemaViolationGate::class),
                 $c->get(OperationalAttributeGenerator::class),
                 $c->get(StoredPassword::class),
-                $c->get(ConfigSections::class),
+                $c->get(SeededEntries::class),
             ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
             TransactionalEntryWrite::class => $this->makeTransactionalEntryWrite(...),
@@ -757,16 +759,21 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new SeededEntryInitializer(
             $this->startupWrites($container),
             $container->get(ReadEntryInterface::class),
-            array_map(
-                static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
-                $container->get(ConfigSections::class)->all(),
-            ),
+            $container->get(SeededEntries::class)->all(),
             $options,
             new EventLogger(
                 $options->getLogger(),
                 $options->getEventLogPolicy(),
             ),
         );
+    }
+
+    private function makeSeededEntries(Container $container): SeededEntries
+    {
+        return new SeededEntries(array_map(
+            static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
+            $container->get(ConfigSections::class)->all(),
+        ));
     }
 
     /**

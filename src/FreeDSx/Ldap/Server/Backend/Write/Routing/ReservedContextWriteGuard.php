@@ -20,11 +20,11 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 /**
- * Keeps every write request off a naming context the server owns, except a modify of a section the directory owns.
+ * Keeps every write request off a naming context the server owns, except a modify of an entry the server seeds.
  *
  * @internal
  *
@@ -34,7 +34,7 @@ readonly class ReservedContextWriteGuard
 {
     public function __construct(
         private NamingContextRegistry $registry,
-        private ConfigSections $sections = new ConfigSections(),
+        private SeededEntries $seeded,
     ) {}
 
     /**
@@ -42,7 +42,7 @@ readonly class ReservedContextWriteGuard
      */
     public function assertWritable(RequestInterface $request): void
     {
-        if ($request instanceof ModifyRequest && $this->sections->isSectionEntry($request->getDn())) {
+        if ($request instanceof ModifyRequest && $this->seeded->isSeededEntry($request->getDn())) {
             return;
         }
 

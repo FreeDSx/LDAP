@@ -91,13 +91,23 @@ final class SeededEntryInitializerTest extends TestCase
         );
     }
 
-    public function test_the_first_start_marks_every_setting_of_the_section_as_seeded(): void
+    public function test_the_first_start_marks_every_setting_it_stores_a_value_for_as_seeded(): void
     {
-        $this->start($this->optionsWithMaxSearchSize(7));
+        $this->start($this->optionsWithLimits(new SearchLimitsConfig(maxLinkedValues: 50)));
 
         self::assertSame(
             (new SearchLimitsSection())->settings(),
             $this->storedEntry()->get(SeededEntryInitializer::SEEDED_SETTING)?->getValues(),
+        );
+    }
+
+    public function test_the_first_start_leaves_a_setting_it_stores_no_value_for_unmarked(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+
+        self::assertNotContains(
+            'freeDSxLimitLinkedValues',
+            $this->storedEntry()->get(SeededEntryInitializer::SEEDED_SETTING)?->getValues() ?? [],
         );
     }
 
@@ -127,6 +137,21 @@ final class SeededEntryInitializerTest extends TestCase
         self::assertSame(
             $first,
             $this->storedEntry()->get('entryUUID')?->firstValue(),
+        );
+    }
+
+    public function test_a_setting_first_stored_without_a_value_is_stored_once_a_value_is_configured(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+
+        $this->start($this->optionsWithLimits(new SearchLimitsConfig(
+            maxSearchSize: 7,
+            maxLinkedValues: 50,
+        )));
+
+        self::assertSame(
+            '50',
+            $this->storedEntry()->get('freeDSxLimitLinkedValues')?->firstValue(),
         );
     }
 

@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\PasswordModifyOperationResult;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
@@ -95,8 +96,10 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                 selector: new FixedPasswordStorageSelector($passwordStorage),
                 accountChanges: new AccountChangeReporter(new EventLogger(null)),
             ),
-            requestDecoder: $this->fromContainer(PasswordModifyRequestDecoder::class),
-            elementBudget: self::ELEMENT_BUDGET,
+            requestReader: new PasswordModifyRequestReader(
+                $this->fromContainer(PasswordModifyRequestDecoder::class),
+                self::ELEMENT_BUDGET,
+            ),
         );
     }
 

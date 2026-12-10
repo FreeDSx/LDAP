@@ -75,15 +75,21 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
     private function seed(SeededEntryInterface $entry): void
     {
         $seed = $entry->seed($this->options);
-        $inserted = (clone $seed)
-            ->set(
-                AttributeTypeOid::NAME_ENTRY_UUID,
-                Uuid::v4(),
-            )
-            ->set(
+        $held = self::held(
+            $entry->settings(),
+            $seed,
+        );
+        $inserted = (clone $seed)->set(
+            AttributeTypeOid::NAME_ENTRY_UUID,
+            Uuid::v4(),
+        );
+
+        if ($held !== []) {
+            $inserted->set(
                 self::SEEDED_SETTING,
-                ...$entry->settings(),
+                ...$held,
             );
+        }
 
         try {
             $this->writes->insert($inserted);
@@ -132,10 +138,6 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
             $stored,
         );
 
-        if ($newSettings === []) {
-            return;
-        }
-
         foreach ($newSettings as $setting) {
             $value = $seed->get($setting);
 
@@ -144,11 +146,36 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
                 $stored->set($value);
             }
         }
+        $marked = self::held(
+            $newSettings,
+            $stored,
+        );
+
+        if ($marked === []) {
+            return;
+        }
+
         $stored->add(
             self::SEEDED_SETTING,
-            ...$newSettings,
+            ...$marked,
         );
         $this->writes->store($stored);
+    }
+
+    /**
+     * The settings the entry holds a value for, as a setting with none stays unmarked until one is configured.
+     *
+     * @param list<string> $settings
+     * @return list<string>
+     */
+    private static function held(
+        array $settings,
+        Entry $entry,
+    ): array {
+        return array_values(array_filter(
+            $settings,
+            static fn(string $setting): bool => $entry->has($setting),
+        ));
     }
 
     /**
