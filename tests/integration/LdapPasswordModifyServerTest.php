@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap;
 
 use FreeDSx\Asn1\Asn1;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
@@ -23,7 +25,6 @@ use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\Support\FreeDSx\Ldap\LdapBackendStorageCommand;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 use function str_repeat;
@@ -620,24 +621,23 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
 
     public function testAnotherUsersOldPasswordIsRefusedWhetherRightOrWrong(): void
     {
-        $this->ldapClient()->bind(
-            LdapBackendStorageCommand::MANAGER_DN,
-            LdapBackendStorageCommand::MANAGER_PASSWORD,
-        );
-
-        foreach ([self::USER_PASSWORD, 'guess'] as $oldPassword) {
-            try {
-                $this->ldapClient()->sendAndReceive(
-                    new PasswordModifyRequest(self::USER_DN, $oldPassword, $oldPassword),
-                );
-                $this->fail('Another user\'s old password should have been refused.');
-            } catch (OperationException $e) {
-                $this->assertSame(
-                    ResultCode::UNWILLING_TO_PERFORM,
-                    $e->getCode(),
-                );
+        $this->asManager(function (LdapClient $manager): void {
+            foreach ([self::USER_PASSWORD, 'guess'] as $oldPassword) {
+                try {
+                    $manager->sendAndReceive(new PasswordModifyRequest(
+                        self::USER_DN,
+                        $oldPassword,
+                        $oldPassword,
+                    ));
+                    $this->fail('Another user\'s old password should have been refused.');
+                } catch (OperationException $e) {
+                    $this->assertSame(
+                        ResultCode::UNWILLING_TO_PERFORM,
+                        $e->getCode(),
+                    );
+                }
             }
-        }
+        });
 
         $verifyClient = $this->buildClient('tcp');
         $verifyClient->bind(
@@ -671,17 +671,10 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
 
     private function assertStoredPasswordIsHashed(): void
     {
-        $manager = $this->buildClient('tcp');
-        $manager->bind(
-            LdapBackendStorageCommand::MANAGER_DN,
-            LdapBackendStorageCommand::MANAGER_PASSWORD,
-        );
-
-        $entry = $manager->read(
+        $entry = $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read(
             self::USER_DN,
             ['userPassword'],
-        );
-        $manager->unbind();
+        ));
 
         $this->assertNotNull($entry);
         $this->assertStringStartsWith(

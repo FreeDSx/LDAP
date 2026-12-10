@@ -16,12 +16,12 @@ namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
-use Tests\Support\FreeDSx\Ldap\LdapBackendStorageCommand;
 
 /**
  * The manager passes every access rule; only the reserved-context guard keeps its writes out of cn=config, except a
@@ -60,13 +60,8 @@ final class ConfigContextWriteServerTest extends ServerTestCase
     #[DataProvider('configWriteProvider')]
     public function test_the_manager_is_refused_a_write_into_the_configuration_tree(RequestInterface $request): void
     {
-        $this->ldapClient()->bind(
-            LdapBackendStorageCommand::MANAGER_DN,
-            LdapBackendStorageCommand::MANAGER_PASSWORD,
-        );
-
         try {
-            $this->ldapClient()->sendAndReceive($request);
+            $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive($request));
             self::fail('A write into the configuration tree should have been refused.');
         } catch (OperationException $e) {
             self::assertSame(
