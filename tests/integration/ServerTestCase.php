@@ -18,7 +18,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
 use RuntimeException;
 use Symfony\Component\Process\Process;
-use Tests\Support\FreeDSx\Ldap\LdapServerCommand;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 class ServerTestCase extends LdapTestCase
@@ -339,8 +339,8 @@ class ServerTestCase extends LdapTestCase
     {
         $manager = $this->buildClient('tcp');
         $manager->bind(
-            LdapServerCommand::MANAGER_DN,
-            LdapServerCommand::MANAGER_PASSWORD,
+            AuthOptionGroup::MANAGER_DN,
+            AuthOptionGroup::MANAGER_PASSWORD,
         );
 
         try {

@@ -16,6 +16,16 @@ trait ConsoleOptionsTrait
         return is_string($value) ? $value : '';
     }
 
+    private function getIntOption(
+        InputInterface $input,
+        string $name,
+    ): int {
+        return (int) $this->getStringOption(
+            $input,
+            $name,
+        );
+    }
+
     /**
      * A numeric option read as a count, where anything below zero reads as zero.
      *
@@ -32,6 +42,27 @@ trait ConsoleOptionsTrait
                 $name,
             ),
         );
+    }
+
+    /**
+     * Passes a numeric option to the setter only when it was given, leaving the library default otherwise.
+     *
+     * @param callable(int): mixed $setter
+     */
+    private function applyIntWhenGiven(
+        InputInterface $input,
+        string $name,
+        callable $setter,
+    ): void {
+        $value = $this->getStringOption(
+            $input,
+            $name,
+        );
+        if ($value === '') {
+            return;
+        }
+
+        $setter((int) $value);
     }
 
     /**

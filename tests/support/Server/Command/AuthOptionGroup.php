@@ -1,0 +1,232 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Support\FreeDSx\Ldap\Server\Command;
+
+use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
+use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\ServerOptions;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+
+/**
+ * Who may bind and how, and the access rules the test identities are granted.
+ */
+final class AuthOptionGroup implements ServerOptionGroupInterface
+{
+    use ConsoleOptionsTrait;
+
+    public const MANAGER_DN = 'cn=manager';
+
+    public const MANAGER_PASSWORD = 'manager-pass';
+
+    /**
+     * The entry the EXTERNAL client certificate's subject "/DC=bar/DC=foo/CN=extuser" maps to.
+     */
+    public const EXTERNAL_USER_DN = 'cn=extuser,dc=foo,dc=bar';
+
+    private const EXTERNAL_CA_CERT = __DIR__ . '/../../../resources/cert/test-cases/ext-ca.crt';
+
+    public function define(Command $command): void
+    {
+        $command
+            ->addOption(
+                'allow-anonymous',
+                null,
+                InputOption::VALUE_NONE,
+                'Allow anonymous bind',
+            )
+            ->addOption(
+                'allow-anonymous-writes',
+                null,
+                InputOption::VALUE_NONE,
+                'Let an anonymous session write below dc=foo,dc=bar',
+            )
+            ->addOption(
+                'require-confidentiality',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Refuse unprotected connections: none, bind (credential-bearing binds), or all (every operation)',
+                'none',
+            )
+            ->addOption(
+                'sasl',
+                null,
+                InputOption::VALUE_NONE,
+                'Enable SASL mechanisms with plaintext-password storage',
+            )
+            ->addOption(
+                'external',
+                null,
+                InputOption::VALUE_NONE,
+                'Enable SASL EXTERNAL with client-certificate validation (implies TLS)',
+            )
+            ->addOption(
+                'external-allow-proxy',
+                null,
+                InputOption::VALUE_NONE,
+                'Grant the EXTERNAL cert identity (cn=extuser) the Proxied Authorization control over dc=foo,dc=bar',
+            )
+            ->addOption(
+                'allow-ppolicy-forward',
+                null,
+                InputOption::VALUE_NONE,
+                'Enable password policy with lockout and grant cn=user the privileged ppolicy-state forward extended op',
+            )
+            ->addOption(
+                'manager',
+                null,
+                InputOption::VALUE_NONE,
+                'Configure a break-glass manager identity (cn=manager) so tests can reset passwords',
+            );
+    }
+
+    public static function usesSasl(InputInterface $input): bool
+    {
+        return $input->getOption('sasl') === true;
+    }
+
+    public static function usesExternal(InputInterface $input): bool
+    {
+        return $input->getOption('external') === true;
+    }
+
+    public function apply(
+        InputInterface $input,
+        ServerOptions $options,
+    ): void {
+        $options
+            ->setAllowAnonymous($input->getOption('allow-anonymous') === true)
+            ->setRequireConfidentiality($this->confidentiality($input));
+
+        if (self::usesSasl($input)) {
+            $this->applySasl($options);
+        }
+        if (self::usesExternal($input)) {
+            $this->applyExternal(
+                $input,
+                $options,
+            );
+        }
+        if ($input->getOption('allow-anonymous-writes') === true) {
+            $this->applyAnonymousWrites($options);
+        }
+        if ($input->getOption('allow-ppolicy-forward') === true) {
+            $this->applyPasswordPolicyForward($options);
+        }
+        if ($input->getOption('manager') === true) {
+            $options->setManager($this->managerIdentity());
+        }
+    }
+
+    private function confidentiality(InputInterface $input): ConfidentialityRequirement
+    {
+        $confidentiality = $this->getStringOption(
+            $input,
+            'require-confidentiality',
+        );
+
+        return match ($confidentiality) {
+            'bind' => ConfidentialityRequirement::CredentialBind,
+            'all' => ConfidentialityRequirement::AllOperations,
+            default => ConfidentialityRequirement::None,
+        };
+    }
+
+    private function applySasl(ServerOptions $options): void
+    {
+        $options->setSaslMechanisms(
+            ServerOptions::SASL_PLAIN,
+            ServerOptions::SASL_CRAM_MD5,
+            ServerOptions::SASL_SCRAM_SHA_256,
+        );
+    }
+
+    private function applyAnonymousWrites(ServerOptions $options): void
+    {
+        $options
+            ->setRequireAuthentication(false)
+            ->setAclRules($options->getAclRules()->withFullAccess(
+                Subject::anonymous(),
+                Target::subtree('dc=foo,dc=bar'),
+            ));
+    }
+
+    private function managerIdentity(): ManagerIdentity
+    {
+        return new ManagerIdentity(
+            new Dn(self::MANAGER_DN),
+            '{SHA}' . base64_encode(sha1(
+                self::MANAGER_PASSWORD,
+                true,
+            )),
+        );
+    }
+
+    private function applyExternal(
+        InputInterface $input,
+        ServerOptions $options,
+    ): void {
+        $options->getNetworkConfig()
+            ->setSslValidateCert(true)
+            ->setSslCaCert(self::EXTERNAL_CA_CERT);
+        $options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
+
+        if ($input->getOption('external-allow-proxy') !== true) {
+            return;
+        }
+
+        $options->setAclRules(
+            $options->getAclRules()->appendControlRules(ControlRule::allow(
+                Subject::dn(self::EXTERNAL_USER_DN),
+                Target::subtree('dc=foo,dc=bar'),
+                Control::OID_PROXY_AUTHORIZATION,
+            )),
+        );
+    }
+
+    private function applyPasswordPolicyForward(ServerOptions $options): void
+    {
+        $options->getPasswordConfig()
+            ->setPolicy(new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 2,
+                ),
+            ));
+        $options->setAclRules(
+            $options->getAclRules()
+                ->appendExtendedOperationRules(
+                    ExtendedOperationRule::allow(
+                        Subject::dn(SyncOptionGroup::SYNC_IDENTITY),
+                        ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
+                    ),
+                )
+                // Matches the base the replica syncs, so the forward reaches exactly what it replicates.
+                ->prependAttributeRules(
+                    AttributeRule::allow(
+                        Subject::dn(SyncOptionGroup::SYNC_IDENTITY),
+                        Target::subtree('dc=foo,dc=bar'),
+                        PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+                        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                        PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+                        PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+                    )->forWrite(),
+                ),
+        );
+    }
+}

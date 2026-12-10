@@ -33,8 +33,8 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
-use Tests\Support\FreeDSx\Ldap\LdapServerCommand;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -1434,8 +1434,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         try {
             $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
+                AuthOptionGroup::MANAGER_DN,
+                AuthOptionGroup::MANAGER_PASSWORD,
             );
 
             return $work($manager);
