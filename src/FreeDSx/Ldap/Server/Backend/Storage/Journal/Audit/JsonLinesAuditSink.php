@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit;
 
-use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
+use FreeDSx\Ldap\Server\Utility\AppendOnlyFile;
 
 /**
  * Appends each record as one JSON line, redacting the pre-image; appends are lock-guarded for multi-process safety.
@@ -31,7 +31,7 @@ final readonly class JsonLinesAuditSink implements AuditSinkInterface
     private AuditRedaction $redaction;
 
     public function __construct(
-        private string $path,
+        private AppendOnlyFile $file,
         ?AuditRedaction $redaction = null,
     ) {
         $this->redaction = $redaction ?? AuditRedaction::default();
@@ -54,9 +54,7 @@ final readonly class JsonLinesAuditSink implements AuditSinkInterface
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
         ) . "\n";
 
-        if (file_put_contents($this->path, $line, FILE_APPEND | LOCK_EX) === false) {
-            throw new RuntimeException('Failed to write a record to the audit sink.');
-        }
+        $this->file->append($line);
     }
 
     /**
