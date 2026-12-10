@@ -28,6 +28,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Process\Process;
 use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 
 /**
@@ -258,9 +259,9 @@ final class LdapReplicaCommand extends Command
         ))
             // The only identity here allowed to read the replicated policy state.
             ->setManager(new ManagerIdentity(
-                new Dn(LdapServerCommand::MANAGER_DN),
+                new Dn(AuthOptionGroup::MANAGER_DN),
                 '{SHA}' . base64_encode(sha1(
-                    LdapServerCommand::MANAGER_PASSWORD,
+                    AuthOptionGroup::MANAGER_PASSWORD,
                     true,
                 )),
             ))
