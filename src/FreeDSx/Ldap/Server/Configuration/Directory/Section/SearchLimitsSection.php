@@ -25,11 +25,6 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
 use function array_keys;
-use function count;
-use function filter_var;
-use function sprintf;
-
-use const FILTER_VALIDATE_INT;
 
 /**
  * The search caps held in cn=limits,cn=config; an absent cap takes its default and the per-identity rules stay in PHP.
@@ -129,12 +124,11 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
         SearchLimitsConfig $configured,
     ): SearchLimitsConfig {
         $caps = [];
+        $values = new SettingValues($entry);
 
         foreach (self::CAPS as $attribute => $setting) {
-            $cap = self::capIn(
-                $entry,
-                $attribute,
-            );
+            $cap = $values->nonNegativeInteger($attribute);
+
             if ($cap !== null) {
                 $caps[$setting] = $cap;
             }
@@ -162,37 +156,5 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
             'maxPagingSessions' => $config->getMaxPagingSessions(),
             'maxLinkedValues' => $config->getMaxLinkedValues(),
         ];
-    }
-
-    /**
-     * @return non-negative-int|null
-     *
-     * @throws InvalidArgumentException when the attribute holds anything but one whole number of zero or more
-     */
-    private static function capIn(
-        Entry $entry,
-        string $attribute,
-    ): ?int {
-        $values = $entry->get($attribute)?->getValues() ?? [];
-
-        if ($values === []) {
-            return null;
-        }
-
-        $cap = count($values) === 1
-            ? filter_var(
-                $values[0],
-                FILTER_VALIDATE_INT,
-                ['options' => ['min_range' => 0]],
-            )
-            : false;
-        if ($cap !== false) {
-            return $cap;
-        }
-
-        throw new InvalidArgumentException(sprintf(
-            'The attribute "%s" must hold one whole number of zero or more.',
-            $attribute,
-        ));
     }
 }

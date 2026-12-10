@@ -26,6 +26,12 @@ use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\PasswordQualityCheckerInterf
  */
 final class PasswordConfig
 {
+    public const DEFAULT_ALLOW_PRE_HASHED_PASSWORDS = false;
+
+    public const DEFAULT_REPORT_ACCOUNT_LOCK = false;
+
+    public const DEFAULT_MAX_PASSWORD_VALUES = 1;
+
     private ?PasswordPolicy $policy = null;
 
     private ?Dn $defaultPolicyDn = null;
@@ -34,7 +40,7 @@ final class PasswordConfig
 
     private ?PasswordQualityCheckerInterface $qualityChecker = null;
 
-    private bool $reportAccountLock = false;
+    private bool $reportAccountLock = self::DEFAULT_REPORT_ACCOUNT_LOCK;
 
     /**
      * @param positive-int $maxPasswordValues
@@ -43,8 +49,8 @@ final class PasswordConfig
      */
     public function __construct(
         private PasswordHashLimits $hashLimits = new PasswordHashLimits(),
-        private bool $allowPreHashedPasswords = false,
-        private int $maxPasswordValues = 1,
+        private bool $allowPreHashedPasswords = self::DEFAULT_ALLOW_PRE_HASHED_PASSWORDS,
+        private int $maxPasswordValues = self::DEFAULT_MAX_PASSWORD_VALUES,
         ?PasswordStorage $storage = null,
     ) {
         self::assertMaxPasswordValues($maxPasswordValues);

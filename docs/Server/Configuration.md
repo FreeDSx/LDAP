@@ -67,6 +67,7 @@ LDAP Server Configuration
 * [Directory Stored Configuration](#directory-stored-configuration)
     * [Stored Search Limits](#stored-search-limits)
     * [Stored Auth Settings](#stored-auth-settings)
+    * [Stored Password Settings](#stored-password-settings)
 * [Directory Synchronization](#directory-synchronization)
     * [ServerOptions:setReplicationConfig](#setreplicationconfig)
     * [ServerOptions:setChangeJournalConfig](#setchangejournalconfig)
@@ -884,6 +885,9 @@ Whether any writer may store a pre-hashed `userPassword` value, one starting wit
 value the server cannot verify, such as one with an unknown scheme or a malformed hash, is still stored, and no password
 binds to it.
 
+After the server's first start, this is served from the directory; see
+[Stored Password Settings](#stored-password-settings).
+
 **Default**: `false`
 
 ------------------
@@ -905,6 +909,9 @@ account is locked, contact the help desk" instead of a generic failure.
 $options->getPasswordConfig()->setReportAccountLock(true);
 ```
 
+After the server's first start, this is served from the directory; see
+[Stored Password Settings](#stored-password-settings).
+
 **Default**: `false`
 
 ------------------
@@ -916,6 +923,9 @@ each `userPassword` description at one value (`X-MAX-VALUES`), so raising this t
 `Strict` or `Lenient` validation, that cap refuses every write to an entry over it until its passwords are replaced.
 A bind to such an entry is still answered by its password, but its password policy state is not recorded, and
 `ldap.password_policy.state_not_recorded` is logged naming the entry.
+
+After the server's first start, this is served from the directory; see
+[Stored Password Settings](#stored-password-settings).
 
 **Default**: `1`
 
@@ -1230,6 +1240,29 @@ The first two hold `TRUE` or `FALSE`, and `freeDSxAuthConfidentiality` holds `no
 `allOperations`. Any other boolean is refused with `invalidAttributeSyntax`, and any other requirement with
 `constraintViolation`. A requirement other than `none` is also refused with `constraintViolation` when the listener has
 neither TLS nor a unix socket, since no connection could then satisfy it, the manager's included.
+
+### Stored Password Settings
+
+How `userPassword` values may be written, and what a refused bind reports, is stored in `cn=password,cn=config`. The
+password policy itself, its default DN, the quality checker and the hashing settings stay in PHP.
+
+```ldif
+dn: cn=password,cn=config
+changetype: modify
+replace: freeDSxPasswordReportAccountLock
+freeDSxPasswordReportAccountLock: TRUE
+-
+```
+
+| Attribute                          | Setting                                                                 |
+|------------------------------------|-------------------------------------------------------------------------|
+| `freeDSxPasswordAllowPreHashed`    | [setAllowPreHashedPasswords](#passwordconfigsetallowprehashedpasswords) |
+| `freeDSxPasswordReportAccountLock` | [setReportAccountLock](#passwordconfigsetreportaccountlock)             |
+| `freeDSxPasswordMaxValues`         | [setMaxPasswordValues](#passwordconfigsetmaxpasswordvalues)             |
+
+The first two hold `TRUE` or `FALSE`, and `freeDSxPasswordMaxValues` a whole number of one or more. A value that is not
+a boolean or an integer is refused with `invalidAttributeSyntax`, and a maximum below one or too large with
+`constraintViolation`.
 
 ## Directory Synchronization
 

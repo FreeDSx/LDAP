@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -20,6 +22,8 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class LdapPasswordPolicyCommand extends Command
@@ -94,6 +98,18 @@ final class LdapPasswordPolicyCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Require a self change under the in-PHP policy to supply the existing password (pwdSafeModify)',
+            )
+            ->addOption(
+                'manager',
+                null,
+                InputOption::VALUE_NONE,
+                'Configure the break-glass manager identity for tests that change the settings stored in cn=config',
+            )
+            ->addOption(
+                'log',
+                null,
+                InputOption::VALUE_NONE,
+                'Write server log messages to stdout for a test to wait on instead of sleeping',
             );
     }
 
@@ -148,7 +164,19 @@ final class LdapPasswordPolicyCommand extends Command
                 ServerOptions::SASL_SCRAM_SHA_256,
             )
             ->setAdministrators(Subject::dn(self::ADMIN_DN))
+            ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
+
+        if ($input->getOption('manager') === true) {
+            $options->setManager(new ManagerIdentity(
+                new Dn(AuthOptionGroup::MANAGER_DN),
+                '{SHA}' . base64_encode(sha1(
+                    AuthOptionGroup::MANAGER_PASSWORD,
+                    true,
+                )),
+            ));
+        }
+
         $options->getPasswordConfig()
             ->setReportAccountLock($input->getOption('report-account-lock') === true)
             ->setStorage(TestServerOptions::cheapHashing());

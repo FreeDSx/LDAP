@@ -1,0 +1,221 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Integration\FreeDSx\Ldap\Configuration;
+
+use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Operations;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+
+/**
+ * Serves the password settings from cn=password,cn=config, where the manager changes them for new connections.
+ */
+abstract class PasswordSettingsTestCase extends ServerTestCase
+{
+    private const PASSWORD_DN = 'cn=password,cn=config';
+
+    private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
+
+    private const PASSWORD = '12345';
+
+    public function setUp(): void
+    {
+        $this->setServerMode('ldap-backend-storage');
+
+        parent::setUp();
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...$this->serverArgs(),
+                '--manager',
+                '--log',
+            ],
+        );
+    }
+
+    public function test_a_pre_hashed_password_the_manager_allows_is_stored_for_a_user_on_a_new_connection(): void
+    {
+        $refusedCode = $this->passwordWriteFailure(
+            self::USER_DN,
+            self::preHashed(),
+        );
+
+        $this->changeSetting(
+            'freeDSxPasswordAllowPreHashed',
+            'TRUE',
+        );
+
+        self::assertSame(
+            [ResultCode::CONSTRAINT_VIOLATION, null],
+            [
+                $refusedCode,
+                $this->passwordWriteFailure(
+                    self::USER_DN,
+                    self::preHashed(),
+                ),
+            ],
+        );
+    }
+
+    public function test_a_password_maximum_the_manager_raises_leaves_a_second_value_to_the_schema(): void
+    {
+        $guardCode = $this->passwordWriteFailure(
+            self::ADMIN_DN,
+            'first-secret',
+            'second-secret',
+        );
+
+        $this->changeSetting(
+            'freeDSxPasswordMaxValues',
+            '2',
+        );
+
+        self::assertSame(
+            [ResultCode::CONSTRAINT_VIOLATION, ResultCode::ADMIN_LIMIT_EXCEEDED],
+            [
+                $guardCode,
+                $this->passwordWriteFailure(
+                    self::ADMIN_DN,
+                    'first-secret',
+                    'second-secret',
+                ),
+            ],
+        );
+    }
+
+    #[DataProvider('refusedValueProvider')]
+    public function test_a_value_the_setting_does_not_accept_is_refused_and_changes_nothing(
+        string $attribute,
+        string $value,
+        int $expectedCode,
+        string $storedValue,
+    ): void {
+        $refusedCode = $this->asManager(static function (LdapClient $manager) use ($attribute, $value): ?int {
+            try {
+                $manager->sendAndReceive(Operations::modify(
+                    self::PASSWORD_DN,
+                    Change::replace(
+                        $attribute,
+                        $value,
+                    ),
+                ));
+
+                return null;
+            } catch (OperationException $e) {
+                return $e->getCode();
+            }
+        });
+
+        self::assertSame(
+            [$expectedCode, $storedValue],
+            [
+                $refusedCode,
+                $this->asManager(static fn(LdapClient $manager): ?string => $manager->read(
+                    self::PASSWORD_DN,
+                    [$attribute],
+                )?->get($attribute)?->firstValue()),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, int, string}>
+     */
+    public static function refusedValueProvider(): iterable
+    {
+        yield 'a maximum below one' => [
+            'freeDSxPasswordMaxValues',
+            '0',
+            ResultCode::CONSTRAINT_VIOLATION,
+            '1',
+        ];
+        yield 'a maximum that is not a number' => [
+            'freeDSxPasswordMaxValues',
+            'many',
+            ResultCode::INVALID_ATTRIBUTE_SYNTAX,
+            '1',
+        ];
+        yield 'a boolean that is not one' => [
+            'freeDSxPasswordAllowPreHashed',
+            'yes',
+            ResultCode::INVALID_ATTRIBUTE_SYNTAX,
+            'FALSE',
+        ];
+    }
+
+    /**
+     * The runner and storage the server is started with.
+     *
+     * @return list<string>
+     */
+    abstract protected function serverArgs(): array;
+
+    private function changeSetting(
+        string $attribute,
+        string $value,
+    ): void {
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::PASSWORD_DN,
+            Change::replace(
+                $attribute,
+                $value,
+            ),
+        )));
+        $this->waitForServerOutput('Server configuration reloaded');
+    }
+
+    /**
+     * Replaces the user's passwords on a new connection bound as the writer, returning the refusal's code if any.
+     */
+    private function passwordWriteFailure(
+        string $writerDn,
+        string ...$passwords,
+    ): ?int {
+        $client = $this->buildClient('tcp');
+        $client->bind(
+            $writerDn,
+            self::PASSWORD,
+        );
+
+        try {
+            $client->sendAndReceive(Operations::modify(
+                self::USER_DN,
+                Change::replace(
+                    'userPassword',
+                    ...$passwords,
+                ),
+            ));
+
+            return null;
+        } catch (OperationException $e) {
+            return $e->getCode();
+        } finally {
+            $client->close();
+        }
+    }
+
+    private static function preHashed(): string
+    {
+        return '{SHA}' . base64_encode(sha1(
+            'hashed-secret',
+            true,
+        ));
+    }
+}

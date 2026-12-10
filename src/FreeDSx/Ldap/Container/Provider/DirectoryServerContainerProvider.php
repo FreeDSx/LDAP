@@ -180,6 +180,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -282,6 +283,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections([
                 new SearchLimitsSection(),
                 new AuthSection($c->get(ListenerProtection::class)),
+                new PasswordSection(),
             ]),
             ListenerProtection::class => static fn(Container $c): ListenerProtection => new ListenerProtection(
                 $c->get(ServerOptions::class)->getNetworkConfig(),
