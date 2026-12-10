@@ -228,7 +228,7 @@ class Attribute implements IteratorAggregate, Countable, Stringable
      */
     public function getName(): string
     {
-        if ($this->options === null && !str_contains($this->attribute, ';')) {
+        if ($this->hasNoOptionsToParse()) {
             return $this->attribute;
         }
         $this->options();
@@ -290,7 +290,11 @@ class Attribute implements IteratorAggregate, Countable, Stringable
 
     public function hasOptions(): bool
     {
-        return ($this->options()->count() > 0);
+        if ($this->hasNoOptionsToParse()) {
+            return false;
+        }
+
+        return $this->options()->count() > 0;
     }
 
     /**
@@ -316,21 +320,12 @@ class Attribute implements IteratorAggregate, Countable, Stringable
         Attribute $attribute,
         bool $strict = false,
     ): bool {
-        $this->options();
-        $attribute->options();
-        if ($this->lcAttribute === null) {
-            $this->lcAttribute = strtolower($this->attribute);
-        }
-        if ($attribute->lcAttribute === null) {
-            $attribute->lcAttribute = strtolower($attribute->attribute);
-        }
-        $nameMatches = ($this->lcAttribute === $attribute->lcAttribute);
+        $nameMatches = $this->lowercaseName() === $attribute->lowercaseName();
 
-        # Only the name of the attribute is checked for by default.
-        # If strict is selected, or the attribute to be checked has explicit options, then the opposing attribute must too
+        // Only the name is checked by default; strict mode or explicit options on the target require matching options.
         if ($strict || $attribute->hasOptions()) {
             return $nameMatches
-                && ($this->getOptions()->toString(sortedlc: true) === $attribute->getOptions()->toString(sortedlc: true));
+                && $this->sortedLowercaseOptions() === $attribute->sortedLowercaseOptions();
         }
 
         return $nameMatches;
@@ -346,6 +341,36 @@ class Attribute implements IteratorAggregate, Countable, Stringable
         $value = str_replace(array_keys(self::ESCAPE_MAP), array_values(self::ESCAPE_MAP), $value);
 
         return self::escapeNonPrintable($value);
+    }
+
+    private function lowercaseName(): string
+    {
+        if ($this->lcAttribute !== null) {
+            return $this->lcAttribute;
+        }
+
+        return $this->lcAttribute = strtolower($this->getName());
+    }
+
+    private function sortedLowercaseOptions(): string
+    {
+        if ($this->hasNoOptionsToParse()) {
+            return '';
+        }
+
+        return $this->options()->toString(sortedlc: true);
+    }
+
+    /**
+     * Whether the description is known to carry no options without parsing it.
+     */
+    private function hasNoOptionsToParse(): bool
+    {
+        return $this->options === null
+            && !str_contains(
+                $this->attribute,
+                ';',
+            );
     }
 
     /**

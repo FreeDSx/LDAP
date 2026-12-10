@@ -239,10 +239,11 @@ final readonly class EntryIndexWriter
                 continue;
             }
             $name = Attribute::normalizeName($attribute->getName());
-            $byName[$name] = [
-                ...$byName[$name] ?? [],
-                ...array_values($attribute->getValues()),
-            ];
+            $byName[$name] ??= [];
+
+            foreach ($attribute->getValues() as $value) {
+                $byName[$name][] = $value;
+            }
         }
 
         return array_map(

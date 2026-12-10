@@ -241,10 +241,15 @@ final class InMemoryStorage implements
         }
 
         $this->keys[$lcDn] ??= $this->nextKey++;
-        $this->entries[$lcDn] = $this->withLinks(
+        $stored = $this->withLinks(
             $entry,
             $links,
             $this->entries[$lcDn] ?? null,
+        );
+        // Held entries keep a packed attribute list and none of the change records their writes left behind.
+        $this->entries[$lcDn] = Entry::raw(
+            $stored->getDn(),
+            array_values($stored->getAttributes()),
         );
         $this->dnsByUuid[$uuid] = $lcDn;
     }

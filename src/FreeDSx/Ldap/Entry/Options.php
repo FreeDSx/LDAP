@@ -19,6 +19,7 @@ use IteratorAggregate;
 use Stringable;
 use Traversable;
 
+use function array_key_first;
 use function count;
 use function sort;
 
@@ -123,6 +124,14 @@ class Options implements Countable, IteratorAggregate, Stringable
      */
     public function toString(bool $sortedlc = false): string
     {
+        if ($this->options === []) {
+            return '';
+        }
+
+        if (count($this->options) === 1) {
+            return $this->options[array_key_first($this->options)]->toString($sortedlc);
+        }
+
         // Sorting the rendered options rather than the objects, so ordering follows the text and not their internals.
         $options = array_map(
             static fn(Option $option): string => $option->toString($sortedlc),

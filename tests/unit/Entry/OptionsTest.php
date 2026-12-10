@@ -178,4 +178,34 @@ class OptionsTest extends TestCase
         self::assertTrue($this->subject->has('foo'));
         self::assertFalse($this->subject->has('x-foo'));
     }
+
+    public function test_no_options_have_an_empty_string_representation(): void
+    {
+        self::assertSame(
+            '',
+            (new Options())->toString(true),
+        );
+    }
+
+    public function test_a_single_option_is_lowercased_when_requested(): void
+    {
+        self::assertSame(
+            'lang-en',
+            (new Options('Lang-EN'))->toString(true),
+        );
+    }
+
+    public function test_the_option_left_after_a_removal_is_represented(): void
+    {
+        $this->subject->remove(
+            'foo',
+            'Bar',
+            'lang-en',
+        );
+
+        self::assertSame(
+            'range=1500-*',
+            $this->subject->toString(),
+        );
+    }
 }
