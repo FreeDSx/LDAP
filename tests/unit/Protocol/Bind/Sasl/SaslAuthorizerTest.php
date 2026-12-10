@@ -24,8 +24,10 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -141,6 +143,38 @@ final class SaslAuthorizerTest extends TestCase
                 [$e->getCode(), $e->getMessage()],
             );
         }
+    }
+
+    public function test_an_identity_that_authenticated_as_the_manager_binds_as_the_privileged_manager(): void
+    {
+        self::assertInstanceOf(
+            ManagerToken::class,
+            $this->subject->authorize(
+                $this->contextWith(null),
+                BindToken::fromSasl(
+                    ManagerEntry::DN,
+                    new Dn(ManagerEntry::DN),
+                ),
+            ),
+        );
+    }
+
+    public function test_acting_as_the_manager_is_refused_even_with_the_proxy_grant(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(ManagerEntry::DN)));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->authorize(
+            $this->contextWith('dn:' . ManagerEntry::DN),
+            $this->authenticated,
+        );
     }
 
     private function contextWith(?string $authzId): SaslContext

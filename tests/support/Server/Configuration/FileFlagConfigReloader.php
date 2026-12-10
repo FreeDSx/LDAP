@@ -13,11 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\ServerOptions;
 use RuntimeException;
@@ -70,10 +68,7 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
         $reloaded = (clone $current)->setDseAltServer($altServer);
 
         if ($flag === 'unstartable') {
-            return $reloaded->setManager(new ManagerIdentity(
-                new Dn('cn=manager'),
-                '{PBKDF2-SHA512}10000$c2FsdA$aGFzaA',
-            ));
+            return $reloaded->setManagerPassword('{PBKDF2-SHA512}10000$c2FsdA$aGFzaA');
         }
 
         if ($flag !== 'deny-sn' && $flag !== 'deny-sn-parent-only') {

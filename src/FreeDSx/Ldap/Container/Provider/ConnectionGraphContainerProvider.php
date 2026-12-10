@@ -43,6 +43,8 @@ use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
@@ -75,12 +77,19 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
             AssertionMiddleware::class => $this->makeAssertionMiddleware(...),
             ResourceLimitMiddleware::class => $this->makeResourceLimitMiddleware(...),
             TargetDnSyntaxMiddleware::class => static fn(): TargetDnSyntaxMiddleware => new TargetDnSyntaxMiddleware(),
-            ReadOnlyMiddleware::class => static fn(Container $container): ReadOnlyMiddleware => new ReadOnlyMiddleware(
-                $container->get(ServerOptions::class)->getConsumerConfig()
-                    ?? throw new RuntimeException('The read-only middleware requires a consumer config.'),
-                $container->get(SeededEntries::class),
-            ),
+            ReadOnlyMiddleware::class => $this->makeReadOnlyMiddleware(...),
         ];
+    }
+
+    private function makeReadOnlyMiddleware(Container $container): ReadOnlyMiddleware
+    {
+        return new ReadOnlyMiddleware(
+            $container->get(ServerOptions::class)->getConsumerConfig()
+                ?? throw new RuntimeException('The read-only middleware requires a consumer config.'),
+            $container->get(SeededEntries::class),
+            $container->get(PasswordModifyRequestReader::class),
+            $container->get(PasswordModifyTargetResolver::class),
+        );
     }
 
     private function makeSearchLimitResolver(Container $container): SearchLimitResolver

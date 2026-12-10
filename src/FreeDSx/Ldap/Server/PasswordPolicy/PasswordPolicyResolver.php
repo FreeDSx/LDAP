@@ -93,6 +93,19 @@ final readonly class PasswordPolicyResolver
     }
 
     /**
+     * Whether the entry is one a bind is held to as a policy, whatever its policy values.
+     */
+    public static function isPolicy(Entry $entry): bool
+    {
+        return $entry
+            ->get(AttributeTypeOid::NAME_OBJECT_CLASS)
+            ?->has(
+                PasswordPolicyOid::NAME_PWD_POLICY,
+                caseSensitive: false,
+            ) === true;
+    }
+
+    /**
      * @throws UnreadablePasswordPolicyException
      * @throws OperationException
      */
@@ -243,15 +256,5 @@ final readonly class PasswordPolicyResolver
                 $e,
             );
         }
-    }
-
-    private static function isPolicy(Entry $entry): bool
-    {
-        return $entry
-            ->get(AttributeTypeOid::NAME_OBJECT_CLASS)
-            ?->has(
-                PasswordPolicyOid::NAME_PWD_POLICY,
-                caseSensitive: false,
-            ) === true;
     }
 }

@@ -601,8 +601,8 @@ class LdapServerTest extends TestCase
     /**
      * @param Closure(LdapServer): mixed $write
      */
-    #[DataProvider('replicaWriteProvider')]
-    public function test_a_read_only_replica_refuses_an_offline_write_before_preparing_its_directory(
+    #[DataProvider('replicaSeedProvider')]
+    public function test_a_read_only_replica_refuses_an_offline_seed_before_preparing_its_directory(
         Closure $write,
     ): void {
         $options = (new ServerOptions(
@@ -629,16 +629,13 @@ class LdapServerTest extends TestCase
     /**
      * @return iterable<string, array{Closure(LdapServer): mixed}>
      */
-    public static function replicaWriteProvider(): iterable
+    public static function replicaSeedProvider(): iterable
     {
         yield 'seed' => [
             static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader(self::SEED_LDIF)),
         ];
         yield 'seed entries' => [
             static fn(LdapServer $server): LdapServer => $server->seedEntries([]),
-        ];
-        yield 'an empty changelog' => [
-            static fn(LdapServer $server): LdapServer => $server->applyChanges(new StringLdifLoader('')),
         ];
     }
 

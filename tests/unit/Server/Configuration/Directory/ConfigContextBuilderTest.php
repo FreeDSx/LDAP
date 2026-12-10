@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -32,17 +33,16 @@ final class ConfigContextBuilderTest extends TestCase
     {
         $entries = $this->subject->build();
 
-        self::assertCount(
-            2,
-            $entries,
-        );
         self::assertSame(
-            'cn=config',
-            $entries[0]->getDn()->toString(),
-        );
-        self::assertSame(
-            'cn=server,cn=config',
-            $entries[1]->getDn()->toString(),
+            [
+                'cn=config',
+                'cn=server,cn=config',
+                'cn=password policies,cn=config',
+            ],
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->toString(),
+                $entries,
+            ),
         );
     }
 

@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -103,7 +101,7 @@ final class LdapPasswordPolicyCommand extends Command
                 'manager',
                 null,
                 InputOption::VALUE_NONE,
-                'Configure the break-glass manager identity for tests that change the settings stored in cn=config',
+                'Seed the cn=manager,cn=config password for tests that change the settings stored in cn=config',
             )
             ->addOption(
                 'log',
@@ -168,13 +166,7 @@ final class LdapPasswordPolicyCommand extends Command
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
 
         if ($input->getOption('manager') === true) {
-            $options->setManager(new ManagerIdentity(
-                new Dn(AuthOptionGroup::MANAGER_DN),
-                '{SHA}' . base64_encode(sha1(
-                    AuthOptionGroup::MANAGER_PASSWORD,
-                    true,
-                )),
-            ));
+            $options->setManagerPassword(AuthOptionGroup::managerPassword());
         }
 
         $options->getPasswordConfig()

@@ -39,7 +39,7 @@ final class PrivilegedBypassAccessControlTest extends TestCase
     {
         $this->inner = $this->createMock(AccessControlInterface::class);
         $this->subject = new PrivilegedBypassAccessControl($this->inner);
-        $this->manager = new ManagerToken(new Dn('cn=manager'));
+        $this->manager = ManagerToken::of(BindToken::fromDn('cn=manager,cn=config'));
         $this->user = BindToken::fromDn('cn=user,dc=foo,dc=bar');
     }
 

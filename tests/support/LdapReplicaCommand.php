@@ -231,7 +231,7 @@ final class LdapReplicaCommand extends Command
                 ->setReportAccountLock($input->getOption('report-account-lock') === true),
         ))
             // The only identity here allowed to read the replicated policy state.
-            ->setManager(AuthOptionGroup::managerIdentity())
+            ->setManagerPassword(AuthOptionGroup::managerPassword())
             ->setOnServerReady(fn() => fwrite(
                 STDOUT,
                 'server starting...' . PHP_EOL,

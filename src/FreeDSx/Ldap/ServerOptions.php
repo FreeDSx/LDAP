@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
@@ -35,6 +34,7 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
+use SensitiveParameter;
 
 /**
  * @api
@@ -99,7 +99,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     private ?PasswordAuthenticatableInterface $passwordAuthenticator = null;
 
-    private ?ManagerIdentity $manager = null;
+    private ?string $managerPassword = null;
 
     private ?SubjectMatcherInterface $administrators = null;
 
@@ -215,17 +215,19 @@ final class ServerOptions implements ServerListenerOptionsInterface
         return $this;
     }
 
-    public function getManager(): ?ManagerIdentity
+    public function getManagerPassword(): ?string
     {
-        return $this->manager;
+        return $this->managerPassword;
     }
 
     /**
-     * The config-resident manager super-user (break-glass): bypasses access control and password-policy lockout.
+     * The hashed password the manager entry in cn=config is first stored with, after which the directory owns it.
      */
-    public function setManager(?ManagerIdentity $manager): self
-    {
-        $this->manager = $manager;
+    public function setManagerPassword(
+        #[SensitiveParameter]
+        ?string $hashedPassword,
+    ): self {
+        $this->managerPassword = $hashedPassword;
 
         return $this;
     }

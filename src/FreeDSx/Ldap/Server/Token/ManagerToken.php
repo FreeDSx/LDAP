@@ -13,65 +13,29 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Token;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
-use FreeDSx\Ldap\Server\Utility\Uuid;
 
 /**
- * The configured manager super-user: an authenticated, privileged identity never subject to must-change.
+ * The manager super-user, bound by its own entry and password state and bypassing access control.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ManagerToken implements AuthenticatedTokenInterface, PrivilegedTokenInterface
+final class ManagerToken extends BindToken implements PrivilegedTokenInterface
 {
-    private string $id;
-
-    private AuthzId $authzId;
-
-    public function __construct(
-        private Dn $dn,
-        private int $version = 3,
-    ) {
-        $this->id = Uuid::v4();
-        $this->authzId = AuthzId::fromDn($dn);
-    }
-
-    public function getId(): string
+    /**
+     * The manager as the identity the token authenticated, keeping any password change its policy requires.
+     */
+    public static function of(AuthenticatedTokenInterface $token): self
     {
-        return $this->id;
+        $manager = new self(
+            AuthzId::fromDn($token->getResolvedDn()),
+            $token->getUsername(),
+            $token->getVersion(),
+        );
+        if ($token->mustChangePassword()) {
+            $manager->markMustChangePassword();
+        }
+
+        return $manager;
     }
-
-    public function getUsername(): string
-    {
-        return $this->dn->toString();
-    }
-
-    public function getAuthzId(): AuthzId
-    {
-        return $this->authzId;
-    }
-
-    public function getVersion(): int
-    {
-        return $this->version;
-    }
-
-    public function getAuthorizingDn(): ?Dn
-    {
-        return null;
-    }
-
-    public function getResolvedDn(): Dn
-    {
-        return $this->dn;
-    }
-
-    public function mustChangePassword(): bool
-    {
-        return false;
-    }
-
-    public function markMustChangePassword(): void {}
-
-    public function clearMustChangePassword(): void {}
 }

@@ -22,3 +22,4 @@ attributeTypes: ( 1.3.6.1.4.1.66207.1.3.17 NAME 'freeDSxPasswordAllowPreHashed' 
 attributeTypes: ( 1.3.6.1.4.1.66207.1.3.18 NAME 'freeDSxPasswordReportAccountLock' DESC 'whether a refused bind reports its reason in the password policy control' EQUALITY 2.5.13.13 SYNTAX 1.3.6.1.4.1.1466.115.121.1.7 SINGLE-VALUE )
 attributeTypes: ( 1.3.6.1.4.1.66207.1.3.19 NAME 'freeDSxPasswordMaxValues' DESC 'maximum userPassword values an entry may hold, one or more' EQUALITY 2.5.13.14 ORDERING 2.5.13.15 SYNTAX 1.3.6.1.4.1.1466.115.121.1.27 SINGLE-VALUE )
 objectClasses: ( 1.3.6.1.4.1.66207.1.3.20 NAME 'freeDSxPassword' DESC 'how userPassword values may be written and binds refused' SUP freeDSxServerConfig STRUCTURAL MAY ( freeDSxPasswordAllowPreHashed $ freeDSxPasswordReportAccountLock $ freeDSxPasswordMaxValues ) )
+objectClasses: ( 1.3.6.1.4.1.66207.1.3.21 NAME 'freeDSxManager' DESC 'the manager super-user of this server' SUP freeDSxServerConfig STRUCTURAL MAY userPassword )

@@ -260,6 +260,7 @@ class LdapServer
         SeedOptions $options,
     ): self {
         $offline = $this->container->get(OfflineWrites::class);
+        $offline->assertMayImport();
         $this->prepareToWrite();
         $stream = new SeedStream($records);
 

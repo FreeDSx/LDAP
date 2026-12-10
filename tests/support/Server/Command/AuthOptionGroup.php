@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
@@ -13,13 +12,14 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\ManagerCertificateMapper;
 
 /**
  * Who may bind and how, and the access rules the test identities are granted.
@@ -28,7 +28,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 {
     use ConsoleOptionsTrait;
 
-    public const MANAGER_DN = 'cn=manager';
+    public const MANAGER_DN = ManagerEntry::DN;
 
     public const MANAGER_PASSWORD = 'manager-pass';
 
@@ -89,7 +89,19 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 'manager',
                 null,
                 InputOption::VALUE_NONE,
-                'Configure a break-glass manager identity (cn=manager) so tests can reset passwords',
+                'Seed the cn=manager,cn=config password so tests can bind as the manager',
+            )
+            ->addOption(
+                'external-manager',
+                null,
+                InputOption::VALUE_NONE,
+                'Map the EXTERNAL client certificate (CN=extuser) to the manager, which then binds by certificate only',
+            )
+            ->addOption(
+                'allow-proxy-to-manager',
+                null,
+                InputOption::VALUE_NONE,
+                'Grant cn=user the Proxied Authorization control over the manager entry',
             );
     }
 
@@ -103,15 +115,23 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         return $input->getOption('external') === true;
     }
 
-    public static function managerIdentity(): ManagerIdentity
+    /**
+     * The manager password, salted and hashed as a manager password has to be.
+     */
+    public static function managerPassword(): string
     {
-        return new ManagerIdentity(
-            new Dn(self::MANAGER_DN),
-            '{SHA}' . base64_encode(sha1(
-                self::MANAGER_PASSWORD,
-                true,
-            )),
-        );
+        return self::ssha(self::MANAGER_PASSWORD);
+    }
+
+    /**
+     * The password under the {SSHA} scheme with a fixed salt, which keeps a test's hash the same run to run.
+     */
+    public static function ssha(string $password): string
+    {
+        return '{SSHA}' . base64_encode(sha1(
+            $password . 'salt',
+            true,
+        ) . 'salt');
     }
 
     public function apply(
@@ -138,7 +158,14 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             $this->applyPasswordPolicyForward($options);
         }
         if ($input->getOption('manager') === true) {
-            $options->setManager(self::managerIdentity());
+            $options->setManagerPassword(self::managerPassword());
+        }
+        if ($input->getOption('allow-proxy-to-manager') === true) {
+            $options->setAclRules($options->getAclRules()->appendControlRules(ControlRule::allow(
+                Subject::dn('cn=user,dc=foo,dc=bar'),
+                Target::dn(self::MANAGER_DN),
+                Control::OID_PROXY_AUTHORIZATION,
+            )));
         }
     }
 
@@ -184,6 +211,9 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             ->setSslCaCert(self::EXTERNAL_CA_CERT);
         $options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
 
+        if ($input->getOption('external-manager') === true) {
+            $options->setExternalCredentialMapper(new ManagerCertificateMapper('extuser'));
+        }
         if ($input->getOption('external-allow-proxy') !== true) {
             return;
         }

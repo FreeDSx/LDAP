@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -115,10 +114,12 @@ final class PasswordHashLimitsTest extends TestCase
         $this->requirePosix();
         $container = $this->containerFor(
             EntryFixture::inMemoryStorage(),
-            TestServerOptions::defaults()->setManager(new ManagerIdentity(
-                new Dn('cn=manager'),
-                '{CRYPT}$6$rounds=2000000$saltsaltsalt$hash',
-            )),
+            TestServerOptions::defaults()->setManagerPassword(
+                '{CRYPT}$6$rounds=2000000$saltsaltsalt$' . str_repeat(
+                    'a',
+                    86,
+                ),
+            ),
         );
 
         $this->expectException(RuntimeException::class);

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
@@ -37,6 +38,18 @@ readonly class OfflineWrites
         private ContainerReloadFactory $containers,
         private array $carried,
     ) {}
+
+    /**
+     * @throws RuntimeException when the server is a read-only replica, whose content its provider owns
+     */
+    public function assertMayImport(): void
+    {
+        if (!$this->options->isReadOnly()) {
+            return;
+        }
+
+        throw new RuntimeException('A read-only replica cannot be written locally; write to the provider instead.');
+    }
 
     public function importer(bool $ignoreStoredSettings): LdapImporter
     {

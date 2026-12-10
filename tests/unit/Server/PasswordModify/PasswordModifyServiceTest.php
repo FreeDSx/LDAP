@@ -32,9 +32,12 @@ use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
@@ -46,7 +49,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -108,7 +113,63 @@ final class PasswordModifyServiceTest extends TestCase
             writeDispatcher: $this->writeHandler,
             selector: new FixedPasswordStorageSelector($passwordStorage),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
+            reservedContexts: self::reservedContexts(),
             passwordPolicyContext: $this->context,
+        );
+    }
+
+    public function test_a_password_modify_of_an_entry_the_server_owns_but_does_not_seed_is_refused(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willReturn(new Entry(
+                new Dn('cn=server,cn=config'),
+                new Attribute(
+                    'userPassword',
+                    '12345',
+                ),
+            ));
+        $this->writeHandler
+            ->expects(self::never())
+            ->method('handle');
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                'cn=server,cn=config',
+                null,
+                'reset123',
+            ),
+            ManagerToken::of(BindToken::fromDn(ManagerEntry::DN)),
+            new ControlBag(),
+        );
+    }
+
+    public function test_a_password_modify_of_a_seeded_entry_is_written(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willReturn(new Entry(
+                new Dn(ManagerEntry::DN),
+                new Attribute(
+                    'userPassword',
+                    '12345',
+                ),
+            ));
+        $this->writeHandler
+            ->expects(self::once())
+            ->method('handle');
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                ManagerEntry::DN,
+                null,
+                'reset123',
+            ),
+            ManagerToken::of(BindToken::fromDn(ManagerEntry::DN)),
+            new ControlBag(),
         );
     }
 
@@ -909,6 +970,7 @@ final class PasswordModifyServiceTest extends TestCase
             writeDispatcher: $this->writeHandler,
             selector: new FixedPasswordStorageSelector($passwordStorage),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
+            reservedContexts: self::reservedContexts(),
             changeGuard: new PasswordPolicyChangeGuard(
                 $this->fromContainer(PasswordChangeConstraintChain::class),
                 $this->fromContainer(PasswordChangeRecorder::class),
@@ -938,5 +1000,13 @@ final class PasswordModifyServiceTest extends TestCase
             static fn(Change $change): string => $change->getAttribute()->getName(),
             $changes,
         ));
+    }
+
+    private static function reservedContexts(): ReservedContextWriteGuard
+    {
+        return new ReservedContextWriteGuard(
+            NamingContextRegistry::forServer(),
+            new SeededEntries([new ManagerEntry()]),
+        );
     }
 }

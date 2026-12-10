@@ -26,10 +26,9 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerAwareAuthenticator;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -41,6 +40,7 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -56,8 +56,6 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 final class ConfigContextTest extends TestCase
 {
     use ServerContainerTrait;
-
-    private const MANAGER_DN = 'cn=manager';
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
@@ -75,13 +73,15 @@ final class ConfigContextTest extends TestCase
 
     private ServerOptions $options;
 
-    private ManagerAwareAuthenticator $authenticator;
+    private ManagerElevatingAuthenticator $authenticator;
 
     private InMemoryStorage $storage;
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()->setDseVendorName('Acme');
+        $this->options = TestServerOptions::defaults()
+            ->setDseVendorName('Acme')
+            ->setManagerPassword(self::HASH);
         $this->storage = EntryFixture::inMemoryStorage(
             Entry::fromArray(
                 'dc=foo,dc=bar',
@@ -105,13 +105,11 @@ final class ConfigContextTest extends TestCase
             $this->options,
         );
 
-        $this->authenticator = new ManagerAwareAuthenticator(
-            $this->graph->get(PasswordAuthenticatableInterface::class),
-            new ManagerIdentity(
-                new Dn(self::MANAGER_DN),
-                self::HASH,
-            ),
-            $this->graph->get(PasswordStorageService::class),
+        $stored = $this->graph->get(PasswordAuthenticatableInterface::class);
+        $this->authenticator = new ManagerElevatingAuthenticator(
+            $stored,
+            null,
+            new ManagerElevation(),
         );
 
         $this->graph->get(ConfigContextInitializer::class)->initialize();
@@ -286,7 +284,7 @@ final class ConfigContextTest extends TestCase
 
         $this->graph->get(AccessControlInterface::class)->authorizeOperation(
             OperationType::Search,
-            $this->bind(self::MANAGER_DN),
+            $this->bind(ManagerEntry::DN),
             new Dn(self::CONFIG_DN),
         );
     }

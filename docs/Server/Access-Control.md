@@ -4,7 +4,7 @@ Access Control
 * [Overview](#overview)
 * [Default Behaviour: Secure Default](#default-behaviour-secure-default)
     * [Administrators](#administrators)
-    * [Manager (Break-Glass Super-User)](#manager-break-glass-super-user)
+    * [Manager](#manager)
 * [Rule-Based Access Control](#rule-based-access-control)
     * [Rule Evaluation Order](#rule-evaluation-order)
     * [Default Effect](#default-effect)
@@ -120,23 +120,51 @@ $options->setAdministrators(Subject::group('cn=admins,ou=groups,dc=example,dc=co
 ```
 
 Group membership is read from the group entry in the directory. With no administrator set, only self-service password
-change works. Administrative resets then require a [manager](#manager-break-glass-super-user).
+change works. Administrative resets then require the [manager](#manager).
 
-### Manager (Break-Glass Super-User)
+### Manager
 
-`setManager()` configures an optional super-user that is not a directory entry. It is recognized at bind, bypasses
-access control, and is exempt from password-policy lockout. The password is stored hashed and rotated through config.
-A password under a scheme the server cannot verify is refused at startup, and a reload carrying one fails.
+The manager is the super-user, the entry `cn=manager,cn=config`. Binding with its DN, by simple bind or SASL, bypasses
+access control. The password is always checked against this entry, even with a custom password authenticator. Only a
+bind as the manager gets these rights: proxied authorization or a SASL authorization identity naming it is refused.
+
+`setManagerPassword()` gives the entry its first password, stored on the first start that configures one. From then on
+the directory owns it, and the manager changes it with a modify of its own entry. The password must be hashed, under a
+one-way scheme the server can verify, or the server refuses to start.
 
 ```php
-$options->setManager(new ManagerIdentity(
-    new Dn('cn=manager'),
-    '{SSHA}...hashed password...',
-));
+// '{ARGON2}' . password_hash('the-password', PASSWORD_ARGON2ID)
+$options->setManagerPassword('{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$...');
 ```
 
-There is no default manager, and no name or password ships. Use it for recovery, not routine administration. On a
-read-only replica it bypasses access control for reads, but writes are still referred to the provider.
+The manager's password policy is `cn=manager,cn=password policies,cn=config`, seeded so that it never locks the manager
+out, expires its password, or forces a change. A wrong password is answered after a delay instead, starting at one
+second and doubling to at most five, and failures stop counting after five minutes. A correct password is never
+delayed. The manager can tune it with a modify.
+
+With no password configured, the manager cannot simple bind. To let it bind only by certificate, map a client
+certificate to `dn:cn=manager,cn=config` with an `ExternalCredentialMapperInterface` for SASL EXTERNAL. The default
+mapper never maps a certificate to an entry in cn=config. SASL EXTERNAL needs the PCNTL runner.
+
+To recover a lost password, replay a modify of the manager's `userPassword` offline. The replay is recorded as a reset,
+which also lifts any lockout or expiry the old password carried. A manager policy tuned to `pwdMustChange` makes the
+manager change the password once it binds, and a permanent disable stays until the record deletes it:
+
+```ldif
+dn: cn=manager,cn=config
+changetype: modify
+replace: userPassword
+userPassword: a-new-password
+-
+```
+
+```php
+$server->applyChanges(new FileLdifLoader('/etc/myapp/reset-manager.ldif'));
+```
+
+Each server has its own manager, since cn=config is not replicated. On a read-only replica it bypasses access control
+for reads and may change the replica's own cn=config entries, its password included. Other writes are referred to the
+provider. A replica's offline replay may change its cn=config entries too, which recovers its manager the same way.
 
 ## Rule-Based Access Control
 
@@ -543,7 +571,7 @@ Four things to keep in mind:
 
 - A grant is required in addition to read access. A permissive `AttributeRule` cannot re-expose a confidential
   attribute.
-- Administrators are locked out too until granted. Only the break-glass manager bypasses this.
+- Administrators are locked out too until granted. Only the [manager](#manager) bypasses this.
 - Setting the value is unaffected. A whole-attribute replace overwrites unconditionally, so an owner can still set
   `userPassword` while unable to read it.
 - A custom schema must carry the extension. Supplying your own `userPassword` definition through

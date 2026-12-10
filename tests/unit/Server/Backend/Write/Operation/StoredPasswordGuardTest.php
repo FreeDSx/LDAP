@@ -104,7 +104,7 @@ final class StoredPasswordGuardTest extends TestCase
             $this->userWith(self::PRE_HASHED),
             [],
             new WriteContext(
-                new ManagerToken(new Dn('cn=manager')),
+                ManagerToken::of(BindToken::fromDn('cn=manager,cn=config')),
                 new ControlBag(),
             ),
         );

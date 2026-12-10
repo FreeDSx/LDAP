@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Socket\Tls\Certificate;
 
 use function array_map;
@@ -47,10 +48,15 @@ final class SubjectDnCredentialMapper implements ExternalCredentialMapperInterfa
         }
 
         // X.509 subjects are ordered most-general first; an LDAP DN is most-specific first.
-        return AuthzId::fromDn(new Dn(implode(
+        $subject = new Dn(implode(
             ',',
             array_reverse($components),
-        )));
+        ));
+
+        // A trusted CA naming an entry in cn=config, such as the manager, must not make it reachable by certificate.
+        return $subject->isDescendantOf(new Dn(NamingContextRegistry::CONFIG_SUFFIX))
+            ? null
+            : AuthzId::fromDn($subject);
     }
 
     /**

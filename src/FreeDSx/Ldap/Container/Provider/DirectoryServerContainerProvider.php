@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Container\OfflineWrites;
-use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
@@ -170,6 +169,7 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaUpstreamConfidentialit
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
+use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayedPasswordResetHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
@@ -179,6 +179,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
@@ -201,11 +203,15 @@ use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuditMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
+use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSender;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
@@ -259,7 +265,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             AccessControlInterface::class => $this->makeAccessControl(...),
             BindNameResolverInterface::class => $this->makeIdentityResolverChain(...),
-            PasswordAuthenticatableInterface::class => $this->makePasswordAuthenticator(...),
+            PasswordAuthenticatableInterface::class => static fn(Container $c): PasswordAuthenticatableInterface => $c
+                ->get(ServerOptions::class)
+                ->getPasswordAuthenticator() ?? $c->get(PasswordAuthenticator::class),
+            PasswordAuthenticator::class => $this->makePasswordAuthenticator(...),
             FilterEvaluatorInterface::class => $this->makeFilterEvaluator(...),
             AssertionPreconditions::class => $this->makeAssertionPreconditions(...),
             UndefinedAttributeTypes::class => $this->makeUndefinedAttributeTypes(...),
@@ -278,11 +287,13 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             OfflineWrites::class => $this->makeOfflineWrites(...),
             LdifParser::class => static fn(): LdifParser => new LdifParser(),
             NamingContextRegistry::class => $this->makeNamingContextRegistry(...),
-            WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
-                reservedContexts: new ReservedContextWriteGuard(
+            ReservedContextWriteGuard::class => static fn(Container $c): ReservedContextWriteGuard
+                => new ReservedContextWriteGuard(
                     $c->get(NamingContextRegistry::class),
                     $c->get(SeededEntries::class),
                 ),
+            WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
+                reservedContexts: $c->get(ReservedContextWriteGuard::class),
             ),
             ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
                 $c->get(ServerOptions::class),
@@ -374,6 +385,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             CompareEvaluator::class => $this->makeCompareEvaluator(...),
             ReadBackendInterface::class => static fn(Container $c): ReadBackendInterface => $c->get(StorageReadBackend::class),
             WriteRequestReplayer::class => $this->makeWriteRequestReplayer(...),
+            ReplayedPasswordResetHandler::class => $this->makeReplayedPasswordResetHandler(...),
             ServerProtocolFactory::class => $this->makeServerProtocolFactory(...),
             ServerProtocolFactoryInterface::class => static fn(Container $c): ServerProtocolFactoryInterface => $c->get(ServerProtocolFactory::class),
             ServerProtocolHandlerFactory::class => $this->makeServerProtocolHandlerFactory(...),
@@ -420,16 +432,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The configured authenticator, else one reading userPassword from entries the backend returns.
+     * Reads userPassword from the entries the backend returns, the only authenticator the manager is checked by.
      */
-    private function makePasswordAuthenticator(Container $container): PasswordAuthenticatableInterface
+    private function makePasswordAuthenticator(Container $container): PasswordAuthenticator
     {
-        return $container->get(ServerOptions::class)->getPasswordAuthenticator()
-            ?? new PasswordAuthenticator(
-                $container->get(BindNameResolverInterface::class),
-                $container->get(ReadBackendInterface::class),
-                $container->get(PasswordStorageService::class),
-            );
+        return new PasswordAuthenticator(
+            $container->get(BindNameResolverInterface::class),
+            $container->get(ReadBackendInterface::class),
+            $container->get(PasswordStorageService::class),
+        );
     }
 
     private function makeFilterEvaluator(Container $container): FilterEvaluator
@@ -543,6 +554,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeWriteRequestReplayer(Container $container): WriteRequestReplayer
     {
         $options = $container->get(ServerOptions::class);
+        $consumer = $options->getConsumerConfig();
 
         return new WriteRequestReplayer(new MiddlewareChain(
             [
@@ -554,16 +566,38 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     (new ConnectionContext())->toLogContext(),
                 ))),
                 new TargetDnSyntaxMiddleware(),
+                // A replica replays only changes to its own configuration, refusing the rest rather than referring it.
+                ...($consumer === null ? [] : [new ReadOnlyMiddleware(
+                    $consumer,
+                    $container->get(SeededEntries::class),
+                    $container->get(PasswordModifyRequestReader::class),
+                    $container->get(PasswordModifyTargetResolver::class),
+                    mayRefer: false,
+                )]),
                 $container->get(CriticalControlMiddleware::class),
             ],
             new ReplayWriteHandler(
                 new WriteRequestRouter(
-                    $container->get(WriteOperationDispatcher::class),
+                    $container->get(ReplayedPasswordResetHandler::class),
                     $container->get(WriteCommandFactory::class),
                 ),
                 $container->get(AssertionEvaluator::class),
             ),
         ));
+    }
+
+    /**
+     * Replayed writes skip the password policy, but a recovered server-owned account still has its lockout lifted.
+     */
+    private function makeReplayedPasswordResetHandler(Container $container): ReplayedPasswordResetHandler
+    {
+        return new ReplayedPasswordResetHandler(
+            $container->get(ReadBackendInterface::class),
+            $container->get(WriteOperationDispatcher::class),
+            $container->get(SeededEntries::class),
+            $container->get(PasswordPolicyResolver::class),
+            $container->get(PasswordChangeRecorder::class),
+        );
     }
 
     /**
@@ -768,12 +802,19 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    /**
+     * The manager's policy comes before the manager, whose entry links to it.
+     */
     private function makeSeededEntries(Container $container): SeededEntries
     {
-        return new SeededEntries(array_map(
-            static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
-            $container->get(ConfigSections::class)->all(),
-        ));
+        return new SeededEntries([
+            ...array_map(
+                static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
+                $container->get(ConfigSections::class)->all(),
+            ),
+            new ManagerPolicyEntry(),
+            new ManagerEntry(),
+        ]);
     }
 
     /**
@@ -789,16 +830,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             : $writes;
     }
 
-    /**
-     * @throws RuntimeException when a replica would be written locally
-     */
     private function makeOfflineWrites(Container $container): OfflineWrites
     {
-        $options = $container->get(ServerOptions::class);
-        $this->refuseOfflineWritesOnReplica($options);
-
         return new OfflineWrites(
-            $options,
+            $container->get(ServerOptions::class),
             $container->get(ServedOptions::class),
             $container->get(ContainerReloadFactory::class),
             $container->get(ListenerContributorInterface::class)->reloadInstances(),
@@ -949,19 +984,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             : $this->makePcntlBackgroundTasks($container);
     }
 
-    /**
-     * @throws RuntimeException when a replica would be written locally
-     */
-    private function refuseOfflineWritesOnReplica(ServerOptions $options): void
-    {
-        if (!$options->isReadOnly()) {
-            return;
-        }
-
-        // The provider owns a replica's content: its next refresh would sweep away whatever was written here.
-        throw new RuntimeException('A read-only replica cannot be written locally; write to the provider instead.');
-    }
-
     private function makeListenerContributor(Container $container): ListenerContributorInterface
     {
         // The concrete keys a reloaded generation resolves its aliases through; each builds its own read backend.
@@ -1085,7 +1107,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         $requirements = [
             new ManagerPasswordRequirement(
-                $options->getManager(),
+                $options->getManagerPassword(),
                 $container->get(PasswordStorageService::class),
             ),
             new ReplicaStorageRequirement($options),

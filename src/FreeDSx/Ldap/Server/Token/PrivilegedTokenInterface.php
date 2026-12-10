@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Token;
 
 /**
- * Marks a token whose identity bypasses access control and password-policy enforcement (the manager super-user).
+ * Marks a token whose identity bypasses access control (the manager super-user).
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

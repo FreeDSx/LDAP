@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -30,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
+use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
@@ -57,6 +59,7 @@ final readonly class PasswordModifyService
         private WriteHandlerInterface $writeDispatcher,
         private PasswordStorageSelector $selector,
         private AccountChangeReporter $accountChanges,
+        private ReservedContextWriteGuard $reservedContexts,
         private ?PasswordPolicyChangeGuard $changeGuard = null,
         private ?PasswordPolicyContext $passwordPolicyContext = null,
     ) {}
@@ -110,6 +113,9 @@ final readonly class PasswordModifyService
 
         $entry = $found;
         $targetDn = $entry->getDn();
+
+        // The change is written as the system, which no guard on the client's own writes would see.
+        $this->reservedContexts->assertWritable(new ModifyRequest($targetDn));
 
         // The scheme the target's policy selects, falling back to the server default.
         $service = $this->selector->serviceFor($entry);
