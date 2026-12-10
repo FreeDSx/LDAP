@@ -27,7 +27,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -351,42 +350,40 @@ final class DirectoryDumperTest extends TestCase
      */
     private function storageWithAGroup(): InMemoryStorage
     {
-        return new InMemoryStorage(
-            EntryFixture::allWithUuid(
-                new Entry(
-                    new Dn('dc=foo,dc=bar'),
-                    new Attribute(
-                        'dc',
-                        'foo',
-                    ),
-                ),
-                new Entry(
-                    new Dn('cn=alice,dc=foo,dc=bar'),
-                    new Attribute(
-                        'cn',
-                        'alice',
-                    ),
-                ),
-                new Entry(
-                    new Dn('cn=bob,dc=foo,dc=bar'),
-                    new Attribute(
-                        'cn',
-                        'bob',
-                    ),
-                ),
-                new Entry(
-                    new Dn('cn=staff,dc=foo,dc=bar'),
-                    new Attribute(
-                        'cn',
-                        'staff',
-                    ),
-                    new Attribute(
-                        'member',
-                        'cn=alice,dc=foo,dc=bar',
-                    ),
+        return EntryFixture::inMemoryStorageOn(
+            $this->serverOptions(),
+            new Entry(
+                new Dn('dc=foo,dc=bar'),
+                new Attribute(
+                    'dc',
+                    'foo',
                 ),
             ),
-            linkedAttributes: $this->fromContainer(LinkedAttributes::class),
+            new Entry(
+                new Dn('cn=alice,dc=foo,dc=bar'),
+                new Attribute(
+                    'cn',
+                    'alice',
+                ),
+            ),
+            new Entry(
+                new Dn('cn=bob,dc=foo,dc=bar'),
+                new Attribute(
+                    'cn',
+                    'bob',
+                ),
+            ),
+            new Entry(
+                new Dn('cn=staff,dc=foo,dc=bar'),
+                new Attribute(
+                    'cn',
+                    'staff',
+                ),
+                new Attribute(
+                    'member',
+                    'cn=alice,dc=foo,dc=bar',
+                ),
+            ),
         );
     }
 

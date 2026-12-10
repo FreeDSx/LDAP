@@ -32,6 +32,8 @@ use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -282,29 +284,31 @@ final class LinkedLeafWitnessTest extends TestCase
     public function test_a_supertype_with_a_different_equality_rule_witnesses_every_linked_value(
         FilterInterface $filter,
     ): void {
-        $schema = SchemaResource::Core->load();
-        $schema->addAttributeType(new AttributeType(
-            oid: '1.3.6.1.4.1.99999.51',
-            names: ['phoneRef'],
-            equalityOid: MatchingRuleOid::OID_TELEPHONE_NUMBER_MATCH,
-            substringOid: MatchingRuleOid::OID_TELEPHONE_NUMBER_SUBSTRINGS_MATCH,
-            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
-        ));
-        $schema->addAttributeType(new AttributeType(
-            oid: '1.3.6.1.4.1.99999.52',
-            names: ['phoneLink'],
-            equalityOid: MatchingRuleOid::OID_DISTINGUISHED_NAME_MATCH,
-            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
-            superTypeOid: 'phoneRef',
-            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
-        ));
-        $linked = new LinkedAttributes($schema);
-        $storage = new InMemoryStorage(linkedAttributes: $linked);
+        $options = TestServerOptions::unvalidated(
+            SchemaResource::Core,
+            FixedSchemaSource::withAttributeTypes(
+                new AttributeType(
+                    oid: '1.3.6.1.4.1.99999.51',
+                    names: ['phoneRef'],
+                    equalityOid: MatchingRuleOid::OID_TELEPHONE_NUMBER_MATCH,
+                    substringOid: MatchingRuleOid::OID_TELEPHONE_NUMBER_SUBSTRINGS_MATCH,
+                    syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+                ),
+                new AttributeType(
+                    oid: '1.3.6.1.4.1.99999.52',
+                    names: ['phoneLink'],
+                    equalityOid: MatchingRuleOid::OID_DISTINGUISHED_NAME_MATCH,
+                    syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+                    superTypeOid: 'phoneRef',
+                    extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+                ),
+            ),
+        );
         $first = 'cn=000,dc=example,dc=com';
         $second = 'cn=123-456,dc=example,dc=com';
         $groupDn = 'cn=ref-group,dc=example,dc=com';
-
-        foreach (EntryFixture::allWithUuid(
+        $storage = EntryFixture::inMemoryStorageOn(
+            $options,
             Entry::fromArray(
                 $first,
                 ['cn' => '000'],
@@ -323,14 +327,11 @@ final class LinkedLeafWitnessTest extends TestCase
                     ],
                 ],
             ),
-        ) as $entry) {
-            $storage->store($entry);
-        }
-        $subject = new LinkedLeafWitness(
-            $storage,
-            $linked,
-            $schema,
         );
+        $subject = $this->containerFor(
+            $storage,
+            $options,
+        )->get(LinkedLeafWitness::class);
         $ranged = new Entry(
             new Dn($groupDn),
             new Attribute(
@@ -361,26 +362,28 @@ final class LinkedLeafWitnessTest extends TestCase
 
     public function test_a_non_dn_equality_linked_attribute_loads_stored_values_instead_of_asserted_spelling(): void
     {
-        $schema = SchemaResource::Core->load();
-        $schema->addAttributeType(new AttributeType(
-            oid: '1.3.6.1.4.1.99999.53',
-            names: ['exactRef'],
-            equalityOid: MatchingRuleOid::OID_CASE_EXACT_MATCH,
-            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
-        ));
-        $schema->addAttributeType(new AttributeType(
-            oid: '1.3.6.1.4.1.99999.54',
-            names: ['exactLink'],
-            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
-            superTypeOid: 'exactRef',
-            extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
-        ));
-        $linked = new LinkedAttributes($schema);
-        $storage = new InMemoryStorage(linkedAttributes: $linked);
+        $options = TestServerOptions::unvalidated(
+            SchemaResource::Core,
+            FixedSchemaSource::withAttributeTypes(
+                new AttributeType(
+                    oid: '1.3.6.1.4.1.99999.53',
+                    names: ['exactRef'],
+                    equalityOid: MatchingRuleOid::OID_CASE_EXACT_MATCH,
+                    syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+                ),
+                new AttributeType(
+                    oid: '1.3.6.1.4.1.99999.54',
+                    names: ['exactLink'],
+                    syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
+                    superTypeOid: 'exactRef',
+                    extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
+                ),
+            ),
+        );
         $targetDn = 'cn=Target,dc=example,dc=com';
         $holderDn = 'cn=Holder,dc=example,dc=com';
-
-        foreach (EntryFixture::allWithUuid(
+        $storage = EntryFixture::inMemoryStorageOn(
+            $options,
             Entry::fromArray(
                 $targetDn,
                 ['cn' => 'Target'],
@@ -392,14 +395,11 @@ final class LinkedLeafWitnessTest extends TestCase
                     'exactLink' => $targetDn,
                 ],
             ),
-        ) as $entry) {
-            $storage->store($entry);
-        }
-        $subject = new LinkedLeafWitness(
-            $storage,
-            $linked,
-            $schema,
         );
+        $subject = $this->containerFor(
+            $storage,
+            $options,
+        )->get(LinkedLeafWitness::class);
         $bare = new Entry(
             new Dn($holderDn),
             new Attribute(

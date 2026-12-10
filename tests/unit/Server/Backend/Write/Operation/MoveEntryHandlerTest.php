@@ -24,7 +24,6 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
@@ -34,7 +33,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
@@ -849,13 +847,13 @@ final class MoveEntryHandlerTest extends TestCase
     }
 
     /**
-     * Storage keeping linked values the way the schema declares them, which the shared fixture's storage does not.
+     * Storage on this test's options, whose schema decides which values are kept as links.
      */
     private function linkedGraph(Entry ...$entries): void
     {
-        $this->writeGraph(new InMemoryStorage(
-            EntryFixture::allWithUuid(...$entries),
-            linkedAttributes: $this->fromContainer(LinkedAttributes::class),
+        $this->writeGraph(EntryFixture::inMemoryStorageOn(
+            $this->serverOptions(),
+            ...$entries,
         ));
     }
 

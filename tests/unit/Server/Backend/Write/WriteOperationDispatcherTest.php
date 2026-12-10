@@ -36,10 +36,10 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Token\AnonToken;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class WriteOperationDispatcherTest extends TestCase
 {
@@ -75,7 +75,7 @@ final class WriteOperationDispatcherTest extends TestCase
         );
         // Resolved from the container, so the command-to-handler mapping under test is the one the server wires.
         $this->subject = $this->containerFor(
-            new InMemoryStorage(),
+            EntryFixture::inMemoryStorage(),
             sharedInstances: [
                 AddEntryHandler::class => $this->add,
                 DeleteEntryHandler::class => $this->delete,

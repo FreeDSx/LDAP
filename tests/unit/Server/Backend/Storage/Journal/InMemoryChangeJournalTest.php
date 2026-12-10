@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class InMemoryChangeJournalTest extends TestCase
 {
@@ -37,7 +38,7 @@ final class InMemoryChangeJournalTest extends TestCase
     protected function setUp(): void
     {
         $this->clock = FrozenClock::fromString('2025-05-15T12:00:00');
-        $this->storage = new InMemoryStorage();
+        $this->storage = EntryFixture::inMemoryStorage();
         $this->subject = new InMemoryChangeJournal(
             new ReplicaId('node-a'),
             $this->clock,

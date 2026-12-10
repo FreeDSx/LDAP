@@ -25,7 +25,6 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
@@ -34,6 +33,8 @@ use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
@@ -283,10 +284,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_an_untouched_write_keeps_the_members_the_entry_was_read_without(): void
     {
-        $schema = SchemaResource::Core->load();
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes($schema),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             ['cn' => ['admins'], 'member' => ['cn=bob,dc=ex,dc=com']],
@@ -313,9 +311,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_a_replacing_entry_does_not_inherit_the_members_of_the_entry_it_replaces(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             ['cn' => ['admins'], 'member' => ['cn=bob,dc=ex,dc=com']],
@@ -334,9 +330,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_an_entry_written_whole_holds_its_linked_attributes_under_their_schema_names(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
 
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=alice,dc=ex,dc=com',
@@ -351,9 +345,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_a_delta_holds_the_attribute_it_changes_under_its_schema_name(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=alice,dc=ex,dc=com',
             ['cn' => ['alice'], 'seeAlso' => ['cn=bob,dc=ex,dc=com']],
@@ -375,9 +367,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_every_value_a_linked_attribute_holds_is_read(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com', 'cn=bob,dc=ex,dc=com']],
@@ -394,9 +384,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_every_entry_naming_a_backlink_is_read(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
 
         $groups = [
             'admins' => 'cn=bob,dc=ex,dc=com',
@@ -422,9 +410,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_an_untouched_write_holds_the_kept_values_under_their_schema_name(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=alice,dc=ex,dc=com',
             ['cn' => ['alice'], 'seeAlso' => ['cn=bob,dc=ex,dc=com']],
@@ -462,7 +448,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_list_skips_an_excluded_reserved_context(): void
     {
-        $storage = new InMemoryStorage();
+        $storage = EntryFixture::inMemoryStorage();
         $storage->store(EntryFixture::withUuid(Entry::fromArray(
             'dc=example,dc=com',
             ['objectClass' => ['domain'], 'dc' => ['example']],
@@ -748,19 +734,9 @@ final class InMemoryStorageTest extends TestCase
         );
     }
 
-    public function test_constructor_normalises_dn_keys(): void
+    public function test_a_new_storage_is_empty(): void
     {
-        $storage = EntryFixture::inMemoryStorage(new Entry(
-            new Dn('CN=ALICE,DC=EXAMPLE,DC=COM'),
-            new Attribute('cn', 'Alice'),
-        ));
-
-        self::assertNotNull($storage->find(new Dn('cn=alice,dc=example,dc=com')));
-    }
-
-    public function test_empty_constructor_creates_empty_storage(): void
-    {
-        $storage = new InMemoryStorage();
+        $storage = EntryFixture::inMemoryStorage();
 
         self::assertCount(
             0,
@@ -811,7 +787,7 @@ final class InMemoryStorageTest extends TestCase
     {
         self::assertSame(
             [],
-            (new InMemoryStorage())->rootDnList(),
+            EntryFixture::inMemoryStorage()->rootDnList(),
         );
     }
 
@@ -854,7 +830,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_a_stored_entry_holds_no_pending_changes(): void
     {
-        $storage = new InMemoryStorage();
+        $storage = EntryFixture::inMemoryStorage();
         $entry = EntryFixture::withUuid(Entry::fromArray(
             'cn=alice,dc=example,dc=com',
             ['cn' => ['alice']],
@@ -886,29 +862,27 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_multiple_backlinks_reversing_aliases_of_the_same_forward_attribute_both_resolve(): void
     {
-        $schema = SchemaResource::Core->load()
-            ->addAttributeType(new AttributeType(
+        $subject = $this->storageWithTypes(
+            new AttributeType(
                 '1.500.10',
                 ['teamMember', 'teamMemberAlias'],
                 equalityOid: 'distinguishedNameMatch',
                 extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
-            ))
-            ->addAttributeType(new AttributeType(
+            ),
+            new AttributeType(
                 '1.500.11',
                 ['memberOfPrimary'],
                 equalityOid: 'distinguishedNameMatch',
                 noUserModification: true,
                 extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMember']],
-            ))
-            ->addAttributeType(new AttributeType(
+            ),
+            new AttributeType(
                 '1.500.12',
                 ['memberOfAlias'],
                 equalityOid: 'distinguishedNameMatch',
                 noUserModification: true,
                 extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMemberAlias']],
-            ));
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes($schema),
+            ),
         );
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=team,dc=ex,dc=com',
@@ -935,22 +909,20 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_delta_targeting_a_forward_attribute_alias_updates_existing_values_and_backlinks(): void
     {
-        $schema = SchemaResource::Core->load()
-            ->addAttributeType(new AttributeType(
+        $subject = $this->storageWithTypes(
+            new AttributeType(
                 '1.500.20',
                 ['teamMember', 'teamMemberAlias'],
                 equalityOid: 'distinguishedNameMatch',
                 extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
-            ))
-            ->addAttributeType(new AttributeType(
+            ),
+            new AttributeType(
                 '1.500.21',
                 ['teamMemberOf'],
                 equalityOid: 'distinguishedNameMatch',
                 noUserModification: true,
                 extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMember']],
-            ));
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes($schema),
+            ),
         );
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=team,dc=ex,dc=com',
@@ -987,16 +959,13 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_delta_updating_one_linked_attribute_preserves_other_linked_attributes(): void
     {
-        $schema = SchemaResource::Core->load()->addAttributeType(new AttributeType(
+        $subject = $this->storageWithTypes(new AttributeType(
             '1.500.30',
             ['ownedBy'],
             equalityOid: 'distinguishedNameMatch',
             noUserModification: true,
             extensions: [AttributeType::EXTENSION_LINKED_BY => ['owner']],
         ));
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes($schema),
-        );
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             [
@@ -1035,9 +1004,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_delta_add_and_remove_updates_backlinks_and_any_link_value(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
@@ -1079,9 +1046,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_atomic_rollback_restores_backlinks_after_delta_update(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
@@ -1125,9 +1090,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_a_group_below_a_renamed_subtree_is_read_as_a_backlink_under_its_new_dn(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=alice,dc=ex,dc=com',
             ['cn' => ['alice']],
@@ -1168,9 +1131,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_option_bearing_forward_link_is_not_indexed_as_a_backlink(): void
     {
-        $subject = new InMemoryStorage(
-            linkedAttributes: new LinkedAttributes(SchemaResource::Core->load()),
-        );
+        $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             ['cn' => ['admins'], 'member;lang-en' => ['cn=alice,dc=ex,dc=com']],
@@ -1318,5 +1279,16 @@ final class InMemoryStorageTest extends TestCase
     protected function uidLinkStorage(): StorageConfigInterface
     {
         return new InMemoryStorageConfig();
+    }
+
+    private function storageWithTypes(AttributeType ...$types): InMemoryStorage
+    {
+        return $this->fromContainer(
+            InMemoryStorage::class,
+            options: TestServerOptions::unvalidated(
+                SchemaResource::Core,
+                FixedSchemaSource::withAttributeTypes(...$types),
+            ),
+        );
     }
 }

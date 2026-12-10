@@ -13,17 +13,20 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Storage;
 
+use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Utility\Uuid;
+use FreeDSx\Ldap\ServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function array_map;
 use function array_values;
 use function md5;
 
 /**
- * Gives a test fixture the entryUUID storage requires, in place, so a test holding the entry still compares equal to it.
+ * Gives fixtures the entryUUID storage requires and resolves the in-memory stores that hold them from the container.
  */
 final class EntryFixture
 {
@@ -59,10 +62,29 @@ final class EntryFixture
     }
 
     /**
-     * An in-memory store holding the given entries, each given the entryUUID it requires.
+     * An in-memory store on stock options holding the given entries, each given the entryUUID it requires.
      */
     public static function inMemoryStorage(Entry ...$entries): InMemoryStorage
     {
-        return new InMemoryStorage(self::allWithUuid(...$entries));
+        return self::inMemoryStorageOn(
+            TestServerOptions::defaults(),
+            ...$entries,
+        );
+    }
+
+    /**
+     * An in-memory store on the given options, for a test whose schema decides which attributes link.
+     */
+    public static function inMemoryStorageOn(
+        ServerOptions $options,
+        Entry ...$entries,
+    ): InMemoryStorage {
+        $storage = Container::forServer($options)->get(InMemoryStorage::class);
+
+        foreach (self::allWithUuid(...$entries) as $entry) {
+            $storage->store($entry);
+        }
+
+        return $storage;
     }
 }

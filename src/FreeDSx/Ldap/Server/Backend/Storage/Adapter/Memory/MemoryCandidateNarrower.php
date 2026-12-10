@@ -33,7 +33,7 @@ use function usort;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class MemoryCandidateNarrower implements CandidateNarrowerInterface
+readonly class MemoryCandidateNarrower
 {
     public function __construct(
         private Schema $schema,
@@ -41,6 +41,11 @@ readonly class MemoryCandidateNarrower implements CandidateNarrowerInterface
         private AttributeIndexForms $indexForms,
     ) {}
 
+    /**
+     * Candidate normalised DNs in ascending entry-key order, or null when the filter requires a full scan.
+     *
+     * @return list<string>|null
+     */
     public function narrow(
         FilterInterface $filter,
         MemoryDataset $dataset,

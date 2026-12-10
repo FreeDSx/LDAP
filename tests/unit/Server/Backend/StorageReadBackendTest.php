@@ -855,7 +855,7 @@ final class StorageReadBackendTest extends TestCase
 
     public function test_no_such_object_with_no_existing_ancestor_has_null_matched_dn(): void
     {
-        $backend = $this->backendFor(new InMemoryStorage());
+        $backend = $this->backendFor(EntryFixture::inMemoryStorage());
 
         $request = (new SearchRequest(new PresentFilter('objectClass')))
             ->base('cn=Missing,dc=example,dc=com')

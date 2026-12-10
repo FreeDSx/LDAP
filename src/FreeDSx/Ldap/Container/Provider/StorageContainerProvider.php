@@ -17,6 +17,8 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkApplier;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryCandidateNarrower;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -82,6 +84,8 @@ final class StorageContainerProvider implements ContainerProviderInterface
             LinkedAttributes::class => $this->makeLinkedAttributes(...),
             SortKeyComparator::class => $this->makeSortKeyComparator(...),
             StorageListOptionsFactory::class => $this->makeStorageListOptionsFactory(...),
+            MemoryLinkApplier::class => $this->makeMemoryLinkApplier(...),
+            MemoryLinkProjector::class => $this->makeMemoryLinkProjector(...),
             MemoryCandidateNarrower::class => $this->makeMemoryCandidateNarrower(...),
             MemoryEntryLister::class => $this->makeMemoryEntryLister(...),
             InMemoryStorage::class => $this->makeInMemoryStorage(...),
@@ -282,6 +286,16 @@ final class StorageContainerProvider implements ContainerProviderInterface
         );
     }
 
+    private function makeMemoryLinkApplier(Container $container): MemoryLinkApplier
+    {
+        return new MemoryLinkApplier($container->get(LinkedAttributes::class));
+    }
+
+    private function makeMemoryLinkProjector(Container $container): MemoryLinkProjector
+    {
+        return new MemoryLinkProjector($container->get(LinkedAttributes::class));
+    }
+
     private function makeMemoryCandidateNarrower(Container $container): MemoryCandidateNarrower
     {
         return new MemoryCandidateNarrower(
@@ -296,6 +310,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
         return new MemoryEntryLister(
             $container->get(SortKeyComparator::class),
             $container->get(MemoryCandidateNarrower::class),
+            $container->get(MemoryLinkProjector::class),
         );
     }
 
@@ -316,8 +331,10 @@ final class StorageContainerProvider implements ContainerProviderInterface
         }
 
         return new InMemoryStorage(
-            linkedAttributes: $container->get(LinkedAttributes::class),
-            lister: $container->get(MemoryEntryLister::class),
+            $container->get(LinkedAttributes::class),
+            $container->get(MemoryEntryLister::class),
+            $container->get(MemoryLinkApplier::class),
+            $container->get(MemoryLinkProjector::class),
         );
     }
 

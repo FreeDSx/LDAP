@@ -31,6 +31,7 @@ use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class LdapImporterTest extends TestCase
 {
@@ -40,7 +41,7 @@ final class LdapImporterTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->storage = new InMemoryStorage();
+        $this->storage = EntryFixture::inMemoryStorage();
     }
 
     public function test_importEntries_persists_all_entries(): void

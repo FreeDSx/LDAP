@@ -24,7 +24,6 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
@@ -256,7 +255,7 @@ final class AddEntryHandlerTest extends TestCase
 
     public function test_a_system_write_may_create_a_naming_context_root(): void
     {
-        $this->writeGraph(new InMemoryStorage());
+        $this->writeGraph(EntryFixture::inMemoryStorage());
 
         $this->adds()->handle(
             new AddCommand(new Entry(
@@ -271,7 +270,7 @@ final class AddEntryHandlerTest extends TestCase
 
     public function test_a_system_write_may_not_create_an_entry_under_a_missing_parent(): void
     {
-        $this->writeGraph(new InMemoryStorage());
+        $this->writeGraph(EntryFixture::inMemoryStorage());
 
         $this->adds()->handle(
             new AddCommand(new Entry(
@@ -295,7 +294,7 @@ final class AddEntryHandlerTest extends TestCase
 
     public function test_a_client_write_may_create_a_declared_naming_contexts_root(): void
     {
-        $this->writeGraph(new InMemoryStorage());
+        $this->writeGraph(EntryFixture::inMemoryStorage());
 
         $this->adds()->handle(
             new AddCommand(new Entry(
@@ -313,7 +312,7 @@ final class AddEntryHandlerTest extends TestCase
         string $dn,
         bool $isSystem,
     ): void {
-        $this->writeGraph(new InMemoryStorage());
+        $this->writeGraph(EntryFixture::inMemoryStorage());
 
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
