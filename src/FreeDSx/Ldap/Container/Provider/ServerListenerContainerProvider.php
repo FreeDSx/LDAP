@@ -24,7 +24,9 @@ use FreeDSx\Ldap\Server\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
+use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
@@ -59,6 +61,7 @@ use FreeDSx\Ldap\Server\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
+use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -70,9 +73,12 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\RunningWorkers;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
+
+use function posix_getpid;
 
 /**
  * Registers the listener services shared by every server type: the socket, runner, reload, and metrics.
@@ -89,6 +95,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
             SleeperInterface::class => $this->makeSleeper(...),
             StartupTaskRunnerInterface::class => $this->makeStartupTaskRunner(...),
+            ReloadRequesterInterface::class => static fn(): ReloadRequesterInterface => new NoReloadRequester(),
             RequestBudget::class => static fn(Container $c): RequestBudget => new RequestBudget(
                 $c->get(SleeperInterface::class),
                 $c->get(SystemResources::class),
@@ -135,6 +142,16 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
             ? new CoroutineSleeper()
             : new BlockingSleeper();
+    }
+
+    /**
+     * The process that handles the reload signal: the Swoole worker itself, or the PCNTL process that forks children.
+     */
+    private function makeReloadRequester(Container $container): ReloadRequesterInterface
+    {
+        return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
+            ? new WorkerReloadRequester(new SwooleProcessControl())
+            : new OwnerReloadRequester(posix_getpid());
     }
 
     /**
@@ -348,6 +365,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             InMemoryMetricsRecorder::class => $container->get(InMemoryMetricsRecorder::class),
             // Kept so connections from before and after a reload count against one budget.
             RequestBudget::class => $container->get(RequestBudget::class),
+            // Built once here, in the owner before it forks; a generation building its own would do so in a child.
+            ReloadRequesterInterface::class => $this->makeReloadRequester($container),
         ];
 
         // Carried so a reload keeps the one shared table rather than allocating a second, empty one.

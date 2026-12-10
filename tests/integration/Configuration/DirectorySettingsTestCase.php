@@ -88,7 +88,7 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
         );
     }
 
-    public function test_a_limit_the_manager_changes_reaches_new_connections_after_a_reload(): void
+    public function test_a_limit_the_manager_changes_reloads_the_server_for_new_connections(): void
     {
         $this->startServer(
             maxSearchSize: 0,
@@ -96,7 +96,6 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
         );
         $this->changeMaxSearchSize('2');
 
-        $this->sendServerSignal(SIGHUP);
         $this->waitForServerOutput('Server configuration reloaded');
         $this->authenticateUser();
 
@@ -115,7 +114,6 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
         $this->authenticateUser();
         $this->changeMaxSearchSize('2');
 
-        $this->sendServerSignal(SIGHUP);
         $this->waitForServerOutput('Server configuration reloaded');
 
         self::assertCount(
