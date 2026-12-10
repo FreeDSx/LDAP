@@ -14,22 +14,22 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization;
 
 /**
- * What a server type checks of its configuration, and warns about, as the server starts.
+ * What the server checks of its configuration and warns about, at startup and on each reload.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class StartupChecks
+readonly class ConfigurationChecks
 {
     /**
-     * @param list<RequirementInterface> $requirements
-     * @param list<AdvisoryInterface> $advisories
+     * @param list<RequirementInterface> $requirements Checked at startup and on each reload.
+     * @param list<AdvisoryInterface> $startupAdvisories Judged once, as the server starts.
      * @param list<AdvisoryInterface> $servedAdvisories Judged against each configuration the server adopts.
      */
     public function __construct(
         private array $requirements = [],
-        private array $advisories = [],
+        private array $startupAdvisories = [],
         private array $servedAdvisories = [],
     ) {}
 
@@ -44,9 +44,9 @@ readonly class StartupChecks
     /**
      * @return list<AdvisoryInterface>
      */
-    public function advisories(): array
+    public function startupAdvisories(): array
     {
-        return $this->advisories;
+        return $this->startupAdvisories;
     }
 
     /**
@@ -55,5 +55,17 @@ readonly class StartupChecks
     public function servedAdvisories(): array
     {
         return $this->servedAdvisories;
+    }
+
+    /**
+     * These checks followed by the other's, keeping each requirement here ahead of every one of the other's.
+     */
+    public function merge(self $other): self
+    {
+        return new self(
+            [...$this->requirements, ...$other->requirements],
+            [...$this->startupAdvisories, ...$other->startupAdvisories],
+            [...$this->servedAdvisories, ...$other->servedAdvisories],
+        );
     }
 }

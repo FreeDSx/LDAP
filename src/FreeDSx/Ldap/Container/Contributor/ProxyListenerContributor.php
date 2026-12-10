@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\NoDirectorySettings;
-use FreeDSx\Ldap\Server\Initialization\StartupChecks;
+use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
@@ -27,7 +27,7 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 final readonly class ProxyListenerContributor implements ListenerContributorInterface
 {
-    public function __construct(private StartupChecks $checks) {}
+    public function __construct(private ConfigurationChecks $checks) {}
 
     public function forkResettable(): ResettableInterface
     {
@@ -62,18 +62,8 @@ final readonly class ProxyListenerContributor implements ListenerContributorInte
         return new NoDirectorySettings();
     }
 
-    public function requirements(): array
+    public function checks(): ConfigurationChecks
     {
-        return $this->checks->requirements();
-    }
-
-    public function advisories(): array
-    {
-        return $this->checks->advisories();
-    }
-
-    public function servedAdvisories(): array
-    {
-        return $this->checks->servedAdvisories();
+        return $this->checks;
     }
 }

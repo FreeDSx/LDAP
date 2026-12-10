@@ -20,10 +20,10 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\Requirement\UpstreamConfidentialityRequirement;
-use FreeDSx\Ldap\Server\Initialization\StartupChecks;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\Process\BackgroundTask\PcntlBackgroundTasks;
@@ -55,7 +55,7 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
 
     private function makeListenerContributor(Container $container): ListenerContributorInterface
     {
-        return new ProxyListenerContributor(new StartupChecks(
+        return new ProxyListenerContributor(new ConfigurationChecks(
             requirements: [new UpstreamConfidentialityRequirement($container->get(ProxyOptions::class))],
         ));
     }
