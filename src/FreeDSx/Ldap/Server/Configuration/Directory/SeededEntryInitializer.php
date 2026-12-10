@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -30,35 +29,38 @@ use function array_filter;
 use function array_values;
 
 /**
- * Stores each setting the directory owns from the configured options once, and warns when they later differ.
+ * Stores each seeded entry's settings from the configured options once, and warns when they later differ.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
+readonly class SeededEntryInitializer implements DirectoryInitializerInterface
 {
     /**
      * The attribute naming each setting an entry was seeded with, telling one a newer version adds from one removed.
      */
     public const SEEDED_SETTING = 'freeDSxConfigSeededSetting';
 
+    /**
+     * @param list<SeededEntryInterface> $entries
+     */
     public function __construct(
         private WriteEntryInterface $writes,
         private ReadEntryInterface $storage,
-        private ConfigSections $sections,
+        private array $entries,
         private ServerOptions $options,
         private EventLogger $events,
     ) {}
 
     /**
-     * @throws InvalidArgumentException when a stored section holds a value it does not accept
+     * @throws InvalidArgumentException when a stored entry holds a value it does not accept
      */
     public function initialize(): void
     {
         try {
-            foreach ($this->sections->all() as $section) {
-                $this->seed($section);
+            foreach ($this->entries as $entry) {
+                $this->seed($entry);
             }
         } finally {
             $this->drainWrites();
@@ -68,18 +70,18 @@ readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
     /**
      * @throws InvalidArgumentException
      */
-    private function seed(ConfigSectionInterface $section): void
+    private function seed(SeededEntryInterface $entry): void
     {
-        $seed = $section->seed($this->options);
+        $seed = $entry->seed($this->options);
 
         try {
             $this->writes->insert((clone $seed)->set(
                 self::SEEDED_SETTING,
-                ...$section->settings(),
+                ...$entry->settings(),
             ));
         } catch (EntryAlreadyExistsException) {
             $this->reconcile(
-                $section,
+                $entry,
                 $seed,
             );
         }
@@ -89,23 +91,22 @@ readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
      * @throws InvalidArgumentException
      */
     private function reconcile(
-        ConfigSectionInterface $section,
+        SeededEntryInterface $entry,
         Entry $seed,
     ): void {
-        $stored = $this->storage->find($section->dn()->normalize());
+        $stored = $this->storage->find($entry->dn()->normalize());
 
         if ($stored === null) {
             return;
         }
 
         $this->seedNewSettings(
-            $section,
+            $entry,
             $seed,
             $stored,
         );
         $this->warnWhenOverridden(
-            $section,
-            $seed,
+            $entry,
             $stored,
         );
     }
@@ -114,12 +115,12 @@ readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
      * Stores each setting the entry was never seeded with, leaving out one a manager removed since.
      */
     private function seedNewSettings(
-        ConfigSectionInterface $section,
+        SeededEntryInterface $entry,
         Entry $seed,
         Entry $stored,
     ): void {
         $newSettings = self::unseeded(
-            $section->settings(),
+            $entry->settings(),
             $stored,
         );
 
@@ -165,22 +166,16 @@ readonly class ConfigSectionInitializer implements DirectoryInitializerInterface
      * @throws InvalidArgumentException
      */
     private function warnWhenOverridden(
-        ConfigSectionInterface $section,
-        Entry $seed,
+        SeededEntryInterface $entry,
         Entry $stored,
     ): void {
-        $served = clone $this->options;
-        $section->applyTo(
-            $served,
-            $stored,
-        );
-        if ($section->seed($served)->toArray() === $seed->toArray()) {
+        if (!$entry->isOverridden($stored, $this->options)) {
             return;
         }
 
         $this->events->record(
             ServerEvent::ConfigOverridden,
-            [EventContext::DN => $section->dn()->toString()],
+            [EventContext::DN => $entry->dn()->toString()],
         );
     }
 

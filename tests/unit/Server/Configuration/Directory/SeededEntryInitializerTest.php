@@ -18,9 +18,9 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -30,7 +30,7 @@ use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
-final class ConfigSectionInitializerTest extends TestCase
+final class SeededEntryInitializerTest extends TestCase
 {
     private InMemoryStorage $storage;
 
@@ -97,7 +97,7 @@ final class ConfigSectionInitializerTest extends TestCase
 
         self::assertSame(
             (new SearchLimitsSection())->settings(),
-            $this->storedEntry()->get(ConfigSectionInitializer::SEEDED_SETTING)?->getValues(),
+            $this->storedEntry()->get(SeededEntryInitializer::SEEDED_SETTING)?->getValues(),
         );
     }
 
@@ -115,14 +115,16 @@ final class ConfigSectionInitializerTest extends TestCase
             '42',
             $this->storedEntry()->get('freeDSxLimitTime')?->firstValue(),
         );
-        self::assertTrue($this->storedEntry()->get(ConfigSectionInitializer::SEEDED_SETTING)?->has('freeDSxLimitTime'));
+        self::assertTrue($this->storedEntry()
+            ->get(SeededEntryInitializer::SEEDED_SETTING)
+            ?->has('freeDSxLimitTime'));
     }
 
     public function test_a_value_the_entry_holds_for_a_setting_it_was_never_marked_with_is_kept(): void
     {
         $this->start($this->optionsWithMaxSearchSize(7));
         $this->storage->store($this->storedEntry()->remove(
-            ConfigSectionInitializer::SEEDED_SETTING,
+            SeededEntryInitializer::SEEDED_SETTING,
             'freeDSxLimitSize',
         ));
 
@@ -184,17 +186,17 @@ final class ConfigSectionInitializerTest extends TestCase
         $this->storage->store($this->storedEntry()
             ->reset($setting)
             ->remove(
-                ConfigSectionInitializer::SEEDED_SETTING,
+                SeededEntryInitializer::SEEDED_SETTING,
                 $setting,
             ));
     }
 
     private function start(ServerOptions $options): void
     {
-        (new ConfigSectionInitializer(
+        (new SeededEntryInitializer(
             $this->storage,
             $this->storage,
-            new ConfigSections([new SearchLimitsSection()]),
+            [new SectionSeededEntry(new SearchLimitsSection())],
             $options,
             new EventLogger(
                 $this->logger,

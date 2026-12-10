@@ -20,7 +20,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -178,7 +178,7 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
             self::LIMITS_DN,
             Change::delete(
-                ConfigSectionInitializer::SEEDED_SETTING,
+                SeededEntryInitializer::SEEDED_SETTING,
                 self::MAX_SEARCH_SIZE,
             ),
         )));

@@ -21,8 +21,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -71,7 +71,7 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
             $this->storedLimits()->get('freeDSxLimitTime')?->firstValue(),
         );
         self::assertTrue($this->storedLimits()
-            ->get(ConfigSectionInitializer::SEEDED_SETTING)
+            ->get(SeededEntryInitializer::SEEDED_SETTING)
             ?->has('freeDSxLimitTime'));
     }
 
@@ -91,7 +91,7 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
         $container->get(WriteEntryInterface::class)->store($this->storedLimits()
             ->reset($setting)
             ->remove(
-                ConfigSectionInitializer::SEEDED_SETTING,
+                SeededEntryInitializer::SEEDED_SETTING,
                 $setting,
             ));
     }
