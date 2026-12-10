@@ -827,7 +827,7 @@ For fully custom logic, implement `BindNameResolverInterface` and supply it here
 operations is your responsibility and this option has no effect on bind authentication. It still applies to
 Password Modify requests.
 
-**Default**: `null` (`DnBindNameResolver` is tried first; falls back to `AttributeSearchBindNameResolver`)
+**Default**: `AttributeSearchBindNameResolver` searching `uid` from the root (`DnBindNameResolver` is always tried first)
 
 ------------------
 #### PasswordConfig:setStorage

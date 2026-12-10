@@ -14,10 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkIndex;
 
 /**
- * Read-only view of the arrays and link index backing an in-memory store for a single list operation.
+ * Read-only view of the arrays and indexes backing an in-memory store for a single list operation.
  *
  * @internal
  *
@@ -35,5 +36,6 @@ readonly class MemoryDataset
         public array $keys,
         public array $childrenOf,
         public MemoryLinkIndex $links,
+        public MemoryEqualityIndex $equality,
     ) {}
 }

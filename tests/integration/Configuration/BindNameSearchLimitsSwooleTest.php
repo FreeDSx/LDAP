@@ -21,11 +21,13 @@ use FreeDSx\Ldap\Operations;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
- * In-memory storage examines every candidate under the root, making the bind-name search's lookthrough visible.
+ * In-memory storage under a lookthrough of one, where a bind by name examines only the entries holding that uid.
  */
 final class BindNameSearchLimitsSwooleTest extends ServerTestCase
 {
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
     private const PASSWORD = '12345';
 
@@ -37,26 +39,27 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
         parent::setUp();
     }
 
-    public function test_a_bind_by_name_searches_under_the_lookthrough_the_directory_reloads(): void
+    public function test_a_bind_by_uid_binds_and_an_unknown_dn_is_refused_as_invalid_credentials(): void
     {
-        $this->createServerProcess(
-            'tcp',
+        $this->startServer();
+        $this->giveUid(self::USER_DN);
+
+        self::assertSame(
+            [null, ResultCode::INVALID_CREDENTIALS],
             [
-                '--runner=swoole',
-                '--storage=memory',
-                '--manager',
-                '--log',
-                '--max-search-lookthrough=1',
+                $this->bindFailure('user'),
+                $this->bindFailure('cn=nobody,dc=foo,dc=bar'),
             ],
         );
-        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            self::USER_DN,
-            Change::add(
-                'uid',
-                'user',
-            ),
-        )));
-        $refusedCode = $this->bindByNameFailure();
+    }
+
+    public function test_a_bind_by_name_searches_under_the_lookthrough_the_directory_reloads(): void
+    {
+        $this->startServer();
+        $this->giveUid(self::USER_DN);
+        // A second holder keeps two candidates past a lookthrough of one, and once lifted the identity is ambiguous.
+        $this->giveUid(self::ADMIN_DN);
+        $refusedCode = $this->bindFailure('user');
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
             'cn=limits,cn=config',
@@ -68,18 +71,43 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
         $this->waitForServerOutput('Server configuration reloaded');
 
         self::assertSame(
-            [ResultCode::ADMIN_LIMIT_EXCEEDED, null],
-            [$refusedCode, $this->bindByNameFailure()],
+            [ResultCode::ADMIN_LIMIT_EXCEEDED, ResultCode::OTHER],
+            [$refusedCode, $this->bindFailure('user')],
         );
     }
 
-    private function bindByNameFailure(): ?int
+    private function startServer(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--runner=swoole',
+                '--storage=memory',
+                '--manager',
+                '--log',
+                '--max-search-lookthrough=1',
+            ],
+        );
+    }
+
+    private function giveUid(string $dn): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            $dn,
+            Change::add(
+                'uid',
+                'user',
+            ),
+        )));
+    }
+
+    private function bindFailure(string $name): ?int
     {
         $client = $this->buildClient('tcp');
 
         try {
             $client->bind(
-                'user',
+                $name,
                 self::PASSWORD,
             );
             $client->unbind();

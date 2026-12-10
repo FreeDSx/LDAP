@@ -23,6 +23,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryDataset;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\DefaultHasChildrenTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
@@ -96,18 +98,22 @@ final class InMemoryStorage implements
 
     private MemoryLinkIndex $linkIndex;
 
+    private MemoryEqualityIndex $equalityIndex;
+
     private int $atomicDepth = 0;
 
     private readonly TransactionListenerList $listeners;
 
     public function __construct(
         LinkedAttributes $linkedAttributes,
+        MemoryEqualityKeys $equalityKeys,
         private readonly MemoryEntryLister $lister,
         private readonly MemoryLinkApplier $linkApplier,
         private readonly MemoryLinkProjector $linkProjector,
     ) {
-        // The index is this store's own state, which a failed atomic operation swaps for its snapshot.
+        // The indexes are this store's own state, which a failed atomic operation swaps for their snapshots.
         $this->linkIndex = new MemoryLinkIndex($linkedAttributes);
+        $this->equalityIndex = new MemoryEqualityIndex($equalityKeys);
         $this->listeners = new TransactionListenerList();
     }
 
@@ -182,6 +188,7 @@ final class InMemoryStorage implements
                 $this->keys,
                 $this->childrenOf,
                 clone $this->linkIndex,
+                clone $this->equalityIndex,
             ),
         );
     }
@@ -275,6 +282,11 @@ final class InMemoryStorage implements
             $links,
             $previous,
         );
+        $this->equalityIndex->recordWrite(
+            $lcDn,
+            $held,
+            $previous,
+        );
     }
 
     /**
@@ -304,7 +316,7 @@ final class InMemoryStorage implements
         }
 
         $this->assertRenamedSubtreeFits($rename);
-        $this->moveLinkOwners($rename);
+        $this->moveIndexedEntries($rename);
 
         $this->entries = $rename->applyTo(
             $this->entries,
@@ -349,6 +361,10 @@ final class InMemoryStorage implements
             $lcDn,
             $existing,
         );
+        $this->equalityIndex->forget(
+            $lcDn,
+            $existing,
+        );
         unset($this->entries[$lcDn], $this->keys[$lcDn]);
         $this->forgetChild($lcDn);
     }
@@ -387,6 +403,7 @@ final class InMemoryStorage implements
         $dnsByUuid = $this->dnsByUuid;
         $childrenOf = $this->childrenOf;
         $linkIndex = clone $this->linkIndex;
+        $equalityIndex = clone $this->equalityIndex;
         $this->atomicDepth = 1;
 
         try {
@@ -399,6 +416,7 @@ final class InMemoryStorage implements
             $this->dnsByUuid = $dnsByUuid;
             $this->childrenOf = $childrenOf;
             $this->linkIndex = $linkIndex;
+            $this->equalityIndex = $equalityIndex;
             $this->atomicDepth = 0;
             $this->listeners->afterRollback();
 
@@ -508,9 +526,9 @@ final class InMemoryStorage implements
     }
 
     /**
-     * Moves the reverse links of every owner the rename carries to its new DN.
+     * Moves what each index holds for every entry the rename carries to its new DN.
      */
-    private function moveLinkOwners(SubtreeRename $rename): void
+    private function moveIndexedEntries(SubtreeRename $rename): void
     {
         foreach ($this->entries as $lcDn => $entry) {
             $lcDn = (string) $lcDn;
@@ -518,9 +536,15 @@ final class InMemoryStorage implements
             if (!$rename->covers(Dn::fromCanonical($lcDn))) {
                 continue;
             }
+            $toLcDn = $rename->canonicalFor($lcDn);
             $this->linkIndex->moveOwner(
                 $lcDn,
-                $rename->canonicalFor($lcDn),
+                $toLcDn,
+                $entry,
+            );
+            $this->equalityIndex->move(
+                $lcDn,
+                $toLcDn,
                 $entry,
             );
         }

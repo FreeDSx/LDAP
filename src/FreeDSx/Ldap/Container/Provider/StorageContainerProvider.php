@@ -21,6 +21,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkApplier;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryCandidateNarrower;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
@@ -87,6 +89,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             MemoryLinkApplier::class => $this->makeMemoryLinkApplier(...),
             MemoryLinkProjector::class => $this->makeMemoryLinkProjector(...),
             MemoryCandidateNarrower::class => $this->makeMemoryCandidateNarrower(...),
+            MemoryEqualityKeys::class => $this->makeMemoryEqualityKeys(...),
             MemoryEntryLister::class => $this->makeMemoryEntryLister(...),
             InMemoryStorage::class => $this->makeInMemoryStorage(...),
             ReadEntryInterface::class => $this->makeReads(...),
@@ -305,6 +308,23 @@ final class StorageContainerProvider implements ContainerProviderInterface
         );
     }
 
+    /**
+     * Keys the attribute a bind name is searched by, which only an attribute search resolver names.
+     */
+    private function makeMemoryEqualityKeys(Container $container): MemoryEqualityKeys
+    {
+        $options = $container->get(ServerOptions::class);
+        $resolver = $options->getIdentityResolver();
+
+        return new MemoryEqualityKeys(
+            $options->getSchema(),
+            $container->get(AttributeIndexForms::class),
+            $resolver instanceof AttributeSearchBindNameResolver
+                ? [$resolver->attribute()]
+                : [],
+        );
+    }
+
     private function makeMemoryEntryLister(Container $container): MemoryEntryLister
     {
         return new MemoryEntryLister(
@@ -332,6 +352,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
 
         return new InMemoryStorage(
             $container->get(LinkedAttributes::class),
+            $container->get(MemoryEqualityKeys::class),
             $container->get(MemoryEntryLister::class),
             $container->get(MemoryLinkApplier::class),
             $container->get(MemoryLinkProjector::class),

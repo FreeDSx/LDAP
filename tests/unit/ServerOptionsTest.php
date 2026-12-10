@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
@@ -336,9 +337,16 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_identity_resolver_is_null_by_default(): void
+    public function test_identity_resolver_searches_by_uid_by_default(): void
     {
-        self::assertNull($this->subject->getIdentityResolver());
+        $resolver = $this->subject->getIdentityResolver();
+
+        self::assertSame(
+            'uid',
+            $resolver instanceof AttributeSearchBindNameResolver
+                ? $resolver->attribute()
+                : null,
+        );
     }
 
     public function test_it_can_set_identity_resolver(): void

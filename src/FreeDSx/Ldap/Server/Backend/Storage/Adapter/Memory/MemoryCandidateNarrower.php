@@ -137,15 +137,36 @@ readonly class MemoryCandidateNarrower
             return null;
         }
         $name = $attribute->getName();
-        $linked = $this->linkedAttributes->linkedBy($name);
-        if ($linked === null) {
-            return null;
-        }
         if ($this->schema->hasSubtypes($name)) {
             return null;
         }
-        $matchesByLink = $this->indexForms->matchesByLink(
+        $linked = $this->linkedAttributes->linkedBy($name);
+        if ($linked !== null) {
+            return $this->narrowBacklink(
+                $name,
+                $linked,
+                $filter->getValue(),
+                $dataset,
+            );
+        }
+
+        return $dataset->equality->candidates(
             $name,
+            $filter->getValue(),
+        );
+    }
+
+    /**
+     * @return array<string, true>|null
+     */
+    private function narrowBacklink(
+        string $backlink,
+        string $linked,
+        string $ownerDn,
+        MemoryDataset $dataset,
+    ): ?array {
+        $matchesByLink = $this->indexForms->matchesByLink(
+            $backlink,
             false,
         );
         if (!$matchesByLink) {
@@ -154,7 +175,7 @@ readonly class MemoryCandidateNarrower
 
         return $this->backlinkMembers(
             $linked,
-            $filter->getValue(),
+            $ownerDn,
             $dataset,
         );
     }
