@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
@@ -48,6 +49,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         private PasswordPolicyResolver $policyResolver,
         private AccessControlInterface $accessControl,
         private ForwardedStateRecorder $recorder,
+        private NamingContextRegistry $registry,
         private ClockInterface $clock = new SystemClock(),
     ) {}
 
@@ -121,7 +123,8 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
     ): void {
         $target = $this->entries->findByUuid($request->getEntryUuid());
 
-        if ($target === null) {
+        // A server-owned entry is this server's own, which no replica's state may touch.
+        if ($target === null || $this->registry->isWithinServerInternal($target->getDn())) {
             return;
         }
 

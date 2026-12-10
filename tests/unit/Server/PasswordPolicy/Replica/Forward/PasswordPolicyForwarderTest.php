@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\ForwardStateSenderInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
@@ -47,6 +48,8 @@ final class PasswordPolicyForwarderTest extends TestCase
 
     private const UUID_B = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
+    private const SERVER_OWNED_UUID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
     private const PASSWORD_VERSION = '20260101000000.250000Z';
 
     private ReplicaPasswordStateStoreInterface $store;
@@ -68,6 +71,7 @@ final class PasswordPolicyForwarderTest extends TestCase
             self::DN => self::UUID,
             'cn=a,dc=example,dc=com' => self::UUID_A,
             'cn=b,dc=example,dc=com' => self::UUID_B,
+            'cn=server,cn=config' => self::SERVER_OWNED_UUID,
         ];
         foreach ($subjects as $subject => $uuid) {
             $dn = new Dn($subject);
@@ -85,6 +89,47 @@ final class PasswordPolicyForwarderTest extends TestCase
         $this->subject = new PasswordPolicyForwarder(
             $this->store,
             $this->sender,
+            NamingContextRegistry::forServer(),
+        );
+    }
+
+    public function test_the_state_of_a_server_owned_entry_stays_on_the_replica(): void
+    {
+        $this->recordSends();
+        $this->seedFailure(
+            '20260520120000Z',
+            self::SERVER_OWNED_UUID,
+        );
+
+        self::assertSame(
+            [0, [], [], ['20260520120000Z']],
+            [
+                $this->subject->forwardOnce(),
+                $this->sent,
+                $this->store->listUnforwarded(),
+                $this->store->load(self::SERVER_OWNED_UUID)->toArray()[PasswordPolicyOid::NAME_PWD_FAILURE_TIME] ?? [],
+            ],
+        );
+    }
+
+    public function test_a_server_owned_entry_left_on_the_replica_does_not_hold_back_the_others(): void
+    {
+        $this->recordSends();
+        $this->seedFailure(
+            '20260520120000Z',
+            self::SERVER_OWNED_UUID,
+        );
+        $this->seedFailure('20260520120100Z');
+
+        self::assertSame(
+            [1, [self::UUID]],
+            [
+                $this->subject->forwardOnce(),
+                array_map(
+                    static fn(ForwardPasswordPolicyStateRequest $request): string => $request->getEntryUuid(),
+                    $this->sent,
+                ),
+            ],
         );
     }
 

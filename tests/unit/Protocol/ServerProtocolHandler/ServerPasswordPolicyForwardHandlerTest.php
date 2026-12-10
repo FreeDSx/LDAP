@@ -19,10 +19,12 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPasswordPolicyForwardHandler;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
@@ -36,6 +38,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -106,6 +109,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             )),
             $this->accessControl,
             $this->recorder,
+            NamingContextRegistry::forServer(),
             FrozenClock::fromString(self::NOW),
         );
     }
@@ -249,6 +253,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->resolverWith(null),
             $this->accessControl,
             $this->recorder,
+            NamingContextRegistry::forServer(),
         );
 
         $stream = $subject->handleRequest(
@@ -280,6 +285,55 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         self::assertCount(
             1,
             [...$stream->messages],
+        );
+    }
+
+    public function test_it_still_acks_and_never_touches_a_server_owned_entry(): void
+    {
+        $this->storage->store(Entry::fromArray(
+            'cn=server,cn=config',
+            [
+                'cn' => ['server'],
+                'entryUUID' => [self::UUID],
+            ],
+        ));
+        $this->writes
+            ->expects(self::never())
+            ->method('handle');
+        $this->accessControl
+            ->expects(self::never())
+            ->method('authorizeAttribute');
+
+        $stream = $this->subject->handleRequest(
+            $this->messageFor(new ForwardPasswordPolicyStateRequest(
+                self::UUID,
+                [new DateTimeImmutable(
+                    '2026-05-20 11:59:00',
+                    new DateTimeZone('UTC'),
+                )],
+            )),
+            $this->createMock(TokenInterface::class),
+        );
+
+        $messages = [...$stream->messages];
+
+        self::assertCount(
+            1,
+            $messages,
+        );
+        self::assertInstanceOf(
+            LdapMessageResponse::class,
+            $messages[0],
+        );
+        $response = $messages[0]->getResponse();
+
+        self::assertInstanceOf(
+            LdapResult::class,
+            $response,
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $response->getResultCode(),
         );
     }
 
@@ -519,6 +573,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->resolverWith($policy),
             $this->accessControl,
             $this->recorder,
+            NamingContextRegistry::forServer(),
             FrozenClock::fromString(self::NOW),
         );
 

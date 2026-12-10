@@ -16,11 +16,9 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Section;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryUuid;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -82,7 +80,6 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
                 self::OBJECT_CLASS,
             ],
             'cn' => ['limits'],
-            AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::SearchLimits->value],
         ];
         $caps = self::capsOf($options->getSearchLimitsConfig());
 

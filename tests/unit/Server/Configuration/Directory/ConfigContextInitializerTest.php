@@ -44,11 +44,53 @@ final class ConfigContextInitializerTest extends TestCase
         );
     }
 
+    public function test_each_entry_keeps_the_uuid_it_was_first_given_across_starts(): void
+    {
+        $this->start(TestServerOptions::defaults());
+        $first = $this->storedUuids();
+
+        $this->start(TestServerOptions::defaults());
+
+        self::assertSame(
+            $first,
+            $this->storedUuids(),
+        );
+    }
+
+    public function test_two_servers_give_the_same_configuration_entry_different_uuids(): void
+    {
+        $this->start(TestServerOptions::defaults());
+        $first = $this->storedUuids();
+        $this->storage = EntryFixture::inMemoryStorage();
+
+        $this->start(TestServerOptions::defaults());
+
+        self::assertSame(
+            [],
+            array_intersect(
+                $first,
+                $this->storedUuids(),
+            ),
+        );
+    }
+
     private function start(ServerOptions $options): void
     {
         (new ConfigContextInitializer(
             new ConfigContextBuilder($options),
             $this->storage,
+            $this->storage,
         ))->initialize();
+    }
+
+    /**
+     * @return list<string|null>
+     */
+    private function storedUuids(): array
+    {
+        return array_map(
+            fn(string $dn): ?string => $this->storage->find((new Dn($dn))->normalize())?->getUuid(),
+            ['cn=config', 'cn=server,cn=config'],
+        );
     }
 }

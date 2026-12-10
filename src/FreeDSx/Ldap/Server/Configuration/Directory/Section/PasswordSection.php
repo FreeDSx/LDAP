@@ -16,11 +16,9 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Section;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryUuid;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -80,7 +78,6 @@ readonly class PasswordSection implements ConfigSectionInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['password'],
-                AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::Password->value],
                 self::ALLOW_PRE_HASHED => [SettingValues::fromBoolean($config->isAllowPreHashedPasswords())],
                 self::REPORT_ACCOUNT_LOCK => [SettingValues::fromBoolean($config->isReportAccountLock())],
                 self::MAX_VALUES => [(string) $config->getMaxPasswordValues()],

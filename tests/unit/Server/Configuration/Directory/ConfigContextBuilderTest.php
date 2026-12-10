@@ -46,34 +46,14 @@ final class ConfigContextBuilderTest extends TestCase
         );
     }
 
-    public function test_every_entry_is_typed_and_carries_an_entry_uuid(): void
+    public function test_every_entry_is_typed_and_left_for_the_server_to_give_a_uuid(): void
     {
         foreach ($this->subject->build() as $entry) {
             self::assertSame(
-                ['top', 'freeDSxServerConfig'],
-                $entry->get('objectClass')?->getValues(),
+                [['top', 'freeDSxServerConfig'], null],
+                [$entry->get('objectClass')?->getValues(), $entry->getUuid()],
             );
-            self::assertNotNull($entry->getUuid());
         }
-    }
-
-    public function test_each_entry_keeps_a_stable_uuid_across_builds(): void
-    {
-        $first = $this->subject->build();
-        $second = $this->subject->build();
-
-        self::assertSame(
-            $first[0]->getUuid(),
-            $second[0]->getUuid(),
-        );
-        self::assertSame(
-            $first[1]->getUuid(),
-            $second[1]->getUuid(),
-        );
-        self::assertNotSame(
-            $first[0]->getUuid(),
-            $first[1]->getUuid(),
-        );
     }
 
     public function test_the_server_entry_projects_the_configured_vendor_name(): void

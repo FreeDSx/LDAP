@@ -13,9 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
+use FreeDSx\Ldap\Server\Utility\Uuid;
 
 /**
  * Rewrites the cn=config entries projected from the server's configuration, one way, each time the server starts.
@@ -24,26 +28,37 @@ use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ConfigContextInitializer implements DirectoryInitializerInterface
+readonly class ConfigContextInitializer implements DirectoryInitializerInterface
 {
     public function __construct(
         private ConfigContextBuilder $builder,
         private WriteEntryInterface $writes,
+        private ReadEntryInterface $storage,
     ) {}
 
     public function initialize(): void
     {
         try {
-            // A fixed DN and entryUUID make each store an idempotent upsert against the current configuration.
             foreach ($this->builder->build() as $entry) {
                 $this->writes->store(
-                    $entry,
+                    $this->withServerUuid($entry),
                     rebuildIndexes: true,
                 );
             }
         } finally {
             $this->drainWrites();
         }
+    }
+
+    /**
+     * The entry with the UUID it was first stored with, or a new one.
+     */
+    private function withServerUuid(Entry $entry): Entry
+    {
+        return $entry->set(
+            AttributeTypeOid::NAME_ENTRY_UUID,
+            $this->storage->find($entry->getDn()->normalize())?->getUuid() ?? Uuid::v4(),
+        );
     }
 
     private function drainWrites(): void

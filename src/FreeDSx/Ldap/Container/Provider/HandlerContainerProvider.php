@@ -222,6 +222,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 accountStates: $container->get(AccountStateEvaluator::class),
                 accountChanges: $context->accountChanges,
             ),
+            registry: $container->get(NamingContextRegistry::class),
         );
     }
 
