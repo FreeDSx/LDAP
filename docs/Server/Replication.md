@@ -219,11 +219,12 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
 use FreeDSx\Ldap\ServerOptions;
 
 // Persist the sync cookie so the replica resumes across restarts (the default is in-memory).
-$checkpoint = new FileReplicationCheckpoint('/var/lib/freedsx/replica.cookie');
+$checkpoint = new FileReplicationCheckpoint(AtomicFile::fromPath('/var/lib/freedsx/replica.cookie'));
 
 $consumerConfig = new ConsumerConfig(
     (new ClientOptions())

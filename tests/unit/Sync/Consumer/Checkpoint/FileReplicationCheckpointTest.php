@@ -13,40 +13,58 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer\Checkpoint;
 
+use FreeDSx\Ldap\Server\System\Files\AtomicFile;
+use FreeDSx\Ldap\Server\System\Files\FileException;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\ReplicationCheckpointInterface;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
 
 final class FileReplicationCheckpointTest extends TestCase
 {
+    private string $directory;
+
     private string $path;
 
     private ReplicationCheckpointInterface $subject;
 
     protected function setUp(): void
     {
-        $file = tempnam(sys_get_temp_dir(), 'freedsx_ckpt')
-            ?: throw new RuntimeException('Unable to create a temp file.');
-        // tempnam creates the file; start the test with no checkpoint present.
-        unlink($file);
-
-        $this->path = $file;
-        $this->subject = new FileReplicationCheckpoint($this->path);
+        $this->directory = sys_get_temp_dir() . '/freedsx_ckpt_' . uniqid(
+            '',
+            true,
+        );
+        mkdir($this->directory);
+        $this->path = $this->directory . '/replica.cookie';
+        $this->subject = new FileReplicationCheckpoint(AtomicFile::fromPath($this->path));
     }
 
     protected function tearDown(): void
     {
-        foreach ([$this->path, $this->path . '.tmp'] as $file) {
-            if (file_exists($file)) {
-                unlink($file);
-            }
+        foreach ($this->filesInDirectory() as $file) {
+            unlink($this->directory . '/' . $file);
         }
+        rmdir($this->directory);
     }
 
     public function test_read_returns_null_when_no_checkpoint_exists(): void
     {
         self::assertNull($this->subject->read());
+    }
+
+    public function test_a_checkpoint_that_cannot_be_read_is_reported(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || (function_exists('posix_geteuid') && posix_geteuid() === 0)) {
+            self::markTestSkipped('File permissions do not keep this user out.');
+        }
+        $this->subject->write('cookie');
+        chmod(
+            $this->path,
+            0000,
+        );
+
+        $this->expectException(FileException::class);
+
+        $this->subject->read();
     }
 
     public function test_write_then_read_round_trips_the_cookie(): void
@@ -86,7 +104,10 @@ final class FileReplicationCheckpointTest extends TestCase
     {
         $this->subject->write('cookie');
 
-        self::assertFileDoesNotExist($this->path . '.tmp');
+        self::assertSame(
+            ['replica.cookie'],
+            $this->filesInDirectory(),
+        );
     }
 
     public function test_clear_removes_the_checkpoint(): void
@@ -104,5 +125,16 @@ final class FileReplicationCheckpointTest extends TestCase
         $this->subject->clear();
 
         self::assertNull($this->subject->read());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function filesInDirectory(): array
+    {
+        return array_values(array_diff(
+            scandir($this->directory) ?: [],
+            ['.', '..'],
+        ));
     }
 }

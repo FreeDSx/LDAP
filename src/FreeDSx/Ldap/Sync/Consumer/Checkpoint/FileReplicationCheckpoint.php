@@ -13,38 +13,37 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Consumer\Checkpoint;
 
-use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\System\Files\AtomicFile;
+use FreeDSx\Ldap\Server\System\Files\FileException;
 
 use function file_get_contents;
-use function file_put_contents;
 use function is_file;
-use function rename;
 use function sprintf;
-use function unlink;
-
-use const LOCK_EX;
 
 /**
  * Stores the sync cookie in a file, replaced atomically via a temp file and rename.
+ *
+ * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 final readonly class FileReplicationCheckpoint implements ReplicationCheckpointInterface
 {
-    public function __construct(private string $path) {}
+    public function __construct(private AtomicFile $file) {}
 
     public function read(): ?string
     {
-        if (!is_file($this->path)) {
+        $path = $this->file->path();
+        if (!is_file($path)) {
             return null;
         }
 
-        $cookie = @file_get_contents($this->path);
+        $cookie = @file_get_contents($path);
 
         if ($cookie === false) {
-            throw new RuntimeException(sprintf(
+            throw new FileException(sprintf(
                 'Unable to read the replication checkpoint at "%s".',
-                $this->path,
+                $path,
             ));
         }
 
@@ -53,42 +52,11 @@ final readonly class FileReplicationCheckpoint implements ReplicationCheckpointI
 
     public function write(string $cookie): void
     {
-        $tmp = $this->path . '.tmp';
-
-        $written = @file_put_contents(
-            $tmp,
-            $cookie,
-            LOCK_EX,
-        );
-
-        if ($written === false) {
-            throw new RuntimeException(sprintf(
-                'Unable to write the replication checkpoint to "%s".',
-                $tmp,
-            ));
-        }
-
-        if (!@rename($tmp, $this->path)) {
-            @unlink($tmp);
-
-            throw new RuntimeException(sprintf(
-                'Unable to move the replication checkpoint into place at "%s".',
-                $this->path,
-            ));
-        }
+        $this->file->replaceContents($cookie);
     }
 
     public function clear(): void
     {
-        if (!is_file($this->path)) {
-            return;
-        }
-
-        if (!@unlink($this->path)) {
-            throw new RuntimeException(sprintf(
-                'Unable to remove the replication checkpoint at "%s".',
-                $this->path,
-            ));
-        }
+        $this->file->remove();
     }
 }

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Files;
 
-use FreeDSx\Ldap\Exception\RuntimeException;
 use Throwable;
 
 use function clearstatcache;
@@ -64,7 +63,7 @@ final class AppendOnlyFile
     }
 
     /**
-     * @throws RuntimeException when the file cannot be opened, locked or written in full
+     * @throws FileException when the file cannot be opened, locked or written in full
      */
     public function append(string $data): void
     {
@@ -95,7 +94,7 @@ final class AppendOnlyFile
         );
 
         if (!$locked) {
-            throw new RuntimeException(sprintf(
+            throw new FileException(sprintf(
                 'Unable to lock "%s" for appending.',
                 $this->path,
             ));
@@ -168,7 +167,7 @@ final class AppendOnlyFile
         );
 
         if ($handle === false) {
-            throw new RuntimeException(sprintf(
+            throw new FileException(sprintf(
                 'Unable to open "%s" for appending: %s',
                 $this->path,
                 error_get_last()['message'] ?? 'unknown error',
@@ -223,7 +222,7 @@ final class AppendOnlyFile
 
     private function failToWrite(): never
     {
-        throw new RuntimeException(sprintf(
+        throw new FileException(sprintf(
             'Unable to append to "%s".',
             $this->path,
         ));

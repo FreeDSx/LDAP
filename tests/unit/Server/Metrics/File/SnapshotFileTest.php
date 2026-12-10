@@ -57,22 +57,7 @@ final class SnapshotFileTest extends TestCase
         self::assertFileDoesNotExist($path);
     }
 
-    public function test_removing_a_file_that_is_already_gone_does_not_pause(): void
-    {
-        $sleeper = new RecordingSleeper();
-
-        SnapshotFile::at(
-            $this->path,
-            sleeper: $sleeper,
-        )->remove();
-
-        self::assertSame(
-            [],
-            $sleeper->durations,
-        );
-    }
-
-    public function test_a_file_that_cannot_be_removed_is_retried_with_doubling_pauses_up_to_a_ceiling(): void
+    public function test_a_snapshot_that_cannot_be_removed_is_left_without_failing(): void
     {
         mkdir($this->path);
         $sleeper = new RecordingSleeper();
@@ -82,15 +67,7 @@ final class SnapshotFileTest extends TestCase
             sleeper: $sleeper,
         )->remove();
 
-        self::assertSame(
-            [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.32],
-            $sleeper->durations,
-        );
-    }
-
-    public function test_a_replacement_that_cannot_be_made_is_reported(): void
-    {
-        self::assertFalse(SnapshotFile::at($this->path)->replaceWith($this->path . '.missing'));
+        self::assertDirectoryExists($this->path);
     }
 
     public function test_each_temp_directory_file_gets_its_own_name(): void

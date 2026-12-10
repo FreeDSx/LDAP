@@ -16,17 +16,14 @@ namespace FreeDSx\Ldap\Server\Metrics\File;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Files\AtomicFile;
+use FreeDSx\Ldap\Server\System\Files\FileException;
 
-use function clearstatcache;
-use function file_exists;
 use function lstat;
 use function posix_geteuid;
-use function rename;
 use function sprintf;
 use function sys_get_temp_dir;
 use function tempnam;
-use function unlink;
 
 /**
  * Where a metrics snapshot is published: a file created for this run in the temp directory, or a configured path.
@@ -37,28 +34,10 @@ final class SnapshotFile
 {
     private const PREFIX = 'freedsx-ldap-monitor-';
 
-    /**
-     * Attempts at removing the file, as Windows refuses to delete one another process, such as a virus scanner, holds.
-     */
-    private const REMOVE_ATTEMPTS = 8;
-
-    /**
-     * Attempts at replacing the file on Windows, kept short since every publish waits on them and the next one retries.
-     */
-    private const WINDOWS_REPLACE_ATTEMPTS = 5;
-
-    /**
-     * @param ExponentialBackoff $pauses Unjittered, since no other process competes for the file.
-     */
     private function __construct(
         private ?string $path,
         private readonly ?int $owner,
         private readonly SleeperInterface $sleeper,
-        private readonly ExponentialBackoff $pauses = new ExponentialBackoff(
-            base: 0.01,
-            max: 0.32,
-            jitter: 0.0,
-        ),
     ) {}
 
     /**
@@ -114,68 +93,32 @@ final class SnapshotFile
 
     public function remove(): void
     {
-        $path = $this->path;
-        if ($path === null) {
+        if ($this->path === null) {
             return;
         }
 
-        $this->retried(
-            static fn(): bool => self::isRemoved($path),
-            self::REMOVE_ATTEMPTS,
-        );
-    }
-
-    /**
-     * Moves the source over the file, retried on Windows since it refuses to replace one another process holds open.
-     *
-     * @throws MetricsSnapshotException when a temp directory file has not been created yet.
-     */
-    public function replaceWith(string $source): bool
-    {
-        $path = $this->path();
-
-        return $this->retried(
-            static fn(): bool => @rename(
-                $source,
-                $path,
-            ),
-            PHP_OS_FAMILY === 'Windows'
-                ? self::WINDOWS_REPLACE_ATTEMPTS
-                : 1,
-        );
-    }
-
-    /**
-     * Whether the attempt succeeded within the attempts allowed, pausing longer after each failure.
-     *
-     * @param callable(): bool $attempt
-     */
-    private function retried(
-        callable $attempt,
-        int $attempts,
-    ): bool {
-        for ($made = 1; !$attempt(); $made++) {
-            if ($made >= $attempts) {
-                return false;
-            }
-            $this->sleeper->sleep($this->pauses->delayFor($made));
+        try {
+            $this->atomicFile($this->path)->remove();
+        } catch (FileException) {
+            // Removal is best effort, as nothing waits on the snapshot being gone.
         }
-
-        return true;
     }
 
     /**
-     * Whether the file is gone, deleting it first if it is still there.
+     * @throws MetricsSnapshotException when a temp directory file has not been created yet.
+     * @throws FileException when the contents cannot be written beside the file or moved over it.
      */
-    private static function isRemoved(string $path): bool
+    public function replaceContents(string $contents): void
     {
-        @unlink($path);
-        clearstatcache(
-            true,
-            $path,
-        );
+        $this->atomicFile($this->path())->replaceContents($contents);
+    }
 
-        return !file_exists($path);
+    private function atomicFile(string $path): AtomicFile
+    {
+        return AtomicFile::fromPath(
+            $path,
+            $this->sleeper,
+        );
     }
 
     /**
