@@ -195,7 +195,6 @@ use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketPool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
@@ -1732,17 +1731,7 @@ class ContainerTest extends TestCase
     public function test_several_workers_are_clamped_to_one_process_for_in_memory_storage(): void
     {
         $this->requireSwoole();
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger
-            ->expects(self::once())
-            ->method('log')
-            ->with(
-                LogLevel::WARNING,
-                self::anything(),
-                self::callback(static fn(array $context): bool => $context[EventContext::EVENT] === ServerEvent::ConcurrencyLimited->value
-                    && $context[EventContext::REASON] === ConcurrencyLimitReason::StorageNotShareable->value
-                    && $context['requested_workers'] === 4),
-            );
+        $logger = new RecordingLogger();
 
         $container = $this->containerFor(
             (TestServerOptions::defaults())
@@ -1757,6 +1746,20 @@ class ContainerTest extends TestCase
         self::assertInstanceOf(
             SwooleServerRunner::class,
             $container->get(ServerRunnerInterface::class),
+        );
+        self::assertSame(
+            [[LogLevel::WARNING, ConcurrencyLimitReason::StorageNotShareable->value]],
+            $this->concurrencyLimitsRecorded($logger),
+        );
+        self::assertSame(
+            [4],
+            array_column(
+                array_column(
+                    $logger->records,
+                    'context',
+                ),
+                'requested_workers',
+            ),
         );
     }
 

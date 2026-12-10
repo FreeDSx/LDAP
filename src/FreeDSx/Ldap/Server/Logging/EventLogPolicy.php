@@ -57,6 +57,7 @@ final readonly class EventLogPolicy
             ServerEvent::PasswordModifyFailed,
             ServerEvent::PasswordHashOverLimits,
             ServerEvent::CleartextPasswordStorage,
+            ServerEvent::CleartextBindsAllowed,
             ServerEvent::AuthorizationDeniedWrite,
             ServerEvent::AuthorizationDeniedRead,
             ServerEvent::ProxyAuthorizationDenied,

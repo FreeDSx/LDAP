@@ -25,6 +25,7 @@ final class EventLogPolicyTest extends TestCase
         ServerEvent::BindAnonymous,
         ServerEvent::StartTlsSucceeded,
         ServerEvent::StartTlsFailed,
+        ServerEvent::CleartextBindsAllowed,
         ServerEvent::PasswordModifySuccess,
         ServerEvent::PasswordModifyFailed,
         ServerEvent::AuthorizationDeniedWrite,

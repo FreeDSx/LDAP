@@ -20,6 +20,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -91,6 +92,40 @@ abstract class AuthSettingsTestCase extends ServerTestCase
         );
     }
 
+    public function test_the_cleartext_bind_warning_judges_the_stored_requirement_on_each_reload_and_restart(): void
+    {
+        $warning = ServerEvent::CleartextBindsAllowed->messageTemplate();
+        $firstStart = $this->startServer();
+
+        $reload = $this->changeSetting(
+            'freeDSxAuthAllowAnonymous',
+            'TRUE',
+        );
+        $this->changeSetting(
+            'freeDSxAuthConfidentiality',
+            'credentialBind',
+        );
+        $restart = $this->startServer(['--keep-db']);
+
+        self::assertSame(
+            [true, true, false],
+            [
+                str_contains(
+                    $firstStart,
+                    $warning,
+                ),
+                str_contains(
+                    $reload,
+                    $warning,
+                ),
+                str_contains(
+                    $restart,
+                    $warning,
+                ),
+            ],
+        );
+    }
+
     #[DataProvider('refusedValueProvider')]
     public function test_a_value_the_setting_does_not_accept_is_refused_and_changes_nothing(
         string $attribute,
@@ -150,10 +185,11 @@ abstract class AuthSettingsTestCase extends ServerTestCase
 
     /**
      * @param list<string> $extraArgs
+     * @return string what the server wrote while starting
      */
-    private function startServer(array $extraArgs = []): void
+    private function startServer(array $extraArgs = []): string
     {
-        $this->createServerProcess(
+        return $this->createServerProcess(
             'tcp',
             [
                 ...$this->serverArgs(),
@@ -164,10 +200,13 @@ abstract class AuthSettingsTestCase extends ServerTestCase
         );
     }
 
+    /**
+     * @return string what the server wrote up to adopting the change
+     */
     private function changeSetting(
         string $attribute,
         string $value,
-    ): void {
+    ): string {
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
             self::AUTH_DN,
             Change::replace(
@@ -175,7 +214,8 @@ abstract class AuthSettingsTestCase extends ServerTestCase
                 $value,
             ),
         )));
-        $this->waitForServerOutput('Server configuration reloaded');
+
+        return $this->waitForServerOutput('Server configuration reloaded');
     }
 
     private function anonymousBindFailure(): ?int
