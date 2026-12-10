@@ -31,6 +31,7 @@ final class SeedOptions
         private bool $ignoreValidation = false,
         private LdifUrlResolverInterface $urlResolver = new RefusingUrlResolver(),
         private bool $skipExisting = false,
+        private bool $ignoreStoredSettings = false,
     ) {}
 
     public function getCreatorDn(): Dn
@@ -74,6 +75,21 @@ final class SeedOptions
     public function setSkipExisting(bool $skipExisting): self
     {
         $this->skipExisting = $skipExisting;
+
+        return $this;
+    }
+
+    public function isIgnoreStoredSettings(): bool
+    {
+        return $this->ignoreStoredSettings;
+    }
+
+    /**
+     * Seeds under the configured options alone, for a directory whose stored settings cannot be read.
+     */
+    public function setIgnoreStoredSettings(bool $ignoreStoredSettings): self
+    {
+        $this->ignoreStoredSettings = $ignoreStoredSettings;
 
         return $this;
     }

@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
+use FreeDSx\Ldap\Container\OfflineWrites;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
@@ -179,6 +181,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSectionInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
@@ -269,6 +272,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             OperationalAttributeGenerator::class => $this->makeOperationalAttributeGenerator(...),
             SearchStreamBuilder::class => $this->makeSearchStreamBuilder(...),
             LdapImporter::class => $this->makeLdapImporter(...),
+            OfflineWrites::class => $this->makeOfflineWrites(...),
             LdifParser::class => static fn(): LdifParser => new LdifParser(),
             NamingContextRegistry::class => $this->makeNamingContextRegistry(...),
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
@@ -537,7 +541,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeWriteRequestReplayer(Container $container): WriteRequestReplayer
     {
         $options = $container->get(ServerOptions::class);
-        $this->refuseOfflineWritesOnReplica($options);
 
         return new WriteRequestReplayer(new MiddlewareChain(
             [
@@ -775,10 +778,25 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             : $writes;
     }
 
-    private function makeLdapImporter(Container $container): LdapImporter
+    /**
+     * @throws RuntimeException when a replica would be written locally
+     */
+    private function makeOfflineWrites(Container $container): OfflineWrites
     {
         $options = $container->get(ServerOptions::class);
         $this->refuseOfflineWritesOnReplica($options);
+
+        return new OfflineWrites(
+            $options,
+            $container->get(ServedOptions::class),
+            $container->get(ContainerReloadFactory::class),
+            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+        );
+    }
+
+    private function makeLdapImporter(Container $container): LdapImporter
+    {
+        $options = $container->get(ServerOptions::class);
 
         return new LdapImporter(
             $container->get(ReadEntryInterface::class),

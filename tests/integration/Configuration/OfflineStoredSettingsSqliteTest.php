@@ -1,0 +1,271 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Integration\FreeDSx\Ldap\Configuration;
+
+use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Exception\RecordRefusedException;
+use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
+use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
+use FreeDSx\Ldap\ServerOptions;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+
+use function file_exists;
+use function sys_get_temp_dir;
+use function tempnam;
+use function unlink;
+
+/**
+ * Seeds and replays offline against a database a server has served, holding the writes to the settings it stores.
+ */
+final class OfflineStoredSettingsSqliteTest extends TestCase
+{
+    private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const TWO_PASSWORDS_LDIF = <<<LDIF
+        dn: dc=foo,dc=bar
+        objectClass: domain
+        dc: foo
+
+        dn: cn=user,dc=foo,dc=bar
+        objectClass: person
+        cn: user
+        sn: user
+        userPassword: first-secret
+        userPassword: second-secret
+        LDIF;
+
+    private const REPAIR_LDIF = <<<LDIF
+        dn: cn=password,cn=config
+        changetype: modify
+        replace: freeDSxPasswordMaxValues
+        freeDSxPasswordMaxValues: 2
+        -
+        LDIF;
+
+    private string $path;
+
+    protected function setUp(): void
+    {
+        $path = tempnam(
+            sys_get_temp_dir(),
+            'freedsx_offline_settings_',
+        );
+        self::assertIsString($path);
+        $this->path = $path;
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (['', '-wal', '-shm'] as $suffix) {
+            if (file_exists($this->path . $suffix)) {
+                unlink($this->path . $suffix);
+            }
+        }
+    }
+
+    public function test_an_offline_seed_holds_to_a_password_maximum_the_directory_raised(): void
+    {
+        $this->serveOnce();
+        $this->storeMaximum('2');
+
+        $this->server(1)->seedEntries(self::twoPasswordEntries());
+
+        self::assertSame(
+            2,
+            $this->storedPasswordCount(),
+        );
+    }
+
+    public function test_an_offline_seed_holds_to_a_password_maximum_the_directory_lowered(): void
+    {
+        $this->serveOnce();
+        $this->storeMaximum('1');
+
+        try {
+            $this->server(2)->seedEntries(self::twoPasswordEntries());
+            self::fail('A second password over the stored maximum should have been refused.');
+        } catch (RecordRefusedException $e) {
+            self::assertSame(
+                [ResultCode::CONSTRAINT_VIOLATION, self::USER_DN],
+                [$e->getCode(), $e->getDn()->toString()],
+            );
+        }
+    }
+
+    public function test_an_offline_replay_holds_to_a_password_maximum_the_directory_raised(): void
+    {
+        $this->serveOnce();
+        $this->storeMaximum('2');
+
+        $this->server(1)->applyChanges(new StringLdifLoader(
+            self::TWO_PASSWORDS_LDIF,
+        ));
+
+        self::assertSame(
+            2,
+            $this->storedPasswordCount(),
+        );
+    }
+
+    public function test_an_offline_seed_of_a_database_never_served_holds_to_the_configured_password_maximum(): void
+    {
+        $this->server(2)->seedEntries(self::twoPasswordEntries());
+
+        self::assertSame(
+            2,
+            $this->storedPasswordCount(),
+        );
+    }
+
+    public function test_an_offline_replay_is_refused_while_a_stored_setting_cannot_be_read(): void
+    {
+        $this->serveOnce();
+        $this->storeMaximum('many');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('freeDSxPasswordMaxValues');
+
+        $this->server(1)->applyChanges(new StringLdifLoader(self::REPAIR_LDIF));
+    }
+
+    public function test_an_offline_replay_ignoring_the_stored_settings_repairs_a_setting_that_cannot_be_read(): void
+    {
+        $this->serveOnce();
+        $this->storeMaximum('many');
+
+        $this->server(1)->applyChanges(
+            new StringLdifLoader(self::REPAIR_LDIF),
+            new ReplayOptions(ignoreStoredSettings: true),
+        );
+
+        self::assertSame(
+            '2',
+            $this->storedPasswordEntry()->get('freeDSxPasswordMaxValues')?->firstValue(),
+        );
+    }
+
+    public function test_an_offline_seed_ignoring_the_stored_settings_holds_to_the_configured_password_maximum(): void
+    {
+        $this->serveOnce();
+        $this->storeMaximum('many');
+
+        $this->server(2)->seedEntries(
+            self::twoPasswordEntries(),
+            new SeedOptions(ignoreStoredSettings: true),
+        );
+
+        self::assertSame(
+            2,
+            $this->storedPasswordCount(),
+        );
+    }
+
+    /**
+     * @param positive-int $maxPasswordValues
+     */
+    private function server(int $maxPasswordValues): LdapServer
+    {
+        return new LdapServer($this->options($maxPasswordValues));
+    }
+
+    private function serveOnce(): void
+    {
+        Container::forServer($this->options(1))
+            ->get(DirectoryPreparationInterface::class)
+            ->prepareToServe();
+    }
+
+    /**
+     * Stores the maximum as a manager's change to the password entry would.
+     */
+    private function storeMaximum(string $maxValues): void
+    {
+        Container::forServer($this->options(1))
+            ->get(WriteEntryInterface::class)
+            ->store($this->storedPasswordEntry()->set(
+                'freeDSxPasswordMaxValues',
+                $maxValues,
+            ));
+    }
+
+    private function storedPasswordEntry(): Entry
+    {
+        return Container::forServer($this->options(1))
+            ->get(ReadEntryInterface::class)
+            ->find((new Dn(PasswordSection::DN))->normalize())
+            ?? throw new RuntimeException('The password entry is not stored.');
+    }
+
+    private function storedPasswordCount(): int
+    {
+        return Container::forServer($this->options(1))
+            ->get(ReadEntryInterface::class)
+            ->find((new Dn(self::USER_DN))->normalize())
+            ?->get('userPassword')
+            ?->count() ?? 0;
+    }
+
+    /**
+     * @return list<Entry>
+     */
+    private static function twoPasswordEntries(): array
+    {
+        return [
+            Entry::fromArray(
+                'dc=foo,dc=bar',
+                [
+                    'objectClass' => ['domain'],
+                    'dc' => ['foo'],
+                ],
+            ),
+            Entry::fromArray(
+                self::USER_DN,
+                [
+                    'objectClass' => ['person'],
+                    'cn' => ['user'],
+                    'sn' => ['user'],
+                    'userPassword' => ['first-secret', 'second-secret'],
+                ],
+            ),
+        ];
+    }
+
+    /**
+     * Unvalidated, since the core schema caps userPassword at one value before the password maximum is reached.
+     *
+     * @param positive-int $maxPasswordValues
+     */
+    private function options(int $maxPasswordValues): ServerOptions
+    {
+        $options = new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
+        $options->getSchemaConfig()->setValidationMode(SchemaValidationMode::Off);
+        $options->getPasswordConfig()->setMaxPasswordValues($maxPasswordValues);
+
+        return $options;
+    }
+}
