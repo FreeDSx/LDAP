@@ -255,8 +255,8 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
         foreach ($uuids as $uuid) {
             $dn = $this->dnHolding($uuid);
 
-            // The replica never held it, so there is nothing to delete.
-            if ($dn === null) {
+            // The replica never held it, or holds it as its own configuration that the provider never sends.
+            if ($dn === null || $this->namingContexts->isWithinServerInternal($dn)) {
                 continue;
             }
 
@@ -288,7 +288,8 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
     private function removeWithDescendants(string $uuid): void
     {
         $dn = $this->dnHolding($uuid);
-        if ($dn === null) {
+
+        if ($dn === null || $this->namingContexts->isWithinServerInternal($dn)) {
             return;
         }
 

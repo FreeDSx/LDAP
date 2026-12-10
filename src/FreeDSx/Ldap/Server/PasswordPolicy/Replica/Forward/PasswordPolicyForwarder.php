@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Exception\ForwardStateRejectedException;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Server\Logging\ExceptionLogging;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaForwardState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use Psr\Log\LoggerInterface;
@@ -39,6 +40,7 @@ class PasswordPolicyForwarder
     public function __construct(
         private readonly ReplicaPasswordStateStoreInterface $store,
         private readonly ForwardStateSenderInterface $sender,
+        private readonly NamingContextRegistry $registry,
         private readonly ?LoggerInterface $logger = null,
     ) {}
 
@@ -55,6 +57,15 @@ class PasswordPolicyForwarder
         ++$this->drain;
 
         foreach ($this->store->listUnforwarded() as $pending) {
+            // The state of a server-owned entry stays with this replica.
+            if ($this->registry->isWithinServerInternal($pending->dn)) {
+                $this->store->markForwarded(
+                    $pending->uuid,
+                    $pending->sequence,
+                );
+
+                continue;
+            }
             $key = self::keyFor($pending);
             $previous = $this->refusalFor($pending);
 

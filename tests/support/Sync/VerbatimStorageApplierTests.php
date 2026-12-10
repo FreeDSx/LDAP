@@ -1117,6 +1117,66 @@ trait VerbatimStorageApplierTests
         self::assertTrue($this->exists('cn=a,dc=example,dc=com'));
     }
 
+    public function test_a_delete_set_naming_the_uuid_of_the_replicas_own_configuration_leaves_it(): void
+    {
+        $this->writer->store($this->entry(
+            'cn=config',
+            self::UUID_D,
+        ));
+        $this->writer->store($this->entry(
+            'cn=server,cn=config',
+            self::UUID_A,
+        ));
+
+        $this->subject->applyIdSet(
+            $this->idSet(
+                [self::UUID_A],
+                deleted: true,
+            ),
+            $this->persistSession(),
+        );
+
+        self::assertTrue($this->exists('cn=server,cn=config'));
+    }
+
+    public function test_an_entry_left_out_naming_the_uuid_of_the_replicas_own_configuration_leaves_it(): void
+    {
+        $this->writer->store($this->entry(
+            'cn=config',
+            self::UUID_D,
+        ));
+        $this->writer->store($this->entry(
+            'cn=server,cn=config',
+            self::UUID_A,
+        ));
+
+        $this->applyMove(
+            'cn=\FF,dc=example,dc=com',
+            self::UUID_A,
+        );
+
+        self::assertTrue($this->exists('cn=server,cn=config'));
+    }
+
+    public function test_an_entry_naming_the_uuid_of_the_replicas_own_configuration_cannot_move_it_out(): void
+    {
+        $this->writer->store($this->entry(
+            'cn=config',
+            self::UUID_D,
+        ));
+        $this->writer->store($this->entry(
+            'cn=server,cn=config',
+            self::UUID_A,
+        ));
+
+        $this->expectException(ServerOwnedContextException::class);
+
+        $this->applyMove(
+            'cn=server,dc=example,dc=com',
+            self::UUID_A,
+        );
+    }
+
     public function test_entries_named_by_a_present_set_survive_reconciliation(): void
     {
         $this->writer->store($this->entry('cn=a,dc=example,dc=com', self::UUID_A));

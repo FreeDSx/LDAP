@@ -101,6 +101,35 @@ final class SeededEntryInitializerTest extends TestCase
         );
     }
 
+    public function test_each_server_gives_a_seeded_entry_a_uuid_of_its_own(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $first = $this->storedEntry()->get('entryUUID')?->firstValue();
+
+        $this->storage = EntryFixture::inMemoryStorage();
+        $this->start($this->optionsWithMaxSearchSize(7));
+
+        self::assertNotNull($first);
+        self::assertNotSame(
+            $first,
+            $this->storedEntry()->get('entryUUID')?->firstValue(),
+        );
+    }
+
+    public function test_a_later_start_keeps_the_uuid_the_seeded_entry_was_given(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $first = $this->storedEntry()->get('entryUUID')?->firstValue();
+
+        $this->start($this->optionsWithMaxSearchSize(3));
+
+        self::assertNotNull($first);
+        self::assertSame(
+            $first,
+            $this->storedEntry()->get('entryUUID')?->firstValue(),
+        );
+    }
+
     public function test_a_later_start_stores_the_configured_value_of_a_setting_the_entry_was_never_seeded_with(): void
     {
         $this->start($this->optionsWithMaxSearchSize(7));

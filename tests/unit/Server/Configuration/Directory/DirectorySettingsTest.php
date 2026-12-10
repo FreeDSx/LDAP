@@ -39,9 +39,12 @@ final class DirectorySettingsTest extends TestCase
 
     public function test_a_stored_section_takes_the_place_of_the_configured_one(): void
     {
-        $this->storage->store((new SearchLimitsSection())->seed(TestServerOptions::defaults()->setSearchLimitsConfig(
-            new SearchLimitsConfig(maxSearchSize: 4),
-        )));
+        $this->storage->store((new SearchLimitsSection())
+            ->seed(TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchSize: 4)))
+            ->set(
+                'entryUUID',
+                '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+            ));
         $options = TestServerOptions::defaults();
 
         $this->subject->applyTo($options);

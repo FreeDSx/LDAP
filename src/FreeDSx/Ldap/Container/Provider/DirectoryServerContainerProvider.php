@@ -746,6 +746,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new ConfigContextInitializer(
             $container->get(ConfigContextBuilder::class),
             $this->startupWrites($container),
+            $container->get(ReadEntryInterface::class),
         );
     }
 
@@ -1270,6 +1271,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $forwarder = new PasswordPolicyForwarder(
             $container->get(ReplicaPasswordStateStoreInterface::class),
             new LdapClientForwardStateSender($primary),
+            $container->get(NamingContextRegistry::class),
             $options->getLogger(),
         );
 

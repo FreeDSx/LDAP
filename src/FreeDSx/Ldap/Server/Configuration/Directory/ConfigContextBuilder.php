@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
@@ -26,7 +25,7 @@ use FreeDSx\Ldap\ServerOptions;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ConfigContextBuilder
+readonly class ConfigContextBuilder
 {
     public const OBJECT_CLASS = 'freeDSxServerConfig';
 
@@ -47,7 +46,6 @@ final readonly class ConfigContextBuilder
                 [
                     'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
                     'cn' => ['config'],
-                    AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::Config->value],
                 ],
             ),
             Entry::fromArray(
@@ -56,7 +54,6 @@ final readonly class ConfigContextBuilder
                     'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
                     'cn' => ['server'],
                     self::VENDOR_NAME_ATTRIBUTE => [$this->options->getDseVendorName()],
-                    AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::Server->value],
                 ],
             ),
         ];

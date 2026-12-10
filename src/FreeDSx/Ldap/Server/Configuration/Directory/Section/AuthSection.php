@@ -16,12 +16,10 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Section;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryUuid;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -86,7 +84,6 @@ readonly class AuthSection implements ConfigSectionInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['auth'],
-                AttributeTypeOid::NAME_ENTRY_UUID => [ConfigEntryUuid::Auth->value],
                 self::REQUIRED => [SettingValues::fromBoolean($options->isRequireAuthentication())],
                 self::ALLOW_ANONYMOUS => [SettingValues::fromBoolean($options->isAllowAnonymous())],
                 self::CONFIDENTIALITY => [self::confidentialityValue($options->getRequireConfidentiality())],

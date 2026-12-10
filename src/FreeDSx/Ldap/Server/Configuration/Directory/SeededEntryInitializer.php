@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
@@ -23,6 +24,7 @@ use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Ldap\ServerOptions;
 
 use function array_filter;
@@ -73,12 +75,18 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
     private function seed(SeededEntryInterface $entry): void
     {
         $seed = $entry->seed($this->options);
-
-        try {
-            $this->writes->insert((clone $seed)->set(
+        $inserted = (clone $seed)
+            ->set(
+                AttributeTypeOid::NAME_ENTRY_UUID,
+                Uuid::v4(),
+            )
+            ->set(
                 self::SEEDED_SETTING,
                 ...$entry->settings(),
-            ));
+            );
+
+        try {
+            $this->writes->insert($inserted);
         } catch (EntryAlreadyExistsException) {
             $this->reconcile(
                 $entry,

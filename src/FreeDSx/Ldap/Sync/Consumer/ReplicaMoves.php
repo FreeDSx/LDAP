@@ -63,7 +63,7 @@ class ReplicaMoves
      * Writes the entry at its DN, renaming the subtree it already heads there when it held another DN.
      *
      * @throws UnresolvedReplicaMovesException when an entry in the way cannot be moved aside
-     * @throws ServerOwnedContextException when the entry lies within a naming context the server owns
+     * @throws ServerOwnedContextException when the entry lies, or is held, within a naming context the server owns
      */
     public function place(
         string $uuid,
@@ -78,6 +78,7 @@ class ReplicaMoves
 
             return;
         }
+        $this->assertNotServerOwned($heldAt);
 
         $target = $entry->getDn()->normalize();
         if ($heldAt->toString() !== $target->toString()) {
@@ -99,7 +100,7 @@ class ReplicaMoves
      * Moves the entry and the subtree it heads to the DN, when something carried it elsewhere after it was placed.
      *
      * @throws UnresolvedReplicaMovesException when an entry in the way cannot be moved aside
-     * @throws ServerOwnedContextException when the DN lies within a naming context the server owns
+     * @throws ServerOwnedContextException when the DN or the entry lies within a naming context the server owns
      */
     public function relocate(
         string $uuid,
@@ -111,6 +112,7 @@ class ReplicaMoves
         if ($heldAt === null || $heldAt->toString() === $target->toString()) {
             return;
         }
+        $this->assertNotServerOwned($heldAt);
 
         $this->move(
             $uuid,
