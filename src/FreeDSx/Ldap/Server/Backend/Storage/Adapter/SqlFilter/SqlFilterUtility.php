@@ -13,9 +13,16 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Matching\StringPrep;
 use FreeDSx\Ldap\Schema\Text;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\InvalidAttributeException;
+
+use function explode;
+use function sprintf;
+use function str_contains;
+use function strtolower;
 
 /**
  * Shared utilities for SQL-based storage adapters.
@@ -181,6 +188,38 @@ final class SqlFilterUtility
             0,
             self::MAX_INDEXED_VALUE_CHARS,
             'UTF-8',
+        );
+    }
+
+    /**
+     * Validates an RFC 4512 attribute description and returns its lowercased base type name.
+     *
+     * @throws InvalidAttributeException
+     */
+    public static function validateAttribute(string $attribute): string
+    {
+        if (!Attribute::isValidDescription($attribute)) {
+            throw new InvalidAttributeException(sprintf(
+                'Attribute description "%s" is not a valid RFC 4512 attribute description.',
+                $attribute,
+            ));
+        }
+
+        return explode(
+            ';',
+            strtolower($attribute),
+            2,
+        )[0];
+    }
+
+    /**
+     * Whether the attribute description carries any attribute options.
+     */
+    public static function hasOption(string $attribute): bool
+    {
+        return str_contains(
+            $attribute,
+            ';',
         );
     }
 

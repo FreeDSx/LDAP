@@ -11,8 +11,12 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
+use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
+use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
@@ -24,59 +28,44 @@ use FreeDSx\Ldap\Search\Filter\NotFilter;
 use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqliteFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
-use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
-use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Schema\SchemaValidationMode;
-use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContext;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\UidLinkSchema;
 
 final class SqliteFilterTranslatorTest extends TestCase
 {
-    private SqliteFilterTranslator $subject;
+    private FilterTranslatorInterface $subject;
 
-    private AttributeIndexForms $indexForms;
+    private AttributeContextInterface $schemaContext;
 
-    private AttributeContext $schemaContext;
-
-    private LinkedAttributes $linked;
+    private ServerOptions $options;
 
     protected function setUp(): void
     {
-        $schema = SchemaResource::Core->load();
-        $this->schemaContext = new AttributeContext(
-            $schema,
-            new AttributeSyntaxResolver($schema),
-            new UndefinedAttributeTypes(
-                $schema,
-                SchemaValidationMode::Strict,
-            ),
-        );
-        $this->indexForms = new AttributeIndexForms(
-            $schema,
-            new EqualityComparatorResolver($schema),
-        );
-        $this->linked = new LinkedAttributes($schema);
-        $this->subject = new SqliteFilterTranslator(
-            $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-        );
+        $this->options = TestServerOptions::validated(
+            SchemaValidationMode::Strict,
+            SchemaResource::Core,
+        )->setDatabaseConfig(TestServerOptions::database(
+            PdoConfig::forSqlite(':memory:')->setSubstringIndexMode(SubstringIndexMode::None),
+        ));
+        $this->schemaContext = Container::forServer($this->options)->get(AttributeContextInterface::class);
+        $this->subject = $this->translator($this->attributeContext());
     }
 
     public function test_present_emits_sidecar_presence_exists(): void
@@ -968,12 +957,9 @@ final class SqliteFilterTranslatorTest extends TestCase
 
     public function test_contains_uses_the_substring_index_when_present(): void
     {
-        $translator = new SqliteFilterTranslator(
+        $translator = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-            substringIndex: new TrigramSubstringIndex(['cn']),
+            new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -993,12 +979,9 @@ final class SqliteFilterTranslatorTest extends TestCase
 
     public function test_contains_asks_the_substring_index_for_the_fragment_as_the_rule_prepares_it(): void
     {
-        $translator = new SqliteFilterTranslator(
+        $translator = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-            substringIndex: new TrigramSubstringIndex(['cn']),
+            new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -1017,12 +1000,9 @@ final class SqliteFilterTranslatorTest extends TestCase
 
     public function test_suffix_uses_the_substring_index_when_present(): void
     {
-        $translator = new SqliteFilterTranslator(
+        $translator = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-            substringIndex: new TrigramSubstringIndex(['cn']),
+            new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -1057,12 +1037,9 @@ final class SqliteFilterTranslatorTest extends TestCase
 
     public function test_prefix_ignores_the_substring_index(): void
     {
-        $translator = new SqliteFilterTranslator(
+        $translator = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-            substringIndex: new TrigramSubstringIndex(['cn']),
+            new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate(new SubstringFilter(
@@ -1727,12 +1704,9 @@ final class SqliteFilterTranslatorTest extends TestCase
 
     public function test_indexed_substring_leaves_the_sidecar_condition_null(): void
     {
-        $translator = new SqliteFilterTranslator(
+        $translator = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-            substringIndex: new TrigramSubstringIndex(['cn']),
+            new TrigramSubstringIndex(['cn']),
         );
 
         $result = $translator->translate((new SubstringFilter('cn'))->setContains('smith'));
@@ -2015,12 +1989,10 @@ final class SqliteFilterTranslatorTest extends TestCase
         string $value,
         string $uid,
     ): void {
-        $result = (new SqliteFilterTranslator(
+        $result = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            new LinkedAttributes(UidLinkSchema::load()),
-            readsValueSetsWhole: true,
-        ))->translate(new EqualityFilter(
+            linked: new LinkedAttributes(UidLinkSchema::load()),
+        )->translate(new EqualityFilter(
             UidLinkSchema::ATTRIBUTE,
             $value,
         ));
@@ -2144,12 +2116,9 @@ final class SqliteFilterTranslatorTest extends TestCase
     public function test_a_translation_within_a_naming_context_hands_the_substring_index_its_id(
         SubstringIndexInterface $index,
     ): void {
-        $translator = new SqliteFilterTranslator(
+        $translator = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-            substringIndex: $index,
+            $index,
         );
 
         self::assertSame(
@@ -2225,6 +2194,37 @@ final class SqliteFilterTranslatorTest extends TestCase
         );
     }
 
+    public function test_scoped_or_of_equalities_scopes_the_merged_value_list(): void
+    {
+        $result = $this->subject->translate(
+            new OrFilter(
+                new EqualityFilter(
+                    'cn',
+                    'Alice',
+                ),
+                new EqualityFilter(
+                    'cn',
+                    'Bob',
+                ),
+            ),
+            7,
+        );
+
+        self::assertNotNull($result);
+        self::assertSame(
+            7,
+            $result->namingContextId,
+        );
+        self::assertStringContainsString(
+            "WHERE s.naming_context_id = 7 AND s.attr_name_lower = 'cn' AND s.value_lower IN (?, ?)",
+            $result->sql,
+        );
+        self::assertSame(
+            ['alice', 'bob'],
+            $result->params,
+        );
+    }
+
     /**
      * @return Generator<string, array{SubstringIndexInterface}>
      */
@@ -2245,12 +2245,28 @@ final class SqliteFilterTranslatorTest extends TestCase
         FilterInterface $filter,
         AttributeContextInterface $context,
     ): ?SqlFilterResult {
-        return (new SqliteFilterTranslator(
-            $context,
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: true,
-        ))->translate($filter);
+        return $this->translator($context)->translate($filter);
+    }
+
+    private function translator(
+        AttributeContextInterface $context,
+        ?SubstringIndexInterface $substringIndex = null,
+        ?LinkedAttributes $linked = null,
+    ): FilterTranslatorInterface {
+        $overrides = [AttributeContextInterface::class => $context];
+
+        if ($substringIndex !== null) {
+            $overrides[SubstringIndexInterface::class] = $substringIndex;
+        }
+
+        if ($linked !== null) {
+            $overrides[LinkedAttributes::class] = $linked;
+        }
+
+        return Container::forServer(
+            $this->options,
+            $overrides,
+        )->get(FilterTranslatorInterface::class);
     }
 
     private function attributeContext(

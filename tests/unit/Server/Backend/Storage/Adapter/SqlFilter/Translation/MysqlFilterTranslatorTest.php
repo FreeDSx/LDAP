@@ -11,8 +11,11 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
+use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
@@ -24,54 +27,41 @@ use FreeDSx\Ldap\Search\Filter\NotFilter;
 use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\MysqlFilterTranslator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
-use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
-use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Schema\SchemaValidationMode;
-use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContext;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class MysqlFilterTranslatorTest extends TestCase
 {
-    private MysqlFilterTranslator $subject;
+    private FilterTranslatorInterface $subject;
 
-    private AttributeIndexForms $indexForms;
+    private AttributeContextInterface $schemaContext;
 
-    private AttributeContext $schemaContext;
-
-    private LinkedAttributes $linked;
+    private ServerOptions $options;
 
     protected function setUp(): void
     {
-        $schema = SchemaResource::Core->load();
-        $this->schemaContext = new AttributeContext(
-            $schema,
-            new AttributeSyntaxResolver($schema),
-            new UndefinedAttributeTypes(
-                $schema,
-                SchemaValidationMode::Strict,
-            ),
-        );
-        $this->indexForms = new AttributeIndexForms(
-            $schema,
-            new EqualityComparatorResolver($schema),
-        );
-        $this->linked = new LinkedAttributes($schema);
-        $this->subject = new MysqlFilterTranslator(
-            $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: false,
-        );
+        $this->options = TestServerOptions::validated(
+            SchemaValidationMode::Strict,
+            SchemaResource::Core,
+        )->setDatabaseConfig(TestServerOptions::database(
+            PdoConfig::forMysql(
+                'mysql:host=127.0.0.1;dbname=test',
+                'root',
+                'root',
+            )->setSubstringIndexMode(SubstringIndexMode::None),
+        ));
+        $this->schemaContext = Container::forServer($this->options)->get(AttributeContextInterface::class);
+        $this->subject = $this->translator($this->attributeContext());
     }
 
     public function test_equality_on_a_dn_valued_attribute_is_exact(): void
@@ -149,12 +139,9 @@ final class MysqlFilterTranslatorTest extends TestCase
 
     public function test_a_translation_within_a_naming_context_scopes_the_trigram_index_but_not_the_value_sets(): void
     {
-        $translator = new MysqlFilterTranslator(
+        $translator = $this->translator(
             $this->attributeContext(),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: false,
-            substringIndex: new TrigramSubstringIndex(['cn']),
+            new TrigramSubstringIndex(['cn']),
         );
 
         $sql = $translator->translate(
@@ -383,12 +370,7 @@ final class MysqlFilterTranslatorTest extends TestCase
 
     public function test_gte_emits_numeric_cast_for_integer_ordered_attribute(): void
     {
-        $translator = new MysqlFilterTranslator(
-            $this->attributeContext(integerOrdered: true),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: false,
-        );
+        $translator = $this->translator($this->attributeContext(integerOrdered: true));
 
         $result = $translator->translate(new GreaterThanOrEqualFilter('uidNumber', '30'));
 
@@ -405,12 +387,7 @@ final class MysqlFilterTranslatorTest extends TestCase
         FilterInterface $filter,
         bool $isExact,
     ): void {
-        $translator = new MysqlFilterTranslator(
-            $this->attributeContext(integerOrdered: true),
-            $this->indexForms,
-            $this->linked,
-            readsValueSetsWhole: false,
-        );
+        $translator = $this->translator($this->attributeContext(integerOrdered: true));
 
         self::assertSame(
             $isExact,
@@ -1020,6 +997,22 @@ final class MysqlFilterTranslatorTest extends TestCase
             ['alice', 'person'],
             $result->params,
         );
+    }
+
+    private function translator(
+        AttributeContextInterface $context,
+        ?SubstringIndexInterface $substringIndex = null,
+    ): FilterTranslatorInterface {
+        $overrides = [AttributeContextInterface::class => $context];
+
+        if ($substringIndex !== null) {
+            $overrides[SubstringIndexInterface::class] = $substringIndex;
+        }
+
+        return Container::forServer(
+            $this->options,
+            $overrides,
+        )->get(FilterTranslatorInterface::class);
     }
 
     private function attributeContext(
