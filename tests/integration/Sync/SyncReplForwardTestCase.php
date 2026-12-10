@@ -1126,20 +1126,10 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         string $dn,
         string $attribute,
     ): ?DateTimeImmutable {
-        $manager = $this->providerClient();
-
-        try {
-            $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-            $value = $manager->read(
-                $dn,
-                [$attribute],
-            )?->get($attribute)?->firstValue();
-        } finally {
-            $this->quietUnbind($manager);
-        }
+        $value = $this->asProviderManager(static fn(LdapClient $manager): ?string => $manager->read(
+            $dn,
+            [$attribute],
+        )?->get($attribute)?->firstValue());
 
         return $value === null
             ? null
@@ -1151,13 +1141,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
      */
     private function lockedDnsOnProvider(): array
     {
-        $manager = $this->providerClient();
-
-        try {
-            $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
+        return $this->asProviderManager(static function (LdapClient $manager): array {
             $entries = $manager->search(Operations::search(
                 Filters::present(self::PWD_LOCKED_TIME),
                 '1.1',
@@ -1170,28 +1154,15 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             sort($dns);
 
             return $dns;
-        } finally {
-            $this->quietUnbind($manager);
-        }
+        });
     }
 
     private function uuidOnProvider(string $dn): ?string
     {
-        $manager = $this->providerClient();
-
-        try {
-            $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-
-            return $manager->read(
-                $dn,
-                ['entryUUID'],
-            )?->get('entryUUID')?->firstValue();
-        } finally {
-            $this->quietUnbind($manager);
-        }
+        return $this->asProviderManager(static fn(LdapClient $manager): ?string => $manager->read(
+            $dn,
+            ['entryUUID'],
+        )?->get('entryUUID')?->firstValue());
     }
 
     /**
@@ -1201,43 +1172,25 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         string $dn,
         string $attribute,
     ): array {
-        $manager = $this->providerClient();
+        $entry = $this->asProviderManager(static fn(LdapClient $manager): ?Entry => $manager->read(
+            $dn,
+            [$attribute],
+        ));
 
-        try {
-            $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-            $entry = $manager->read(
-                $dn,
-                [$attribute],
-            );
-
-            return array_values($entry?->get($attribute)?->getValues() ?? []);
-        } finally {
-            $this->quietUnbind($manager);
-        }
+        return array_values($entry?->get($attribute)?->getValues() ?? []);
     }
 
     private function providerHasLock(string $dn): bool
     {
-        $manager = $this->providerClient();
-
         try {
-            $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-            $entry = $manager->read(
+            $entry = $this->asProviderManager(static fn(LdapClient $manager): ?Entry => $manager->read(
                 $dn,
                 [self::PWD_LOCKED_TIME],
-            );
+            ));
 
             return $entry?->get(self::PWD_LOCKED_TIME) !== null;
         } catch (Throwable) {
             return false;
-        } finally {
-            $this->quietUnbind($manager);
         }
     }
 
@@ -1261,21 +1214,11 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         string $dn,
         string $newPassword,
     ): void {
-        $manager = $this->providerClient();
-
-        try {
-            $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-            $manager->sendAndReceive(new PasswordModifyRequest(
-                $dn,
-                null,
-                $newPassword,
-            ));
-        } finally {
-            $this->quietUnbind($manager);
-        }
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(new PasswordModifyRequest(
+            $dn,
+            null,
+            $newPassword,
+        )));
     }
 
     private function replicaBindFailure(
@@ -1334,21 +1277,13 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             self::PWD_LOCKED_TIME,
             self::PWD_FAILURE_TIME,
         ];
-        $manager = $this->providerClient();
-
         try {
-            $manager->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-            $entry = $manager->read(
+            $entry = $this->asProviderManager(static fn(LdapClient $manager): ?Entry => $manager->read(
                 $dn,
                 $attributes,
-            );
+            ));
         } catch (Throwable $e) {
             return 'unreadable (' . $e->getMessage() . ')';
-        } finally {
-            $this->quietUnbind($manager);
         }
 
         return implode(
@@ -1452,21 +1387,13 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         string $dn,
         string $attribute,
     ): ?DateTimeImmutable {
-        $client = $this->buildClient('tcp');
-
         try {
-            $client->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-            $value = $client->read(
+            $value = $this->asManager(static fn(LdapClient $manager): ?string => $manager->read(
                 $dn,
                 [$attribute],
-            )?->get($attribute)?->firstValue();
+            )?->get($attribute)?->firstValue());
         } catch (Throwable) {
             return null;
-        } finally {
-            $this->quietUnbind($client);
         }
 
         return $value === null
@@ -1489,6 +1416,31 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
             $write($provider);
         } finally {
             $this->quietUnbind($provider);
+        }
+    }
+
+    /**
+     * Runs the callable on a connection to the provider bound as its manager.
+     *
+     * @template T
+     *
+     * @param callable(LdapClient): T $work
+     *
+     * @return T
+     */
+    private function asProviderManager(callable $work): mixed
+    {
+        $manager = $this->providerClient();
+
+        try {
+            $manager->bind(
+                LdapServerCommand::MANAGER_DN,
+                LdapServerCommand::MANAGER_PASSWORD,
+            );
+
+            return $work($manager);
+        } finally {
+            $this->quietUnbind($manager);
         }
     }
 

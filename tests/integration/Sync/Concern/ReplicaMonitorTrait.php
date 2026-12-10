@@ -16,7 +16,6 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 use Closure;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\LdapClient;
-use Tests\Support\FreeDSx\Ldap\LdapServerCommand;
 use Throwable;
 
 use function json_encode;
@@ -28,7 +27,14 @@ use function usleep;
  */
 trait ReplicaMonitorTrait
 {
-    abstract protected function buildClient(string $transport): LdapClient;
+    /**
+     * @template T
+     *
+     * @param callable(LdapClient): T $work
+     *
+     * @return T
+     */
+    abstract protected function asManager(callable $work): mixed;
 
     /**
      * Polls cn=monitor until it satisfies the condition, failing once the timeout passes.
@@ -62,15 +68,7 @@ trait ReplicaMonitorTrait
     private function readReplicaMonitor(): ?Entry
     {
         try {
-            $client = $this->buildClient('tcp');
-            $client->bind(
-                LdapServerCommand::MANAGER_DN,
-                LdapServerCommand::MANAGER_PASSWORD,
-            );
-            $entry = $client->read('cn=monitor');
-            $client->unbind();
-
-            return $entry;
+            return $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read('cn=monitor'));
         } catch (Throwable) {
             return null;
         }

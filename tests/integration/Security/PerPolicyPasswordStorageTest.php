@@ -14,13 +14,14 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
-use Tests\Support\FreeDSx\Ldap\LdapBackendStorageCommand;
 
 final class PerPolicyPasswordStorageTest extends ServerTestCase
 {
@@ -133,16 +134,10 @@ final class PerPolicyPasswordStorageTest extends ServerTestCase
 
     private function storedPasswordFor(string $dn): string
     {
-        $manager = $this->buildClient('tcp');
-        $manager->bind(
-            LdapBackendStorageCommand::MANAGER_DN,
-            LdapBackendStorageCommand::MANAGER_PASSWORD,
-        );
-        $entry = $manager->read(
+        $entry = $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read(
             $dn,
             ['userPassword'],
-        );
-        $manager->unbind();
+        ));
 
         self::assertNotNull($entry);
 
