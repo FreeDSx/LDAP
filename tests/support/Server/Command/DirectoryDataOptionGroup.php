@@ -17,7 +17,7 @@ use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 /**
  * The entries the directory starts with, the changes replayed onto them and where they are dumped.
  */
-final class DirectoryDataOptionGroup implements OptionGroupInterface
+final class DirectoryDataOptionGroup implements DirectoryLoaderInterface
 {
     use ConsoleOptionsTrait;
 
@@ -63,6 +63,18 @@ final class DirectoryDataOptionGroup implements OptionGroupInterface
                 'After seeding/applying changes, dump the directory to an LDIF file via LdapServer::dump()',
                 '',
             );
+    }
+
+    public function validate(InputInterface $input): void
+    {
+        $this->assertReadableWhenGiven(
+            $input,
+            'seed',
+        );
+        $this->assertReadableWhenGiven(
+            $input,
+            'changes',
+        );
     }
 
     /**

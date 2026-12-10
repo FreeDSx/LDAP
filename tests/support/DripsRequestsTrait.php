@@ -37,10 +37,10 @@ trait DripsRequestsTrait
      * @return float|null the seconds from the first bytes to the close, or null when the server never closed it.
      */
     private function dripRequestUntilClosed(
-        string $transport,
+        bool $useSsl,
         float $giveUpAfter,
     ): ?float {
-        $client = self::openDripClient($transport);
+        $client = self::openDripClient($useSsl);
         $request = (new LdapEncoder())->encode((new LdapMessageRequest(
             1,
             Operations::search(Filters::equal(
@@ -82,10 +82,10 @@ trait DripsRequestsTrait
     /**
      * @return resource
      */
-    private static function openDripClient(string $transport)
+    private static function openDripClient(bool $useSsl)
     {
         $client = stream_socket_client(
-            ($transport === 'ssl' ? 'tls' : 'tcp') . '://127.0.0.1:' . TestWorker::port(),
+            ($useSsl ? 'tls' : 'tcp') . '://127.0.0.1:' . TestWorker::port(),
             $errorNumber,
             $errorMessage,
             5.0,

@@ -15,8 +15,6 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerIdentity;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
-use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -116,19 +114,6 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         );
     }
 
-    /**
-     * The lockout policy a provider forwards bind state under, which a replica mirrors.
-     */
-    public static function lockoutPolicy(): PasswordPolicy
-    {
-        return new PasswordPolicy(
-            lockout: new PasswordLockoutRules(
-                enabled: true,
-                maxFailure: 2,
-            ),
-        );
-    }
-
     public function apply(
         InputInterface $input,
         ServerOptions $options,
@@ -215,7 +200,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
     private function applyPasswordPolicyForward(ServerOptions $options): void
     {
         $options->getPasswordConfig()
-            ->setPolicy(self::lockoutPolicy());
+            ->setPolicy(PasswordOptionGroup::lockoutPolicy());
         $options->setAclRules(
             $options->getAclRules()
                 ->appendExtendedOperationRules(

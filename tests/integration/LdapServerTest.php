@@ -1000,7 +1000,10 @@ final class LdapServerTest extends ServerTestCase
     public function testItKeepsAnSSLConnectionAliveWhenALaterConnectionEnds(): void
     {
         $this->stopServer();
-        $this->createServerProcess('ssl');
+        $this->createServerProcess(
+            'tcp',
+            ['--tls=ldaps'],
+        );
 
         $established = $this->ldapClient();
         $established->bind(
@@ -1008,7 +1011,10 @@ final class LdapServerTest extends ServerTestCase
             '12345',
         );
 
-        $later = $this->buildClient('ssl');
+        $later = $this->buildClient(
+            'tcp',
+            true,
+        );
         $later->bind(
             'cn=user,dc=foo,dc=bar',
             '12345',

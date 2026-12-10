@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
-use Tests\Support\FreeDSx\Ldap\LdapBackendStorageCommand;
+use Tests\Support\FreeDSx\Ldap\Seed\BackendSeedGrants;
 
 /**
  * Deleting an entry with everything beneath it, which the subtree delete control's grant on that entry authorizes.
@@ -33,21 +33,21 @@ trait SubtreeDeleteTestsTrait
 
         $this->authenticatePruner();
         $this->ldapClient()->send(
-            Operations::delete(LdapBackendStorageCommand::PRUNABLE_CONTAINER_DN),
+            Operations::delete(BackendSeedGrants::PRUNABLE_CONTAINER_DN),
             Controls::subtreeDelete(),
         );
 
         $this->authenticateUser();
         foreach ([
-            LdapBackendStorageCommand::PRUNABLE_CONTAINER_DN,
-            LdapBackendStorageCommand::PRUNE_GUARDED_DN,
+            BackendSeedGrants::PRUNABLE_CONTAINER_DN,
+            BackendSeedGrants::PRUNE_GUARDED_DN,
             'ou=team,ou=prunable,dc=foo,dc=bar',
             'cn=deep,ou=team,ou=prunable,dc=foo,dc=bar',
         ] as $dn) {
             self::assertNull($this->ldapClient()->read($dn));
         }
 
-        $this->asAdmin(fn(LdapClient $admin) => $admin->delete(LdapBackendStorageCommand::PRUNER_DN));
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete(BackendSeedGrants::PRUNER_DN));
     }
 
     public function testTheSubtreeDeleteGrantReachesAnEntryItsHolderCannotDeleteDirectly(): void
@@ -58,7 +58,7 @@ trait SubtreeDeleteTestsTrait
         $this->authenticatePruner();
 
         try {
-            $this->ldapClient()->delete(LdapBackendStorageCommand::PRUNE_GUARDED_DN);
+            $this->ldapClient()->delete(BackendSeedGrants::PRUNE_GUARDED_DN);
             self::fail('Deleting the guarded entry directly should have been refused.');
         } catch (OperationException $e) {
             self::assertSame(
@@ -68,14 +68,14 @@ trait SubtreeDeleteTestsTrait
         }
 
         $this->ldapClient()->send(
-            Operations::delete(LdapBackendStorageCommand::PRUNABLE_CONTAINER_DN),
+            Operations::delete(BackendSeedGrants::PRUNABLE_CONTAINER_DN),
             Controls::subtreeDelete(),
         );
 
         $this->authenticateUser();
-        self::assertNull($this->ldapClient()->read(LdapBackendStorageCommand::PRUNE_GUARDED_DN));
+        self::assertNull($this->ldapClient()->read(BackendSeedGrants::PRUNE_GUARDED_DN));
 
-        $this->asAdmin(fn(LdapClient $admin) => $admin->delete(LdapBackendStorageCommand::PRUNER_DN));
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete(BackendSeedGrants::PRUNER_DN));
     }
 
     public function testASubtreeDeleteIsRefusedWhereTheControlIsNotGranted(): void
@@ -137,7 +137,7 @@ trait SubtreeDeleteTestsTrait
                 Operations::delete('ou=unprunable,dc=foo,dc=bar'),
                 Controls::subtreeDelete(),
             );
-            $admin->delete(LdapBackendStorageCommand::PRUNER_DN);
+            $admin->delete(BackendSeedGrants::PRUNER_DN);
         });
     }
 
@@ -147,11 +147,11 @@ trait SubtreeDeleteTestsTrait
     private function seedPruner(): void
     {
         $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
-            LdapBackendStorageCommand::PRUNER_DN,
+            BackendSeedGrants::PRUNER_DN,
             [
                 'cn' => 'pruner',
                 'sn' => 'Pruner',
-                'userPassword' => LdapBackendStorageCommand::PRUNER_PASSWORD,
+                'userPassword' => BackendSeedGrants::PRUNER_PASSWORD,
                 'objectClass' => 'inetOrgPerson',
             ],
         )));
@@ -160,8 +160,8 @@ trait SubtreeDeleteTestsTrait
     private function authenticatePruner(): void
     {
         $this->ldapClient()->bind(
-            LdapBackendStorageCommand::PRUNER_DN,
-            LdapBackendStorageCommand::PRUNER_PASSWORD,
+            BackendSeedGrants::PRUNER_DN,
+            BackendSeedGrants::PRUNER_PASSWORD,
         );
     }
 

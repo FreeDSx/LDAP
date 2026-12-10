@@ -228,7 +228,7 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
                 '--log',
                 '--seed-entries=' . self::SEEDED_ENTRIES,
                 '--max-search-size=' . $maxSearchSize,
-                ...($keepStorage ? ['--keep-storage'] : []),
+                ...($keepStorage ? ['--keep-db'] : []),
                 ...$extraArgs,
             ],
         );

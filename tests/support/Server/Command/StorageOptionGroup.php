@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\ServerOptions;
-use InvalidArgumentException;
 use PDO;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Exception\InvalidOptionException;
@@ -20,14 +17,17 @@ use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 /**
- * The storage backend, starting from an empty database unless asked to keep the last run's, and its change journal.
+ * The storage backend and its PDO tuning, emptied before the server starts unless asked to keep the last run's.
  */
-final class StorageOptionGroup implements ServerOptionGroupInterface
+final class StorageOptionGroup implements StoragePreparingGroupInterface
 {
     use ConsoleOptionsTrait;
 
     private const VALID_STORAGE = ['memory', 'sqlite', 'mysql'];
 
+    /**
+     * Each table is dropped before the tables it references, which the foreign keys require.
+     */
     private const MYSQL_TABLES = [
         'ldap_replica_pwpolicy_state',
         'entry_attribute_trigrams',
@@ -36,10 +36,19 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
         'entry_link_pending',
         'entry_link_deferred',
         'entries',
+        'naming_contexts',
         'ldap_change_journal',
         'ldap_change_journal_seq',
         'ldap_schema_version',
     ];
+
+    /**
+     * Each command keeps its SQLite database in a file of its own name.
+     */
+    public function __construct(
+        private readonly string $sqliteFile = 'server.sqlite',
+        private readonly PdoTuningOptionGroup $tuning = new PdoTuningOptionGroup(),
+    ) {}
 
     public function define(Command $command): void
     {
@@ -52,44 +61,27 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
                 'sqlite',
             )
             ->addOption(
-                'sqlite-heap-limit',
+                'mysql-dsn',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Bytes of native memory SQLite may hold in the server process; no limit when omitted',
+                'The MySQL DSN to store in instead of the one MYSQL_DSN names, for a test with a database of its own',
                 '',
             )
             ->addOption(
                 'keep-db',
                 null,
                 InputOption::VALUE_NONE,
-                'Serve the sqlite database a previous run left behind, without seeding it',
-            )
-            ->addOption(
-                'journal-retention',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Keep at most this many change-journal records, which runs the periodic retention sweep',
-                '',
+                'Keep the sqlite or mysql database a previous run left behind instead of starting from an empty one',
             );
-    }
-
-    public static function keepsDatabase(InputInterface $input): bool
-    {
-        return $input->getOption('keep-db') === true;
+        $this->tuning->define($command);
     }
 
     /**
-     * A SQLite database at the path, emptied first unless the last run's is kept.
+     * Whether the last run's data is kept, which each loader decides how to seed around.
      */
-    public static function sqliteAt(
-        string $dbPath,
-        bool $keepExisting,
-    ): PdoConfig {
-        if (!$keepExisting) {
-            self::removeSqliteFiles($dbPath);
-        }
-
-        return PdoConfig::forSqlite($dbPath);
+    public static function keepsDatabase(InputInterface $input): bool
+    {
+        return $input->hasOption('keep-db') && $input->getOption('keep-db') === true;
     }
 
     public function apply(
@@ -98,31 +90,63 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
     ): void {
         $options->getDatabaseConfig()
             ->setStorageConfig($this->storageConfig($input));
+    }
 
-        $this->applyIntWhenGiven(
-            $input,
-            'journal-retention',
-            static fn(int $maxRecords) => $options->setChangeJournalConfig(new ChangeJournalConfig(
-                new RetentionPolicy(maxRecords: $maxRecords),
-            )),
-        );
+    public function prepareStorage(InputInterface $input): void
+    {
+        if (self::keepsDatabase($input)) {
+            return;
+        }
+
+        $storageType = $this->storageType($input);
+
+        if ($storageType === 'sqlite') {
+            $this->removeSqliteFiles();
+
+            return;
+        }
+        if ($storageType !== 'mysql') {
+            return;
+        }
+
+        $this->dropMysqlTables($this->mysqlConfig($input));
     }
 
     private function storageConfig(InputInterface $input): StorageConfigInterface
+    {
+        $storageType = $this->storageType($input);
+
+        if ($storageType === 'memory') {
+            return new InMemoryStorageConfig();
+        }
+
+        $config = $storageType === 'sqlite'
+            ? PdoConfig::forSqlite($this->sqlitePath())
+            : $this->mysqlConfig($input);
+        $this->tuning->tune(
+            $input,
+            $config,
+        );
+
+        return $config;
+    }
+
+    /**
+     * @throws InvalidOptionException when the storage is not one the group knows.
+     */
+    private function storageType(InputInterface $input): string
     {
         $storageType = $this->getStringOption(
             $input,
             'storage',
         );
+        if (in_array($storageType, self::VALID_STORAGE, true)) {
+            return $storageType;
+        }
 
-        return match ($storageType) {
-            'sqlite' => $this->sqliteConfig($input),
-            'mysql' => $this->mysqlConfig(),
-            'memory' => new InMemoryStorageConfig(),
-            default => throw new InvalidOptionException(
-                "Invalid --storage value: {$storageType}. Expected one of: " . self::validStorage() . '.',
-            ),
-        };
+        throw new InvalidOptionException(
+            "Invalid --storage value: {$storageType}. Expected one of: " . self::validStorage() . '.',
+        );
     }
 
     private static function validStorage(): string
@@ -133,30 +157,31 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
         );
     }
 
-    private function sqliteConfig(InputInterface $input): PdoConfig
+    private function sqlitePath(): string
     {
-        $config = self::sqliteAt(
-            TestWorker::path('server.sqlite'),
-            self::keepsDatabase($input),
-        );
-        $heapLimit = $this->getStringOption(
-            $input,
-            'sqlite-heap-limit',
-        );
-        if ($heapLimit === '') {
-            return $config;
-        }
-
-        $bytes = (int) $heapLimit;
-        if ($bytes < 1) {
-            throw new InvalidArgumentException('--sqlite-heap-limit must be a positive number of bytes.');
-        }
-
-        return $config->setSqliteHeapLimit($bytes);
+        return TestWorker::path($this->sqliteFile);
     }
 
-    private static function removeSqliteFiles(string $dbPath): void
+    private function mysqlConfig(InputInterface $input): PdoConfig
     {
+        $dsn = $this->getStringOption(
+            $input,
+            'mysql-dsn',
+        );
+        if ($dsn === '') {
+            $dsn = getenv('MYSQL_DSN') ?: 'mysql:host=127.0.0.1;port=3306;dbname=freedsx';
+        }
+
+        return PdoConfig::forMysql(
+            $dsn,
+            getenv('MYSQL_USER') ?: 'root',
+            getenv('MYSQL_PASSWORD') ?: 'root',
+        );
+    }
+
+    private function removeSqliteFiles(): void
+    {
+        $dbPath = $this->sqlitePath();
         foreach ([$dbPath, $dbPath . '-wal', $dbPath . '-shm'] as $path) {
             if (file_exists($path)) {
                 unlink($path);
@@ -164,27 +189,16 @@ final class StorageOptionGroup implements ServerOptionGroupInterface
         }
     }
 
-    private function mysqlConfig(): PdoConfig
+    private function dropMysqlTables(PdoConfig $config): void
     {
-        $dsn = getenv('MYSQL_DSN') ?: 'mysql:host=127.0.0.1;port=3306;dbname=freedsx';
-        $user = getenv('MYSQL_USER') ?: 'root';
-        $password = getenv('MYSQL_PASSWORD') ?: 'root';
-
         $cleanup = new PDO(
-            $dsn,
-            $user,
-            $password,
+            $config->getDsn(),
+            $config->getUsername(),
+            $config->getPassword(),
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
         );
         foreach (self::MYSQL_TABLES as $table) {
             $cleanup->exec("DROP TABLE IF EXISTS {$table}");
         }
-        unset($cleanup);
-
-        return PdoConfig::forMysql(
-            $dsn,
-            $user,
-            $password,
-        );
     }
 }

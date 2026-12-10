@@ -19,6 +19,8 @@ use FreeDSx\Ldap\LdapClient;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 class ServerTestCase extends LdapTestCase
@@ -76,7 +78,10 @@ class ServerTestCase extends LdapTestCase
             // Clear any leftover output from the previous test before creating
             // the client so waitForServerOutput() never sees stale markers.
             self::$sharedProcess->clearOutput();
-            $this->client = $this->buildClient(self::$sharedTransport);
+            $this->client = $this->buildClient(
+                self::$sharedTransport,
+                self::servesLdaps(self::$sharedExtraArgs),
+            );
         }
     }
 
@@ -169,12 +174,15 @@ class ServerTestCase extends LdapTestCase
         $process->start();
         $output = self::waitForProcess(
             $process,
-            'server starting...',
+            ServerLauncher::READY_MARKER,
             $this->serverStartupSeconds(),
         );
 
         $this->overrideProcess = $process;
-        $this->client = $this->buildClient($transport);
+        $this->client = $this->buildClient(
+            $transport,
+            self::servesLdaps($extraArgs),
+        );
 
         return $output;
     }
@@ -379,15 +387,12 @@ class ServerTestCase extends LdapTestCase
         return $this->client ?? throw new RuntimeException('The test LDAP client is not set.');
     }
 
-    protected function buildClient(string $transport): LdapClient
-    {
-        $useSsl = false;
+    protected function buildClient(
+        string $transport,
+        bool $useSsl = false,
+    ): LdapClient {
         $servers = '127.0.0.1';
 
-        if ($transport === 'ssl') {
-            $transport = 'tcp';
-            $useSsl = true;
-        }
         if ($transport === 'unix') {
             $servers = TestWorker::path('ldap.socket');
         }
@@ -420,9 +425,24 @@ class ServerTestCase extends LdapTestCase
 
         $process = new Process($processArgs);
         $process->start();
-        self::waitForProcess($process, 'server starting...');
+        self::waitForProcess(
+            $process,
+            ServerLauncher::READY_MARKER,
+        );
 
         self::$sharedProcess = $process;
+    }
+
+    /**
+     * @param list<string> $serverArgs
+     */
+    private static function servesLdaps(array $serverArgs): bool
+    {
+        return in_array(
+            '--tls=' . TlsMode::Ldaps->value,
+            $serverArgs,
+            true,
+        );
     }
 
     /**

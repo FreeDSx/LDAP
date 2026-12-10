@@ -86,6 +86,24 @@ trait ConsoleOptionsTrait
     }
 
     /**
+     * @throws InvalidOptionException when the option names a file that cannot be read.
+     */
+    private function assertReadableWhenGiven(
+        InputInterface $input,
+        string $name,
+    ): void {
+        $path = $this->getStringOption(
+            $input,
+            $name,
+        );
+        if ($path === '' || (is_file($path) && is_readable($path))) {
+            return;
+        }
+
+        throw new InvalidOptionException("Invalid --{$name} value: {$path}. Expected a readable file.");
+    }
+
+    /**
      * The values an enum-backed option accepts, as its help text and errors list them.
      *
      * @param list<BackedEnum> $cases

@@ -53,7 +53,7 @@ services:
         test -f vendor/autoload.php || composer install --no-interaction --no-progress;
         exec php -d opcache.enable_cli=1 -d opcache.jit_buffer_size=100M -d opcache.jit=${FREEDSX_JIT:-function} tests/bin/ldap-backend-storage.php
         --transport=tcp --storage=${FREEDSX_STORAGE:-sqlite} --runner=${FREEDSX_RUNNER:-pcntl}
-        --swoole-workers=${SWOOLE_WORKERS:-1}
+        --workers=${SWOOLE_WORKERS:-1}
         --port=10389 --seed-entries=${SEED_ENTRIES:-25000} $${FREEDSX_SERVER_ARGS:-}
     # Ready only once seeding finishes and the server listens, so `up --wait` blocks until then.
     healthcheck:

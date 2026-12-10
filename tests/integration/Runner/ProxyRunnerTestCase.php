@@ -131,7 +131,7 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
         );
 
         $closedAfter = $this->dripRequestUntilClosed(
-            'tcp',
+            false,
             8.0,
         );
 

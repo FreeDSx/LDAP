@@ -211,7 +211,10 @@ trait TlsTestsTrait
     public function testItCanRunOverSSLOnly(): void
     {
         $this->stopServer();
-        $this->createServerProcess('ssl');
+        $this->createServerProcess(
+            'tcp',
+            ['--tls=ldaps'],
+        );
 
         $result = $this->ldapClient()->read('');
         $this->assertNotNull($result);
@@ -220,7 +223,10 @@ trait TlsTestsTrait
     public function testItAcceptsAnSslClientWhoseHandshakeStartsAfterTheAcceptTimeout(): void
     {
         $this->stopServer();
-        $this->createServerProcess('ssl');
+        $this->createServerProcess(
+            'tcp',
+            ['--tls=ldaps'],
+        );
 
         $queue = $this->rawQueue(validateSslCert: false);
 
@@ -287,7 +293,13 @@ trait TlsTestsTrait
     public function testItAcceptsABindOverSSLWhenConfidentialityIsRequired(): void
     {
         $this->stopServer();
-        $this->createServerProcess('ssl', ['--require-confidentiality=bind']);
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--tls=ldaps',
+                '--require-confidentiality=bind',
+            ],
+        );
 
         $this->ldapClient()->bind(
             'cn=user,dc=foo,dc=bar',

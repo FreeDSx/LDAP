@@ -59,8 +59,11 @@ final class LdapExternalSaslServerTest extends ServerTestCase
         parent::setUp();
 
         $this->createServerProcess(
-            'ssl',
-            ['--external'],
+            'tcp',
+            [
+                '--tls=ldaps',
+                '--external',
+            ],
         );
     }
 

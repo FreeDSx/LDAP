@@ -16,7 +16,7 @@ use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
 
 /**
- * The runner, its workers and whether the server logs to stdout.
+ * The runner, its workers, the memory it runs under and whether the server logs to stdout.
  */
 final class RunnerOptionGroup implements ListenerOptionGroupInterface
 {
@@ -25,6 +25,13 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
     public function define(Command $command): void
     {
         $command
+            ->addOption(
+                'memory-limit',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The PHP memory_limit the server runs under, holding it to a known budget whatever php.ini sets',
+                '',
+            )
             ->addOption(
                 'runner',
                 null,
@@ -36,7 +43,7 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
                 'workers',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Swoole worker processes to accept on; more than one uses the pooled runner',
+                'Swoole worker processes to accept on (0 auto-detects the CPU count); more than one uses the pooled runner',
                 '1',
             )
             ->addOption(
@@ -51,6 +58,7 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
         InputInterface $input,
         ServerOptions|ProxyServerOptions $options,
     ): void {
+        $this->limitMemory($input);
         $options->setRunnerConfig(new RunnerConfig(
             $this->runnerMode($input),
             $this->getIntOption(
@@ -59,6 +67,22 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
             ),
         ));
         $options->setLogger($input->getOption('log') === true ? new StdoutLogger() : null);
+    }
+
+    private function limitMemory(InputInterface $input): void
+    {
+        $memoryLimit = $this->getStringOption(
+            $input,
+            'memory-limit',
+        );
+        if ($memoryLimit === '') {
+            return;
+        }
+
+        ini_set(
+            'memory_limit',
+            $memoryLimit,
+        );
     }
 
     private function runnerMode(InputInterface $input): RunnerMode

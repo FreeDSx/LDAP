@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 
 use function array_map;
 use function exec;
@@ -36,7 +37,7 @@ final class DirectorySettingsSwooleTest extends DirectorySettingsTestCase
         $this->startServer(
             maxSearchSize: 0,
             keepStorage: false,
-            extraArgs: ['--swoole-workers=2'],
+            extraArgs: ['--workers=2'],
         );
         $this->changeMaxSearchSize('2');
         $workers = $this->workerPids();
@@ -50,7 +51,7 @@ final class DirectorySettingsSwooleTest extends DirectorySettingsTestCase
                 $worker,
                 SIGKILL,
             );
-            $this->waitForServerOutput('server starting...');
+            $this->waitForServerOutput(ServerLauncher::READY_MARKER);
         }
         $this->authenticateUser();
 

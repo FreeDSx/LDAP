@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Support\FreeDSx\Ldap\Server\Command;
+
+use FreeDSx\Ldap\Schema\LdifSchemaSource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
+use FreeDSx\Ldap\Server\Config\SchemaConfig;
+use FreeDSx\Ldap\ServerOptions;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+
+/**
+ * How strictly writes are held to the schema, what it is merged from and how many values an attribute may hold.
+ */
+final class SchemaOptionGroup implements ServerOptionGroupInterface
+{
+    use ConsoleOptionsTrait;
+
+    public function define(Command $command): void
+    {
+        $command
+            ->addOption(
+                'validation-mode',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Schema validation mode (strict, lenient, off)',
+                'strict',
+            )
+            ->addOption(
+                'schema-ldif',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Path to a subschema LDIF file whose definitions are merged into the schema',
+                '',
+            )
+            ->addOption(
+                'max-attribute-values',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'How many values an attribute may hold when its type declares no cap of its own',
+                (string) SchemaConfig::DEFAULT_MAX_ATTRIBUTE_VALUES,
+            );
+    }
+
+    public function apply(
+        InputInterface $input,
+        ServerOptions $options,
+    ): void {
+        $schema = $options->getSchemaConfig()
+            ->setValidationMode($this->validationMode($input))
+            ->setMaxAttributeValues($this->getIntOption(
+                $input,
+                'max-attribute-values',
+            ));
+
+        $this->assertReadableWhenGiven(
+            $input,
+            'schema-ldif',
+        );
+        $schemaLdif = $this->getStringOption(
+            $input,
+            'schema-ldif',
+        );
+        if ($schemaLdif === '') {
+            return;
+        }
+
+        $schema->addSource(new LdifSchemaSource($schemaLdif));
+    }
+
+    private function validationMode(InputInterface $input): SchemaValidationMode
+    {
+        $mode = $this->getStringOption(
+            $input,
+            'validation-mode',
+        );
+
+        return match ($mode) {
+            'strict' => SchemaValidationMode::Strict,
+            'lenient' => SchemaValidationMode::Lenient,
+            'off' => SchemaValidationMode::Off,
+            default => throw new InvalidOptionException(
+                "Invalid --validation-mode value: {$mode}. Expected one of: strict, lenient, off.",
+            ),
+        };
+    }
+}
