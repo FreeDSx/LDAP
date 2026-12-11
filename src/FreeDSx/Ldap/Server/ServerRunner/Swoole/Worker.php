@@ -102,7 +102,8 @@ class Worker
     {
         $context = ['worker_id' => $this->workerId];
 
-        Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
+        // A local write takes microseconds, while a hooked one waits a whole event loop round.
+        Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE & ~SWOOLE_HOOK_STDIO);
         $this->claimWorkerMetrics();
         $this->connectionSlots->claimWorker($this->workerId);
 

@@ -22,7 +22,7 @@ use Tests\Support\FreeDSx\Ldap\TestWorker;
 /**
  * A journal kept purely for auditing, which must not also turn the server into a sync provider.
  */
-final class LdapAuditJournalTest extends ServerTestCase
+abstract class LdapAuditJournalTestCase extends ServerTestCase
 {
     private static string $auditLog;
 
@@ -33,14 +33,17 @@ final class LdapAuditJournalTest extends ServerTestCase
         self::$auditLog = TestWorker::path('audit.jsonl');
         self::removeAuditLog();
 
-        if (!extension_loaded('pcntl')) {
+        if (!static::isRunnerAvailable()) {
             return;
         }
 
         static::initSharedServer(
             'ldap-backend-storage',
             'tcp',
-            ['--journal=audit'],
+            [
+                '--journal=audit',
+                ...static::serverArgs(),
+            ],
         );
     }
 
@@ -90,6 +93,16 @@ final class LdapAuditJournalTest extends ServerTestCase
         $this->expectExceptionCode(ResultCode::UNAVAILABLE_CRITICAL_EXTENSION);
 
         $syncRepl->poll(static fn() => null);
+    }
+
+    /**
+     * @return list<string>
+     */
+    abstract protected static function serverArgs(): array;
+
+    protected static function isRunnerAvailable(): bool
+    {
+        return extension_loaded('pcntl');
     }
 
     private static function removeAuditLog(): void
