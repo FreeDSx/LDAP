@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryIndexWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DnKeyRebuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\SidecarRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
@@ -134,6 +135,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             ),
             PdoConnection::class => $this->makeConnection(...),
             WriterQueueInterface::class => $this->makeWriterQueue(...),
+            SidecarRows::class => $this->makeSidecarRows(...),
             EntryIndexWriter::class => $this->makeEntryIndexWriter(...),
             EntryLinks::class => $this->makeEntryLinks(...),
             EntryLinkWriter::class => $this->makeEntryLinkWriter(...),
@@ -386,13 +388,22 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         return new EntryRowCodec($container->get(LinkedAttributes::class));
     }
 
+    private function makeSidecarRows(Container $container): SidecarRows
+    {
+        return new SidecarRows(
+            $container->get(AttributeIndexForms::class),
+            $container->get(LinkedAttributes::class),
+            $container->get(SubstringIndexInterface::class),
+        );
+    }
+
     private function makeEntryIndexWriter(Container $container): EntryIndexWriter
     {
         return new EntryIndexWriter(
             $container->get(PdoDialectInterface::class),
             $container->get(PdoConnection::class),
+            $container->get(SidecarRows::class),
             $container->get(AttributeIndexForms::class),
-            $container->get(LinkedAttributes::class),
             $container->get(SubstringIndexInterface::class),
         );
     }

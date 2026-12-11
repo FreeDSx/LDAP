@@ -50,6 +50,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\EntryLinkFixtureTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
+use Tests\Support\FreeDSx\Ldap\Pdo\SqliteSidecarTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
@@ -67,6 +68,7 @@ final class EntryWriterTest extends TestCase
     use EntryIdentityStorageContractTests;
     use EntryLinkFixtureTrait;
     use LinkedUidStorageContractTests;
+    use SqliteSidecarTrait;
     use SubtreeRenameStorageContractTests;
     use SubtreeWalkStorageContractTests;
 
@@ -890,6 +892,114 @@ final class EntryWriterTest extends TestCase
         );
     }
 
+    public function test_updating_a_long_fts5_value_past_char_255_reindexes_it(): void
+    {
+        [$writer, $lister, $pdo] = $this->fts5Store();
+        $prefix = str_repeat(
+            'a',
+            260,
+        );
+        $this->updateFts5Cn(
+            $writer,
+            [$prefix . ' oldtail'],
+            [$prefix . ' newtail'],
+        );
+
+        self::assertSame(
+            [[self::ALICE], 0, 1],
+            [
+                $this->dnsMatchingWith(
+                    $lister,
+                    Filters::contains(
+                        'cn',
+                        'newtail',
+                    ),
+                ),
+                $this->ftsMatchCount(
+                    $pdo,
+                    'oldtail',
+                ),
+                $this->ftsMatchCount(
+                    $pdo,
+                    'newtail',
+                ),
+            ],
+        );
+    }
+
+    public function test_deleting_one_of_two_long_fts5_values_removes_only_the_deleted_row(): void
+    {
+        [$writer, $lister, $pdo] = $this->fts5Store();
+        $prefix = str_repeat(
+            'a',
+            260,
+        );
+        $this->updateFts5Cn(
+            $writer,
+            [$prefix . ' alpha', $prefix . ' beta'],
+            [$prefix . ' beta'],
+        );
+
+        self::assertSame(
+            [[self::ALICE], [$prefix . ' beta'], 0, 1],
+            [
+                $this->dnsMatchingWith(
+                    $lister,
+                    Filters::contains(
+                        'cn',
+                        'beta',
+                    ),
+                ),
+                $this->sidecarOriginals(
+                    $pdo,
+                    'cn',
+                ),
+                $this->ftsMatchCount(
+                    $pdo,
+                    'alpha',
+                ),
+                $this->ftsMatchCount(
+                    $pdo,
+                    'beta',
+                ),
+            ],
+        );
+    }
+
+    public function test_adding_a_colliding_long_fts5_value_keeps_both_searchable(): void
+    {
+        [$writer, $lister] = $this->fts5Store();
+        $prefix = str_repeat(
+            'a',
+            260,
+        );
+        $this->updateFts5Cn(
+            $writer,
+            [$prefix . ' alpha'],
+            [$prefix . ' alpha', $prefix . ' beta'],
+        );
+
+        self::assertSame(
+            [[self::ALICE], [self::ALICE]],
+            [
+                $this->dnsMatchingWith(
+                    $lister,
+                    Filters::contains(
+                        'cn',
+                        'alpha',
+                    ),
+                ),
+                $this->dnsMatchingWith(
+                    $lister,
+                    Filters::contains(
+                        'cn',
+                        'beta',
+                    ),
+                ),
+            ],
+        );
+    }
+
     public function test_a_linked_value_is_kept_only_as_a_link(): void
     {
         $this->storeNamed('Alice');
@@ -1419,6 +1529,54 @@ final class EntryWriterTest extends TestCase
         return [
             $container->get(EntryWriter::class),
             $pdo,
+        ];
+    }
+
+    /**
+     * @param list<string> $before
+     * @param list<string> $after
+     */
+    private function updateFts5Cn(
+        EntryWriter $writer,
+        array $before,
+        array $after,
+    ): void {
+        $entry = EntryFixture::withUuid(new Entry(
+            new Dn(self::ALICE),
+            new Attribute(
+                'cn',
+                ...$before,
+            ),
+        ));
+        $writer->insert($entry);
+
+        $updated = $entry->makeCopy();
+        $updated->set(
+            'cn',
+            ...$after,
+        );
+        $writer->store($updated);
+    }
+
+    /**
+     * A writer, lister and connection over a fresh SQLite database using FTS5 substring indexing.
+     *
+     * @return array{EntryWriter, EntryLister, PDO}
+     */
+    private function fts5Store(): array
+    {
+        if (!Fts5SubstringIndex::isSupported()) {
+            self::markTestSkipped('This SQLite build lacks the FTS5 trigram tokenizer.');
+        }
+        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::forStorage(
+            PdoConfig::forSqlite(':memory:')
+                ->setSubstringIndexMode(SubstringIndexMode::Auto),
+        )));
+
+        return [
+            $container->get(EntryWriter::class),
+            $container->get(EntryLister::class),
+            $container->get(PdoConnectionProviderInterface::class)->get(),
         ];
     }
 

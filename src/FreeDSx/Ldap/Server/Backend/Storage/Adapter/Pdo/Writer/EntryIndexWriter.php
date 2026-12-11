@@ -17,11 +17,9 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSidecarDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
-use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 
 /**
  * Keeps an entry's secondary indexes, the attribute-value sidecar and any substring index, in step with its row.
@@ -31,15 +29,15 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 final readonly class EntryIndexWriter
 {
     /**
-     * Rows per sidecar statement. Five placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
+     * Rows per sidecar statement, sized for five placeholders each under SQLite's 999-parameter build ceiling.
      */
     private const SIDECAR_ROWS_PER_STATEMENT = 199;
 
     public function __construct(
         private PdoSidecarDialectInterface $dialect,
         private PdoConnection $connection,
+        private SidecarRows $sidecarRows,
         private AttributeIndexForms $indexForms,
-        private LinkedAttributes $linked,
         private SubstringIndexInterface $substringIndex = new NoSubstringIndex(),
     ) {}
 
@@ -51,10 +49,10 @@ final readonly class EntryIndexWriter
         Entry $entry,
         int $namingContextId,
     ): void {
-        $this->insertRows(
+        $this->insert(
             $entryId,
-            $entry,
             $namingContextId,
+            $this->sidecarRows->forEntry($entry),
         );
         $this->writeNewSubstringIndex(
             $entryId,
@@ -75,10 +73,10 @@ final readonly class EntryIndexWriter
             $this->dialect->querySidecarDelete(),
             [$entryId],
         );
-        $this->insertRows(
+        $this->insert(
             $entryId,
-            $entry,
             $namingContextId,
+            $this->sidecarRows->forEntry($entry),
         );
         $this->maintainSubstringIndex(
             $entryId,
@@ -96,43 +94,26 @@ final readonly class EntryIndexWriter
         Entry $current,
         int $namingContextId,
     ): void {
-        $next = $this->valuesByName($entry);
-        $previous = $this->valuesByName($current);
-        $changed = $this->changedNames($next, $previous);
+        $delta = $this->sidecarRows->diff(
+            $entry,
+            $current,
+        );
 
-        if ($changed === []) {
+        if ($delta->isEmpty()) {
             return;
         }
-        $removed = [];
-        $added = [];
 
-        // Gathered across every changed attribute first: a statement per attribute takes index locks in an
-        // order that differs between writers, which concurrent writers deadlock on.
-        foreach ($changed as $name) {
-            // Diffed on the stored row, not the raw value, so a difference the index key folds away cannot strand a row.
-            $wanted = $this->rowsByKey($name, $next[$name] ?? []);
-            $held = $this->rowsByKey($name, $previous[$name] ?? []);
+        $this->deleteValues(
+            $entryId,
+            $delta->removed,
+        );
+        $this->insert(
+            $entryId,
+            $namingContextId,
+            $delta->added,
+        );
 
-            foreach (array_diff_key($held, $wanted) as [$valueLower]) {
-                $removed[] = [$name, $valueLower];
-            }
-
-            foreach (array_diff_key($wanted, $held) as [$valueLower, $valueOriginal]) {
-                $added[] = [
-                    $entryId,
-                    $name,
-                    $valueLower,
-                    $valueOriginal,
-                    $namingContextId,
-                ];
-            }
-        }
-
-        $this->deleteValues($entryId, $removed);
-        $this->insert($added);
-
-        // A substring index keys off its own attribute set, so it only needs redoing when one of those changed.
-        if (!$this->indexCovers($changed)) {
+        if (!$this->indexCovers($delta->changedAttributes)) {
             return;
         }
 
@@ -152,7 +133,11 @@ final readonly class EntryIndexWriter
         int $entryId,
         array $values,
     ): void {
-        foreach (array_chunk($values, self::SIDECAR_ROWS_PER_STATEMENT) as $chunk) {
+        $chunks = array_chunk(
+            $values,
+            self::SIDECAR_ROWS_PER_STATEMENT,
+        );
+        foreach ($chunks as $chunk) {
             $params = [$entryId];
 
             foreach ($chunk as [$attrNameLower, $valueLower]) {
@@ -168,92 +153,34 @@ final readonly class EntryIndexWriter
     }
 
     /**
-     * One attribute's values in their stored form, keyed by the index key the sidecar row carries.
+     * Inserts sidecar rows in chunks under SQLite's older 999-placeholder limit.
      *
-     * @param list<string> $values
-     *
-     * @return array<string, array{string, string}> value_lower => [value_lower, value_original]
+     * @param list<array{string, string, string}> $rows [attr_name_lower, value_lower, value_original]
      */
-    private function rowsByKey(
-        string $attrNameLower,
-        array $values,
-    ): array {
-        $rows = [];
-
-        foreach ($values as $value) {
-            $key = $this->valueLower($attrNameLower, $value);
-            $rows[$key] = [
-                $key,
-                $this->valueOriginal($attrNameLower, $value),
-            ];
-        }
-
-        return $rows;
-    }
-
-    /**
-     * Lowercased names whose value set differs between the two entries, in either direction.
-     *
-     * @param array<string, list<string>> $next
-     * @param array<string, list<string>> $previous
-     *
-     * @return list<string>
-     */
-    private function changedNames(
-        array $next,
-        array $previous,
-    ): array {
-        $changed = [];
-        foreach ($next as $name => $values) {
-            if (($previous[$name] ?? null) !== $values) {
-                $changed[] = $name;
-            }
-        }
-
-        foreach ($previous as $name => $values) {
-            if (!isset($next[$name])) {
-                $changed[] = $name;
-            }
-        }
-
-        // Sorted, so concurrent writers take the sidecar's index locks in one order.
-        sort($changed);
-
-        return $changed;
-    }
-
-    /**
-     * Attribute values keyed by lowercased name and sorted, so ordering alone never reads as a change.
-     *
-     * Every option-bearing form merges into one key.
-     *
-     * @return array<string, list<string>>
-     */
-    private function valuesByName(Entry $entry): array
-    {
-        $byName = [];
-
-        foreach ($entry->getAttributes() as $attribute) {
-            // Linked values are answered from the table holding them.
-            if ($this->linked->heldApart($attribute)) {
-                continue;
-            }
-            $name = Attribute::normalizeName($attribute->getName());
-            $byName[$name] ??= [];
-
-            foreach ($attribute->getValues() as $value) {
-                $byName[$name][] = $value;
-            }
-        }
-
-        return array_map(
-            static function (array $values): array {
-                sort($values);
-
-                return $values;
-            },
-            $byName,
+    private function insert(
+        int $entryId,
+        int $namingContextId,
+        array $rows,
+    ): void {
+        $chunks = array_chunk(
+            $rows,
+            self::SIDECAR_ROWS_PER_STATEMENT,
         );
+        foreach ($chunks as $chunk) {
+            $params = [];
+            foreach ($chunk as [$attrNameLower, $valueLower, $valueOriginal]) {
+                $params[] = $entryId;
+                $params[] = $attrNameLower;
+                $params[] = $valueLower;
+                $params[] = $valueOriginal;
+                $params[] = $namingContextId;
+            }
+
+            $this->connection->execute(
+                $this->dialect->querySidecarInsert(count($chunk)),
+                $params,
+            );
+        }
     }
 
     /**
@@ -334,115 +261,5 @@ final readonly class EntryIndexWriter
         }
 
         return $values;
-    }
-
-    /**
-     * @param array<string, true>|null $only Lowercased attribute names to write, or null for every attribute.
-     */
-    private function insertRows(
-        int $entryId,
-        Entry $entry,
-        int $namingContextId,
-        ?array $only = null,
-    ): void {
-        $this->insert($this->buildRows(
-            $entryId,
-            $entry,
-            $namingContextId,
-            $only,
-        ));
-    }
-
-    /**
-     * Chunked so the placeholder count stays inside the bound SQLite builds before 3.32 compile in.
-     *
-     * @param list<array{int, string, string, string, int}> $rows
-     */
-    private function insert(array $rows): void
-    {
-        foreach (array_chunk($rows, self::SIDECAR_ROWS_PER_STATEMENT) as $chunk) {
-            $params = [];
-            foreach ($chunk as $row) {
-                $params[] = $row[0];
-                $params[] = $row[1];
-                $params[] = $row[2];
-                $params[] = $row[3];
-                $params[] = $row[4];
-            }
-
-            $this->connection->execute(
-                $this->dialect->querySidecarInsert(count($chunk)),
-                $params,
-            );
-        }
-    }
-
-    /**
-     * @param array<string, true>|null $only
-     *
-     * @return list<array{int, string, string, string, int}> (owner_entry_id, attr_name_lower, value_lower, value_original, naming_context_id)
-     */
-    private function buildRows(
-        int $entryId,
-        Entry $entry,
-        int $namingContextId,
-        ?array $only,
-    ): array {
-        $rows = [];
-
-        foreach ($entry->getAttributes() as $attribute) {
-            // Linked values are answered from the table holding them.
-            if ($this->linked->heldApart($attribute)) {
-                continue;
-            }
-            $attrNameLower = Attribute::normalizeName($attribute->getName());
-
-            if ($only !== null && !isset($only[$attrNameLower])) {
-                continue;
-            }
-
-            foreach ($attribute->getValues() as $value) {
-                $rows[] = [
-                    $entryId,
-                    $attrNameLower,
-                    $this->valueLower($attrNameLower, $value),
-                    $this->valueOriginal($attrNameLower, $value),
-                    $namingContextId,
-                ];
-            }
-        }
-
-        return $rows;
-    }
-
-    /**
-     * Kept only for an index that reads it back, in the form the SUBSTR rule matches a fragment against.
-     */
-    private function valueOriginal(
-        string $attribute,
-        string $value,
-    ): string {
-        if (!$this->substringIndex->readsOriginalValue($attribute)) {
-            return '';
-        }
-
-        return $this->indexForms->substringKey(
-            $attribute,
-            $value,
-        ) ?? '';
-    }
-
-    /**
-     * A value its rule cannot key still gets a row, so presence, sorting and scope checks keep seeing it.
-     */
-    private function valueLower(
-        string $attribute,
-        string $value,
-    ): string {
-        $key = $this->indexForms->key($attribute, $value);
-
-        return $key === null
-            ? SqlFilterUtility::normalize($value)
-            : SqlFilterUtility::truncate($key);
     }
 }
