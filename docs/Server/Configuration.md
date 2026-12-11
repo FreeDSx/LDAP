@@ -1193,9 +1193,11 @@ A stored value the server cannot read stops it from starting. To repair one, rep
 [setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs), which writes under the configured options alone.
 
 The [manager](Access-Control.md#manager) and its password policy are stored here too, though changing them reloads
-nothing. Only the manager can read or change these entries. They cannot be deleted or renamed, and no entry can be
-added beneath them. They are not replicated: a read-only replica stores its own, and its manager changes them the same
-way. A dump with no base DN leaves them out (see [Dumping the Directory](General-Usage.md#dumping-the-directory)).
+nothing. Only the manager can read or change these entries. They cannot be deleted or renamed, no entry can be added
+beneath them, and no entry outside `cn=config` can name one in a linked attribute such as `member` or `seeAlso`. They
+are not replicated: a read-only replica stores its own, and its manager changes them the same way. A replicated entry
+naming one of them is stored without that value. A dump with no base DN leaves them out (see
+[Dumping the Directory](General-Usage.md#dumping-the-directory)).
 
 ### Stored Search Limits
 

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
@@ -97,6 +98,11 @@ final class ConvergenceReplica
                 $this->links,
                 new LinkedValueFilter(
                     $this->linked,
+                    new ServerOwnedLinkTargets(
+                        $this->namingContexts,
+                        $this->linked,
+                        $this->spelling,
+                    ),
                     $this->logger,
                 ),
                 $this->namingContexts,

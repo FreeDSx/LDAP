@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -57,7 +58,10 @@ final class VerbatimStorageApplierSqliteTest extends TestCase
                 $this->fromContainer(AttributeTypeSpelling::class),
             ),
             $this->fromContainer(DeferredLinksInterface::class),
-            new LinkedValueFilter($this->fromContainer(LinkedAttributes::class)),
+            new LinkedValueFilter(
+                $this->fromContainer(LinkedAttributes::class),
+                $this->fromContainer(ServerOwnedLinkTargets::class),
+            ),
             $this->fromContainer(NamingContextRegistry::class),
             $this->recordingEventLogger(),
         );

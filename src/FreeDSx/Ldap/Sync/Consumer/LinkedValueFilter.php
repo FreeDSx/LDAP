@@ -15,9 +15,12 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use Psr\Log\LoggerInterface;
 
+use function array_filter;
+use function array_values;
 use function count;
 
 /**
@@ -30,6 +33,7 @@ readonly class LinkedValueFilter
 {
     public function __construct(
         private LinkedAttributes $linked,
+        private ServerOwnedLinkTargets $serverOwnedTargets,
         private ?LoggerInterface $logger = null,
     ) {}
 
@@ -41,10 +45,13 @@ readonly class LinkedValueFilter
         $filtered = null;
 
         foreach ($entry->getAttributes() as $attribute) {
-            if (!$this->linked->links($attribute) || !$this->linked->carriesUid($attribute->getName())) {
+            if (!$this->linked->links($attribute)) {
                 continue;
             }
-            $kept = $this->storableValuesOf($attribute);
+            $kept = $this->keptValuesOf(
+                $attribute,
+                $entry,
+            );
 
             if (count($kept) === count($attribute->getValues())) {
                 continue;
@@ -56,13 +63,6 @@ readonly class LinkedValueFilter
                 $attribute->getName(),
                 $kept,
             );
-            $this->logger?->warning(
-                'A replicated value carries a uid longer than can be stored and was left out.',
-                [
-                    'dn' => $entry->getDn()->toString(),
-                    'attribute' => $attribute->getName(),
-                ],
-            );
         }
 
         return $filtered ?? $entry;
@@ -71,17 +71,84 @@ readonly class LinkedValueFilter
     /**
      * @return list<string>
      */
-    private function storableValuesOf(Attribute $attribute): array
-    {
-        $kept = [];
+    private function keptValuesOf(
+        Attribute $attribute,
+        Entry $entry,
+    ): array {
+        $storable = $this->storableValuesOf($attribute);
+        $kept = $this->localValuesOf(
+            $attribute->getName(),
+            $storable,
+        );
 
-        foreach ($attribute->getValues() as $value) {
-            if ($this->linked->targetOf($attribute->getName(), $value)->isStorable()) {
-                $kept[] = $value;
-            }
+        if (count($storable) < count($attribute->getValues())) {
+            $this->leftOut(
+                'A replicated value carries a uid longer than can be stored and was left out.',
+                $entry,
+                $attribute,
+            );
+        }
+        // The provider's own entries are never replicated, and a value naming one would name this server's instead.
+        if (count($kept) < count($storable)) {
+            $this->leftOut(
+                'A replicated value names an entry in a server-owned naming context and was left out.',
+                $entry,
+                $attribute,
+            );
         }
 
         return $kept;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function storableValuesOf(Attribute $attribute): array
+    {
+        $values = array_values($attribute->getValues());
+
+        if (!$this->linked->carriesUid($attribute->getName())) {
+            return $values;
+        }
+
+        return array_values(array_filter(
+            $values,
+            fn(string $value): bool => $this->linked->targetOf(
+                $attribute->getName(),
+                $value,
+            )->isStorable(),
+        ));
+    }
+
+    /**
+     * @param list<string> $values
+     * @return list<string>
+     */
+    private function localValuesOf(
+        string $name,
+        array $values,
+    ): array {
+        return array_values(array_filter(
+            $values,
+            fn(string $value): bool => !$this->serverOwnedTargets->isServerOwned(
+                $name,
+                $value,
+            ),
+        ));
+    }
+
+    private function leftOut(
+        string $message,
+        Entry $entry,
+        Attribute $attribute,
+    ): void {
+        $this->logger?->warning(
+            $message,
+            [
+                'dn' => $entry->getDn()->toString(),
+                'attribute' => $attribute->getName(),
+            ],
+        );
     }
 
     /**

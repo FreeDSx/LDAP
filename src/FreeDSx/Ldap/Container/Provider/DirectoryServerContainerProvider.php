@@ -76,6 +76,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\CompareEvaluator;
@@ -94,6 +95,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\UnrecordedChanges;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\LockedEntryAccess;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\ReferenceGuard;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\ServerOwnedLinkGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\TransactionalEntryWrite;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\SubtreeMoveRecorder;
@@ -366,6 +368,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
             TransactionalEntryWrite::class => $this->makeTransactionalEntryWrite(...),
+            ServerOwnedLinkTargets::class => static fn(Container $c): ServerOwnedLinkTargets
+                => new ServerOwnedLinkTargets(
+                    $c->get(NamingContextRegistry::class),
+                    $c->get(LinkedAttributes::class),
+                    $c->get(AttributeTypeSpelling::class),
+                ),
+            ServerOwnedLinkGuard::class => static fn(Container $c): ServerOwnedLinkGuard => new ServerOwnedLinkGuard(
+                $c->get(ServerOwnedLinkTargets::class),
+                $c->get(NamingContextRegistry::class),
+                $c->get(LinkedAttributes::class),
+            ),
             AddEntryHandler::class => $this->makeAddEntryHandler(...),
             DeleteEntryHandler::class => $this->makeDeleteEntryHandler(...),
             SubtreeChunkRemover::class => $this->makeSubtreeChunkRemover(...),
@@ -963,6 +976,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             transaction: $container->get(TransactionalWriteInterface::class),
             locked: $container->get(LockedEntryAccess::class),
             references: new ReferenceGuard($container->get(ReferenceIntegrityInterface::class)),
+            serverOwnedLinks: $container->get(ServerOwnedLinkGuard::class),
             changeRecorder: $this->changeRecorderFor($container),
         );
     }
@@ -1360,6 +1374,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(DeferredLinksInterface::class),
             new LinkedValueFilter(
                 $container->get(LinkedAttributes::class),
+                $container->get(ServerOwnedLinkTargets::class),
                 $options->getLogger(),
             ),
             $container->get(NamingContextRegistry::class),
