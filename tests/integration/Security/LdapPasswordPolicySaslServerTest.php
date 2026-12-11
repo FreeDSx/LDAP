@@ -450,6 +450,66 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
     }
 
     /**
+     * @return array<string, array{ChallengeOptionsInterface, MechanismName}>
+     */
+    public static function sharedNameProvider(): array
+    {
+        return [
+            'PLAIN' => [
+                (new PlainOptions())->setUsername('shared')->setPassword('12345'),
+                MechanismName::PLAIN,
+            ],
+            'CRAM-MD5' => [
+                (new CramMD5Options())->setUsername('shared')->setPassword('12345'),
+                MechanismName::CRAM_MD5,
+            ],
+            'SCRAM-SHA-256' => [
+                (new ScramOptions())->setUsername('shared')->setPassword('12345'),
+                MechanismName::SCRAM_SHA256,
+            ],
+        ];
+    }
+
+    #[DataProvider('sharedNameProvider')]
+    public function testASaslBindByANameSeveralEntriesShareAnswersAsAnUnknownNameAfterTheFailedBindDelay(
+        ChallengeOptionsInterface $options,
+        MechanismName $mechanism,
+    ): void {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--min-delay=1'],
+        );
+        $this->shareUid(
+            'shared',
+            'cn=user,dc=foo,dc=bar',
+            'cn=writer,dc=foo,dc=bar',
+        );
+        $started = hrtime(true);
+        $code = null;
+
+        try {
+            $this->ldapClient()->bindSasl(
+                $options,
+                $mechanism,
+            );
+        } catch (BindException $e) {
+            $code = $e->getCode();
+        }
+
+        self::assertSame(
+            [
+                ResultCode::INVALID_CREDENTIALS,
+                true,
+            ],
+            [
+                $code,
+                (hrtime(true) - $started) / 1e9 >= 1.0,
+            ],
+        );
+    }
+
+    /**
      * @return array{int, string}
      */
     private function failedPlainBind(

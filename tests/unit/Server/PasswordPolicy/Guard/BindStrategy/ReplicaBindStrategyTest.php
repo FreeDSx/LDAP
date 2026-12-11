@@ -371,6 +371,55 @@ final class ReplicaBindStrategyTest extends TestCase
         ));
     }
 
+    public function test_preBind_refuses_an_account_idle_by_the_entry_with_no_success_of_its_own(): void
+    {
+        $held = $this->entryWithPassword(self::PASSWORD_ONE);
+        $this->serveHeld($held);
+
+        $this->expectException(OperationException::class);
+
+        $this->subject->preBind($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->idlePolicy(),
+        ));
+    }
+
+    public function test_preBind_counts_a_success_this_replica_recorded_toward_idleness(): void
+    {
+        $held = $this->entryWithPassword(self::PASSWORD_ONE);
+        $this->serveHeld($held);
+        $state = UserPasswordState::fromEntry($held);
+        $this->subject->recordSuccess($this->attempt(
+            $state,
+            $this->idlePolicy(),
+        ));
+
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->preBind($this->attempt(
+            $state,
+            $this->idlePolicy(),
+        ));
+    }
+
+    public function test_preBind_ignores_a_success_recorded_against_a_password_the_entry_has_since_replaced(): void
+    {
+        $held = $this->entryWithPassword(self::PASSWORD_ONE);
+        $this->serveHeld($held);
+        $this->subject->recordSuccess($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->idlePolicy(),
+        ));
+        $held = $this->entryWithPassword(self::PASSWORD_TWO);
+
+        $this->expectException(OperationException::class);
+
+        $this->subject->preBind($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->idlePolicy(),
+        ));
+    }
+
     public function test_a_success_whose_write_was_dropped_still_refuses_an_expired_password(): void
     {
         $held = $this->entryWithPassword(self::PASSWORD_TWO);
@@ -1079,6 +1128,16 @@ final class ReplicaBindStrategyTest extends TestCase
                 enabled: true,
                 duration: 3600,
             ),
+        );
+    }
+
+    /**
+     * Idle after a day, which a password changed months before the frozen clock is without a recent success.
+     */
+    private function idlePolicy(): PasswordPolicy
+    {
+        return new PasswordPolicy(
+            expiration: new PasswordExpirationRules(maxIdle: 86400),
         );
     }
 

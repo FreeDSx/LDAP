@@ -15,9 +15,8 @@ namespace FreeDSx\Ldap\Server\Backend\Auth\NameResolver;
 
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -48,7 +47,7 @@ final class AttributeSearchBindNameResolver implements BindNameResolverInterface
     /**
      * {@inheritDoc}
      *
-     * @throws OperationException if more than one entry matches the identity.
+     * @throws AmbiguousBindNameException if more than one entry matches the identity.
      */
     public function resolve(
         string $name,
@@ -74,13 +73,7 @@ final class AttributeSearchBindNameResolver implements BindNameResolverInterface
         );
 
         if (count($entries) > 1) {
-            throw new OperationException(
-                sprintf(
-                    'Ambiguous identity: multiple entries match on the "%s" attribute.',
-                    $this->attribute,
-                ),
-                ResultCode::OTHER,
-            );
+            throw new AmbiguousBindNameException($this->attribute);
         }
 
         return $entries[0] ?? null;

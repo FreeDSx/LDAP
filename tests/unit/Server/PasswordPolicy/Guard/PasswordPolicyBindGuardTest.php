@@ -18,10 +18,14 @@ use DateTimeImmutable;
 use LogicException;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -49,6 +53,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
@@ -564,6 +569,106 @@ final class PasswordPolicyBindGuardTest extends TestCase
         ));
 
         $this->assertNoEventRecorded(ServerEvent::PasswordPolicyAccountUnlocked);
+    }
+
+    /**
+     * @return array<string, array{AnswerableExceptionInterface, int, list<string>}>
+     */
+    public static function storageFailureProvider(): array
+    {
+        $rolledBack = [ServerEvent::PasswordPolicyStateNotRecorded->value];
+
+        return [
+            'busy' => [
+                new StorageBusyException('The transaction kept conflicting with concurrent writes.'),
+                ResultCode::BUSY,
+                $rolledBack,
+            ],
+            'resources exhausted' => [
+                new StorageResourceExhaustedException(new RuntimeException('out of memory')),
+                ResultCode::BUSY,
+                $rolledBack,
+            ],
+            'connection lost' => [
+                new StorageIoException('The write was not carried out.'),
+                ResultCode::UNAVAILABLE,
+                [],
+            ],
+        ];
+    }
+
+    /**
+     * @param list<string> $events
+     */
+    #[DataProvider('storageFailureProvider')]
+    public function test_recordFailure_refuses_with_the_storage_answer_when_the_storage_fails(
+        AnswerableExceptionInterface $failure,
+        int $code,
+        array $events,
+    ): void {
+        $this->assertStorageFailureRefuses(
+            $failure,
+            $code,
+            $events,
+            fn(PasswordPolicyBindGuard $guard) => $guard->recordFailure($this->attemptAtThreshold()),
+        );
+    }
+
+    /**
+     * @param list<string> $events
+     */
+    #[DataProvider('storageFailureProvider')]
+    public function test_recordSuccess_refuses_with_the_storage_answer_when_the_storage_fails(
+        AnswerableExceptionInterface $failure,
+        int $code,
+        array $events,
+    ): void {
+        $this->assertStorageFailureRefuses(
+            $failure,
+            $code,
+            $events,
+            fn(PasswordPolicyBindGuard $guard) => $guard->recordSuccess($this->attempt(new UserPasswordState())),
+        );
+    }
+
+    /**
+     * @param list<string> $events
+     * @param callable(PasswordPolicyBindGuard): void $record
+     */
+    private function assertStorageFailureRefuses(
+        AnswerableExceptionInterface $failure,
+        int $code,
+        array $events,
+        callable $record,
+    ): void {
+        $failing = $this->createMock(PasswordPolicyBindStrategyInterface::class);
+        $failing->method('record')->willThrowException($failure);
+        $refusal = null;
+
+        try {
+            $record($this->guardOver($failing));
+        } catch (OperationException $e) {
+            $refusal = $e;
+        }
+
+        self::assertSame(
+            [
+                $code,
+                $failure->getDiagnostic(),
+                $failure,
+                $events,
+                [],
+                null,
+            ],
+            [
+                $refusal?->getCode(),
+                $refusal?->getMessage(),
+                $refusal?->getPrevious(),
+                $this->logger->events(),
+                $this->sleeper->durations,
+                $this->context->getOutcome(),
+            ],
+        );
     }
 
     private function attempt(

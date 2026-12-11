@@ -104,6 +104,25 @@ final class LdapServerTest extends ServerTestCase
         );
     }
 
+    public function testABindByANameSeveralEntriesShareIsRefusedAsInvalidCredentialsEvenWithOnesPassword(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--seed=' . __DIR__ . '/../resources/seed/ambiguous-uid-seed.ldif'],
+        );
+
+        $this->expectExceptionObject(new BindException(
+            'Invalid credentials.',
+            ResultCode::INVALID_CREDENTIALS,
+        ));
+
+        $this->ldapClient()->bind(
+            'dup',
+            'dup1-pw',
+        );
+    }
+
     public function testItPerformsAnAdd(): void
     {
         $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(

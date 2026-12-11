@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\NameResolver;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
@@ -69,6 +70,62 @@ final class PasswordAuthenticatorTest extends TestCase
         self::expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
 
         $this->subject(null)->authenticate('cn=Unknown,dc=example,dc=com', 'secret');
+    }
+
+    public function test_an_ambiguous_name_is_refused_as_invalid_credentials_carrying_the_ambiguity(): void
+    {
+        $refusal = null;
+
+        try {
+            $this->ambiguousAuthenticator($this->fromContainer(
+                PasswordStorageService::class,
+                options: TestServerOptions::cheaplyHashed(),
+            ))->authenticate(
+                'dup',
+                'secret',
+            );
+        } catch (OperationException $e) {
+            $refusal = $e;
+        }
+
+        self::assertSame(
+            [ResultCode::INVALID_CREDENTIALS, AmbiguousBindNameException::class],
+            [$refusal?->getCode(), get_debug_type($refusal?->getPrevious())],
+        );
+    }
+
+    public function test_a_name_matching_several_entries_is_refused_at_the_cost_of_a_comparison(): void
+    {
+        $passwordStorage = $this->measurablePasswordStorage();
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'userPassword',
+                $passwordStorage->encode('secret'),
+            ),
+        );
+
+        $compared = self::timeRefusedBind($this->authenticatorFor(
+            $entry,
+            $passwordStorage,
+        ));
+        $ambiguous = self::timeRefusedBind($this->ambiguousAuthenticator($passwordStorage));
+
+        self::assertGreaterThan(
+            $compared * self::MIN_COMPARISON_COST_RATIO,
+            $ambiguous,
+        );
+    }
+
+    public function test_get_sasl_identity_returns_null_for_a_name_matching_several_entries(): void
+    {
+        self::assertNull($this->ambiguousAuthenticator($this->fromContainer(
+            PasswordStorageService::class,
+            options: TestServerOptions::cheaplyHashed(),
+        ))->getSaslIdentity(
+            'dup',
+            MechanismName::PLAIN,
+        ));
     }
 
     public function test_a_password_holding_a_nul_byte_is_refused_as_invalid_credentials_when_no_entry_is_found(): void
@@ -654,6 +711,19 @@ final class PasswordAuthenticatorTest extends TestCase
         $resolver = $this->createMock(BindNameResolverInterface::class);
         $resolver->method('resolve')
             ->willReturn($resolvedEntry);
+
+        return new PasswordAuthenticator(
+            $resolver,
+            $this->mockBackend,
+            $passwordStorage,
+        );
+    }
+
+    private function ambiguousAuthenticator(PasswordStorageService $passwordStorage): PasswordAuthenticator
+    {
+        $resolver = $this->createMock(BindNameResolverInterface::class);
+        $resolver->method('resolve')
+            ->willThrowException(new AmbiguousBindNameException('uid'));
 
         return new PasswordAuthenticator(
             $resolver,

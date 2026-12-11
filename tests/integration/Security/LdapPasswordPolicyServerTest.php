@@ -29,10 +29,12 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
+use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\PasswordPolicyServerTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 final class LdapPasswordPolicyServerTest extends ServerTestCase
 {
@@ -457,6 +459,82 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
             [
                 $unknown,
                 // The bind's elapsed nanoseconds in seconds, against the one second the governing policy makes a failure wait.
+                (hrtime(true) - $started) / 1e9 >= 1.0,
+            ],
+        );
+    }
+
+    public function testAFailedBindWhoseStateTheStorageCannotWriteIsAnsweredBusyLoggedAndUncounted(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--max-failure=3',
+                '--sqlite-busy-timeout=10',
+                '--log',
+            ],
+        );
+        $writer = new PDO('sqlite:' . TestWorker::path('password_policy.sqlite'));
+        $writer->exec('BEGIN IMMEDIATE');
+
+        try {
+            $refused = $this->policyBind(
+                self::USER_DN,
+                self::WRONG_PASSWORD,
+            );
+            $logged = $this->waitForServerOutput('A bind failed to authenticate.');
+        } finally {
+            $writer->exec('ROLLBACK');
+        }
+
+        $administrator = $this->asAdministrator();
+        self::assertSame(
+            [
+                [ResultCode::BUSY, 'The backend storage is too busy to complete the operation.', null],
+                true,
+                null,
+            ],
+            [
+                $refused,
+                str_contains(
+                    $logged,
+                    'A bind\'s password policy state was not written to its entry.',
+                ),
+                $administrator->readOrFail(
+                    self::USER_DN,
+                    [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
+                )->get(PasswordPolicyOid::NAME_PWD_FAILURE_TIME),
+            ],
+        );
+    }
+
+    public function testANameSeveralEntriesShareAnswersAsAnUnknownNameAfterTheFailedBindDelay(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--min-delay=1'],
+        );
+        $this->shareUid(
+            'shared',
+            self::USER_DN,
+            self::WRITER_DN,
+        );
+        $started = hrtime(true);
+
+        $refused = $this->policyBind(
+            'shared',
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            [
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', null],
+                true,
+            ],
+            [
+                $refused,
                 (hrtime(true) - $started) / 1e9 >= 1.0,
             ],
         );

@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
@@ -53,10 +54,7 @@ readonly class SaslBindPolicyEnforcer
             return;
         }
 
-        $entry = $this->nameResolver->resolve(
-            $username,
-            $this->backend,
-        );
+        $entry = $this->entryNamed($username);
 
         if ($entry === null) {
             $this->delayUnknown($username);
@@ -129,6 +127,23 @@ readonly class SaslBindPolicyEnforcer
     public function mustChangePassword(): bool
     {
         return $this->context->getOutcome()?->errorCode === PwdPolicyError::CHANGE_AFTER_RESET;
+    }
+
+    /**
+     * The entry the name resolves to, with a name matching several entries treated as one matching none.
+     *
+     * @throws AnswerableExceptionInterface
+     */
+    private function entryNamed(string $username): ?Entry
+    {
+        try {
+            return $this->nameResolver->resolve(
+                $username,
+                $this->backend,
+            );
+        } catch (AmbiguousBindNameException) {
+            return null;
+        }
     }
 
     /**

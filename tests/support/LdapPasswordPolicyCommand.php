@@ -12,6 +12,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -108,6 +109,13 @@ final class LdapPasswordPolicyCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Write server log messages to stdout for a test to wait on instead of sleeping',
+            )
+            ->addOption(
+                'sqlite-busy-timeout',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Milliseconds a write waits on a held SQLite lock before it retries; the driver default when omitted',
+                '',
             );
     }
 
@@ -150,8 +158,11 @@ final class LdapPasswordPolicyCommand extends Command
         }
 
         $options = (new ServerOptions(
-            DatabaseConfig::forSqlite(
-                $dbPath,
+            new DatabaseConfig(
+                $this->sqliteConfig(
+                    $input,
+                    $dbPath,
+                ),
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
@@ -211,5 +222,26 @@ final class LdapPasswordPolicyCommand extends Command
         $server->run();
 
         return Command::SUCCESS;
+    }
+
+    private function sqliteConfig(
+        InputInterface $input,
+        string $dbPath,
+    ): PdoConfig {
+        $config = PdoConfig::forSqlite($dbPath);
+        $busyTimeout = $this->getStringOption(
+            $input,
+            'sqlite-busy-timeout',
+        );
+
+        if ($busyTimeout === '') {
+            return $config;
+        }
+
+        // The last pragma wins and overrides the default busy timeout.
+        return $config->setSessionStatements([
+            ...$config->getSessionStatements(),
+            'PRAGMA busy_timeout = ' . (int) $busyTimeout,
+        ]);
     }
 }

@@ -54,22 +54,26 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
      */
     public function accountState(PasswordBindAttempt $attempt): AccountState
     {
-        $entryState = $this->accountStates->stateOf(
-            $attempt->state,
-            $attempt->policy,
-        );
-
         // A disable outranks any local state.
-        if ($entryState === AccountState::Disabled) {
-            return $entryState;
+        if ($this->accountStates->lockStateOf($attempt->state, $attempt->policy) === AccountState::Disabled) {
+            return AccountState::Disabled;
         }
 
         // Local state is read before the entry: applying a replicated entry drops the state it supersedes.
         $local = $this->store->load($attempt->uuid);
         $current = $this->currentState($attempt);
+        // A success this replica recorded counts toward idleness before the primary has it.
+        $localSuccess = $this->localSuccess(
+            $attempt,
+            $local,
+            $current,
+        );
 
         return AccountState::first(
-            $entryState,
+            $this->accountStates->stateOf(
+                $attempt->state->withLaterSuccess($localSuccess),
+                $attempt->policy,
+            ),
             $this->localLockState(
                 $attempt,
                 $local,
@@ -78,7 +82,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             $current === null
                 ? AccountState::Active
                 : $this->accountStates->stateOf(
-                    $current,
+                    $current->withLaterSuccess($localSuccess),
                     $attempt->policy,
                 ),
         );
@@ -119,6 +123,21 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             $local->toUserPasswordState($attempt->dn),
             $attempt->policy,
         );
+    }
+
+    /**
+     * This replica's own last successful bind, counted only when recorded against the password the entry holds now.
+     */
+    private function localSuccess(
+        PasswordBindAttempt $attempt,
+        ReplicaPasswordState $local,
+        ?UserPasswordState $current,
+    ): ?DateTimeImmutable {
+        if (!$local->isRecordedAgainst(self::versionOf($current, $attempt))) {
+            return null;
+        }
+
+        return $local->toUserPasswordState($attempt->dn)->lastSuccess;
     }
 
     /**

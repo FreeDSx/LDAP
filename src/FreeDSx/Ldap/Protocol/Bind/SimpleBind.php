@@ -70,6 +70,7 @@ class SimpleBind implements BindInterface
                 ],
                 subject: [EventContext::USERNAME => $request->getUsername()],
                 message: $message,
+                cause: $e->getPrevious(),
             );
 
             throw $e;

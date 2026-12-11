@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap;
 
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Operations;
 
 /**
  * Switches the password policy harness to its subentry policy run and locks accounts governed by it.
@@ -40,6 +42,32 @@ trait PasswordPolicyServerTrait
                 ...$options,
             ],
         );
+    }
+
+    /**
+     * Gives each entry the uid as the administrator, making a bind by that name match all of them.
+     */
+    private function shareUid(
+        string $uid,
+        string ...$dns,
+    ): void {
+        $administrator = $this->buildClient('tcp');
+        $administrator->bind(
+            'cn=admin,dc=foo,dc=bar',
+            '12345',
+        );
+
+        foreach ($dns as $dn) {
+            $administrator->sendAndReceive(Operations::modify(
+                $dn,
+                Change::add(
+                    'uid',
+                    $uid,
+                ),
+            ));
+        }
+
+        $administrator->unbind();
     }
 
     private function failBinds(

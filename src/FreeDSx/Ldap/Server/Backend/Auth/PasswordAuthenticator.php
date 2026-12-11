@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
@@ -24,6 +25,7 @@ use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use SensitiveParameter;
+use Throwable;
 
 /**
  * Resolves the bind name to an Entry and verifies its userPassword through the password hash service.
@@ -43,10 +45,17 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         #[SensitiveParameter]
         string $password,
     ): AuthenticatedTokenInterface {
-        $entry = $this->resolver->resolve(
-            $name,
-            $this->backend,
-        );
+        try {
+            $entry = $this->resolver->resolve(
+                $name,
+                $this->backend,
+            );
+        } catch (AmbiguousBindNameException $ambiguous) {
+            $this->denyUncomparedCredentials(
+                $password,
+                $ambiguous,
+            );
+        }
 
         if ($entry === null) {
             $this->denyUncomparedCredentials($password);
@@ -73,10 +82,14 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         string $username,
         MechanismName $mechanism,
     ): ?SaslIdentity {
-        $entry = $this->resolver->resolve(
-            $username,
-            $this->backend,
-        );
+        try {
+            $entry = $this->resolver->resolve(
+                $username,
+                $this->backend,
+            );
+        } catch (AmbiguousBindNameException) {
+            return null;
+        }
 
         if ($entry === null) {
             return null;
@@ -142,16 +155,18 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
     private function denyUncomparedCredentials(
         #[SensitiveParameter]
         string $password,
+        ?Throwable $cause = null,
     ): never {
         $this->passwordStorage->verifyDummy($password);
-        $this->denyCredentials();
+        $this->denyCredentials($cause);
     }
 
-    private function denyCredentials(): never
+    private function denyCredentials(?Throwable $cause = null): never
     {
         throw new OperationException(
             PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
             ResultCode::INVALID_CREDENTIALS,
+            $cause,
         );
     }
 }

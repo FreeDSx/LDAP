@@ -22,6 +22,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
@@ -38,6 +39,7 @@ use Throwable;
  */
 abstract class SyncReplReplicaTestCase extends ServerTestCase
 {
+    use ProviderPasswordPolicyTrait;
     use ReplicaMonitorTrait;
 
     private const CARRIED_ENTRY_CHANGES = __DIR__ . '/../../resources/changes/replica-carried-entry.ldif';
@@ -588,6 +590,49 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
             $lockme,
             '12345',
             false,
+        );
+    }
+
+    public function test_a_bind_on_the_replica_keeps_the_account_from_idling_until_max_idle_passes_since_it(): void
+    {
+        $dn = 'cn=idler,ou=idle,ou=people,dc=foo,dc=bar';
+        $this->createPolicyOnProvider(
+            'idle',
+            ['pwdMaxIdle' => '6'],
+        );
+        $this->writeToProvider(static function (LdapClient $provider) use ($dn): void {
+            $provider->create(Entry::fromArray(
+                $dn,
+                [
+                    'objectClass' => 'inetOrgPerson',
+                    'cn' => 'idler',
+                    'sn' => 'Idler',
+                    'userPassword' => 'idlepass',
+                ],
+            ));
+        });
+        $changedBy = microtime(true);
+        self::assertNotNull($this->waitForReplica($dn));
+        $binds = [];
+
+        foreach ([2, 6, 14] as $secondsAfterTheChange) {
+            usleep((int) max(
+                0,
+                ($changedBy + $secondsAfterTheChange - microtime(true)) * 1_000_000,
+            ));
+            $binds[] = $this->replicaBinds(
+                $dn,
+                'idlepass',
+            );
+        }
+
+        self::assertSame(
+            [
+                true,
+                true,
+                false,
+            ],
+            $binds,
         );
     }
 
@@ -1196,11 +1241,10 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         self::assertNotNull($this->waitForReplica(ResumedRefreshScenario::PERSISTED_DN));
     }
 
-    private function assertBind(
+    private function replicaBinds(
         string $dn,
         string $password,
-        bool $shouldSucceed,
-    ): void {
+    ): bool {
         $client = $this->buildClient('tcp');
 
         try {
@@ -1208,15 +1252,10 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 $dn,
                 $password,
             );
-            self::assertTrue(
-                $shouldSucceed,
-                "Expected the bind for {$dn} to fail.",
-            );
-        } catch (BindException $e) {
-            self::assertFalse(
-                $shouldSucceed,
-                "Expected the bind for {$dn} to succeed: {$e->getMessage()}.",
-            );
+
+            return true;
+        } catch (BindException) {
+            return false;
         } finally {
             try {
                 $client->unbind();
@@ -1224,6 +1263,25 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 // The connection may already be gone after a failed bind.
             }
         }
+    }
+
+    private function assertBind(
+        string $dn,
+        string $password,
+        bool $shouldSucceed,
+    ): void {
+        self::assertSame(
+            $shouldSucceed,
+            $this->replicaBinds(
+                $dn,
+                $password,
+            ),
+            sprintf(
+                'Expected the bind for %s to %s.',
+                $dn,
+                $shouldSucceed ? 'succeed' : 'fail',
+            ),
+        );
     }
 
     private function waitForReplica(

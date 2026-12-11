@@ -92,21 +92,19 @@ final readonly class UserPasswordState
      */
     public function withoutLastSuccess(): self
     {
-        return new self(
-            changedAt: $this->changedAt,
-            accountLockedAt: $this->accountLockedAt,
-            permanentlyLocked: $this->permanentlyLocked,
-            failureTimes: $this->failureTimes,
-            history: $this->history,
-            graceUseTimes: $this->graceUseTimes,
-            mustChange: $this->mustChange,
-            policySubentry: $this->policySubentry,
-            startTime: $this->startTime,
-            endTime: $this->endTime,
-            unreadableHistoryValues: $this->unreadableHistoryValues,
-            unlockedAt: $this->unlockedAt,
-            lockValues: $this->lockValues,
-        );
+        return $this->withLastSuccess(null);
+    }
+
+    /**
+     * The same state with the later of its own last successful bind and the given one.
+     */
+    public function withLaterSuccess(?DateTimeImmutable $success): self
+    {
+        if ($success === null || self::isAtOrAfter($this->lastSuccess, $success)) {
+            return $this;
+        }
+
+        return $this->withLastSuccess($success);
     }
 
     public function isLocked(): bool
@@ -308,6 +306,26 @@ final readonly class UserPasswordState
                 $entry,
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
             ),
+        );
+    }
+
+    private function withLastSuccess(?DateTimeImmutable $lastSuccess): self
+    {
+        return new self(
+            changedAt: $this->changedAt,
+            accountLockedAt: $this->accountLockedAt,
+            permanentlyLocked: $this->permanentlyLocked,
+            failureTimes: $this->failureTimes,
+            history: $this->history,
+            graceUseTimes: $this->graceUseTimes,
+            mustChange: $this->mustChange,
+            policySubentry: $this->policySubentry,
+            startTime: $this->startTime,
+            endTime: $this->endTime,
+            lastSuccess: $lastSuccess,
+            unreadableHistoryValues: $this->unreadableHistoryValues,
+            unlockedAt: $this->unlockedAt,
+            lockValues: $this->lockValues,
         );
     }
 
@@ -558,9 +576,8 @@ final readonly class UserPasswordState
             'TRUE' => true,
             'FALSE' => false,
             default => throw new PasswordPolicyException(sprintf(
-                'Entry "%s" has non-boolean value "%s" for %s.',
+                'Entry "%s" has a non-boolean value for %s.',
                 $entry->getDn()->toString(),
-                $raw,
                 $name,
             )),
         };
@@ -595,9 +612,8 @@ final readonly class UserPasswordState
         } catch (InvalidArgumentException $cause) {
             throw new PasswordPolicyException(
                 sprintf(
-                    'Entry "%s" has non-GeneralizedTime value "%s" for %s.',
+                    'Entry "%s" has a non-GeneralizedTime value for %s.',
                     $entry->getDn()->toString(),
-                    $raw,
                     $name,
                 ),
                 previous: $cause,

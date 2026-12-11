@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -45,10 +46,18 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         #[SensitiveParameter]
         string $password,
     ): AuthenticatedTokenInterface {
-        $entry = $this->nameResolver->resolve(
-            $name,
-            $this->backend,
-        );
+        try {
+            $entry = $this->nameResolver->resolve(
+                $name,
+                $this->backend,
+            );
+        } catch (AmbiguousBindNameException $ambiguous) {
+            $this->refuseAmbiguousName(
+                $name,
+                $password,
+                $ambiguous,
+            );
+        }
         if ($entry === null) {
             try {
                 return $this->decoratedAuthenticator->authenticate(
@@ -122,6 +131,35 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         return $this->decoratedAuthenticator->getSaslIdentity(
             $username,
             $mechanism,
+        );
+    }
+
+    /**
+     * Refuses a name no single policy governs, at the cost of a name that does not exist.
+     *
+     * @throws OperationException
+     */
+    private function refuseAmbiguousName(
+        string $name,
+        #[SensitiveParameter]
+        string $password,
+        AmbiguousBindNameException $ambiguous,
+    ): never {
+        try {
+            $this->decoratedAuthenticator->authenticate(
+                $name,
+                $password,
+            );
+        } catch (OperationException) {
+            // The answer is the same whatever the password.
+        }
+
+        $this->guard->delayUnknownIdentity($this->policyResolver->resolveForUnknownName($name));
+
+        throw new OperationException(
+            PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+            ResultCode::INVALID_CREDENTIALS,
+            $ambiguous,
         );
     }
 

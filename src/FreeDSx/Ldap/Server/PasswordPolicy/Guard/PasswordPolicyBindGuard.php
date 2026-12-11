@@ -15,10 +15,14 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -109,11 +113,13 @@ final readonly class PasswordPolicyBindGuard
     }
 
     /**
-     * Records a failed bind but never throws (the caller re-throws the credential error), then applies the response delay.
+     * Records a failed bind, then applies the response delay, throwing only when the storage could not answer.
+     *
+     * @throws OperationException when the storage fails to record the bind.
      */
     public function recordFailure(PasswordBindAttempt $attempt): void
     {
-        $recorded = $this->strategy->record(
+        $recorded = $this->record(
             $attempt,
             fn(UserPasswordState $state): RecordedOutcome => $this->failureRecorder->record(
                 $state,
@@ -134,11 +140,11 @@ final readonly class PasswordPolicyBindGuard
     }
 
     /**
-     * @throws OperationException when the password is expired with no grace logins remaining.
+     * @throws OperationException when the password is expired with no grace logins remaining, or the storage fails.
      */
     public function recordSuccess(PasswordBindAttempt $attempt): void
     {
-        $recorded = $this->strategy->record(
+        $recorded = $this->record(
             $attempt,
             fn(UserPasswordState $current): RecordedOutcome => $this->successRecorder->record(
                 $current,
@@ -166,6 +172,46 @@ final readonly class PasswordPolicyBindGuard
         $this->reporter->succeeded(
             $attempt,
             $recorded,
+        );
+    }
+
+    /**
+     * Stores the bind's state, refusing the bind with the storage's own answer when it fails.
+     *
+     * @param callable(UserPasswordState): RecordedOutcome $decide
+     *
+     * @throws OperationException when the storage fails to record the bind.
+     */
+    private function record(
+        PasswordBindAttempt $attempt,
+        callable $decide,
+    ): RecordedOutcome {
+        try {
+            return $this->strategy->record(
+                $attempt,
+                $decide,
+            );
+        } catch (StorageBusyException|StorageResourceExhaustedException $rolledBack) {
+            // An answer decided without the stored state would let guesses go uncounted.
+            $this->reporter->unrecorded(
+                $attempt,
+                $rolledBack,
+            );
+            self::refuse($rolledBack);
+        } catch (StorageIoException $lost) {
+            self::refuse($lost);
+        }
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private static function refuse(AnswerableExceptionInterface $failure): never
+    {
+        throw new OperationException(
+            $failure->getDiagnostic(),
+            $failure->getCode(),
+            $failure,
         );
     }
 }

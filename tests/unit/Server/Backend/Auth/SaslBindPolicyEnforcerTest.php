@@ -109,6 +109,29 @@ final class SaslBindPolicyEnforcerTest extends TestCase
         );
     }
 
+    public function test_a_failure_for_a_name_several_entries_share_is_delayed_as_an_unknown_name(): void
+    {
+        $this->enforcer(
+            $this->delayPolicy(),
+            ['uid' => 'dup'],
+            Entry::fromArray(
+                'cn=other,dc=foo,dc=bar',
+                [
+                    'objectClass' => ['inetOrgPerson'],
+                    'cn' => ['other'],
+                    'sn' => ['Other'],
+                    'uid' => ['dup'],
+                    'userPassword' => ['12345'],
+                ],
+            ),
+        )->recordFailure('dup');
+
+        self::assertSame(
+            [2.0],
+            $this->sleeper->durations,
+        );
+    }
+
     public function test_a_failure_for_an_unknown_dn_is_delayed_by_the_policy_subentry_governing_its_position(): void
     {
         $this->enforcer(
