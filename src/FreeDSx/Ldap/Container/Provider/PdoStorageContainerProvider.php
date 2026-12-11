@@ -484,7 +484,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             ),
             $container->get(ServerOptions::class)
                 ->getReplicationConfig()
-                ->getId(),
+                ->getOrigin(),
         );
     }
 

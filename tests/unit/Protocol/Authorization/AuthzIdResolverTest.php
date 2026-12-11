@@ -127,6 +127,17 @@ final class AuthzIdResolverTest extends TestCase
         );
     }
 
+    public function test_an_authz_id_naming_a_registered_node_resolves_to_null(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn('cn=edge1,cn=nodes,cn=shared,cn=config')));
+
+        self::assertNull($this->subject->resolve(
+            AuthzId::fromString('dn:cn=edge1,cn=nodes,cn=shared,cn=config'),
+        ));
+    }
+
     public function test_it_resolves_an_anonymous_authz_id_to_null(): void
     {
         self::assertNull($this->subject->resolve(AuthzId::fromString('')));

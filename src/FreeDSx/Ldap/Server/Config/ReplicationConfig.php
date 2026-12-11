@@ -13,14 +13,14 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 
 /**
- * The replication role a server plays, and its identity within the topology.
- *
- * Note: Serving sync from a consumer is not supported.
+ * The one replication role a server plays, if any, and its identity within the topology.
  *
  * @api
  *
@@ -28,11 +28,23 @@ use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
  */
 final class ReplicationConfig
 {
+    /**
+     * @param ?NodeId $id Required with either role.
+     *
+     * @throws InvalidArgumentException when a role is given without an id, or both roles are given
+     */
     public function __construct(
-        private ReplicaId $id = new ReplicaId(),
+        private readonly ?NodeId $id = null,
         private ?ProviderConfig $provider = null,
         private ?ConsumerConfig $consumer = null,
-    ) {}
+    ) {
+        if ($id === null && ($provider !== null || $consumer !== null)) {
+            throw new InvalidArgumentException('A server with a replication role needs a node id.');
+        }
+        if ($provider !== null && $consumer !== null) {
+            throw new InvalidArgumentException('A server is either a provider or a replica, not both.');
+        }
+    }
 
     public function __clone()
     {
@@ -47,32 +59,43 @@ final class ReplicationConfig
     /**
      * A primary that serves sync to downstream consumers.
      */
-    public static function forProvider(?ProviderConfig $provider = null): self
-    {
-        return new self(provider: $provider ?? new ProviderConfig());
+    public static function forProvider(
+        NodeId $id,
+        ?ProviderConfig $provider = null,
+    ): self {
+        return new self(
+            $id,
+            provider: $provider ?? new ProviderConfig(),
+        );
     }
 
     /**
      * A read-only replica that mirrors an upstream primary.
      */
-    public static function forReplica(ConsumerConfig $consumer): self
-    {
-        return new self(consumer: $consumer);
+    public static function forReplica(
+        NodeId $id,
+        ConsumerConfig $consumer,
+    ): self {
+        return new self(
+            $id,
+            consumer: $consumer,
+        );
     }
 
     /**
-     * This server's identity, stamped on the changes it authors and carried in the sync cookie.
+     * This server's name in the topology, which only a server with no replication role may go without.
      */
-    public function getId(): ReplicaId
+    public function getId(): ?NodeId
     {
         return $this->id;
     }
 
-    public function setId(ReplicaId $id): self
+    /**
+     * The identity stamped on the changes this server authors and carried in the sync cookie.
+     */
+    public function getOrigin(): ReplicaId
     {
-        $this->id = $id;
-
-        return $this;
+        return $this->id?->toOrigin() ?? ReplicaId::local();
     }
 
     public function getProvider(): ?ProviderConfig
@@ -80,23 +103,9 @@ final class ReplicationConfig
         return $this->provider;
     }
 
-    public function setProvider(?ProviderConfig $provider): self
-    {
-        $this->provider = $provider;
-
-        return $this;
-    }
-
     public function getConsumer(): ?ConsumerConfig
     {
         return $this->consumer;
-    }
-
-    public function setConsumer(?ConsumerConfig $consumer): self
-    {
-        $this->consumer = $consumer;
-
-        return $this;
     }
 
     /**

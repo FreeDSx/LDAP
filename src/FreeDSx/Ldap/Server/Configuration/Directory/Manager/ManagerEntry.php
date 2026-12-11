@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -71,7 +72,7 @@ readonly class ManagerEntry implements SeededEntryInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['manager'],
-                PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => [ManagerPolicyEntry::DN],
+                PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => [SystemPolicyEntry::MANAGER_DN],
             ],
         );
         $password = $options->getManagerPassword();
@@ -101,7 +102,7 @@ readonly class ManagerEntry implements SeededEntryInterface
     public function assertValid(Entry $entry): void
     {
         $pointers = $entry->get(PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY)?->getValues() ?? [];
-        $policy = new Dn(ManagerPolicyEntry::DN);
+        $policy = new Dn(SystemPolicyEntry::MANAGER_DN);
 
         // A write can leave the linked pointer unread, and an entry with none falls back to a policy that can be read.
         if ($pointers === []) {
@@ -113,7 +114,7 @@ readonly class ManagerEntry implements SeededEntryInterface
 
         throw new InvalidArgumentException(sprintf(
             'The manager is governed only by %s.',
-            ManagerPolicyEntry::DN,
+            SystemPolicyEntry::MANAGER_DN,
         ));
     }
 }

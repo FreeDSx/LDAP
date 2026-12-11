@@ -119,7 +119,7 @@ abstract class ManagerTestCase extends ServerTestCase
     public function test_a_lockout_the_manager_turns_on_in_its_own_policy_applies_to_it(): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            'cn=policy,cn=manager,cn=config',
+            'cn=manager,cn=system policies,cn=config',
             Change::replace(
                 'pwdLockout',
                 'TRUE',

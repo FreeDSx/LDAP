@@ -107,6 +107,7 @@ enum ServerEvent: string
     case SocketUnusable                 = 'server.socket.unusable';
     case ConcurrencyLimited             = 'server.concurrency_limited';
     case ConfigOverridden               = 'server.config.overridden';
+    case NodeTakenOver                  = 'server.config.node_taken_over';
 
     public function level(): string
     {
@@ -139,7 +140,8 @@ enum ServerEvent: string
             self::PasswordPolicyUnreadable,
             self::PasswordPolicyHistoryUnreadable,
             self::ConcurrencyLimited,
-            self::ConfigOverridden => LogLevel::WARNING,
+            self::ConfigOverridden,
+            self::NodeTakenOver => LogLevel::WARNING,
             self::BindFailure,
             self::StartTlsFailed,
             self::PasswordModifyFailed,
@@ -252,6 +254,7 @@ enum ServerEvent: string
             self::SocketUnusable => 'The existing socket cannot be used. To run the LDAP server, you must remove the existing socket.',
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
             self::ConfigOverridden => 'Settings stored in the directory replace configured options that differ.',
+            self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
         };
     }
 

@@ -16,20 +16,22 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Backend\Auth;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Socket\Tls\Certificate;
 
 /**
- * Maps the one certificate an operator chose to the manager, the way a certificate-only manager is configured.
+ * Maps the one certificate an operator chose to one entry, the way a certificate-only manager is configured.
  */
-final readonly class ManagerCertificateMapper implements ExternalCredentialMapperInterface
+final readonly class SingleCertificateMapper implements ExternalCredentialMapperInterface
 {
-    public function __construct(private string $commonName) {}
+    public function __construct(
+        private string $commonName,
+        private string $dn,
+    ) {}
 
     public function map(Certificate $certificate): ?AuthzId
     {
         return ($certificate->getSubject()['CN'] ?? null) === $this->commonName
-            ? AuthzId::fromDn(new Dn(ManagerEntry::DN))
+            ? AuthzId::fromDn(new Dn($this->dn))
             : null;
     }
 }

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -26,11 +25,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
-use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function array_filter;
 use function array_map;
@@ -124,9 +122,7 @@ final class NamingContextChangeTest extends TestCase
     public function test_a_replicas_reindex_moves_entries_into_the_context_that_widened_theirs(): void
     {
         $this->server(['dc=example,dc=com'])->seed(new StringLdifLoader(self::EXAMPLE_LDIF));
-        $options = $this->options(['dc=com'])->setReplicationConfig(ReplicationConfig::forReplica(
-            new ConsumerConfig(new ClientOptions()),
-        ));
+        $options = $this->options(['dc=com'])->setReplicationConfig(TestServerOptions::replicaRole());
         $container = Container::forServer($options);
 
         (new LdapServer(

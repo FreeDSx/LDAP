@@ -17,10 +17,12 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -55,17 +57,51 @@ readonly class ReplayedPasswordResetHandler implements WriteHandlerInterface
         WriteContext $context,
     ): void {
         $this->writes->handle(
-            $this->withRecordedReset($request),
+            match (true) {
+                $request instanceof UpdateCommand => $this->withRecordedReset($request),
+                $request instanceof AddCommand => $this->withRecordedPassword($request),
+                default => $request,
+            },
             $context,
+        );
+    }
+
+    /**
+     * A node is registered with its first password, which a later change is told apart from.
+     *
+     * @throws OperationException
+     */
+    private function withRecordedPassword(AddCommand $request): AddCommand
+    {
+        if (!NodeEntry::isNode($request->entry->getDn())) {
+            return $request;
+        }
+        $policy = $this->resolver->resolveFor($request->entry);
+
+        if ($policy === null || !$request->entry->has($policy->pwdAttribute)) {
+            return $request;
+        }
+
+        return new AddCommand(
+            $request->entry,
+            [
+                ...$request->systemChanges,
+                ...$this->recorder->record(
+                    [],
+                    UserPasswordState::fromEntry($request->entry),
+                    $policy,
+                    isSelf: false,
+                )->changes,
+            ],
         );
     }
 
     /**
      * @throws OperationException
      */
-    private function withRecordedReset(WriteRequestInterface $request): WriteRequestInterface
+    private function withRecordedReset(UpdateCommand $request): UpdateCommand
     {
-        if (!$request instanceof UpdateCommand || !$this->seeded->isSeededEntry($request->dn)) {
+        if (!$this->seeded->isSeededEntry($request->dn) && !NodeEntry::isNode($request->dn)) {
             return $request;
         }
         $entry = $this->backend->get($request->dn);

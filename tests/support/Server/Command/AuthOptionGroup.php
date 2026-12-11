@@ -19,7 +19,9 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
-use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\ManagerCertificateMapper;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\SingleCertificateMapper;
+
+use function is_string;
 
 /**
  * Who may bind and how, and the access rules the test identities are granted.
@@ -92,10 +94,10 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 'Seed the cn=manager,cn=config password so tests can bind as the manager',
             )
             ->addOption(
-                'external-manager',
+                'external-identity',
                 null,
-                InputOption::VALUE_NONE,
-                'Map the EXTERNAL client certificate (CN=extuser) to the manager, which then binds by certificate only',
+                InputOption::VALUE_REQUIRED,
+                'The DN to map the EXTERNAL client certificate (CN=extuser) to, such as a certificate-only manager',
             )
             ->addOption(
                 'allow-proxy-to-manager',
@@ -211,8 +213,12 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             ->setSslCaCert(self::EXTERNAL_CA_CERT);
         $options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
 
-        if ($input->getOption('external-manager') === true) {
-            $options->setExternalCredentialMapper(new ManagerCertificateMapper('extuser'));
+        $identity = $input->getOption('external-identity');
+        if (is_string($identity)) {
+            $options->setExternalCredentialMapper(new SingleCertificateMapper(
+                'extuser',
+                $identity,
+            ));
         }
         if ($input->getOption('external-allow-proxy') !== true) {
             return;

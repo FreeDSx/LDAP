@@ -42,8 +42,11 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         'cn=limits,cn=shared,cn=config',
         'cn=auth,cn=shared,cn=config',
         'cn=password,cn=shared,cn=config',
+        'cn=nodes,cn=shared,cn=config',
+        'cn=system policies,cn=config',
+        'cn=manager,cn=system policies,cn=config',
+        'cn=nodes,cn=system policies,cn=config',
         'cn=manager,cn=config',
-        'cn=policy,cn=manager,cn=config',
     ];
 
     private const LEGACY_UUIDS = [
@@ -111,12 +114,12 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         );
     }
 
-    public function test_the_manager_links_to_the_policy_seeded_beneath_it(): void
+    public function test_the_manager_links_to_its_system_policy(): void
     {
         $this->start();
 
         self::assertSame(
-            ['cn=policy,cn=manager,cn=config'],
+            ['cn=manager,cn=system policies,cn=config'],
             $this->stored('cn=manager,cn=config')->get('pwdPolicySubentry')?->getValues(),
         );
     }

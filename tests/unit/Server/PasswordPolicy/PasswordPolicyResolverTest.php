@@ -46,6 +46,10 @@ final class PasswordPolicyResolverTest extends TestCase
 
     private const DEFAULT_DN = 'cn=default,ou=policies,dc=example,dc=com';
 
+    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+
+    private const NODE_POLICY_DN = 'cn=nodes,cn=system policies,cn=config';
+
     /**
      * @var array<string, int> DN string → number of get() calls
      */
@@ -130,6 +134,27 @@ final class PasswordPolicyResolverTest extends TestCase
         self::assertSame(
             12,
             $resolved->quality->minLength,
+        );
+    }
+
+    public function test_a_node_is_governed_by_the_node_policy_whatever_it_points_at(): void
+    {
+        $resolved = $this->nodePolicyResolver()->resolveFor(Entry::fromArray(
+            self::NODE_DN,
+            ['pwdPolicySubentry' => self::SUBENTRY_DN],
+        ));
+
+        self::assertSame(
+            7,
+            $resolved?->quality->minLength,
+        );
+    }
+
+    public function test_an_unknown_node_name_waits_what_a_registered_one_does(): void
+    {
+        self::assertSame(
+            7,
+            $this->nodePolicyResolver()->resolveForUnknownName(self::NODE_DN)?->quality->minLength,
         );
     }
 
@@ -551,6 +576,28 @@ final class PasswordPolicyResolverTest extends TestCase
             });
 
         return $backend;
+    }
+
+    private function nodePolicyResolver(): PasswordPolicyResolver
+    {
+        $policies = [
+            self::NODE_POLICY_DN => '7',
+            self::SUBENTRY_DN => '12',
+            self::DEFAULT_DN => '6',
+        ];
+        $entries = [];
+        foreach ($policies as $dn => $minLength) {
+            $entries[$dn] = $this->policyEntry(
+                $dn,
+                ['pwdMinLength' => $minLength],
+            );
+        }
+
+        return new PasswordPolicyResolver(
+            $this->backend($entries),
+            defaultPolicyDn: new Dn(self::DEFAULT_DN),
+            inMemoryFallback: null,
+        );
     }
 
     /**

@@ -43,7 +43,7 @@ final class ManagerExternalSaslTest extends ServerTestCase
             [
                 '--tls=ldaps',
                 '--external',
-                '--external-manager',
+                '--external-identity=' . AuthOptionGroup::MANAGER_DN,
             ],
         );
     }

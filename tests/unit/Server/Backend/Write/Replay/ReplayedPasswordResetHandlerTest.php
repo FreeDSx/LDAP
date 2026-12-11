@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\DeleteCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayedPasswordResetHandler;
@@ -27,10 +28,10 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -42,12 +43,15 @@ use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 use function array_map;
+use function array_values;
 
 final class ReplayedPasswordResetHandlerTest extends TestCase
 {
     use ServerContainerTrait;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
 
     private const LOCKED_AT = '20261210000000Z';
 
@@ -74,7 +78,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
                     'cn' => ['user'],
                     'sn' => ['User'],
                     'userPassword' => ['{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ='],
-                    'pwdPolicySubentry' => [ManagerPolicyEntry::DN],
+                    'pwdPolicySubentry' => [SystemPolicyEntry::MANAGER_DN],
                     'pwdAccountLockedTime' => [self::LOCKED_AT],
                 ],
             ),
@@ -121,11 +125,75 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         );
         self::assertSame(
             ['pwdChangedTime', 'pwdAccountLockedTime'],
-            array_map(
-                static fn(Change $change): string => $change->getAttribute()->getName(),
-                $handled->systemChanges,
-            ),
+            self::namesOf($handled->systemChanges),
         );
+    }
+
+    public function test_a_new_password_for_a_registered_node_is_recorded_as_a_reset_lifting_its_lockout(): void
+    {
+        $this->storage->store(self::node()
+            ->set(
+                'entryUUID',
+                'f5ddc0f1-0000-4000-8000-000000000009',
+            )
+            ->set(
+                'pwdAccountLockedTime',
+                self::LOCKED_AT,
+            ));
+
+        $handled = $this->handle(new UpdateCommand(
+            new Dn(self::NODE_DN),
+            [Change::replace(
+                'userPassword',
+                'a-new-secret',
+            )],
+        ));
+
+        self::assertInstanceOf(
+            UpdateCommand::class,
+            $handled,
+        );
+        self::assertSame(
+            ['pwdChangedTime', 'pwdAccountLockedTime'],
+            self::namesOf($handled->systemChanges),
+        );
+    }
+
+    public function test_a_node_registered_with_a_password_records_when_it_was_set(): void
+    {
+        $handled = $this->handle(new AddCommand(self::node()));
+
+        self::assertInstanceOf(
+            AddCommand::class,
+            $handled,
+        );
+        self::assertSame(
+            ['pwdChangedTime'],
+            self::namesOf($handled->systemChanges),
+        );
+    }
+
+    #[DataProvider('unrecordedAddProvider')]
+    public function test_an_add_that_registers_no_password_passes_through_unchanged(Entry $entry): void
+    {
+        $request = new AddCommand($entry);
+
+        self::assertSame(
+            $request,
+            $this->handle($request),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Entry}>
+     */
+    public static function unrecordedAddProvider(): iterable
+    {
+        yield 'a node with no password' => [self::node()->reset('userPassword')];
+        yield 'an entry that is no node' => [Entry::fromArray(
+            'cn=new,dc=foo,dc=bar',
+            ['userPassword' => ['secret']],
+        )];
     }
 
     public function test_a_new_password_for_an_entry_the_server_does_not_seed_passes_through_unchanged(): void
@@ -194,6 +262,31 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         self::assertSame(
             $request,
             $this->handle($request),
+        );
+    }
+
+    /**
+     * @param array<Change> $changes
+     * @return list<string>
+     */
+    private static function namesOf(array $changes): array
+    {
+        return array_values(array_map(
+            static fn(Change $change): string => $change->getAttribute()->getName(),
+            $changes,
+        ));
+    }
+
+    private static function node(): Entry
+    {
+        return Entry::fromArray(
+            self::NODE_DN,
+            [
+                'objectClass' => ['freeDSxNode'],
+                'cn' => ['edge1'],
+                'freeDSxNodeRole' => ['read-only'],
+                'userPassword' => ['a-node-secret'],
+            ],
         );
     }
 

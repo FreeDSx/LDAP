@@ -92,6 +92,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Middleware\AuthorizationResolutionMiddleware;
@@ -500,7 +501,7 @@ class ContainerTest extends TestCase
     public function test_a_replica_resolves_the_read_only_middleware(): void
     {
         $container = Container::forServer(TestServerOptions::defaults()->setReplicationConfig(
-            ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())),
+            TestServerOptions::replicaRole(),
         ));
 
         self::assertInstanceOf(
@@ -536,7 +537,7 @@ class ContainerTest extends TestCase
     public function test_a_replica_stamps_a_failure_at_its_own_clock(): void
     {
         $recorder = Container::forServer(TestServerOptions::defaults()->setReplicationConfig(
-            ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())),
+            TestServerOptions::replicaRole(),
         ))->get(BindFailureRecorder::class);
         $later = (new DateTimeImmutable())->modify('+1 hour');
 
@@ -565,7 +566,7 @@ class ContainerTest extends TestCase
     public function test_a_replica_stamps_a_grace_login_at_its_own_clock(): void
     {
         $recorder = Container::forServer(TestServerOptions::defaults()->setReplicationConfig(
-            ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())),
+            TestServerOptions::replicaRole(),
         ))->get(BindSuccessRecorder::class);
         $later = (new DateTimeImmutable())->modify('+1 hour');
 
@@ -941,9 +942,12 @@ class ContainerTest extends TestCase
             $this->sharedStorage(),
             ['dc=example,dc=com'],
         )))
-            ->setReplicationConfig(ReplicationConfig::forReplica((new ConsumerConfig(
-                (new ClientOptions())->setBaseDn('ou=people,dc=example,dc=com'),
-            ))->setUseStartTls(true))));
+            ->setReplicationConfig(ReplicationConfig::forReplica(
+                new NodeId('replica'),
+                (new ConsumerConfig(
+                    (new ClientOptions())->setBaseDn('ou=people,dc=example,dc=com'),
+                ))->setUseStartTls(true),
+            )));
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('The replica syncs from "ou=people,dc=example,dc=com"');
@@ -1365,7 +1369,7 @@ class ContainerTest extends TestCase
             'manager' => [TestServerOptions::defaults()->setManagerPassword('{SHA}aGFzaA==')],
             'monitor' => [TestServerOptions::defaults()->setMonitorEnabled(true)],
             'replica' => [(new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))))
-                ->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())))],
+                ->setReplicationConfig(TestServerOptions::replicaRole())],
         ];
     }
 
@@ -2087,7 +2091,7 @@ class ContainerTest extends TestCase
     private function journalingOptions(): ServerOptions
     {
         return TestServerOptions::forStorage($this->sharedStorage())
-            ->setReplicationConfig(ReplicationConfig::forProvider())
+            ->setReplicationConfig(TestServerOptions::providerRole())
             ->setChangeJournalConfig(new ChangeJournalConfig(
                 retention: new RetentionPolicy(maxRecords: 100),
             ));
@@ -2107,7 +2111,10 @@ class ContainerTest extends TestCase
 
         try {
             $this->containerFor((new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path))))
-                ->setReplicationConfig(ReplicationConfig::forReplica($consumer))
+                ->setReplicationConfig(ReplicationConfig::forReplica(
+                    new NodeId('replica'),
+                    $consumer,
+                ))
                 ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)))
                 ->get(BackgroundTasksInterface::class);
         } finally {

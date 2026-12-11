@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeRefusingAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
@@ -319,7 +320,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         PasswordAuthenticatableInterface $authenticator,
     ): PasswordPolicyAwareAuthenticator {
         return new PasswordPolicyAwareAuthenticator(
-            $authenticator,
+            new NodeRefusingAuthenticator($authenticator),
             $container->get(BindNameResolverInterface::class),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordPolicyResolver::class),

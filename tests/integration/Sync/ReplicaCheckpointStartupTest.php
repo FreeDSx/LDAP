@@ -17,6 +17,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
@@ -62,7 +63,10 @@ final class ReplicaCheckpointStartupTest extends TestCase
         $options = (new ServerOptions(DatabaseConfig::forSqlite(
             $this->database,
             ['dc=example,dc=com'],
-        )))->setReplicationConfig(ReplicationConfig::forReplica($consumer));
+        )))->setReplicationConfig(ReplicationConfig::forReplica(
+            new NodeId('replica'),
+            $consumer,
+        ));
 
         $this->expectExceptionObject(new FileException(sprintf(
             'The directory of the replication checkpoint at "%s" is missing or not writable.',

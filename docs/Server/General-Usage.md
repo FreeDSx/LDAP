@@ -749,7 +749,8 @@ The optional second argument is a `ReplayOptions`:
 Operational attributes (`entryUUID`, `createTimestamp`, etc.) are preserved. So `dump()` then `seed()` restores the
 entries exactly as they were, since seeding keeps the ones its source supplies rather than stamping new. A dump with no
 base DN leaves out `cn=config`. The server rebuilds it from its configuration when it starts. Settings changed in the
-directory then go back to the configured ones and must be changed again after a restore (see
+directory then go back to the configured ones and must be changed again after a restore, and every
+[registered node](Configuration.md#registered-nodes) but the provider itself must be registered again (see
 [Directory Stored Configuration](Configuration.md#directory-stored-configuration)).
 
 **Note**: Running dump on a directory that is not being written to produces the best results. A move during the dump can

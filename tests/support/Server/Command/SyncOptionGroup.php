@@ -11,6 +11,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\ServerOptions;
@@ -29,6 +30,8 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
     public const SYNC_IDENTITY = 'cn=user,dc=foo,dc=bar';
 
     public const SYNC_PASSWORD = '12345';
+
+    public const PROVIDER_ID = 'provider';
 
     /**
      * Tests assert on replicated state, so they should not wait a production poll for it.
@@ -60,7 +63,10 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
 
     public static function provider(): ReplicationConfig
     {
-        return ReplicationConfig::forProvider((new ProviderConfig())->setPollInterval(self::SYNC_POLL_INTERVAL));
+        return ReplicationConfig::forProvider(
+            new NodeId(self::PROVIDER_ID),
+            (new ProviderConfig())->setPollInterval(self::SYNC_POLL_INTERVAL),
+        );
     }
 
     public function apply(
