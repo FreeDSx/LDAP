@@ -31,9 +31,13 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\System\Files\AtomicFile;
+use FreeDSx\Ldap\Server\System\Files\FileException;
 use FreeDSx\Ldap\Server\System\Process\Signals\ShutdownSignalsInterface;
 use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\InMemoryReplicationCheckpoint;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\ReplicationCheckpointInterface;
 use FreeDSx\Ldap\Sync\Consumer\LdapReplica;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
@@ -53,12 +57,14 @@ use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Throwable;
 
 use function count;
+use function sys_get_temp_dir;
+use function uniqid;
 
 final class LdapReplicaTest extends TestCase
 {
     private ChangeApplierInterface&MockObject $applier;
 
-    private InMemoryReplicationCheckpoint $checkpoint;
+    private ReplicationCheckpointInterface $checkpoint;
 
     private StoppableSleeperInterface&MockObject $sleeper;
 
@@ -900,6 +906,84 @@ final class LdapReplicaTest extends TestCase
         self::assertSame(
             [1.0, 2.0, 1.0],
             $delays,
+        );
+    }
+
+    public function test_a_refresh_checkpointed_before_a_failure_reconnects_after_the_initial_delay(): void
+    {
+        $session = (new Session(
+            Session::MODE_LISTEN,
+            'from-primary',
+        ))->markRefreshComplete(refreshCookie: true);
+        $syncs = 0;
+        $delays = [];
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session, &$syncs): void {
+                if (++$syncs === 3) {
+                    ($this->refreshDoneHandler)($session);
+                    ($this->cookieHandler)('refreshed');
+                }
+
+                throw new RuntimeException('connection lost');
+            });
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (float $seconds) use (&$delays): void {
+                $delays[] = $seconds;
+                if (count($delays) === 3) {
+                    ($this->shutdown)();
+                }
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [1.0, 2.0, 1.0],
+            $delays,
+        );
+    }
+
+    public function test_a_refresh_whose_new_cookie_cannot_be_checkpointed_keeps_growing_the_backoff(): void
+    {
+        $this->checkpoint = new FileReplicationCheckpoint(AtomicFile::fromPath(
+            sys_get_temp_dir() . '/freedsx-missing-' . uniqid() . '/cookie',
+        ));
+        $this->subject = $this->replica();
+        $session = (new Session(
+            Session::MODE_LISTEN,
+            null,
+        ))->markRefreshComplete(refreshCookie: true);
+        $delays = [];
+
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use ($session): void {
+                ($this->refreshDoneHandler)($session);
+                ($this->cookieHandler)('refreshed');
+            });
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (float $seconds) use (&$delays): void {
+                $delays[] = $seconds;
+                if (count($delays) === 3) {
+                    ($this->shutdown)();
+                }
+            });
+
+        $this->subject->run();
+
+        $failure = $this->failureContexts()[2] ?? [];
+        self::assertSame(
+            [
+                [1.0, 2.0, 4.0],
+                'refreshing',
+                3,
+                FileException::class,
+            ],
+            [
+                $delays,
+                $failure[EventContext::STATE] ?? null,
+                $failure[EventContext::CONSECUTIVE_FAILURES] ?? null,
+                $failure[EventContext::EXCEPTION_CLASS] ?? null,
+            ],
         );
     }
 

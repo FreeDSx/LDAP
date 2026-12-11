@@ -326,7 +326,13 @@ class ClientSyncHandler extends ClientBasicHandler
         if ($this->wasCancelHandled) {
             return;
         }
-        $this->session->updatePhase(null)->markRefreshComplete($refreshDeletes);
+        $cookie = $this->heldCookie;
+        $this->heldCookie = null;
+        // The cookie handler only ever receives a cookie the session does not already hold.
+        $this->session->updatePhase(null)->markRefreshComplete(
+            $refreshDeletes,
+            $cookie !== null && $cookie !== $this->session->getCookie(),
+        );
 
         if ($this->refreshDoneHandler !== null) {
             call_user_func(
@@ -335,8 +341,6 @@ class ClientSyncHandler extends ClientBasicHandler
             );
         }
 
-        $cookie = $this->heldCookie;
-        $this->heldCookie = null;
         if ($cookie !== null) {
             $this->saveCookie($cookie);
         }

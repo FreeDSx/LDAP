@@ -56,6 +56,11 @@ final class LdapReplica
      */
     private bool $halted = false;
 
+    /**
+     * Set while a completed refresh waits for the checkpoint to hold its cookie before it counts as progress.
+     */
+    private bool $refreshAwaitsCheckpoint = false;
+
     private ?SyncRepl $activeSync = null;
 
     /**
@@ -256,17 +261,24 @@ final class LdapReplica
     }
 
     /**
-     * A completed refresh restarts the backoff, since the session has caught up with the primary.
+     * A completed refresh carrying a new cookie counts as progress only once the checkpoint holds that cookie.
      */
     private function reconcileRefresh(Session $session): void
     {
         $this->consumer->reconcileRefresh($session);
-        $this->backoff->reset();
-        $this->status->succeeded();
+
+        if ($session->hasRefreshCookie()) {
+            $this->refreshAwaitsCheckpoint = true;
+
+            return;
+        }
+
+        $this->creditRefresh();
     }
 
     private function startRefresh(?string $cookie): void
     {
+        $this->refreshAwaitsCheckpoint = false;
         $this->consumer->startRefresh($cookie);
         $this->status->refreshing();
     }
@@ -277,6 +289,23 @@ final class LdapReplica
     private function persistCookie(string $cookie): void
     {
         $this->consumer->persistCookie($cookie);
+
+        if ($this->refreshAwaitsCheckpoint) {
+            $this->refreshAwaitsCheckpoint = false;
+            $this->creditRefresh();
+
+            return;
+        }
+
+        $this->status->succeeded();
+    }
+
+    /**
+     * A refresh the replica can resume from restarts the backoff, since the session has caught up with the primary.
+     */
+    private function creditRefresh(): void
+    {
+        $this->backoff->reset();
         $this->status->succeeded();
     }
 

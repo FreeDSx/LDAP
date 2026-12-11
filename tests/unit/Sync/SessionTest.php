@@ -108,4 +108,14 @@ final class SessionTest extends TestCase
 
         self::assertFalse($this->subject->hasPresentPhase());
     }
+
+    public function test_resetting_the_refresh_state_forgets_an_earlier_refresh_cookie(): void
+    {
+        $this->subject->markRefreshComplete(
+            false,
+            true,
+        )->resetRefreshState();
+
+        self::assertFalse($this->subject->hasRefreshCookie());
+    }
 }
