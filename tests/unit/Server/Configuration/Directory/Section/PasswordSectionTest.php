@@ -33,7 +33,7 @@ final class PasswordSectionTest extends TestCase
     public function test_it_is_held_in_the_configuration_tree(): void
     {
         self::assertSame(
-            'cn=password,cn=config',
+            'cn=password,cn=shared,cn=config',
             $this->subject->dn()->toString(),
         );
     }
@@ -201,7 +201,7 @@ final class PasswordSectionTest extends TestCase
     private function passwordEntry(array $settings): Entry
     {
         return Entry::fromArray(
-            'cn=password,cn=config',
+            'cn=password,cn=shared,cn=config',
             [
                 'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxPassword'],
                 'cn' => ['password'],

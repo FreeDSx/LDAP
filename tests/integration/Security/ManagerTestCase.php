@@ -31,7 +31,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
  */
 abstract class ManagerTestCase extends ServerTestCase
 {
-    private const PASSWORD_SECTION_DN = 'cn=password,cn=config';
+    private const PASSWORD_SECTION_DN = 'cn=password,cn=shared,cn=config';
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
@@ -119,7 +119,7 @@ abstract class ManagerTestCase extends ServerTestCase
     public function test_a_lockout_the_manager_turns_on_in_its_own_policy_applies_to_it(): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            'cn=manager,cn=password policies,cn=config',
+            'cn=policy,cn=manager,cn=config',
             Change::replace(
                 'pwdLockout',
                 'TRUE',

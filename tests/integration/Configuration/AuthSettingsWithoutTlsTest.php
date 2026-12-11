@@ -26,7 +26,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 final class AuthSettingsWithoutTlsTest extends ServerTestCase
 {
-    private const AUTH_DN = 'cn=auth,cn=config';
+    private const AUTH_DN = 'cn=auth,cn=shared,cn=config';
 
     public function setUp(): void
     {

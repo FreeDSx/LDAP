@@ -38,15 +38,17 @@ final class ConfigEntryUuidSqliteTest extends TestCase
 {
     private const CONFIG_DNS = [
         'cn=config',
-        'cn=server,cn=config',
-        'cn=limits,cn=config',
-        'cn=auth,cn=config',
-        'cn=password,cn=config',
+        'cn=shared,cn=config',
+        'cn=limits,cn=shared,cn=config',
+        'cn=auth,cn=shared,cn=config',
+        'cn=password,cn=shared,cn=config',
+        'cn=manager,cn=config',
+        'cn=policy,cn=manager,cn=config',
     ];
 
     private const LEGACY_UUIDS = [
-        'cn=server,cn=config' => 'f5ddc0f1-0000-4000-8000-000000000002',
-        'cn=limits,cn=config' => 'f5ddc0f1-0000-4000-8000-000000000003',
+        'cn=shared,cn=config' => 'f5ddc0f1-0000-4000-8000-000000000002',
+        'cn=limits,cn=shared,cn=config' => 'f5ddc0f1-0000-4000-8000-000000000003',
     ];
 
     private string $path;
@@ -103,9 +105,19 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         self::assertSame(
             self::LEGACY_UUIDS,
             [
-                'cn=server,cn=config' => $this->stored('cn=server,cn=config')->getUuid(),
-                'cn=limits,cn=config' => $this->stored('cn=limits,cn=config')->getUuid(),
+                'cn=shared,cn=config' => $this->stored('cn=shared,cn=config')->getUuid(),
+                'cn=limits,cn=shared,cn=config' => $this->stored('cn=limits,cn=shared,cn=config')->getUuid(),
             ],
+        );
+    }
+
+    public function test_the_manager_links_to_the_policy_seeded_beneath_it(): void
+    {
+        $this->start();
+
+        self::assertSame(
+            ['cn=policy,cn=manager,cn=config'],
+            $this->stored('cn=manager,cn=config')->get('pwdPolicySubentry')?->getValues(),
         );
     }
 

@@ -19,11 +19,10 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Password write and bind-refusal settings held in cn=password,cn=config, each absent one taking its default.
+ * Password write and bind-refusal settings held in their own cn=config entry, each absent one taking its default.
  *
  * @internal
  *
@@ -31,7 +30,7 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class PasswordSection implements ConfigSectionInterface
 {
-    public const DN = 'cn=password,' . NamingContextRegistry::CONFIG_SUFFIX;
+    public const DN = 'cn=password,' . ConfigContextBuilder::SHARED_DN;
 
     private const OBJECT_CLASS = 'freeDSxPassword';
 

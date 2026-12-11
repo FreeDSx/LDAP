@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -28,7 +27,7 @@ use function array_keys;
 use function sprintf;
 
 /**
- * Who may bind and over what connection, held in cn=auth,cn=config; an absent setting takes its default.
+ * Who may bind and over what connection, held in its own cn=config entry; an absent setting takes its default.
  *
  * @internal
  *
@@ -36,7 +35,7 @@ use function sprintf;
  */
 readonly class AuthSection implements ConfigSectionInterface
 {
-    public const DN = 'cn=auth,' . NamingContextRegistry::CONFIG_SUFFIX;
+    public const DN = 'cn=auth,' . ConfigContextBuilder::SHARED_DN;
 
     private const OBJECT_CLASS = 'freeDSxAuth';
 

@@ -58,10 +58,10 @@ final class ManagerExternalSaslTest extends ServerTestCase
 
         try {
             self::assertSame(
-                ['dn:' . AuthOptionGroup::MANAGER_DN, 'cn=password,cn=config'],
+                ['dn:' . AuthOptionGroup::MANAGER_DN, 'cn=password,cn=shared,cn=config'],
                 [
                     $client->whoami(),
-                    $client->read('cn=password,cn=config')?->getDn()->toString(),
+                    $client->read('cn=password,cn=shared,cn=config')?->getDn()->toString(),
                 ],
             );
         } finally {

@@ -113,7 +113,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
             OperationOutcomeResult::succeeded(),
         ];
         yield 'a read of a stored setting' => [
-            Operations::read('cn=limits,cn=config'),
+            Operations::read('cn=limits,cn=shared,cn=config'),
             OperationOutcomeResult::succeeded(),
         ];
     }
@@ -139,7 +139,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
     private static function limitsModify(): RequestInterface
     {
         return Operations::modify(
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
             Change::replace(
                 'freeDSxLimitSize',
                 '2',

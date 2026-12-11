@@ -331,7 +331,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
     public function test_a_modify_of_the_replicas_own_configuration_passes_through_to_the_next_handler(): void
     {
         $context = $this->context(Operations::modify(
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
             Change::replace(
                 'freeDSxLimitSize',
                 '2',
@@ -363,7 +363,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
         self::assertSame(
             ResultCode::REFERRAL,
             $this->subject->process(
-                $this->context(Operations::delete('cn=limits,cn=config')),
+                $this->context(Operations::delete('cn=limits,cn=shared,cn=config')),
                 $this->next,
             )->outcome()->resultCode(),
         );

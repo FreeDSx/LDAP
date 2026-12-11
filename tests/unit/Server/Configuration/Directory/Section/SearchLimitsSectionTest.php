@@ -38,7 +38,7 @@ final class SearchLimitsSectionTest extends TestCase
     public function test_it_is_held_in_the_configuration_tree(): void
     {
         self::assertSame(
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
             $this->subject->dn()->toString(),
         );
     }
@@ -244,7 +244,7 @@ final class SearchLimitsSectionTest extends TestCase
     private function limitsEntry(array $caps): Entry
     {
         return Entry::fromArray(
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
             [
                 'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
                 'cn' => ['limits'],

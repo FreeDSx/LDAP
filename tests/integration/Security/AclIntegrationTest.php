@@ -919,10 +919,10 @@ final class AclIntegrationTest extends ServerTestCase
         );
 
         self::assertSame(
-            ['dn:' . ManagerEntry::DN, 'cn=server,cn=config'],
+            ['dn:' . ManagerEntry::DN, 'cn=shared,cn=config'],
             [
                 $this->ldapClient()->whoami(),
-                $this->ldapClient()->read('cn=server,cn=config')?->getDn()->toString(),
+                $this->ldapClient()->read('cn=shared,cn=config')?->getDn()->toString(),
             ],
         );
     }

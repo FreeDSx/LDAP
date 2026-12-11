@@ -78,7 +78,7 @@ final class ManagerEntryTest extends TestCase
 
         $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->set(
             'pwdPolicySubentry',
-            'CN=Manager,CN=Password Policies,CN=Config',
+            'CN=Policy,CN=Manager,CN=Config',
         ));
     }
 

@@ -29,7 +29,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 abstract class DirectorySettingsTestCase extends ServerTestCase
 {
-    private const LIMITS_DN = 'cn=limits,cn=config';
+    private const LIMITS_DN = 'cn=limits,cn=shared,cn=config';
 
     private const MAX_SEARCH_SIZE = 'freeDSxLimitSize';
 

@@ -25,11 +25,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
- * Serves the authentication settings from cn=auth,cn=config, where the manager changes them for new connections.
+ * Serves the authentication settings from cn=config, where the manager changes them for new connections.
  */
 abstract class AuthSettingsTestCase extends ServerTestCase
 {
-    private const AUTH_DN = 'cn=auth,cn=config';
+    private const AUTH_DN = 'cn=auth,cn=shared,cn=config';
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 

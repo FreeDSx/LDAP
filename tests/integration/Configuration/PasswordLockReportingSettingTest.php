@@ -22,7 +22,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 /**
- * Reports a refused bind's reason once the manager turns lock reporting on in cn=password,cn=config.
+ * Reports a refused bind's reason once the manager turns lock reporting on in cn=config.
  */
 final class PasswordLockReportingSettingTest extends ServerTestCase
 {
@@ -55,7 +55,7 @@ final class PasswordLockReportingSettingTest extends ServerTestCase
         );
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            'cn=password,cn=config',
+            'cn=password,cn=shared,cn=config',
             Change::replace(
                 'freeDSxPasswordReportAccountLock',
                 'TRUE',

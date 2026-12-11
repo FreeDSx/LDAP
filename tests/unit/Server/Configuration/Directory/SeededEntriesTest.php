@@ -48,7 +48,7 @@ final class SeededEntriesTest extends TestCase
     public function test_a_change_to_a_setting_marks_it_as_seeded_once(): void
     {
         $entry = Entry::fromArray(
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
             [SeededEntryInitializer::SEEDED_SETTING => ['freeDSxLimitSize']],
         );
 
@@ -103,7 +103,7 @@ final class SeededEntriesTest extends TestCase
         $this->expectExceptionMessage('freeDSxLimitSize');
 
         $this->subject->assertValid(Entry::fromArray(
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
             ['freeDSxLimitSize' => ['-1']],
         ));
     }

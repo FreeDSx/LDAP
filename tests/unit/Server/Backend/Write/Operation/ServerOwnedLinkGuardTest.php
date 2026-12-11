@@ -66,7 +66,7 @@ final class ServerOwnedLinkGuardTest extends TestCase
         ];
         yield 'a see also' => [
             'seeAlso',
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
         ];
         yield 'a unique member carrying a uid' => [
             'uniqueMember',
@@ -167,7 +167,7 @@ final class ServerOwnedLinkGuardTest extends TestCase
             'cn=manager,cn=config',
             [
                 'cn' => ['manager'],
-                'seeAlso' => ['cn=limits,cn=config'],
+                'seeAlso' => ['cn=limits,cn=shared,cn=config'],
             ],
         ));
     }
