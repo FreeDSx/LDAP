@@ -78,19 +78,19 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
 
         self::assertNotNull($this->asManager(
-            static fn(LdapClient $manager): ?Entry => $manager->read('cn=server,cn=config'),
+            static fn(LdapClient $manager): ?Entry => $manager->read('cn=shared,cn=config'),
         ));
     }
 
     public function test_the_manager_changes_the_replicas_own_search_limits_rather_than_being_referred(): void
     {
         $this->asManager(static function (LdapClient $manager): void {
-            $original = $manager->read('cn=limits,cn=config')?->get('freeDSxLimitSize')?->firstValue();
+            $original = $manager->read('cn=limits,cn=shared,cn=config')?->get('freeDSxLimitSize')?->firstValue();
             assert($original !== null);
 
             try {
                 $manager->sendAndReceive(Operations::modify(
-                    'cn=limits,cn=config',
+                    'cn=limits,cn=shared,cn=config',
                     Change::replace(
                         'freeDSxLimitSize',
                         '4321',
@@ -99,11 +99,11 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 
                 self::assertSame(
                     '4321',
-                    $manager->read('cn=limits,cn=config')?->get('freeDSxLimitSize')?->firstValue(),
+                    $manager->read('cn=limits,cn=shared,cn=config')?->get('freeDSxLimitSize')?->firstValue(),
                 );
             } finally {
                 $manager->sendAndReceive(Operations::modify(
-                    'cn=limits,cn=config',
+                    'cn=limits,cn=shared,cn=config',
                     Change::replace(
                         'freeDSxLimitSize',
                         $original,
@@ -128,7 +128,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
 
         try {
-            $server = $client->read('cn=server,cn=config');
+            $server = $client->read('cn=shared,cn=config');
         } finally {
             $client->sendAndReceive(Operations::modify(
                 AuthOptionGroup::MANAGER_DN,

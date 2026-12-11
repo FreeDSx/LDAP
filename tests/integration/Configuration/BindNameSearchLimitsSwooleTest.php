@@ -62,7 +62,7 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
         $refusedCode = $this->bindFailure('user');
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            'cn=limits,cn=config',
+            'cn=limits,cn=shared,cn=config',
             Change::replace(
                 'freeDSxLimitLookthrough',
                 '0',

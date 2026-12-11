@@ -41,13 +41,13 @@ use function unlink;
 final class ConfigSectionSeedingSqliteTest extends TestCase
 {
     private const SET_THEN_REMOVE_LINKED_VALUES = <<<LDIF
-        dn: cn=limits,cn=config
+        dn: cn=limits,cn=shared,cn=config
         changetype: modify
         replace: freeDSxLimitLinkedValues
         freeDSxLimitLinkedValues: 100
         -
 
-        dn: cn=limits,cn=config
+        dn: cn=limits,cn=shared,cn=config
         changetype: modify
         delete: freeDSxLimitLinkedValues
         -

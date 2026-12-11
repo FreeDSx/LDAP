@@ -35,7 +35,7 @@ use function strcasecmp;
 readonly class SeededEntries
 {
     /**
-     * @param list<SeededEntryInterface> $entries Parent-first and before any entry linking to them.
+     * @param list<SeededEntryInterface> $entries Parent-first; a link to an entry seeded later is held until it exists.
      */
     public function __construct(private array $entries = []) {}
 

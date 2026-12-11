@@ -19,13 +19,12 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
 use function array_keys;
 
 /**
- * The search caps held in cn=limits,cn=config; an absent cap takes its default and the per-identity rules stay in PHP.
+ * The search caps held in a cn=config entry; an absent cap takes its default and the per-identity rules stay in PHP.
  *
  * @internal
  *
@@ -33,7 +32,7 @@ use function array_keys;
  */
 readonly class SearchLimitsSection implements ConfigSectionInterface
 {
-    public const DN = 'cn=limits,' . NamingContextRegistry::CONFIG_SUFFIX;
+    public const DN = 'cn=limits,' . ConfigContextBuilder::SHARED_DN;
 
     private const OBJECT_CLASS = 'freeDSxLimits';
 

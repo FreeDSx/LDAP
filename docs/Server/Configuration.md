@@ -1201,11 +1201,11 @@ naming one of them is stored without that value. A dump with no base DN leaves t
 
 ### Stored Search Limits
 
-The server-wide [search limits](#search-limits) are stored in `cn=limits,cn=config`, one attribute per cap. The
-per-identity rules from [setSearchLimitRules](#setsearchlimitrules) stay in PHP.
+The server-wide [search limits](#search-limits) are stored in `cn=limits,cn=shared,cn=config`, one attribute per cap.
+The per-identity rules from [setSearchLimitRules](#setsearchlimitrules) stay in PHP.
 
 ```ldif
-dn: cn=limits,cn=config
+dn: cn=limits,cn=shared,cn=config
 changetype: modify
 replace: freeDSxLimitSize
 freeDSxLimitSize: 500
@@ -1228,10 +1228,10 @@ A value that is not an integer is refused with `invalidAttributeSyntax`, and a n
 
 ### Stored Auth Settings
 
-Who may bind, and over what connection, is stored in `cn=auth,cn=config`.
+Who may bind, and over what connection, is stored in `cn=auth,cn=shared,cn=config`.
 
 ```ldif
-dn: cn=auth,cn=config
+dn: cn=auth,cn=shared,cn=config
 changetype: modify
 replace: freeDSxAuthAllowAnonymous
 freeDSxAuthAllowAnonymous: TRUE
@@ -1251,11 +1251,12 @@ neither TLS nor a unix socket, since no connection could then satisfy it, the ma
 
 ### Stored Password Settings
 
-How `userPassword` values may be written, and what a refused bind reports, is stored in `cn=password,cn=config`. The
-password policy itself, its default DN, the quality checker and the hashing settings stay in PHP.
+How `userPassword` values may be written, and what a refused bind reports, is stored in
+`cn=password,cn=shared,cn=config`. The password policy itself, its default DN, the quality checker and the hashing
+settings stay in PHP.
 
 ```ldif
-dn: cn=password,cn=config
+dn: cn=password,cn=shared,cn=config
 changetype: modify
 replace: freeDSxPasswordReportAccountLock
 freeDSxPasswordReportAccountLock: TRUE

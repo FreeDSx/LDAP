@@ -35,7 +35,7 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class ManagerPolicyEntry implements SeededEntryInterface
 {
-    public const DN = 'cn=manager,' . ConfigContextBuilder::PASSWORD_POLICIES_DN;
+    public const DN = 'cn=policy,' . ManagerEntry::DN;
 
     private Dn $dn;
 
@@ -72,7 +72,7 @@ readonly class ManagerPolicyEntry implements SeededEntryInterface
                     ConfigContextBuilder::OBJECT_CLASS,
                     PasswordPolicyOid::NAME_PWD_POLICY,
                 ],
-                'cn' => ['manager'],
+                'cn' => ['policy'],
                 PasswordPolicyOid::NAME_PWD_ATTRIBUTE => [AttributeTypeOid::NAME_USER_PASSWORD],
                 PasswordPolicyOid::NAME_PWD_LOCKOUT => ['FALSE'],
                 PasswordPolicyOid::NAME_PWD_MAX_AGE => ['0'],

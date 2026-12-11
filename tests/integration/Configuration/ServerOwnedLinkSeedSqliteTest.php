@@ -54,7 +54,7 @@ final class ServerOwnedLinkSeedSqliteTest extends TestCase
         dn: cn=user,dc=foo,dc=bar
         changetype: modify
         replace: pwdPolicySubentry
-        pwdPolicySubentry: cn=manager,cn=password policies,cn=config
+        pwdPolicySubentry: cn=policy,cn=manager,cn=config
         -
         LDIF;
 

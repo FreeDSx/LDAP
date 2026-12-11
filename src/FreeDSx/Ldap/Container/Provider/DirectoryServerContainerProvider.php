@@ -298,9 +298,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: $c->get(ReservedContextWriteGuard::class),
             ),
-            ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
-                $c->get(ServerOptions::class),
-            ),
+            ConfigContextBuilder::class => static fn(): ConfigContextBuilder => new ConfigContextBuilder(),
             ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections([
                 new SearchLimitsSection(),
                 new AuthSection($c->get(ListenerProtection::class)),
@@ -817,7 +815,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The manager's policy comes before the manager, whose entry links to it.
+     * The manager comes before the policy beneath it, and storage holds its link to the policy until the policy exists.
      */
     private function makeSeededEntries(Container $container): SeededEntries
     {
@@ -826,8 +824,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
                 $container->get(ConfigSections::class)->all(),
             ),
-            new ManagerPolicyEntry(),
             new ManagerEntry(),
+            new ManagerPolicyEntry(),
         ]);
     }
 

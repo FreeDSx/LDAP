@@ -16,10 +16,9 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
-use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Projects the server's configuration into the cn=config entries it rewrites on every start.
+ * Builds the cn=config entries that hold the others, which the server rewrites on every start.
  *
  * @internal
  *
@@ -29,11 +28,10 @@ readonly class ConfigContextBuilder
 {
     public const OBJECT_CLASS = 'freeDSxServerConfig';
 
-    public const PASSWORD_POLICIES_DN = 'cn=password policies,' . NamingContextRegistry::CONFIG_SUFFIX;
-
-    private const VENDOR_NAME_ATTRIBUTE = 'freeDSxVendorName';
-
-    public function __construct(private ServerOptions $options) {}
+    /**
+     * The subtree holding the settings meant to be the same on every server.
+     */
+    public const SHARED_DN = 'cn=shared,' . NamingContextRegistry::CONFIG_SUFFIX;
 
     /**
      * The configuration entries, ordered parent-first so each exists before the entries beneath it.
@@ -51,18 +49,10 @@ readonly class ConfigContextBuilder
                 ],
             ),
             Entry::fromArray(
-                'cn=server,' . NamingContextRegistry::CONFIG_SUFFIX,
+                self::SHARED_DN,
                 [
                     'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
-                    'cn' => ['server'],
-                    self::VENDOR_NAME_ATTRIBUTE => [$this->options->getDseVendorName()],
-                ],
-            ),
-            Entry::fromArray(
-                self::PASSWORD_POLICIES_DN,
-                [
-                    'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
-                    'cn' => ['password policies'],
+                    'cn' => ['shared'],
                 ],
             ),
         ];

@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -65,9 +66,9 @@ final class ConfigContextTest extends TestCase
 
     private const CONFIG_DN = 'cn=config';
 
-    private const SERVER_DN = 'cn=server,cn=config';
+    private const SHARED_DN = 'cn=shared,cn=config';
 
-    private const LIMITS_DN = 'cn=limits,cn=config';
+    private const LIMITS_DN = 'cn=limits,cn=shared,cn=config';
 
     private Container $graph;
 
@@ -79,9 +80,7 @@ final class ConfigContextTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()
-            ->setDseVendorName('Acme')
-            ->setManagerPassword(self::HASH);
+        $this->options = TestServerOptions::defaults()->setManagerPassword(self::HASH);
         $this->storage = EntryFixture::inMemoryStorage(
             Entry::fromArray(
                 'dc=foo,dc=bar',
@@ -116,14 +115,29 @@ final class ConfigContextTest extends TestCase
         $this->graph->get(SeededEntryInitializer::class)->initialize();
     }
 
-    public function test_the_configuration_tree_is_built_in_storage_from_the_configuration(): void
+    public function test_the_configuration_tree_is_built_in_storage(): void
     {
         $storage = $this->graph->get(ReadEntryInterface::class);
 
-        self::assertTrue($storage->exists(new Dn(self::CONFIG_DN)));
         self::assertSame(
-            'Acme',
-            $storage->find(new Dn(self::SERVER_DN))?->get('freeDSxVendorName')?->firstValue(),
+            [true, true],
+            [
+                $storage->exists(new Dn(self::CONFIG_DN)),
+                $storage->exists(new Dn(self::SHARED_DN)),
+            ],
+        );
+    }
+
+    public function test_the_manager_is_governed_by_the_policy_seeded_beneath_it(): void
+    {
+        $storage = $this->graph->get(ReadEntryInterface::class);
+
+        self::assertSame(
+            [[ManagerPolicyEntry::DN], true],
+            [
+                $storage->find(new Dn(ManagerEntry::DN))?->get('pwdPolicySubentry')?->getValues(),
+                $storage->exists(new Dn(ManagerPolicyEntry::DN)),
+            ],
         );
     }
 
@@ -234,7 +248,7 @@ final class ConfigContextTest extends TestCase
     public function test_rebuilding_the_tree_keeps_each_entry_identity(): void
     {
         $storage = $this->graph->get(ReadEntryInterface::class);
-        $before = $storage->find(new Dn(self::SERVER_DN))?->getUuid();
+        $before = $storage->find(new Dn(self::SHARED_DN))?->getUuid();
 
         // A second start reconciles the tree in place rather than replacing it.
         $this->graph->get(ConfigContextInitializer::class)->initialize();
@@ -242,7 +256,7 @@ final class ConfigContextTest extends TestCase
         self::assertNotNull($before);
         self::assertSame(
             $before,
-            $storage->find(new Dn(self::SERVER_DN))?->getUuid(),
+            $storage->find(new Dn(self::SHARED_DN))?->getUuid(),
         );
     }
 
@@ -262,7 +276,7 @@ final class ConfigContextTest extends TestCase
             $subtree,
         );
         self::assertNotContains(
-            self::SERVER_DN,
+            self::SHARED_DN,
             $subtree,
         );
 

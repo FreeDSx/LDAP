@@ -39,7 +39,7 @@ final class AuthSectionTest extends TestCase
     public function test_it_is_held_in_the_configuration_tree(): void
     {
         self::assertSame(
-            'cn=auth,cn=config',
+            'cn=auth,cn=shared,cn=config',
             $this->subject->dn()->toString(),
         );
     }
@@ -261,7 +261,7 @@ final class AuthSectionTest extends TestCase
     private function authEntry(array $settings): Entry
     {
         return Entry::fromArray(
-            'cn=auth,cn=config',
+            'cn=auth,cn=shared,cn=config',
             [
                 'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxAuth'],
                 'cn' => ['auth'],

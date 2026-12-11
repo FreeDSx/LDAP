@@ -216,7 +216,7 @@ final class ChangeRecorderTest extends TestCase
     public function test_a_write_within_a_context_the_server_owns_is_left_out_of_the_journal(): void
     {
         $this->subject->recordModify(
-            $this->entry('cn=limits,cn=config'),
+            $this->entry('cn=limits,cn=shared,cn=config'),
             $this->context,
         );
 

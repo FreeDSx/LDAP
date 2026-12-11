@@ -22,11 +22,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
- * Serves the password settings from cn=password,cn=config, where the manager changes them for new connections.
+ * Serves the password settings from cn=config, where the manager changes them for new connections.
  */
 abstract class PasswordSettingsTestCase extends ServerTestCase
 {
-    private const PASSWORD_DN = 'cn=password,cn=config';
+    private const PASSWORD_DN = 'cn=password,cn=shared,cn=config';
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 

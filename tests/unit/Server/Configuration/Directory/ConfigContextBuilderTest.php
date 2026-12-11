@@ -16,7 +16,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class ConfigContextBuilderTest extends TestCase
 {
@@ -24,9 +23,7 @@ final class ConfigContextBuilderTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new ConfigContextBuilder(
-            TestServerOptions::defaults()->setDseVendorName('Acme'),
-        );
+        $this->subject = new ConfigContextBuilder();
     }
 
     public function test_it_builds_the_configuration_root_before_the_entries_beneath_it(): void
@@ -36,8 +33,7 @@ final class ConfigContextBuilderTest extends TestCase
         self::assertSame(
             [
                 'cn=config',
-                'cn=server,cn=config',
-                'cn=password policies,cn=config',
+                'cn=shared,cn=config',
             ],
             array_map(
                 static fn(Entry $entry): string => $entry->getDn()->toString(),
@@ -54,15 +50,5 @@ final class ConfigContextBuilderTest extends TestCase
                 [$entry->get('objectClass')?->getValues(), $entry->getUuid()],
             );
         }
-    }
-
-    public function test_the_server_entry_projects_the_configured_vendor_name(): void
-    {
-        $entries = $this->subject->build();
-
-        self::assertSame(
-            'Acme',
-            $entries[1]->get('freeDSxVendorName')?->firstValue(),
-        );
     }
 }
