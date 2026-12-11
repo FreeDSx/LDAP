@@ -344,8 +344,9 @@ Note: Either value unset or `0` disables the delay (the default).
 ### Idle Lockout
 
 When `pwdMaxIdle` is set, an account with no successful bind within that many seconds is locked and answers as a locked
-account does. Idleness is measured from `pwdLastSuccess` (stamped on each successful bind), falling back to
-`pwdChangedTime` when no successful bind has been recorded yet.
+account does. Idleness is measured from `pwdLastSuccess` (stamped by successful binds, to within
+[setLastSuccessPrecision](Configuration.md#passwordconfigsetlastsuccessprecision)), falling back to `pwdChangedTime`
+when no successful bind has been recorded yet.
 
 ### Change After Reset
 

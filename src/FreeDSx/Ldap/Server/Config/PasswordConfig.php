@@ -32,6 +32,8 @@ final class PasswordConfig
 
     public const DEFAULT_MAX_PASSWORD_VALUES = 1;
 
+    public const DEFAULT_LAST_SUCCESS_PRECISION = 60;
+
     private ?PasswordPolicy $policy = null;
 
     private ?Dn $defaultPolicyDn = null;
@@ -41,6 +43,11 @@ final class PasswordConfig
     private ?PasswordQualityCheckerInterface $qualityChecker = null;
 
     private bool $reportAccountLock = self::DEFAULT_REPORT_ACCOUNT_LOCK;
+
+    /**
+     * @var int<0, max>
+     */
+    private int $lastSuccessPrecision = self::DEFAULT_LAST_SUCCESS_PRECISION;
 
     /**
      * @param positive-int $maxPasswordValues
@@ -148,6 +155,29 @@ final class PasswordConfig
     public function setReportAccountLock(bool $report): self
     {
         $this->reportAccountLock = $report;
+
+        return $this;
+    }
+
+    /**
+     * Seconds a stored pwdLastSuccess may trail a successful bind before the bind rewrites it, 0 for every bind.
+     *
+     * @return int<0, max>
+     */
+    public function getLastSuccessPrecision(): int
+    {
+        return $this->lastSuccessPrecision;
+    }
+
+    /**
+     * @throws InvalidArgumentException when the precision is negative
+     */
+    public function setLastSuccessPrecision(int $seconds): self
+    {
+        if ($seconds < 0) {
+            throw new InvalidArgumentException('The last success precision must be 0 or more seconds.');
+        }
+        $this->lastSuccessPrecision = $seconds;
 
         return $this;
     }

@@ -315,8 +315,28 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             policySubentry: $entry->policySubentry,
             startTime: $entry->startTime,
             endTime: $entry->endTime,
-            lastSuccess: $local->lastSuccess,
+            lastSuccess: $this->lastSuccessOf(
+                $entry,
+                $local,
+            ),
         );
+    }
+
+    /**
+     * The newer success of the two, or only the local one while the entry holds a lock or failures a success must clear.
+     */
+    private function lastSuccessOf(
+        UserPasswordState $entry,
+        UserPasswordState $local,
+    ): ?DateTimeImmutable {
+        // A stamp the entry's success covers would leave nothing to forward, and the primary would never clear them.
+        if ($entry->isLocked() || $entry->failureTimes !== []) {
+            return $local->lastSuccess;
+        }
+
+        return $this->withoutFutureSuccess($entry)
+            ->withLaterSuccess($local->lastSuccess)
+            ->lastSuccess;
     }
 
     /**

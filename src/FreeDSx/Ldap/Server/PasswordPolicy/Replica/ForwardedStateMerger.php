@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\LastSuccessPrecision;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
@@ -34,6 +35,7 @@ readonly class ForwardedStateMerger
     public function __construct(
         private ClockInterface $clock,
         private FailureLockout $lockout,
+        private LastSuccessPrecision $precision,
     ) {}
 
     /**
@@ -62,23 +64,18 @@ readonly class ForwardedStateMerger
             $forwarded,
         );
 
-        $changes = [$this->failureTimeChange(
-            $counted,
-            $policy,
-        )];
         $changes = $this->appendForwardedLockChange(
-            $changes,
+            $this->failureTimeChanges(
+                $state,
+                $counted,
+                $policy,
+            ),
             $state,
             $policy,
             $this->trippingFailure(
                 $policy,
                 $counted,
             ),
-            $lastSuccess,
-        );
-        $changes = $this->appendForwardedLastSuccess(
-            $changes,
-            $state,
             $lastSuccess,
         );
         $changes = $this->appendForwardedGraceUses(
@@ -88,7 +85,12 @@ readonly class ForwardedStateMerger
             $forwarded->graceUseTimes,
         );
 
-        return OperationalChanges::of(...$changes);
+        return OperationalChanges::of(...$this->appendForwardedLastSuccess(
+            $changes,
+            $state,
+            $policy,
+            $lastSuccess,
+        ));
     }
 
     /**
@@ -142,27 +144,47 @@ readonly class ForwardedStateMerger
     }
 
     /**
-     * The failures the entry keeps: those counted, within pwdFailureCountInterval and the record limit.
+     * The failures the entry keeps, counted within pwdFailureCountInterval and the record limit, when they differ.
      *
      * @param list<DateTimeImmutable> $counted
+     * @return list<Change>
      */
-    private function failureTimeChange(
+    private function failureTimeChanges(
+        UserPasswordState $state,
         array $counted,
         PasswordPolicy $policy,
-    ): Change {
-        return Change::replace(
+    ): array {
+        $kept = $this->lockout->trimFailuresToRecordLimit(
+            $this->lockout->trimFailuresToInterval(
+                $counted,
+                $policy,
+            ),
+            $policy,
+        );
+
+        if (self::isSameTimes($kept, $state->failureTimes)) {
+            return [];
+        }
+
+        return [Change::replace(
             PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
             ...array_map(
                 GeneralizedTime::formatWithFraction(...),
-                $this->lockout->trimFailuresToRecordLimit(
-                    $this->lockout->trimFailuresToInterval(
-                        $counted,
-                        $policy,
-                    ),
-                    $policy,
-                ),
+                $kept,
             ),
-        );
+        )];
+    }
+
+    /**
+     * @param list<DateTimeImmutable> $times
+     * @param list<DateTimeImmutable> $others
+     */
+    private static function isSameTimes(
+        array $times,
+        array $others,
+    ): bool {
+        return UserPasswordState::timesWithout($times, $others) === []
+            && UserPasswordState::timesWithout($others, $times) === [];
     }
 
     /**
@@ -200,7 +222,8 @@ readonly class ForwardedStateMerger
     }
 
     /**
-     * Take the replica's last successful bind when it is newer than the entry's.
+     * Take the replica's last successful bind when it is newer than the entry's, unless it alone would be written and
+     * the entry's is recent enough to stand for it.
      *
      * @param list<Change> $changes
      * @return list<Change>
@@ -208,14 +231,20 @@ readonly class ForwardedStateMerger
     private function appendForwardedLastSuccess(
         array $changes,
         UserPasswordState $state,
+        PasswordPolicy $policy,
         ?DateTimeImmutable $lastSuccess,
     ): array {
-        if ($lastSuccess !== null && ($state->lastSuccess === null || $lastSuccess > $state->lastSuccess)) {
-            $changes[] = Change::replace(
-                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-                GeneralizedTime::formatWithFraction($lastSuccess),
-            );
+        if ($lastSuccess === null || ($state->lastSuccess !== null && $lastSuccess <= $state->lastSuccess)) {
+            return $changes;
         }
+        if ($changes === [] && $this->precision->covers($state->lastSuccess, $lastSuccess, $policy)) {
+            return $changes;
+        }
+
+        $changes[] = Change::replace(
+            PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+            GeneralizedTime::formatWithFraction($lastSuccess),
+        );
 
         return $changes;
     }

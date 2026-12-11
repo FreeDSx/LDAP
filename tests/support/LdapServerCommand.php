@@ -16,6 +16,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\DirectoryDataOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\JournalOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\NetworkOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RequestLimitOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SearchLimitOptionGroup;
@@ -77,6 +78,7 @@ final class LdapServerCommand extends Command
                 new StorageOptionGroup(),
                 SearchLimitOptionGroup::libraryDefaults(),
                 new AuthOptionGroup(),
+                new PasswordOptionGroup(),
                 new SyncOptionGroup(),
                 new JournalOptionGroup(),
             ],

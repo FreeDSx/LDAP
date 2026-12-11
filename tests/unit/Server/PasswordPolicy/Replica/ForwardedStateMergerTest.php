@@ -18,6 +18,7 @@ use DateTimeImmutable;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\LastSuccessPrecision;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
@@ -41,13 +42,74 @@ final class ForwardedStateMergerTest extends TestCase
     protected function setUp(): void
     {
         $this->clock = FrozenClock::fromString(self::NOW);
-        $this->subject = new ForwardedStateMerger(
-            clock: $this->clock,
-            lockout: $this->fromContainer(
-                FailureLockout::class,
-                [ClockInterface::class => $this->clock],
-            ),
+        $this->subject = $this->mergerWithin(0);
+    }
+
+    public function test_a_forwarded_success_alone_leaves_a_recent_stamp_unwritten(): void
+    {
+        self::assertTrue($this->mergerWithin(60)->merge(
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-50 seconds')),
+            new PasswordPolicy(),
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-5 seconds')),
+        )->isEmpty());
+    }
+
+    public function test_a_forwarded_success_stamps_once_the_entry_one_is_as_old_as_the_precision(): void
+    {
+        $forwarded = $this->clock->now()->modify('-5 seconds');
+
+        self::assertSame(
+            ['pwdLastSuccess' => [GeneralizedTime::formatWithFraction($forwarded)]],
+            $this->changesByAttribute($this->mergerWithin(60)->merge(
+                new UserPasswordState(lastSuccess: $this->clock->now()->modify('-65 seconds')),
+                new PasswordPolicy(),
+                new UserPasswordState(lastSuccess: $forwarded),
+            )),
         );
+    }
+
+    public function test_a_forwarded_success_that_drops_failures_stamps_even_a_recent_entry_one(): void
+    {
+        $forwarded = $this->clock->now()->modify('-5 seconds');
+
+        self::assertSame(
+            [
+                'pwdFailureTime' => [],
+                'pwdLastSuccess' => [GeneralizedTime::formatWithFraction($forwarded)],
+            ],
+            $this->changesByAttribute($this->mergerWithin(60)->merge(
+                new UserPasswordState(
+                    failureTimes: [$this->clock->now()->modify('-10 seconds')],
+                    lastSuccess: $this->clock->now()->modify('-50 seconds'),
+                ),
+                new PasswordPolicy(lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 3,
+                )),
+                new UserPasswordState(lastSuccess: $forwarded),
+            )),
+        );
+    }
+
+    public function test_a_forward_holding_nothing_new_changes_nothing(): void
+    {
+        $failure = $this->clock->now()->modify('-10 seconds');
+        $success = $this->clock->now()->modify('-50 seconds');
+
+        self::assertTrue($this->subject->merge(
+            new UserPasswordState(
+                failureTimes: [$failure],
+                lastSuccess: $success,
+            ),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+            )),
+            new UserPasswordState(
+                failureTimes: [$failure],
+                lastSuccess: $success,
+            ),
+        )->isEmpty());
     }
 
     public function test_a_forward_unions_failures_and_derives_lockout(): void
@@ -172,7 +234,7 @@ final class ForwardedStateMergerTest extends TestCase
         );
     }
 
-    public function test_a_forward_dedups_a_resent_value(): void
+    public function test_a_forward_resending_a_failure_the_entry_holds_changes_nothing(): void
     {
         $existing = $this->clock->now()->modify('-1 minute');
         $changes = $this->subject->merge(
@@ -184,16 +246,7 @@ final class ForwardedStateMergerTest extends TestCase
             new UserPasswordState(failureTimes: [$existing]),
         );
 
-        $byAttribute = $this->changesByAttribute($changes);
-
-        self::assertCount(
-            1,
-            $byAttribute['pwdFailureTime'],
-        );
-        self::assertArrayNotHasKey(
-            'pwdAccountLockedTime',
-            $byAttribute,
-        );
+        self::assertTrue($changes->isEmpty());
     }
 
     public function test_a_forwarded_success_clears_the_failures_it_supersedes(): void
@@ -553,16 +606,7 @@ final class ForwardedStateMergerTest extends TestCase
             ]),
         );
 
-        $byAttribute = $this->changesByAttribute($changes);
-
-        self::assertArrayNotHasKey(
-            'pwdAccountLockedTime',
-            $byAttribute,
-        );
-        self::assertSame(
-            [],
-            $byAttribute['pwdFailureTime'],
-        );
+        self::assertTrue($changes->isEmpty());
     }
 
     public function test_a_forward_counts_again_after_each_lock_it_would_have_set_lapses(): void
@@ -943,10 +987,7 @@ final class ForwardedStateMergerTest extends TestCase
             ]),
         );
 
-        self::assertSame(
-            ['pwdFailureTime' => []],
-            $this->changesByAttribute($changes),
-        );
+        self::assertTrue($changes->isEmpty());
     }
 
     public function test_forwarded_failures_after_an_unlock_lock_again(): void
@@ -1280,6 +1321,21 @@ final class ForwardedStateMergerTest extends TestCase
                 $this->clock->now()->modify('-410 seconds'),
                 $this->clock->now()->modify('-400 seconds'),
             ],
+        );
+    }
+
+    private function mergerWithin(int $precision): ForwardedStateMerger
+    {
+        return new ForwardedStateMerger(
+            clock: $this->clock,
+            lockout: $this->fromContainer(
+                FailureLockout::class,
+                [ClockInterface::class => $this->clock],
+            ),
+            precision: new LastSuccessPrecision(max(
+                0,
+                $precision,
+            )),
         );
     }
 

@@ -726,6 +726,92 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         );
     }
 
+    public function test_a_success_within_the_default_precision_leaves_the_stored_last_success(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(),
+        );
+        $stamps = [];
+
+        foreach (['20260520120000.000000Z', '20260520120059.000000Z', '20260520120100.000000Z'] as $at) {
+            $this->clock->setTo(GeneralizedTime::parse($at));
+            $authenticator->authenticate(
+                self::USER_DN,
+                self::PASSWORD,
+            );
+            $stamps[] = $this->storedValue(PasswordPolicyOid::NAME_PWD_LAST_SUCCESS);
+        }
+
+        self::assertSame(
+            [
+                '20260520120000.000000Z',
+                '20260520120000.000000Z',
+                '20260520120100.000000Z',
+            ],
+            $stamps,
+        );
+    }
+
+    public function test_a_success_clearing_a_failure_stamps_within_the_precision(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+            )),
+        );
+        $this->clock->setTo(GeneralizedTime::parse('20260520120000.000000Z'));
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+        $this->clock->setTo(GeneralizedTime::parse('20260520120010.000000Z'));
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+        $this->clock->setTo(GeneralizedTime::parse('20260520120020.000000Z'));
+
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ['20260520120020.000000Z', []],
+            [
+                $this->storedValue(PasswordPolicyOid::NAME_PWD_LAST_SUCCESS),
+                $this->storedValues(PasswordPolicyOid::NAME_PWD_FAILURE_TIME),
+            ],
+        );
+    }
+
+    public function test_the_precision_is_capped_at_a_tenth_of_pwd_max_idle(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            new PasswordPolicy(expiration: new PasswordExpirationRules(maxIdle: 100)),
+        );
+        $this->clock->setTo(GeneralizedTime::parse('20260520120000.000000Z'));
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+        $this->clock->setTo(GeneralizedTime::parse('20260520120010.000000Z'));
+
+        $authenticator->authenticate(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            '20260520120010.000000Z',
+            $this->storedValue(PasswordPolicyOid::NAME_PWD_LAST_SUCCESS),
+        );
+    }
+
     public function test_bind_rejected_as_locked_before_password_start_time(): void
     {
         $authenticator = $this->authenticatorFor(

@@ -46,6 +46,7 @@ LDAP Server Configuration
     * [PasswordConfig:setAllowPreHashedPasswords](#passwordconfigsetallowprehashedpasswords)
     * [PasswordConfig:setReportAccountLock](#passwordconfigsetreportaccountlock)
     * [PasswordConfig:setMaxPasswordValues](#passwordconfigsetmaxpasswordvalues)
+    * [PasswordConfig:setLastSuccessPrecision](#passwordconfigsetlastsuccessprecision)
 * [Schema](#schema)
     * [SchemaConfig:setSources](#schemaconfigsetsources)
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
@@ -929,6 +930,18 @@ After the server's first start, this is served from the directory; see
 [Stored Password Settings](#stored-password-settings).
 
 **Default**: `1`
+
+------------------
+#### PasswordConfig:setLastSuccessPrecision
+
+How many seconds `pwdLastSuccess` may lag behind a successful bind before it is written again. This stops an account
+that binds often from writing and replicating a change on every bind. Set it to `0` to write it on every bind.
+
+```php
+$options->getPasswordConfig()->setLastSuccessPrecision(300);
+```
+
+**Default**: `60`
 
 ## Schema
 

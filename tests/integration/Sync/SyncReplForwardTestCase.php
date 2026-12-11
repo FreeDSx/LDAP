@@ -90,6 +90,40 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_replica_success_within_the_precision_of_the_last_one_forwards_nothing(): void
+    {
+        $dn = 'cn=frequent,ou=people,dc=foo,dc=bar';
+        $this->createAccountOnProvider($dn);
+        self::assertNotNull($this->waitForReplica($dn));
+        self::assertNull($this->replicaBindFailure(
+            $dn,
+            'oldpass',
+        ));
+        self::assertTrue($this->pollUntil(fn(): bool => $this->timeOnProvider(
+            $dn,
+            self::PWD_LAST_SUCCESS,
+        ) !== null));
+        $first = $this->timeOnProvider(
+            $dn,
+            self::PWD_LAST_SUCCESS,
+        );
+        self::assertTrue($this->waitForReplicaToCatchUp($dn));
+
+        self::assertNull($this->replicaBindFailure(
+            $dn,
+            'oldpass',
+        ));
+        usleep(1_000_000);
+
+        self::assertEquals(
+            $first,
+            $this->timeOnProvider(
+                $dn,
+                self::PWD_LAST_SUCCESS,
+            ),
+        );
+    }
+
     public function test_failures_on_a_replica_count_with_those_the_provider_holds(): void
     {
         $dn = 'cn=failreplica,ou=failreplica,ou=people,dc=foo,dc=bar';

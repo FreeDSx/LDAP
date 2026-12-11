@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\LastSuccessPrecision;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\AllowUserChangeConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\HistoryConstraint;
@@ -73,6 +74,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             ),
             BindFailureRecorder::class => $this->makeBindFailureRecorder(...),
             BindSuccessRecorder::class => $this->makeBindSuccessRecorder(...),
+            LastSuccessPrecision::class => $this->makeLastSuccessPrecision(...),
             UniquePolicyTimeFactory::class => $this->makeUniquePolicyTimeFactory(...),
             ForwardedStateMerger::class => $this->makeForwardedStateMerger(...),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
@@ -119,6 +121,16 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new BindSuccessRecorder(
             $container->get(ClockInterface::class),
             $container->get(UniquePolicyTimeFactory::class),
+            $container->get(LastSuccessPrecision::class),
+        );
+    }
+
+    private function makeLastSuccessPrecision(Container $container): LastSuccessPrecision
+    {
+        return new LastSuccessPrecision(
+            $container->get(ServerOptions::class)
+                ->getPasswordConfig()
+                ->getLastSuccessPrecision(),
         );
     }
 
@@ -137,6 +149,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new ForwardedStateMerger(
             $container->get(ClockInterface::class),
             $container->get(FailureLockout::class),
+            $container->get(LastSuccessPrecision::class),
         );
     }
 

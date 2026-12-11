@@ -645,6 +645,76 @@ final class ReplicaBindStrategyTest extends TestCase
         self::assertNotNull($local->lastSuccess);
     }
 
+    public function test_a_success_stores_nothing_while_the_entry_holds_a_recent_one(): void
+    {
+        $held = new Entry(
+            new Dn(self::DN),
+            new Attribute(
+                'entryUUID',
+                self::UUID,
+            ),
+            new Attribute(
+                'pwdLastSuccess',
+                GeneralizedTime::formatWithFraction($this->clock->now()->modify('-30 seconds')),
+            ),
+        );
+        $this->serveHeld($held);
+
+        $this->subject->recordSuccess($this->attempt(UserPasswordState::fromEntry($held)));
+
+        self::assertTrue($this->store->load(self::UUID)->isEmpty());
+    }
+
+    public function test_a_success_stamps_its_own_while_the_entry_holds_a_lapsed_lock_beside_a_recent_one(): void
+    {
+        $held = $this->entryWithFailures()
+            ->set(
+                'pwdAccountLockedTime',
+                GeneralizedTime::formatWithFraction($this->secondsAgo(35)),
+            )
+            ->set(
+                'pwdLastSuccess',
+                GeneralizedTime::formatWithFraction($this->secondsAgo(45)),
+            );
+        $this->serveHeld($held);
+
+        $this->subject->recordSuccess($this->attempt(
+            UserPasswordState::fromEntry($held),
+            new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                duration: 30,
+                maxFailure: 3,
+            )),
+        ));
+
+        self::assertEquals(
+            $this->clock->now(),
+            $this->localState()->lastSuccess,
+        );
+    }
+
+    public function test_a_success_stamps_its_own_while_the_entry_holds_failures_beside_a_recent_one(): void
+    {
+        $held = $this->entryWithFailures(
+            $this->secondsAgo(40),
+            $this->secondsAgo(35),
+        )->set(
+            'pwdLastSuccess',
+            GeneralizedTime::formatWithFraction($this->secondsAgo(30)),
+        );
+        $this->serveHeld($held);
+
+        $this->subject->recordSuccess($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->lockoutPolicy(3),
+        ));
+
+        self::assertEquals(
+            $this->clock->now(),
+            $this->localState()->lastSuccess,
+        );
+    }
+
     public function test_below_threshold_failure_does_not_lock(): void
     {
         $this->subject->recordFailure($this->attempt(

@@ -59,6 +59,31 @@ final class PasswordConfigTest extends TestCase
         self::assertTrue($this->subject->isReportAccountLock());
     }
 
+    public function test_the_last_success_is_stamped_to_a_minute_by_default(): void
+    {
+        self::assertSame(
+            60,
+            $this->subject->getLastSuccessPrecision(),
+        );
+    }
+
+    public function test_setting_the_last_success_precision_is_round_tripped(): void
+    {
+        $this->subject->setLastSuccessPrecision(0);
+
+        self::assertSame(
+            0,
+            $this->subject->getLastSuccessPrecision(),
+        );
+    }
+
+    public function test_a_negative_last_success_precision_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->setLastSuccessPrecision(-1);
+    }
+
     public function test_the_in_memory_policy_is_retained(): void
     {
         $policy = new PasswordPolicy(quality: new PasswordQualityRules(minLength: 8));
