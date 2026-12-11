@@ -22,9 +22,11 @@ final readonly class SideRun
 {
     /**
      * @param list<string> $accessProblems Empty when the run identity saw exactly what it should.
+     * @param ?float $bindCostMs Median milliseconds of a seeded person's bind, null when nothing was seeded.
      */
     public function __construct(
         public StatsSnapshot $snapshot,
         public array $accessProblems,
+        public ?float $bindCostMs = null,
     ) {}
 }

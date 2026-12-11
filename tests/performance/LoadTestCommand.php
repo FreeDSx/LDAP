@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Performance\FreeDSx\Ldap;
 
-use BackedEnum;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -233,7 +232,7 @@ final class LoadTestCommand extends Command
                 'no-jit',
                 null,
                 InputOption::VALUE_NONE,
-                'Disable the function JIT on the spawned FreeDSx server (on for swoole, always off for pcntl); opcache stays on.',
+                'Disable the function JIT on the spawned FreeDSx server (always off for pcntl on macOS); opcache stays on.',
             )
             ->addOption(
                 'monitor',
@@ -683,77 +682,9 @@ final class LoadTestCommand extends Command
                 'mix',
             ) ?? $features->mix(),
             rngSeed: $this->parseInt($input->getOption('rng-seed'), 'rng-seed'),
-            // Forked pcntl workers break under the JIT, which leaves it to Swoole; --no-jit turns it off there too.
-            jit: !(bool) $input->getOption('no-jit') && $runner !== RunnerMode::Pcntl,
+            // A pcntl server's forked workers fail to serve under the JIT on macOS, so only there it stays off.
+            jit: !(bool) $input->getOption('no-jit') && !($runner === RunnerMode::Pcntl && PHP_OS_FAMILY === 'Darwin'),
         );
-    }
-
-    /**
-     * @template T of BackedEnum
-     *
-     * @param class-string<T> $enum
-     *
-     * @return T
-     */
-    private function requireEnum(
-        InputInterface $input,
-        string $name,
-        string $enum,
-    ): BackedEnum {
-        $value = $this->requireString(
-            $input,
-            $name,
-        );
-
-        return $enum::tryFrom($value) ?? throw new InvalidArgumentException(sprintf(
-            'Invalid --%s value "%s". Expected one of: %s.',
-            $name,
-            $value,
-            self::enumChoices($enum::cases()),
-        ));
-    }
-
-    /**
-     * @template T of BackedEnum
-     *
-     * @param class-string<T> $enum
-     *
-     * @return T|null
-     */
-    private function optionalEnum(
-        InputInterface $input,
-        string $name,
-        string $enum,
-    ): ?BackedEnum {
-        if ($this->optionalString($input, $name) === null) {
-            return null;
-        }
-
-        return $this->requireEnum(
-            $input,
-            $name,
-            $enum,
-        );
-    }
-
-    private function optionalString(InputInterface $input, string $name): ?string
-    {
-        $value = $input->getOption($name);
-
-        return is_string($value) && $value !== ''
-            ? $value
-            : null;
-    }
-
-    private function requireString(InputInterface $input, string $name): string
-    {
-        $value = $input->getOption($name);
-
-        if (!is_string($value) || $value === '') {
-            throw new InvalidArgumentException("--{$name} is required.");
-        }
-
-        return $value;
     }
 
     private function requireInt(InputInterface $input, string $name): int

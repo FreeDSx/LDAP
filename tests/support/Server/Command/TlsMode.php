@@ -21,6 +21,11 @@ enum TlsMode: string
 
     public const SSL_CERT = __DIR__ . '/../../../resources/cert/test-cases/server.crt';
 
+    /**
+     * The name the test certificate is issued to, verified whatever host a client reaches the server by.
+     */
+    public const SSL_PEER_NAME = 'localhost';
+
     public function applyTo(NetworkConfig $network): void
     {
         $network->setUseSsl($this === self::Ldaps);

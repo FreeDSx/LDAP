@@ -1,0 +1,19 @@
+# Lets every reference serve LDAPS with the test certificate, for compare-ldap.sh --features=production.
+services:
+  openldap:
+    volumes:
+      - ../resources/cert/test-cases/server.crt:/certs/server.crt:ro
+      - ../resources/cert/test-cases/server.key:/certs/server.key:ro
+
+  # Imported by compare-ldap.sh, as the container's own import of /data/tls breaks on a self-signed certificate.
+  389ds:
+    volumes:
+      - ../resources/cert/test-cases/server.crt:/certs/server.crt:ro
+      - ../resources/cert/test-cases/server.key:/certs/server.key:ro
+
+  # OpenDJ only takes a key store, which compare-ldap.sh builds from the test certificate.
+  opendj:
+    environment:
+      OPENDJ_SSL_OPTIONS: "--usePkcs12keyStore /certs/keystore.p12 --keyStorePassword freedsx-bench --certNickname server-cert"
+    volumes:
+      - ./out/opendj-keystore.p12:/certs/keystore.p12:ro

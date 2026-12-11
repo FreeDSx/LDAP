@@ -60,7 +60,7 @@ jobs:
           extensions: swoole, pdo_sqlite, pcntl, opcache
           coverage: none
           tools: composer:2.9
-          ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=tracing
+          ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
 
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader
@@ -142,7 +142,7 @@ jobs:
           extensions: swoole, pdo_mysql, pcntl, opcache
           coverage: none
           tools: composer:2.9
-          ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=tracing
+          ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
 
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader

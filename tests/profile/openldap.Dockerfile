@@ -15,6 +15,7 @@ RUN apt-get update \
         ca-certificates \
         curl \
         groff-base \
+        libargon2-dev \
         libltdl-dev \
         libsasl2-dev \
         libssl-dev \
@@ -29,7 +30,7 @@ RUN curl -fsSL -o openldap.tgz \
     && { test "$(openssl dgst -sha3-512 -r openldap.tgz | cut -d ' ' -f 1)" = "${OPENLDAP_SHA3_512}" \
         || { echo "SHA3-512 mismatch for openldap-${OPENLDAP_VERSION}.tgz" >&2; exit 1; }; } \
     && tar xzf openldap.tgz --strip-components=1 \
-    && ./configure --prefix=/usr/local --enable-modules --enable-overlays=mod \
+    && ./configure --prefix=/usr/local --enable-modules --enable-overlays=mod --enable-argon2 --with-argon2=libargon2 \
     && make depend \
     && make -j"$(nproc)" \
     && make install
@@ -39,7 +40,7 @@ FROM ubuntu:${UBUNTU_VERSION}
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libltdl7 libsasl2-2 libssl3t64 \
+    && apt-get install -y --no-install-recommends libargon2-1 libltdl7 libsasl2-2 libssl3t64 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /usr/local /usr/local

@@ -54,7 +54,7 @@ services:
         exec php -d opcache.enable_cli=1 -d opcache.jit_buffer_size=100M -d opcache.jit=${FREEDSX_JIT:-function} tests/bin/ldap-backend-storage.php
         --transport=tcp --storage=${FREEDSX_STORAGE:-sqlite} --runner=${FREEDSX_RUNNER:-pcntl}
         --workers=${SWOOLE_WORKERS:-1}
-        --port=10389 --seed-entries=${SEED_ENTRIES:-25000} $${FREEDSX_SERVER_ARGS:-}
+        --port=10389 --seed-entries=${SEED_ENTRIES:-25000} ${FREEDSX_BENCH_ARGS:-} $${FREEDSX_SERVER_ARGS:-}
     # Ready only once seeding finishes and the server listens, so `up --wait` blocks until then.
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/10389'"]
@@ -95,6 +95,9 @@ services:
     cpus: ${PROFILE_CPUS:-4}
     # Pinned to the same cores as freedsx-server so a comparison measures the server, not core contention.
     cpuset: ${SERVER_CPUSET:-}
+    # Its config is generated as the container starts, so compare-ldap.sh picks the features here.
+    environment:
+      OPENLDAP_FEATURES: ${OPENLDAP_FEATURES:-baseline}
     ports:
       - "10390:389"
     healthcheck:
@@ -127,6 +130,7 @@ services:
     # Every compared server keeps its data in memory, so disk speed and fsync policy stay out of the comparison.
     tmpfs:
       - /data/db
+      - /data/logs
     # The instance answers before the entrypoint applies DS_DM_PASSWORD, so readiness is a successful manager bind.
     healthcheck:
       test: ["CMD-SHELL", "dsconf -D 'cn=Directory Manager' -w \"$$DS_DM_PASSWORD\" ldap://localhost:3389 backend suffix list >/dev/null 2>&1"]

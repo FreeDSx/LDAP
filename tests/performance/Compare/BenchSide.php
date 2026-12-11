@@ -28,5 +28,6 @@ final readonly class BenchSide
         public string $runBindDn,
         public string $runBindPassword,
         public ?string $sortOrderingRule = null,
+        public SeedPasswordSource $passwords = SeedPasswordSource::Ssha,
     ) {}
 }

@@ -13,18 +13,26 @@ declare(strict_types=1);
 
 namespace Tests\Performance\FreeDSx\Ldap\Compare;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use RuntimeException;
+use SensitiveParameter;
+use Tests\Performance\FreeDSx\Ldap\Workload\ClientFactory;
 use Tests\Support\FreeDSx\Ldap\Seed\PersonSeedEntries;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedDn;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedPasswords;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 use Throwable;
 
 /**
@@ -44,6 +52,11 @@ final class TargetBench
      */
     private const WITHHELD_DESCRIPTION = 'userpassword';
 
+    /**
+     * Binds timed for a side's bind cost, odd so the median is one sample.
+     */
+    private const BIND_COST_SAMPLES = 21;
+
     public readonly string $benchBaseDn;
 
     public readonly string $writeBaseDn;
@@ -60,6 +73,7 @@ final class TargetBench
         private readonly string $bindDn,
         private readonly string $bindPassword,
         private readonly string $rootBaseDn,
+        private readonly TlsMode $tls = TlsMode::None,
         private readonly string $benchOu = 'freedsx-bench',
         private readonly string $peopleOu = 'people',
     ) {
@@ -101,6 +115,7 @@ final class TargetBench
     }
 
     public function seed(
+        SeedPasswords $passwords,
         int $seedEntries,
         int $seedGroups = 0,
         int $seedGroupSize = 0,
@@ -115,11 +130,116 @@ final class TargetBench
             '1',
         );
 
-        foreach ($this->people()->people($seedEntries) as $person) {
+        foreach ($this->people($passwords)->people($seedEntries) as $person) {
             $this->createOrIgnoreExists($person);
         }
 
         $this->ensureGroups($seedGroups, $seedGroupSize);
+    }
+
+    /**
+     * @throws RuntimeException when the server stores a password it was asked to hash unhashed or out of reach.
+     */
+    public function seedPasswords(SeedPasswordSource $source): SeedPasswords
+    {
+        return match ($source) {
+            SeedPasswordSource::Ssha => SeedPasswords::salted(),
+            SeedPasswordSource::Argon2 => SeedPasswords::hashedBy(new PasswordStorageService(
+                PasswordStorage::argon2id(),
+                new HashCostCeiling(
+                    new PasswordHashLimits(),
+                    PasswordStorage::argon2id(),
+                ),
+            )),
+            SeedPasswordSource::Server => $this->serverHashedPasswords(),
+        };
+    }
+
+    /**
+     * Has the server hash an identity's password under the scheme it stores new passwords with, returning the hash.
+     *
+     * @throws RuntimeException
+     */
+    public function hashPasswordThroughServer(
+        string $dn,
+        #[SensitiveParameter]
+        string $password,
+    ): string {
+        $this->bindIfNeeded();
+        $this->client->sendAndReceive(Operations::modify(
+            $dn,
+            Change::replace(
+                'userPassword',
+                $password,
+            ),
+        ));
+        $stored = $this->storedPassword($dn);
+
+        if ($stored !== $password) {
+            return $stored;
+        }
+
+        // A server storing a written password as given still hashes one set through Password Modify.
+        $this->client->sendAndReceive(new PasswordModifyRequest(
+            userIdentity: $dn,
+            newPassword: $password,
+        ));
+        $stored = $this->storedPassword($dn);
+
+        if ($stored === $password) {
+            throw new RuntimeException(sprintf(
+                'The server at %s:%d stored a password unhashed; configure the scheme it hashes new passwords with.',
+                $this->host,
+                $this->port,
+            ));
+        }
+
+        return $stored;
+    }
+
+    /**
+     * The median milliseconds one simple bind takes on an open connection, which the stored hash dominates.
+     */
+    public function bindCost(
+        string $bindDn,
+        #[SensitiveParameter]
+        string $bindPassword,
+    ): float {
+        $client = $this->buildClient();
+        $client->bind(
+            $bindDn,
+            $bindPassword,
+        );
+        $timings = [];
+
+        for ($i = 0; $i < self::BIND_COST_SAMPLES; $i++) {
+            $start = hrtime(true);
+            $client->bind(
+                $bindDn,
+                $bindPassword,
+            );
+            $timings[] = (hrtime(true) - $start) / 1_000_000;
+        }
+        $client->unbind();
+        sort($timings);
+
+        return $timings[intdiv(
+            self::BIND_COST_SAMPLES,
+            2,
+        )];
+    }
+
+    /**
+     * A seeded person and the cleartext its stored password hashes.
+     *
+     * @return array{string, string}
+     */
+    public function seededPersonCredentials(): array
+    {
+        return [
+            $this->seedDn->person(1),
+            SeedPasswords::cleartext(1),
+        ];
     }
 
     /**
@@ -362,12 +482,99 @@ final class TargetBench
         }
     }
 
-    private function people(): PersonSeedEntries
+    private function people(SeedPasswords $passwords): PersonSeedEntries
     {
         return new PersonSeedEntries(
-            passwords: SeedPasswords::salted(),
+            passwords: $passwords,
             dn: $this->seedDn,
         );
+    }
+
+    /**
+     * @throws RuntimeException
+     */
+    private function serverHashedPasswords(): SeedPasswords
+    {
+        $this->ensureSubtree();
+        $pool = [];
+
+        for ($slot = 0; $slot < SeedPasswords::POOL_SIZE; $slot++) {
+            $pool[] = $this->hashThroughScratchEntry($slot);
+        }
+
+        return SeedPasswords::fromStored($pool);
+    }
+
+    /**
+     * @throws RuntimeException
+     */
+    private function hashThroughScratchEntry(int $slot): string
+    {
+        $cn = "freedsx-bench-password-{$slot}";
+        $dn = "cn={$cn},{$this->benchBaseDn}";
+        $cleartext = SeedPasswords::cleartext($slot);
+
+        $this->removeIfPresent($dn);
+        $this->client->create(new Entry(
+            $dn,
+            new Attribute(
+                'objectClass',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                $cn,
+            ),
+            new Attribute(
+                'sn',
+                'Password',
+            ),
+        ));
+
+        try {
+            return $this->hashPasswordThroughServer(
+                $dn,
+                $cleartext,
+            );
+        } finally {
+            $this->deleteQuietly($dn);
+        }
+    }
+
+    /**
+     * A scratch entry left behind is removed by the next run, so a failed delete must not hide the error that preceded it.
+     */
+    private function deleteQuietly(string $dn): void
+    {
+        try {
+            $this->client->delete($dn);
+        } catch (Throwable) {
+        }
+    }
+
+    /**
+     * @throws RuntimeException
+     */
+    private function storedPassword(string $dn): string
+    {
+        $stored = $this->client
+            ->read(
+                $dn,
+                ['userPassword'],
+            )
+            ?->get('userPassword')
+            ?->firstValue();
+
+        if ($stored === null) {
+            throw new RuntimeException(sprintf(
+                'The server at %s:%d did not return a stored password to %s.',
+                $this->host,
+                $this->port,
+                $this->bindDn,
+            ));
+        }
+
+        return $stored;
     }
 
     /**
@@ -377,7 +584,7 @@ final class TargetBench
     {
         $descriptions = [];
 
-        foreach ($this->people()->people(1) as $person) {
+        foreach ($this->people(SeedPasswords::salted())->people(1) as $person) {
             foreach ($person->getAttributes() as $attribute) {
                 $descriptions[] = strtolower($attribute->getDescription());
             }
@@ -388,14 +595,11 @@ final class TargetBench
 
     private function buildClient(): LdapClient
     {
-        return new LdapClient(
-            (new ClientOptions())
-                ->setServers([$this->host])
-                ->setPort($this->port)
-                ->setTransport('tcp')
-                ->setTimeoutConnect(5)
-                ->setTimeoutRead(30),
-        );
+        return (new ClientFactory(
+            $this->host,
+            $this->port,
+            $this->tls,
+        ))->make();
     }
 
     private function reconnect(): void
