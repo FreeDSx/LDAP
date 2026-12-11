@@ -2,9 +2,8 @@ Conformance
 ===========
 
 * [Registered Identifiers](#registered-identifiers)
-    * [Extended Operations](#extended-operations)
-    * [Attribute Types](#attribute-types)
-    * [Controls](#controls)
+    * [OID Arcs](#oid-arcs)
+    * [Assigned OIDs](#assigned-oids)
     * [Schema Extensions](#schema-extensions)
 * [Deliberate Deviations](#deliberate-deviations)
     * [Group Membership Is Optional](#group-membership-is-optional)
@@ -36,32 +35,48 @@ FreeDSx holds IANA Private Enterprise Number 66207, which makes `1.3.6.1.4.1.662
 anything we define. Everything else uses the OID assigned by the RFC or draft that defines
 it.
 
-```
-1.3.6.1.4.1.66207        FreeDSx
-                 .1      LDAP
-                   .1    extended operations
-                   .2    attribute types
-                   .3    controls
-```
+## OID Arcs
 
-## Extended Operations
+Each kind of identifier has its own arc, and a new one takes the next number in its arc.
 
-| OID | Name | Purpose                                                                                           |
-| --- | --- |---------------------------------------------------------------------------------------------------|
-| `1.3.6.1.4.1.66207.1.1.1` | Password policy state forward | Lets a replica send the bind state it observed to the primary. See [Replication](Replication.md). |
+| Arc                       | Holds               |
+|---------------------------|---------------------|
+| `1.3.6.1.4.1.66207`       | FreeDSx             |
+| `1.3.6.1.4.1.66207.1`     | LDAP                |
+| `1.3.6.1.4.1.66207.1.1`   | Extended operations |
+| `1.3.6.1.4.1.66207.1.2`   | Attribute types     |
+| `1.3.6.1.4.1.66207.1.3`   | Controls            |
+| `1.3.6.1.4.1.66207.1.4`   | Object classes      |
 
-## Attribute Types
+## Assigned OIDs
 
-| OID | Name | Purpose                                                                                                                                                                                                                                                   |
-| --- | --- |-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `1.3.6.1.4.1.66207.1.2.1` | `pwdMaxRecordedFailure` | How many failure timestamps `pwdFailureTime` retains. `draft-behera-ldap-password-policy-10` purges the list only by `pwdFailureCountInterval` and says nothing about retention. This closes a gap in the RFC. See [Password Policy](Password-Policy.md). |
-| `1.3.6.1.4.1.66207.1.2.2` | `pwdAccountUnlockedTime` | When the account was last unlocked. Failures recorded at or before it no longer count, including those a replica forwards after the unlock. See [Locking and Unlocking an Account](Password-Policy.md#locking-and-unlocking-an-account). |
-
-## Controls
-
-| OID | Name | Purpose |
-| --- | --- | --- |
-| `1.3.6.1.4.1.66207.1.3.1` | Subtree delete progress | A response control giving the number of entries a subtree delete removed. See [Access Control](Access-Control.md#subtree-delete). |
+| OID                        | Name                               | Purpose                                                                                                                                                                                                                                                   |
+|----------------------------|------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.1.1`  | Password policy state forward      | An extended operation letting a replica send the bind state it observed to the primary. See [Replication](Replication.md).                                                                                                                               |
+| `1.3.6.1.4.1.66207.1.2.1`  | `pwdMaxRecordedFailure`            | How many failure timestamps `pwdFailureTime` retains. `draft-behera-ldap-password-policy-10` purges the list only by `pwdFailureCountInterval` and says nothing about retention. This closes a gap in the RFC. See [Password Policy](Password-Policy.md). |
+| `1.3.6.1.4.1.66207.1.2.2`  | `pwdAccountUnlockedTime`           | When the account was last unlocked. Failures recorded at or before it no longer count, including those a replica forwards after the unlock. See [Locking and Unlocking an Account](Password-Policy.md#locking-and-unlocking-an-account).                  |
+| `1.3.6.1.4.1.66207.1.2.3`  | `pwdStorageScheme`                 | The scheme a password written under the policy is hashed with. See [Storage Scheme](Password-Policy.md#storage-scheme).                                                                                                                                  |
+| `1.3.6.1.4.1.66207.1.2.4`  | `freeDSxConfigSeededSetting`       | Names each setting the server has stored in a `cn=config` entry at least once. See [Directory Stored Configuration](Configuration.md#directory-stored-configuration).                                                                                     |
+| `1.3.6.1.4.1.66207.1.2.5`  | `freeDSxLimitSize`                 | The stored search size limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                          |
+| `1.3.6.1.4.1.66207.1.2.6`  | `freeDSxLimitTime`                 | The stored search time limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                          |
+| `1.3.6.1.4.1.66207.1.2.7`  | `freeDSxLimitPageSize`             | The stored paged-search page size limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                               |
+| `1.3.6.1.4.1.66207.1.2.8`  | `freeDSxLimitLookthrough`          | The stored search lookthrough limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                   |
+| `1.3.6.1.4.1.66207.1.2.9`  | `freeDSxLimitPagedLookthrough`     | The stored paged-search lookthrough limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                              |
+| `1.3.6.1.4.1.66207.1.2.10` | `freeDSxLimitVlvLookthrough`       | The stored VLV search lookthrough limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                |
+| `1.3.6.1.4.1.66207.1.2.11` | `freeDSxLimitPagingSessions`       | The stored limit on unfinished paged searches per connection. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                           |
+| `1.3.6.1.4.1.66207.1.2.12` | `freeDSxLimitLinkedValues`         | The stored limit on linked values a read returns. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                      |
+| `1.3.6.1.4.1.66207.1.2.13` | `freeDSxAuthRequired`              | Whether operations other than a bind need an authenticated connection. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                 |
+| `1.3.6.1.4.1.66207.1.2.14` | `freeDSxAuthAllowAnonymous`        | Whether an anonymous or unauthenticated bind is accepted. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                              |
+| `1.3.6.1.4.1.66207.1.2.15` | `freeDSxAuthConfidentiality`       | Which requests need a protected connection. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                                            |
+| `1.3.6.1.4.1.66207.1.2.16` | `freeDSxPasswordAllowPreHashed`    | Whether any writer may store a pre-hashed `userPassword`. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                                      |
+| `1.3.6.1.4.1.66207.1.2.17` | `freeDSxPasswordReportAccountLock` | Whether a refused bind reports its reason in the password policy control. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                      |
+| `1.3.6.1.4.1.66207.1.2.18` | `freeDSxPasswordMaxValues`         | How many `userPassword` values an entry may hold. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                                              |
+| `1.3.6.1.4.1.66207.1.3.1`  | Subtree delete progress            | A response control giving the number of entries a subtree delete removed. See [Access Control](Access-Control.md#subtree-delete).                                                                                                                        |
+| `1.3.6.1.4.1.66207.1.4.1`  | `freeDSxServerConfig`              | The object class every `cn=config` entry builds on. See [Directory Stored Configuration](Configuration.md#directory-stored-configuration).                                                                                                                |
+| `1.3.6.1.4.1.66207.1.4.2`  | `freeDSxManager`                   | The manager super-user. See [Manager](Access-Control.md#manager).                                                                                                                                                                                         |
+| `1.3.6.1.4.1.66207.1.4.3`  | `freeDSxLimits`                    | The entry holding the stored search limits. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                            |
+| `1.3.6.1.4.1.66207.1.4.4`  | `freeDSxAuth`                      | The entry holding the stored auth settings. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                                            |
+| `1.3.6.1.4.1.66207.1.4.5`  | `freeDSxPassword`                  | The entry holding the stored password settings. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                                                |
 
 ## Schema Extensions
 
