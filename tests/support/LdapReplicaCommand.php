@@ -124,6 +124,13 @@ final class LdapReplicaCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'The seconds the replica waits to hear from the provider before it reconnects.',
                 (string) ConsumerConfig::DEFAULT_IDLE_TIMEOUT,
+            )
+            ->addOption(
+                'provider-last-success-precision',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The pwdLastSuccess precision of the provider, which the replica keeps at the default.',
+                '',
             );
 
         foreach ($this->optionGroups() as $group) {
@@ -319,6 +326,14 @@ final class LdapReplicaCommand extends Command
         if ($input->getOption('forward') === true) {
             $args[] = '--allow-ppolicy-forward';
             $args[] = '--manager';
+        }
+
+        $precision = $this->getStringOption(
+            $input,
+            'provider-last-success-precision',
+        );
+        if ($precision !== '') {
+            $args[] = '--last-success-precision=' . $precision;
         }
 
         return $args;

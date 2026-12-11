@@ -38,6 +38,7 @@ readonly class BindSuccessRecorder
     public function __construct(
         private ClockInterface $clock,
         private UniquePolicyTimeFactory $uniqueTimes,
+        private LastSuccessPrecision $precision,
     ) {}
 
     /**
@@ -61,6 +62,7 @@ readonly class BindSuccessRecorder
 
         $changes = $this->buildSuccessChanges(
             $state,
+            $policy,
             $now,
             $isExpired,
         );
@@ -155,17 +157,44 @@ readonly class BindSuccessRecorder
     }
 
     /**
+     * The changes a success stores, leaving out a pwdLastSuccess stamp that alone would be written while still recent.
+     *
      * @return list<Change>
      */
     private function buildSuccessChanges(
         UserPasswordState $state,
+        PasswordPolicy $policy,
         DateTimeImmutable $now,
         bool $isExpired,
     ): array {
-        $changes = [Change::replace(
-            PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-            GeneralizedTime::formatWithFraction($now),
-        )];
+        $changes = $this->stateChanges(
+            $state,
+            $isExpired,
+        );
+
+        if ($changes === [] && $this->precision->covers($state->lastSuccess, $now, $policy)) {
+            return [];
+        }
+
+        return [
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+                GeneralizedTime::formatWithFraction($now),
+            ),
+            ...$changes,
+        ];
+    }
+
+    /**
+     * The failures, lock and grace logins a success changes.
+     *
+     * @return list<Change>
+     */
+    private function stateChanges(
+        UserPasswordState $state,
+        bool $isExpired,
+    ): array {
+        $changes = [];
 
         if ($state->failureTimes !== []) {
             $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_FAILURE_TIME);

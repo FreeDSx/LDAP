@@ -130,12 +130,13 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         );
 
         self::assertSame(
-            'pwdGraceUseTime',
-            $changes[1]->getAttribute()->getName(),
-        );
-        self::assertSame(
-            ['20260520115900.250000Z'],
-            $changes[1]->getAttribute()->getValues(),
+            ['pwdGraceUseTime' => ['20260520115900.250000Z']],
+            array_merge(...array_map(
+                static fn(Change $change): array => [
+                    $change->getAttribute()->getName() => $change->getAttribute()->getValues(),
+                ],
+                $changes,
+            )),
         );
     }
 

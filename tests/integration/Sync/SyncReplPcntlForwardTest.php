@@ -29,7 +29,7 @@ final class SyncReplPcntlForwardTest extends SyncReplForwardTestCase
         static::initSharedServer(
             'ldap-replica',
             'tcp',
-            ['--forward', '--report-account-lock'],
+            ['--forward', '--report-account-lock', '--provider-last-success-precision=0'],
         );
     }
 

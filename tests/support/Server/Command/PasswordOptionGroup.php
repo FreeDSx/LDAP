@@ -74,6 +74,13 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                     self::enumChoices(PasswordPolicyMode::cases()),
                 ),
                 PasswordPolicyMode::None->value,
+            )
+            ->addOption(
+                'last-success-precision',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'How many seconds a stored pwdLastSuccess may trail a successful bind before the bind writes it again',
+                (string) PasswordConfig::DEFAULT_LAST_SUCCESS_PRECISION,
             );
     }
 
@@ -88,6 +95,10 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                     $input,
                     'max-password-values',
                 ),
+            ))
+            ->setLastSuccessPrecision($this->getCountOption(
+                $input,
+                'last-success-precision',
             ));
         $this->applyPolicy(
             $input,

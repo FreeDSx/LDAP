@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\LastSuccessPrecision;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
@@ -39,6 +40,8 @@ final class BindSuccessRecorderTest extends TestCase
 
     private BindSuccessRecorder $subject;
 
+    private BindSuccessRecorder $precise;
+
     protected function setUp(): void
     {
         $this->clock = FrozenClock::fromString(self::NOW);
@@ -52,7 +55,91 @@ final class BindSuccessRecorderTest extends TestCase
         $this->subject = new BindSuccessRecorder(
             clock: $this->clock,
             uniqueTimes: $uniqueTimes,
+            precision: new LastSuccessPrecision(0),
         );
+        $this->precise = new BindSuccessRecorder(
+            clock: $this->clock,
+            uniqueTimes: $uniqueTimes,
+            precision: new LastSuccessPrecision(60),
+        );
+    }
+
+    public function test_a_success_leaves_a_recent_stamp_unwritten_when_it_changes_nothing_else(): void
+    {
+        $result = $this->precise->record(
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-59 seconds')),
+            new PasswordPolicy(),
+        );
+
+        self::assertSame(
+            [false, true],
+            [$result->outcome->denied, $result->changes->isEmpty()],
+        );
+    }
+
+    public function test_a_success_stamps_again_once_the_stored_one_is_as_old_as_the_precision(): void
+    {
+        $result = $this->precise->record(
+            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-60 seconds')),
+            new PasswordPolicy(),
+        );
+
+        self::assertSame(
+            GeneralizedTime::formatWithFraction($this->clock->now()),
+            $this->findChange(
+                $result->changes->changes,
+                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+            )->getAttribute()->firstValue(),
+        );
+    }
+
+    public function test_a_success_that_clears_failures_stamps_even_a_recent_last_success(): void
+    {
+        $result = $this->precise->record(
+            new UserPasswordState(
+                failureTimes: [$this->clock->now()->modify('-10 seconds')],
+                lastSuccess: $this->clock->now()->modify('-20 seconds'),
+            ),
+            new PasswordPolicy(),
+        );
+
+        self::assertSame(
+            [
+                GeneralizedTime::formatWithFraction($this->clock->now()),
+                true,
+            ],
+            [
+                $this->findChange(
+                    $result->changes->changes,
+                    PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+                )->getAttribute()->firstValue(),
+                $this->findChange(
+                    $result->changes->changes,
+                    PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+                )->isReset(),
+            ],
+        );
+    }
+
+    public function test_a_grace_login_stamps_even_a_recent_last_success(): void
+    {
+        $result = $this->precise->record(
+            new UserPasswordState(
+                changedAt: $this->minutesAgo(120),
+                lastSuccess: $this->clock->now()->modify('-20 seconds'),
+            ),
+            new PasswordPolicy(
+                expiration: new PasswordExpirationRules(
+                    maxAge: 3600,
+                    graceAuthnLimit: 3,
+                ),
+            ),
+        );
+
+        self::assertNotNull($this->findChangeOrNull(
+            $result->changes->changes,
+            PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+        ));
     }
 
     public function test_stamps_last_success_to_the_microsecond(): void
