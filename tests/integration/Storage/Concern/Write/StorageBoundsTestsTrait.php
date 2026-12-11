@@ -583,4 +583,198 @@ trait StorageBoundsTestsTrait
             $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
         }
     }
+
+    public function testModifyLongIndexedValuePastChar255RemainsSearchableBySubstring(): void
+    {
+        $prefix = $this->longValuePrefix();
+        $dn = 'cn=longmod,dc=foo,dc=bar';
+        $this->createLongCnEntry(
+            $dn,
+            'longmod',
+            $prefix . ' oldtail',
+        );
+
+        try {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::modify(
+                $dn,
+                Change::delete(
+                    'cn',
+                    $prefix . ' oldtail',
+                ),
+                Change::add(
+                    'cn',
+                    $prefix . ' newtail',
+                ),
+            )));
+
+            self::assertSame(
+                [1, 0],
+                [$this->countCnSubstring('newtail'), $this->countCnSubstring('oldtail')],
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    public function testModifyAddingCollidingLongIndexedValueKeepsBothSearchableBySubstring(): void
+    {
+        $prefix = $this->longValuePrefix();
+        $dn = 'cn=longadd,dc=foo,dc=bar';
+        $this->createLongCnEntry(
+            $dn,
+            'longadd',
+            $prefix . ' alpha',
+        );
+
+        try {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::modify(
+                $dn,
+                Change::add(
+                    'cn',
+                    $prefix . ' beta',
+                ),
+            )));
+
+            self::assertSame(
+                [1, 1],
+                [$this->countCnSubstring('alpha'), $this->countCnSubstring('beta')],
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    public function testModifyDeletingOneCollidingLongIndexedValueKeepsSurvivorSearchable(): void
+    {
+        $prefix = $this->longValuePrefix();
+        $dn = 'cn=longdel,dc=foo,dc=bar';
+        $this->createLongCnEntry(
+            $dn,
+            'longdel',
+            $prefix . ' alpha',
+            $prefix . ' beta',
+        );
+
+        try {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::modify(
+                $dn,
+                Change::delete(
+                    'cn',
+                    $prefix . ' alpha',
+                ),
+            )));
+
+            self::assertSame(
+                [1, 1, 0],
+                [
+                    $this->countCnSubstring('beta'),
+                    $this->countCnEqual($prefix . ' beta'),
+                    $this->countCnSubstring('alpha'),
+                ],
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function deleteOldRdnProvider(): array
+    {
+        return [
+            'removing old RDN' => [true],
+            'keeping old RDN' => [false],
+        ];
+    }
+
+    #[DataProvider('deleteOldRdnProvider')]
+    public function testRenameLongRdnPastChar255RemainsSearchableBySubstring(bool $deleteOldRdn): void
+    {
+        $prefix = $this->longValuePrefix();
+        $oldDn = 'cn=' . $prefix . ' rdnold,dc=foo,dc=bar';
+        $newRdn = 'cn=' . $prefix . ' rdnnew';
+        $newDn = $newRdn . ',dc=foo,dc=bar';
+        $dnToDelete = $oldDn;
+        $this->createLongCnEntry(
+            $oldDn,
+            $prefix . ' rdnold',
+        );
+
+        try {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->send(Operations::rename(
+                $oldDn,
+                $newRdn,
+                $deleteOldRdn,
+            )));
+            $dnToDelete = $newDn;
+
+            self::assertSame(
+                [1, $deleteOldRdn ? 0 : 1],
+                [$this->countCnSubstring('rdnnew'), $this->countCnSubstring('rdnold')],
+            );
+        } finally {
+            $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dnToDelete));
+        }
+    }
+
+    private function longValuePrefix(): string
+    {
+        return str_repeat(
+            'a',
+            260,
+        );
+    }
+
+    private function createLongCnEntry(
+        string $dn,
+        string ...$cnValues,
+    ): void {
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(new Entry(
+            $dn,
+            new Attribute(
+                'objectClass',
+                'top',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                ...$cnValues,
+            ),
+            new Attribute(
+                'sn',
+                'LongVal',
+            ),
+        )));
+    }
+
+    private function countCnEqual(string $value): int
+    {
+        return count($this->ldapClient()->search(
+            Operations::search(
+                Filters::equal(
+                    'cn',
+                    $value,
+                ),
+                'cn',
+            )
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+        )->toArray());
+    }
+
+    private function countCnSubstring(string $needle): int
+    {
+        return count($this->ldapClient()->search(
+            Operations::search(
+                Filters::contains(
+                    'cn',
+                    $needle,
+                ),
+                'cn',
+            )
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+        )->toArray());
+    }
 }
