@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
@@ -43,6 +44,7 @@ use Throwable;
  */
 abstract class SyncReplForwardTestCase extends ServerTestCase
 {
+    use ProviderPasswordPolicyTrait;
     use RawClientQueueTrait;
 
     private const PWD_LOCKED_TIME = 'pwdAccountLockedTime';
@@ -1002,47 +1004,6 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
                 'oldpass',
             ),
         );
-    }
-
-    /**
-     * A password policy subentry governing everything below ou=$ou under the people container.
-     *
-     * @param array<string, string> $policy
-     */
-    private function createPolicyOnProvider(
-        string $ou,
-        array $policy,
-    ): void {
-        $this->writeToProvider(static function (LdapClient $provider) use ($ou, $policy): void {
-            $provider->create(Entry::fromArray(
-                sprintf(
-                    'ou=%s,ou=people,dc=foo,dc=bar',
-                    $ou,
-                ),
-                [
-                    'objectClass' => 'organizationalUnit',
-                    'ou' => $ou,
-                    'administrativeRole' => '2.5.23.4',
-                ],
-            ));
-            $provider->create(Entry::fromArray(
-                sprintf(
-                    'cn=%s-policy,ou=%s,ou=people,dc=foo,dc=bar',
-                    $ou,
-                    $ou,
-                ),
-                [
-                    'objectClass' => [
-                        'top',
-                        'subentry',
-                        'pwdPolicy',
-                    ],
-                    'cn' => $ou . '-policy',
-                    'subtreeSpecification' => '{}',
-                    'pwdAttribute' => 'userPassword',
-                ] + $policy,
-            ));
-        });
     }
 
     private function createAccountOnProvider(string $dn): string

@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\CramMD5Options;
@@ -69,6 +70,28 @@ final class LdapSaslServerTest extends ServerTestCase
 
         $this->ldapClient()->bindSasl(
             (new PlainOptions())->setUsername('user')->setPassword('wrong'),
+            MechanismName::PLAIN,
+        );
+    }
+
+    public function testSaslPlainByANameSeveralEntriesShareIsRefusedAsInvalidCredentialsEvenWithOnesPassword(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--sasl',
+                '--seed=' . __DIR__ . '/../resources/seed/ambiguous-uid-seed.ldif',
+            ],
+        );
+
+        $this->expectExceptionObject(new BindException(
+            'Invalid credentials.',
+            ResultCode::INVALID_CREDENTIALS,
+        ));
+
+        $this->ldapClient()->bindSasl(
+            (new PlainOptions())->setUsername('dup')->setPassword('dup1-pw'),
             MechanismName::PLAIN,
         );
     }

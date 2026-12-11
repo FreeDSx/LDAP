@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth;
 
+use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
@@ -32,7 +34,6 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
@@ -40,9 +41,11 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class PasswordPolicyAwareAuthenticatorTest extends TestCase
@@ -64,8 +67,11 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
 
     private PasswordPolicyContext $context;
 
+    private RecordingSleeper $sleeper;
+
     protected function setUp(): void
     {
+        $this->sleeper = new RecordingSleeper();
         $this->inner = $this->createMock(PasswordAuthenticatableInterface::class);
         $this->nameResolver = $this->createMock(BindNameResolverInterface::class);
         $this->writes = [];
@@ -89,6 +95,76 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             $result,
         );
         self::assertNull($this->context->getOutcome());
+    }
+
+    /**
+     * @return array<string, array{Closure(): BindToken}>
+     */
+    public static function innerAnswerProvider(): array
+    {
+        return [
+            'accepted' => [
+                static fn(): BindToken => BindToken::fromDn(self::DN),
+            ],
+            'refused' => [
+                static fn(): BindToken => throw new OperationException(
+                    'Invalid credentials.',
+                    ResultCode::INVALID_CREDENTIALS,
+                ),
+            ],
+            'refused as ambiguous' => [
+                static fn(): BindToken => throw new AmbiguousBindNameException('uid'),
+            ],
+        ];
+    }
+
+    /**
+     * @param Closure(): BindToken $innerAnswer
+     */
+    #[DataProvider('innerAnswerProvider')]
+    public function test_an_ambiguous_name_is_refused_as_an_unknown_one_whatever_the_inner_authenticator_answers(
+        Closure $innerAnswer,
+    ): void {
+        $ambiguous = new AmbiguousBindNameException('uid');
+        $this->nameResolver
+            ->method('resolve')
+            ->willThrowException($ambiguous);
+        $this->inner
+            ->expects(self::once())
+            ->method('authenticate')
+            ->willReturnCallback($innerAnswer);
+        $refusal = null;
+
+        try {
+            $this->authenticator(new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    minDelay: 2,
+                    maxDelay: 4,
+                ),
+            ))->authenticate(
+                'dup',
+                'secret',
+            );
+        } catch (OperationException $e) {
+            $refusal = $e;
+        }
+
+        self::assertSame(
+            [
+                ResultCode::INVALID_CREDENTIALS,
+                'Invalid credentials.',
+                $ambiguous,
+                [2.0],
+                [],
+            ],
+            [
+                $refusal?->getCode(),
+                $refusal?->getMessage(),
+                $refusal?->getPrevious(),
+                $this->sleeper->durations,
+                $this->writes,
+            ],
+        );
     }
 
     public function test_delegates_when_no_policy_applies(): void
@@ -404,7 +480,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 new EventLogger(null),
                 new AccountChangeReporter(new EventLogger(null)),
             ),
-            new BlockingSleeper(),
+            $this->sleeper,
         );
 
         return new PasswordPolicyAwareAuthenticator(

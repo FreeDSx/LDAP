@@ -340,6 +340,48 @@ final class UserPasswordStateTest extends TestCase
         UserPasswordState::fromEntry($entry);
     }
 
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function unreadableValueProvider(): array
+    {
+        return [
+            'time' => [
+                'pwdChangedTime',
+                'secret-looking-time',
+                'Entry "uid=alice,dc=example,dc=com" has a non-GeneralizedTime value for pwdChangedTime.',
+            ],
+            'boolean' => [
+                'pwdReset',
+                'secret-looking-flag',
+                'Entry "uid=alice,dc=example,dc=com" has a non-boolean value for pwdReset.',
+            ],
+        ];
+    }
+
+    #[DataProvider('unreadableValueProvider')]
+    public function test_an_unreadable_value_is_named_by_its_attribute_without_the_value(
+        string $attribute,
+        string $value,
+        string $expected,
+    ): void {
+        $refusal = null;
+
+        try {
+            UserPasswordState::fromEntry(Entry::fromArray(
+                'uid=alice,dc=example,dc=com',
+                [$attribute => $value],
+            ));
+        } catch (OperationException $e) {
+            $refusal = $e;
+        }
+
+        self::assertSame(
+            $expected,
+            $refusal?->getPrevious()?->getMessage(),
+        );
+    }
+
     public function test_from_entry_leaves_out_history_values_it_cannot_decode(): void
     {
         $entry = Entry::fromArray(

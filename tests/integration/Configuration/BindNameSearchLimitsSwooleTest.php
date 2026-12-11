@@ -57,7 +57,7 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
     {
         $this->startServer();
         $this->giveUid(self::USER_DN);
-        // A second holder keeps two candidates past a lookthrough of one, and once lifted the identity is ambiguous.
+        // A second holder keeps two candidates past a lookthrough of one, and once lifted the name is ambiguous.
         $this->giveUid(self::ADMIN_DN);
         $refusedCode = $this->bindFailure('user');
 
@@ -71,7 +71,7 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
         $this->waitForServerOutput('Server configuration reloaded');
 
         self::assertSame(
-            [ResultCode::ADMIN_LIMIT_EXCEEDED, ResultCode::OTHER],
+            [ResultCode::ADMIN_LIMIT_EXCEEDED, ResultCode::INVALID_CREDENTIALS],
             [$refusedCode, $this->bindFailure('user')],
         );
     }

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -175,6 +176,34 @@ final class BindOutcomeReporterTest extends TestCase
         );
 
         $this->assertLoggedAgainstTheBind($this->logger->records[0]['context']);
+    }
+
+    public function test_a_state_the_storage_rolled_back_is_logged_with_the_bind_and_the_storage_answer(): void
+    {
+        $this->subject->unrecorded(
+            $this->attempt(),
+            new StorageBusyException('The transaction kept conflicting with concurrent writes.'),
+        );
+
+        $context = $this->logger->records[0]['context'];
+        self::assertSame(
+            [
+                ServerEvent::PasswordPolicyStateNotRecorded->value,
+                [EventContext::USERNAME => 'foo'],
+                [EventContext::DN => self::DN],
+                ResultCode::BUSY,
+                'The backend storage is too busy to complete the operation.',
+                StorageBusyException::class,
+            ],
+            [
+                $context[EventContext::EVENT] ?? null,
+                $context[EventContext::SUBJECT] ?? null,
+                $context[EventContext::TARGET] ?? null,
+                $context[EventContext::RESULT_CODE] ?? null,
+                $context[EventContext::REASON] ?? null,
+                $context[EventContext::EXCEPTION_CLASS] ?? null,
+            ],
+        );
     }
 
     public function test_an_unreadable_policy_is_logged_with_the_bind_the_policy_and_why(): void

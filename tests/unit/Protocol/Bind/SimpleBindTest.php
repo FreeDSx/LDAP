@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Bind;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\AnonBindRequest;
@@ -25,9 +26,14 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
 final class SimpleBindTest extends TestCase
 {
@@ -109,6 +115,59 @@ final class SimpleBindTest extends TestCase
             1,
             new SimpleBindRequest('foo@bar', 'bar'),
         ));
+    }
+
+    public function test_a_failed_bind_logs_what_caused_its_refusal(): void
+    {
+        $logger = new RecordingLogger();
+        $this->mockAuthenticator
+            ->method('authenticate')
+            ->willThrowException(new OperationException(
+                'Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+                new AmbiguousBindNameException('uid'),
+            ));
+        $subject = new SimpleBind(
+            $this->mockQueue,
+            $this->mockAuthenticator,
+            new EventLogger(
+                $logger,
+                EventLogPolicy::all(),
+            ),
+        );
+
+        try {
+            $subject->bind(new LdapMessageRequest(
+                1,
+                new SimpleBindRequest(
+                    'dup',
+                    'bar',
+                ),
+            ));
+        } catch (OperationException) {
+        }
+
+        self::assertSame(
+            [
+                [ResultCode::INVALID_CREDENTIALS],
+                [AmbiguousBindNameException::class],
+                ['Ambiguous identity: multiple entries match on the "uid" attribute.'],
+            ],
+            [
+                $logger->valuesOf(
+                    ServerEvent::BindFailure,
+                    EventContext::RESULT_CODE,
+                ),
+                $logger->valuesOf(
+                    ServerEvent::BindFailure,
+                    EventContext::EXCEPTION_CLASS,
+                ),
+                $logger->valuesOf(
+                    ServerEvent::BindFailure,
+                    EventContext::EXCEPTION_MESSAGE,
+                ),
+            ],
+        );
     }
 
     public function test_it_should_validate_the_version(): void

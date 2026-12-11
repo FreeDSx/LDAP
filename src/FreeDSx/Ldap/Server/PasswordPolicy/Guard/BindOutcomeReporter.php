@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -54,6 +55,25 @@ readonly class BindOutcomeReporter
             $attempt,
             ServerEvent::PasswordPolicyBindRefused,
             [EventContext::REASON => $state->value],
+        );
+    }
+
+    /**
+     * Reports a bind whose state the storage rolled back, naming the bind's name, its entry and the storage's failure.
+     */
+    public function unrecorded(
+        PasswordBindAttempt $attempt,
+        AnswerableExceptionInterface $failure,
+    ): void {
+        $this->eventLogger->record(
+            ServerEvent::PasswordPolicyStateNotRecorded,
+            [
+                EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()],
+                EventContext::RESULT_CODE => $failure->getCode(),
+                EventContext::REASON => $failure->getDiagnostic(),
+            ],
+            subject: [EventContext::USERNAME => $attempt->name],
+            cause: $failure,
         );
     }
 
