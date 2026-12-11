@@ -38,13 +38,7 @@ enum GeneratedEntry: string
             return null;
         }
 
-        foreach (self::cases() as $entry) {
-            if ($dn->equals($entry->dn())) {
-                return $entry;
-            }
-        }
-
-        return null;
+        return self::byName()[$dn->normalizedString()] ?? null;
     }
 
     public function dn(): Dn
@@ -59,5 +53,26 @@ enum GeneratedEntry: string
             self::Subschema => 'subschema entry',
             self::Monitor => self::Monitor->value . ' entry',
         };
+    }
+
+    /**
+     * Each entry by its normalized DN, built once per process.
+     *
+     * @return array<string, self>
+     */
+    private static function byName(): array
+    {
+        /** @var array<string, self> $byName */
+        static $byName = [];
+
+        if ($byName !== []) {
+            return $byName;
+        }
+
+        foreach (self::cases() as $entry) {
+            $byName[$entry->dn()->normalizedString()] = $entry;
+        }
+
+        return $byName;
     }
 }
