@@ -67,19 +67,15 @@ final readonly class DefaultMix
     ];
 
     /**
-     * The mix as the comma-separated weights a --mix option takes.
+     * @return array<class-string<OperationInterface>, int>
      */
+    public static function weights(): array
+    {
+        return self::WEIGHTS;
+    }
+
     public static function spec(): string
     {
-        $parts = [];
-
-        foreach (self::WEIGHTS as $operation => $weight) {
-            $parts[] = $operation::name() . '=' . $weight;
-        }
-
-        return implode(
-            ',',
-            $parts,
-        );
+        return WorkloadMix::spec(self::WEIGHTS);
     }
 }

@@ -17,12 +17,13 @@ use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedDn;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedEntryGeneratorInterface;
+use Tests\Support\FreeDSx\Ldap\Seed\SeedPasswords;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
 
 /**
  * Generated people and the load groups that hold them, seeding only what a kept database is missing.
  */
-final class GeneratedEntriesOptionGroup implements DirectoryLoaderInterface
+final class GeneratedEntriesOptionGroup implements PasswordSeedingLoaderInterface
 {
     use ConsoleOptionsTrait;
 
@@ -91,11 +92,15 @@ final class GeneratedEntriesOptionGroup implements DirectoryLoaderInterface
     public function load(
         InputInterface $input,
         LdapServer $server,
+        SeedPasswords $passwords,
     ): void {
-        $generator = $this->profile($input)->generator($this->getIntOption(
-            $input,
-            'seed-attributes',
-        ));
+        $generator = $this->profile($input)->generator(
+            $this->getIntOption(
+                $input,
+                'seed-attributes',
+            ),
+            $passwords,
+        );
 
         // Only a profile built to satisfy the schema is validated; the others exist to widen the return path.
         $server->seedEntries(

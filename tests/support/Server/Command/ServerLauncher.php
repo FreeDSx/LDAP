@@ -6,6 +6,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -13,6 +14,7 @@ use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+use Tests\Support\FreeDSx\Ldap\Seed\SeedPasswords;
 
 use function Swoole\Coroutine\run;
 
@@ -30,7 +32,7 @@ final class ServerLauncher
 
     /**
      * @param list<ServerOptionGroupInterface> $groups
-     * @param list<DirectoryLoaderInterface> $loaders
+     * @param list<DirectoryLoaderInterface|PasswordSeedingLoaderInterface> $loaders
      */
     public function __construct(
         private readonly array $groups,
@@ -79,13 +81,18 @@ final class ServerLauncher
         ServerOptions $options,
     ): void {
         $this->prepareStorage($input);
-        $server = $this->makeServer(
+        $container = $this->makeContainer(
             $input,
             $options,
+        );
+        $server = new LdapServer(
+            $options,
+            $container,
         );
         $this->load(
             $input,
             $server,
+            $container,
             $options->getRunnerConfig()->getMode(),
         );
         $server->run();
@@ -100,18 +107,15 @@ final class ServerLauncher
         }
     }
 
-    private function makeServer(
+    private function makeContainer(
         InputInterface $input,
         ServerOptions $options,
-    ): LdapServer {
-        return new LdapServer(
+    ): Container {
+        return Container::forServer(
             $options,
-            Container::forServer(
+            (new FaultOptionGroup())->instances(
+                $input,
                 $options,
-                (new FaultOptionGroup())->instances(
-                    $input,
-                    $options,
-                ),
             ),
         );
     }
@@ -144,13 +148,20 @@ final class ServerLauncher
     private function load(
         InputInterface $input,
         LdapServer $server,
+        Container $container,
         RunnerMode $mode,
     ): void {
-        $load = function () use ($input, $server): void {
+        $load = function () use ($input, $server, $container): void {
+            $passwords = $this->seedPasswords(
+                $input,
+                $container,
+            );
             foreach ($this->loaders as $loader) {
-                $loader->load(
+                $this->runLoader(
+                    $loader,
                     $input,
                     $server,
+                    $passwords,
                 );
             }
         };
@@ -161,5 +172,46 @@ final class ServerLauncher
         }
 
         run($load);
+    }
+
+    /**
+     * Only a password source sees the server's password storage, and generated passwords stay salted without one.
+     */
+    private function seedPasswords(
+        InputInterface $input,
+        Container $container,
+    ): SeedPasswords {
+        foreach ($this->loaders as $loader) {
+            if ($loader instanceof SeedPasswordSourceInterface) {
+                return $loader->seedPasswords(
+                    $input,
+                    $container->get(PasswordStorageService::class),
+                );
+            }
+        }
+
+        return SeedPasswords::salted();
+    }
+
+    private function runLoader(
+        DirectoryLoaderInterface|PasswordSeedingLoaderInterface $loader,
+        InputInterface $input,
+        LdapServer $server,
+        SeedPasswords $passwords,
+    ): void {
+        if ($loader instanceof PasswordSeedingLoaderInterface) {
+            $loader->load(
+                $input,
+                $server,
+                $passwords,
+            );
+
+            return;
+        }
+
+        $loader->load(
+            $input,
+            $server,
+        );
     }
 }

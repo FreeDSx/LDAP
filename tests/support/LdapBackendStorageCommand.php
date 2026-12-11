@@ -24,6 +24,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\RequestLimitOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SchemaOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SearchLimitOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\SeedPasswordOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Command\StorageOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
@@ -82,6 +83,7 @@ final class LdapBackendStorageCommand extends Command
             ],
             [
                 new LdifSeedOptionGroup(),
+                new SeedPasswordOptionGroup(),
                 new GeneratedEntriesOptionGroup(),
             ],
         );

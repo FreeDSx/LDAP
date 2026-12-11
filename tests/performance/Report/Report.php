@@ -43,6 +43,12 @@ final class Report
         'Mean',
     ];
 
+    private const FEATURE_LABELS = [
+        'password_hash' => 'Password hash',
+        'password_policy' => 'Password policy',
+        'journal' => 'Journal',
+    ];
+
     public function __construct(
         private readonly Config $config,
         private readonly WorkloadMix $mix,
@@ -150,6 +156,10 @@ final class Report
             $lines[] = $this->describeSeed();
         }
 
+        if ($this->spawnedServer()) {
+            $lines[] = $this->describeFeatures();
+        }
+
         $lines[] = sprintf(
             'Mix: %s',
             $this->mix->describe(),
@@ -168,10 +178,18 @@ final class Report
 
     private function runsOnOneSwooleWorker(): bool
     {
-        return !$this->external
-            && $this->config->server->mode === ServerMode::Spawn
+        return $this->spawnedServer()
             && $this->config->server->runner === RunnerMode::Swoole
             && !(new SystemResources())->spreadsSharedPortConnections();
+    }
+
+    /**
+     * Whether the harness started the server, which is the only case its hashing, policy and journal settings describe.
+     */
+    private function spawnedServer(): bool
+    {
+        return !$this->external
+            && $this->config->server->mode === ServerMode::Spawn;
     }
 
     private function describeSeed(): string
@@ -186,6 +204,43 @@ final class Report
             $seed->groups,
             $seed->groupSize,
         );
+    }
+
+    private function describeFeatures(): string
+    {
+        $parts = ['TLS: ' . $this->config->server->tls->value];
+
+        foreach ($this->serverFeatureFields() as $field => $value) {
+            $parts[] = self::FEATURE_LABELS[$field] . ': ' . $value;
+        }
+
+        return implode(
+            '   ',
+            $parts,
+        );
+    }
+
+    /**
+     * A seed without passwords stores no hash, which leaves the scheme out.
+     *
+     * @return array<key-of<self::FEATURE_LABELS>, string>
+     */
+    private function serverFeatureFields(): array
+    {
+        if (!$this->spawnedServer()) {
+            return [];
+        }
+
+        $server = $this->config->server;
+        $hash = $this->config->seed->profile->seedsPasswords()
+            ? ['password_hash' => $server->passwordHash->value]
+            : [];
+
+        return [
+            ...$hash,
+            'password_policy' => $server->passwordPolicy->value,
+            'journal' => $server->journal->value,
+        ];
     }
 
     private function renderTotals(): string
@@ -279,6 +334,8 @@ final class Report
                     'groups' => $this->config->seed->groups,
                     'group_size' => $this->config->seed->groupSize,
                 ],
+                'tls' => $this->config->server->tls->value,
+                ...$this->serverFeatureFields(),
                 'search_value' => $this->config->search->value,
             ],
             'elapsed_seconds' => $this->snapshot->elapsedSeconds,

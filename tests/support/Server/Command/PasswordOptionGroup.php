@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
-use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\ServerOptions;
@@ -23,14 +22,26 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
     use ConsoleOptionsTrait;
 
     /**
-     * The lockout policy a provider forwards bind state under, which a replica mirrors.
+     * Low enough that a test locks an account within a few binds.
      */
-    public static function lockoutPolicy(): PasswordPolicy
+    private const TEST_MAX_FAILURE = 2;
+
+    /**
+     * A threshold of zero never trips the lockout, while every failure is still recorded.
+     */
+    private const RECORDING_MAX_FAILURE = 0;
+
+    /**
+     * The lockout policy a provider forwards bind state under by default, which a replica mirrors.
+     *
+     * @param non-negative-int $maxFailure
+     */
+    public static function lockoutPolicy(int $maxFailure = self::TEST_MAX_FAILURE): PasswordPolicy
     {
         return new PasswordPolicy(
             lockout: new PasswordLockoutRules(
                 enabled: true,
-                maxFailure: 2,
+                maxFailure: $maxFailure,
             ),
         );
     }
@@ -49,7 +60,20 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                 'hash-scheme',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'The scheme new passwords are hashed with instead of the default: argon2, bcrypt or ssha',
+                sprintf(
+                    'The scheme new passwords are hashed with instead of the default (%s)',
+                    self::enumChoices(PasswordHash::cases()),
+                ),
+            )
+            ->addOption(
+                'password-policy',
+                null,
+                InputOption::VALUE_REQUIRED,
+                sprintf(
+                    'Default password policy (%s): lockout records every bind\'s outcome without ever locking an account',
+                    self::enumChoices(PasswordPolicyMode::cases()),
+                ),
+                PasswordPolicyMode::None->value,
             );
     }
 
@@ -65,6 +89,10 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                     'max-password-values',
                 ),
             ));
+        $this->applyPolicy(
+            $input,
+            $password,
+        );
 
         $scheme = $this->getStringOption(
             $input,
@@ -74,18 +102,43 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
             return;
         }
 
-        $password->setStorage($this->storage($scheme));
+        $password->setStorage($this->hash($scheme)->storage());
     }
 
-    private function storage(string $scheme): PasswordStorage
+    /**
+     * Leaves the policy alone unless one is named, since another group may already have set it.
+     *
+     * @throws InvalidOptionException when the policy is not one the group knows.
+     */
+    private function applyPolicy(
+        InputInterface $input,
+        PasswordConfig $password,
+    ): void {
+        $value = $this->getStringOption(
+            $input,
+            'password-policy',
+        );
+        $policy = PasswordPolicyMode::tryFrom($value) ?? throw new InvalidOptionException(sprintf(
+            'Invalid --password-policy value: %s. Expected one of: %s.',
+            $value,
+            self::enumChoices(PasswordPolicyMode::cases()),
+        ));
+        if ($policy === PasswordPolicyMode::None) {
+            return;
+        }
+
+        $password->setPolicy(self::lockoutPolicy(self::RECORDING_MAX_FAILURE));
+    }
+
+    /**
+     * @throws InvalidOptionException when the scheme is not one the group knows.
+     */
+    private function hash(string $scheme): PasswordHash
     {
-        return match ($scheme) {
-            'argon2' => PasswordStorage::argon2id(),
-            'bcrypt' => PasswordStorage::bcrypt(),
-            'ssha' => PasswordStorage::ssha(),
-            default => throw new InvalidOptionException(
-                "Invalid --hash-scheme value: {$scheme}. Expected one of: argon2, bcrypt, ssha.",
-            ),
-        };
+        return PasswordHash::tryFrom($scheme) ?? throw new InvalidOptionException(sprintf(
+            'Invalid --hash-scheme value: %s. Expected one of: %s.',
+            $scheme,
+            self::enumChoices(PasswordHash::cases()),
+        ));
     }
 }

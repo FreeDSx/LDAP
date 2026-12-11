@@ -22,7 +22,10 @@ final readonly class SeedSettings
 {
     use AssertsSettingsTrait;
 
-    public const DEFAULT_ENTRIES = 100;
+    /**
+     * A mid-sized directory, past the default lookthrough cap so an unindexed search fails rather than scans.
+     */
+    public const DEFAULT_ENTRIES = 10_000;
 
     /**
      * Commonly sized people with the relations real directory entries carry.

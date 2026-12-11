@@ -22,11 +22,21 @@ enum SeedProfile: string
 
     case Person = 'person';
 
-    public function generator(int $fillerAttributes): SeedEntryGeneratorInterface
-    {
+    public function generator(
+        int $fillerAttributes,
+        SeedPasswords $passwords,
+    ): SeedEntryGeneratorInterface {
         return match ($this) {
             self::Minimal => new MinimalSeedEntries($fillerAttributes),
-            self::Person => new PersonSeedEntries($fillerAttributes),
+            self::Person => new PersonSeedEntries(
+                passwords: $passwords,
+                fillerAttributes: $fillerAttributes,
+            ),
         };
+    }
+
+    public function seedsPasswords(): bool
+    {
+        return $this === self::Person;
     }
 }

@@ -24,34 +24,19 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
 {
     use ConsoleOptionsTrait;
 
-    /**
-     * Serve sync to consumers, which records every write to the journal as a side effect.
-     */
-    private const SYNC = 'sync';
-
-    /**
-     * Record every write for auditing, without serving sync.
-     */
-    private const AUDIT = 'audit';
-
-    /**
-     * The value when --journal is absent; passing it without one means {@see self::SYNC}.
-     */
-    private const OFF = 'off';
-
     public function define(Command $command): void
     {
         $command
             ->addOption(
                 'journal',
                 null,
-                InputOption::VALUE_OPTIONAL,
+                InputOption::VALUE_REQUIRED,
                 sprintf(
-                    'Record writes to the change journal: "%s" also serves them to consumers, "%s" only logs them',
-                    self::SYNC,
-                    self::AUDIT,
+                    'Record writes to the change journal (%s): sync also serves them to consumers, audit only logs '
+                    . 'them, both does both',
+                    self::enumChoices(JournalMode::cases()),
                 ),
-                self::OFF,
+                JournalMode::Off->value,
             )
             ->addOption(
                 'journal-retention',
@@ -69,41 +54,38 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
         $mode = $this->mode($input);
         $retention = $this->retention($input);
 
-        if ($mode === self::SYNC) {
+        if ($mode->servesSync()) {
             $options->setReplicationConfig(SyncOptionGroup::provider());
         }
-        if ($mode !== self::AUDIT && !$retention->hasLimits()) {
+        if (!$mode->recordsAudit() && !$retention->hasLimits()) {
             return;
         }
 
         $options->setChangeJournalConfig(new ChangeJournalConfig(
             $retention,
-            $mode === self::AUDIT ? $this->auditSink() : null,
+            $mode->recordsAudit() ? $this->auditSink() : null,
         ));
     }
 
     /**
      * @throws InvalidOptionException when the mode is unknown, or serves sync to a server told not to.
      */
-    private function mode(InputInterface $input): string
+    private function mode(InputInterface $input): JournalMode
     {
-        // Symfony hands back null when the option is passed without a value.
-        $mode = $input->getOption('journal') ?? self::SYNC;
-
-        if (!in_array($mode, [self::SYNC, self::AUDIT, self::OFF], true)) {
-            throw new InvalidOptionException(sprintf(
-                'Invalid --journal value: %s. Expected one of: %s, %s, %s.',
-                is_string($mode) ? $mode : gettype($mode),
-                self::SYNC,
-                self::AUDIT,
-                self::OFF,
-            ));
-        }
-        if ($mode === self::SYNC && $input->hasOption('no-provider') && $input->getOption('no-provider') === true) {
-            throw new InvalidOptionException('Invalid --journal value: sync. It serves sync, which --no-provider refuses.');
+        $value = $this->getStringOption(
+            $input,
+            'journal',
+        );
+        $mode = JournalMode::tryFrom($value) ?? throw new InvalidOptionException(sprintf(
+            'Invalid --journal value: %s. Expected one of: %s.',
+            $value,
+            self::enumChoices(JournalMode::cases()),
+        ));
+        if (!$mode->servesSync() || !$input->hasOption('no-provider') || $input->getOption('no-provider') !== true) {
+            return $mode;
         }
 
-        return $mode;
+        throw new InvalidOptionException("Invalid --journal value: {$value}. It serves sync, which --no-provider refuses.");
     }
 
     /**
@@ -131,7 +113,7 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
     }
 
     /**
-     * Audit mode journals without a replication role and serves nothing to consumers.
+     * Audit alone journals without a replication role and serves nothing to consumers.
      */
     private function auditSink(): AuditSinkInterface
     {

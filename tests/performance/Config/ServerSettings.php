@@ -15,6 +15,10 @@ namespace Tests\Performance\FreeDSx\Ldap\Config;
 
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use InvalidArgumentException;
+use Tests\Support\FreeDSx\Ldap\Server\Command\JournalMode;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordHash;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordPolicyMode;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 
 /**
  * The server a run targets, and how the driver starts it when it spawns one.
@@ -40,12 +44,15 @@ final readonly class ServerSettings
         public int $port = self::DEFAULT_PORT,
         public int $swooleWorkers = 0,
         public bool $monitor = true,
-        public bool $journal = false,
+        public JournalMode $journal = JournalMode::Off,
         public int $maxSearchLookthrough = self::DEFAULT_MAX_SEARCH_LOOKTHROUGH,
         public bool $keepStorage = false,
         public SubstringIndex $substringIndex = SubstringIndex::Auto,
         public int $sqliteHeapLimit = 0,
         public SqliteTempStore $sqliteTempStore = SqliteTempStore::Default,
+        public TlsMode $tls = TlsMode::None,
+        public PasswordHash $passwordHash = PasswordHash::Argon2,
+        public PasswordPolicyMode $passwordPolicy = PasswordPolicyMode::None,
     ) {
         self::assertPositive(
             'port',

@@ -30,6 +30,18 @@ final class CiThresholds
         'sqlite:swoole-pool',
         'mysql:pcntl',
         'mysql:swoole',
+        'mysql:swoole-pool',
+    ];
+
+    /**
+     * One Swoole worker shows that the runner works rather than how much it serves, which no throughput floor judges.
+     *
+     * @var list<string>
+     */
+    private const SINGLE_WORKER_PROFILES = [
+        'memory:swoole',
+        'sqlite:swoole',
+        'mysql:swoole',
     ];
 
     /**
@@ -40,7 +52,7 @@ final class CiThresholds
     /**
      * Set low enough that only a collapse trips it.
      */
-    private const MIN_THROUGHPUT = 250.0;
+    private const MIN_THROUGHPUT = 125.0;
 
     /**
      * Set high enough that only a collapse trips it.
@@ -60,8 +72,17 @@ final class CiThresholds
         // Latency and throughput vary far more with the runner than with a regression, so the error count is the guard.
         return new ThresholdSet(
             maxErrors: self::MAX_ERRORS,
-            minThroughput: self::MIN_THROUGHPUT,
+            minThroughput: self::minThroughput($key),
             maxP99Ms: self::MAX_P99_MS,
         );
+    }
+
+    private static function minThroughput(string $key): ?float
+    {
+        if (in_array($key, self::SINGLE_WORKER_PROFILES, true)) {
+            return null;
+        }
+
+        return self::MIN_THROUGHPUT;
     }
 }

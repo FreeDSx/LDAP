@@ -19,7 +19,11 @@ use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SqliteTempStore;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
+use Tests\Support\FreeDSx\Ldap\Server\Command\JournalMode;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordHash;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordPolicyMode;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 
 /**
  * Spawns ldap-backend-storage.php, waits for the readiness marker, and stops it on destruction.
@@ -79,13 +83,10 @@ final class ServerManager
             $command[] = '--monitor';
         }
 
-        if ($server->journal) {
-            $command[] = '--journal';
-        }
-
         $this->process = new Process([
             ...$command,
             ...$this->storageArguments($server),
+            ...$this->featureArguments($server),
         ]);
 
         $this->process->start();
@@ -129,6 +130,31 @@ final class ServerManager
         } catch (\Throwable) {
             //possible race conditions; safe to ignore.
         }
+    }
+
+    /**
+     * The production features a run turns on, with the hash scheme always named so the report's label holds for writes.
+     *
+     * @return list<string>
+     */
+    private function featureArguments(ServerSettings $server): array
+    {
+        $arguments = ['--hash-scheme=' . $server->passwordHash->value];
+
+        if ($server->journal !== JournalMode::Off) {
+            $arguments[] = '--journal=' . $server->journal->value;
+        }
+        if ($server->tls !== TlsMode::None) {
+            $arguments[] = '--tls=' . $server->tls->value;
+        }
+        if ($server->passwordHash !== PasswordHash::Ssha) {
+            $arguments[] = '--hash-seeded-passwords';
+        }
+        if ($server->passwordPolicy !== PasswordPolicyMode::None) {
+            $arguments[] = '--password-policy=' . $server->passwordPolicy->value;
+        }
+
+        return $arguments;
     }
 
     /**

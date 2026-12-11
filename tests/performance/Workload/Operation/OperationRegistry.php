@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Performance\FreeDSx\Ldap\Workload\Operation;
 
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Bind\Auth;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Bind\AuthFail;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Bind\Bind;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Bind\Connect;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Group\GroupAddMember;
@@ -47,6 +48,7 @@ final readonly class OperationRegistry
         Bind::class,
         Connect::class,
         Auth::class,
+        AuthFail::class,
         SearchRead::class,
         SearchEq::class,
         SearchSub::class,

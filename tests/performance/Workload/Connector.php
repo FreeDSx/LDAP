@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Performance\FreeDSx\Ldap\Workload;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
 use Tests\Performance\FreeDSx\Ldap\Config;
 use Throwable;
@@ -25,11 +24,20 @@ final readonly class Connector
 {
     public function __construct(
         private Config $config,
+        private ClientFactory $clients,
     ) {}
+
+    public static function forConfig(Config $config): self
+    {
+        return new self(
+            $config,
+            ClientFactory::forServer($config->server),
+        );
+    }
 
     public function connect(): LdapClient
     {
-        $client = $this->buildClient();
+        $client = $this->clients->make();
         $this->bind($client);
 
         return $client;
@@ -52,17 +60,5 @@ final readonly class Connector
             $client->unbind();
         } catch (Throwable) {
         }
-    }
-
-    private function buildClient(): LdapClient
-    {
-        return new LdapClient(
-            (new ClientOptions())
-                ->setServers([$this->config->server->host])
-                ->setPort($this->config->server->port)
-                ->setTransport('tcp')
-                ->setTimeoutConnect(5)
-                ->setTimeoutRead(30),
-        );
     }
 }

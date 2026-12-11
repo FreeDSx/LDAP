@@ -47,7 +47,7 @@ final class Driver
         $this->assertPcntlAvailable();
 
         $progress = $this->progressChannel($output);
-        $connector = new Connector($this->config);
+        $connector = Connector::forConfig($this->config);
         $workers = new WorkerFactory(
             $this->config,
             new WorkloadMix($this->config->run->mix),
