@@ -17,12 +17,16 @@ use ErrorException;
 use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 use FreeDSx\Ldap\Server\System\Files\FileException;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 
 final class AppendOnlyFileTest extends TestCase
 {
     private string $path;
 
     private AppendOnlyFile $subject;
+
+    private int $pauses = 0;
 
     protected function setUp(): void
     {
@@ -152,6 +156,163 @@ final class AppendOnlyFileTest extends TestCase
         $this->expectExceptionMessage('Failed to open stream');
 
         $subject->append("first\n");
+    }
+
+    public function test_it_appends_once_another_holder_releases_the_lock(): void
+    {
+        $holder = $this->lockHeldElsewhere();
+        $subject = AppendOnlyFile::fromPath(
+            $this->path,
+            new CallbackSleeper(static fn(): bool => flock(
+                $holder,
+                LOCK_UN,
+            )),
+        );
+
+        $subject->append("first\n");
+
+        self::assertSame(
+            "first\n",
+            file_get_contents($this->path),
+        );
+    }
+
+    public function test_it_gives_up_after_two_seconds_when_the_lock_is_never_released(): void
+    {
+        $holder = $this->lockHeldElsewhere();
+        $subject = $this->subjectWaitingHalfASecondPerPause();
+
+        $isAppended = $this->isAppended(
+            $subject,
+            "first\n",
+        );
+        fclose($holder);
+
+        self::assertSame(
+            [false, 4],
+            [$isAppended, $this->pauses],
+        );
+    }
+
+    public function test_it_does_not_wait_again_while_the_lock_it_gave_up_on_stays_held(): void
+    {
+        $holder = $this->lockHeldElsewhere();
+        $subject = $this->subjectWaitingHalfASecondPerPause();
+        $this->isAppended(
+            $subject,
+            "first\n",
+        );
+
+        $isAppended = $this->isAppended(
+            $subject,
+            "second\n",
+        );
+        fclose($holder);
+
+        self::assertSame(
+            [false, 4],
+            [$isAppended, $this->pauses],
+        );
+    }
+
+    public function test_it_waits_for_a_new_holder_once_the_lock_it_gave_up_on_was_released(): void
+    {
+        $holder = $this->lockHeldElsewhere();
+        $subject = $this->subjectWaitingHalfASecondPerPause();
+        $this->isAppended(
+            $subject,
+            "first\n",
+        );
+        fclose($holder);
+        $subject->append("second\n");
+        $holder = $this->lockHeldElsewhere();
+
+        $this->isAppended(
+            $subject,
+            "third\n",
+        );
+        fclose($holder);
+
+        self::assertSame(
+            ["second\n", 8],
+            [
+                file_get_contents($this->path),
+                $this->pauses,
+            ],
+        );
+    }
+
+    public function test_it_appends_to_the_new_file_when_the_old_one_is_moved_away_during_the_wait(): void
+    {
+        $holder = $this->lockHeldElsewhere();
+        $subject = AppendOnlyFile::fromPath(
+            $this->path,
+            new CallbackSleeper(function () use ($holder): void {
+                flock(
+                    $holder,
+                    LOCK_UN,
+                );
+                rename(
+                    $this->path,
+                    $this->rotatedPath(),
+                );
+            }),
+        );
+
+        $subject->append("first\n");
+
+        self::assertSame(
+            ['', "first\n"],
+            [
+                file_get_contents($this->rotatedPath()),
+                file_get_contents($this->path),
+            ],
+        );
+    }
+
+    private function subjectWaitingHalfASecondPerPause(): AppendOnlyFile
+    {
+        $clock = FrozenClock::fromString('2026-01-01 00:00:00');
+
+        return AppendOnlyFile::fromPath(
+            $this->path,
+            new CallbackSleeper(function () use ($clock): void {
+                $this->pauses++;
+                $clock->setTo($clock->now()->modify('+500 milliseconds'));
+            }),
+            $clock,
+        );
+    }
+
+    private function isAppended(
+        AppendOnlyFile $subject,
+        string $data,
+    ): bool {
+        try {
+            $subject->append($data);
+        } catch (FileException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @return resource
+     */
+    private function lockHeldElsewhere()
+    {
+        $holder = fopen(
+            $this->path,
+            'ab',
+        );
+        self::assertIsResource($holder);
+        self::assertTrue(flock(
+            $holder,
+            LOCK_EX,
+        ));
+
+        return $holder;
     }
 
     private function rotatedPath(): string

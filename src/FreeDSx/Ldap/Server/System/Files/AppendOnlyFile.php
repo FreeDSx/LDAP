@@ -13,6 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Files;
 
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use Throwable;
 
 use function clearstatcache;
@@ -40,13 +45,34 @@ use function strlen;
 final class AppendOnlyFile
 {
     /**
+     * How long to wait on another process for the lock.
+     */
+    private const LOCK_WAIT_SECONDS = 2.0;
+
+    /**
      * @var resource|null
      */
     private $handle = null;
 
     private int|false|null $handleOwner = null;
 
-    private function __construct(private readonly string $path) {}
+    /**
+     * Set once a wait runs out, so a lock that stays held delays one append rather than every one after it.
+     */
+    private bool $hasGivenUp = false;
+
+    /**
+     * @param ExponentialBackoff $pauses Starts where the jitter still leaves a millisecond, the least a coroutine sleeps.
+     */
+    private function __construct(
+        private readonly string $path,
+        private readonly SleeperInterface $sleeper,
+        private readonly ClockInterface $clock,
+        private readonly ExponentialBackoff $pauses = new ExponentialBackoff(
+            base: 0.002,
+            max: 0.005,
+        ),
+    ) {}
 
     /**
      * A clone opens a handle of its own rather than sharing one the original may close.
@@ -57,21 +83,26 @@ final class AppendOnlyFile
         $this->handleOwner = null;
     }
 
-    public static function fromPath(string $path): self
-    {
-        return new self($path);
+    public static function fromPath(
+        string $path,
+        SleeperInterface $sleeper = new BlockingSleeper(),
+        ClockInterface $clock = new SystemClock(),
+    ): self {
+        return new self(
+            $path,
+            $sleeper,
+            $clock,
+        );
     }
 
     /**
-     * @throws FileException when the file cannot be opened, locked or written in full
+     * @throws FileException when the file cannot be opened, locked in time or written in full
      */
     public function append(string $data): void
     {
-        $handle = $this->openHandle();
-
         try {
             $this->appendLocked(
-                $handle,
+                $this->lockedHandle(),
                 $data,
             );
         } catch (Throwable $e) {
@@ -82,24 +113,74 @@ final class AppendOnlyFile
     }
 
     /**
+     * @return resource
+     */
+    private function lockedHandle()
+    {
+        $handle = $this->openHandle();
+
+        if (!$this->tryLock($handle)) {
+            $handle = $this->awaitLockedHandle();
+        }
+        $this->hasGivenUp = false;
+
+        return $handle;
+    }
+
+    /**
+     * Reopens the file on every attempt, since it may rotate or another coroutine close it during a pause.
+     *
+     * @return resource
+     */
+    private function awaitLockedHandle()
+    {
+        $giveUpAt = $this->now() + self::LOCK_WAIT_SECONDS;
+
+        for ($made = 1; !$this->hasGivenUp && $this->now() < $giveUpAt; $made++) {
+            $this->sleeper->sleep($this->pauses->delayFor($made));
+            $handle = $this->openHandle();
+
+            if ($this->tryLock($handle)) {
+                return $handle;
+            }
+        }
+        $this->hasGivenUp = true;
+
+        $this->failToLock('another process holds it');
+    }
+
+    /**
+     * Takes the lock if it is free, never blocking the process on whoever holds it.
+     *
+     * @param resource $handle
+     */
+    private function tryLock($handle): bool
+    {
+        $isLocked = flock(
+            $handle,
+            LOCK_EX | LOCK_NB,
+            $wouldBlock,
+        );
+
+        if (!$isLocked && $wouldBlock !== 1) {
+            $this->failToLock('the lock was refused');
+        }
+
+        return $isLocked;
+    }
+
+    private function now(): float
+    {
+        return (float) $this->clock->now()->format('U.u');
+    }
+
+    /**
      * @param resource $handle
      */
     private function appendLocked(
         $handle,
         string $data,
     ): void {
-        $locked = flock(
-            $handle,
-            LOCK_EX,
-        );
-
-        if (!$locked) {
-            throw new FileException(sprintf(
-                'Unable to lock "%s" for appending.',
-                $this->path,
-            ));
-        }
-
         try {
             $this->write(
                 $handle,
@@ -218,6 +299,15 @@ final class AppendOnlyFile
         }
         $this->handle = null;
         $this->handleOwner = null;
+    }
+
+    private function failToLock(string $reason): never
+    {
+        throw new FileException(sprintf(
+            'Unable to lock "%s" for appending: %s.',
+            $this->path,
+            $reason,
+        ));
     }
 
     private function failToWrite(): never
