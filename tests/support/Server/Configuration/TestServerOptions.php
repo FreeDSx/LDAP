@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
@@ -128,7 +128,23 @@ final class TestServerOptions
      */
     public static function provider(): ServerOptions
     {
-        return self::defaults()->setReplicationConfig(ReplicationConfig::forProvider(new ProviderConfig()));
+        return self::defaults()->setReplicationConfig(self::providerRole());
+    }
+
+    public static function providerRole(): ReplicationConfig
+    {
+        return ReplicationConfig::forProvider(new NodeId('provider'));
+    }
+
+    /**
+     * A replica of an upstream it never reaches, for a test that only needs the role.
+     */
+    public static function replicaRole(): ReplicationConfig
+    {
+        return ReplicationConfig::forReplica(
+            new NodeId('replica'),
+            new ConsumerConfig(new ClientOptions()),
+        );
     }
 
     /**
@@ -137,6 +153,7 @@ final class TestServerOptions
     public static function replicaOn(StorageConfigInterface $storageConfig): ServerOptions
     {
         return self::forStorage($storageConfig)->setReplicationConfig(ReplicationConfig::forReplica(
+            new NodeId('replica'),
             (new ConsumerConfig(new ClientOptions()))->setRequireUpstreamConfidentiality(false),
         ));
     }

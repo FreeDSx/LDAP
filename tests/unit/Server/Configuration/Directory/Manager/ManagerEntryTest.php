@@ -15,7 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Manager;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -36,7 +36,7 @@ final class ManagerEntryTest extends TestCase
         $seed = $this->subject->seed(TestServerOptions::defaults()->setManagerPassword(self::HASH));
 
         self::assertSame(
-            [[self::HASH], [ManagerPolicyEntry::DN]],
+            [[self::HASH], [SystemPolicyEntry::MANAGER_DN]],
             [
                 $seed->get('userPassword')?->getValues(),
                 $seed->get('pwdPolicySubentry')?->getValues(),
@@ -78,7 +78,7 @@ final class ManagerEntryTest extends TestCase
 
         $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->set(
             'pwdPolicySubentry',
-            'CN=Policy,CN=Manager,CN=Config',
+            'CN=Manager,CN=System Policies,CN=Config',
         ));
     }
 
@@ -97,7 +97,7 @@ final class ManagerEntryTest extends TestCase
         yield 'another policy' => [['cn=weak,dc=foo,dc=bar']];
         yield 'an entry that is no policy' => [['cn=config']];
         yield 'its own policy and another' => [[
-            ManagerPolicyEntry::DN,
+            SystemPolicyEntry::MANAGER_DN,
             'cn=weak,dc=foo,dc=bar',
         ]];
         yield 'a value that is no DN' => [['not a dn']];

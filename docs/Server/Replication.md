@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -54,7 +55,7 @@ $databaseConfig = DatabaseConfig::forSqlite(
 
 $options = (new ServerOptions(
     databaseConfig: $databaseConfig,
-    replicationConfig: ReplicationConfig::forProvider(),
+    replicationConfig: ReplicationConfig::forProvider(new NodeId('dc1')),
 ))
     ->setAclRules($aclRules);
 
@@ -177,22 +178,18 @@ On a PDO backend the journal lives in tables that are part of the storage schema
 
 ## Origin and Cookies
 
-Each server has an origin, which defaults to `local`. Set a stable, unique origin for each provider on the replication
-configuration. It is stamped into the sync cookie so a consumer can tell which server a saved cookie came from. Do not
-reuse one origin across different directories.
+Every provider and replica has a `NodeId`, its name in the topology. It is 1 to 64 letters, digits, hyphens or
+underscores other than `local`, and the same name in any case. Give each server a stable one of its own:
 
 ```php
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 
-$options->setReplicationConfig(
-    ReplicationConfig::forProvider()
-        ->setId(new ReplicaId('dc1')),
-);
+$options->setReplicationConfig(ReplicationConfig::forProvider(new NodeId('dc1')));
 ```
 
-The cookie itself is opaque. It stands for an origin and a position in the change history. Consumers save it and resume
-with it. Neither side should try to read or build it by hand, so treat it as a token handed out by the server.
+The cookie itself is opaque. It stands for the server that issued it and a position in the change history. Consumers
+save it and resume with it. Neither side should read or build it by hand; treat it as a token handed out by the server.
 
 ## Operational Notes
 
@@ -218,6 +215,7 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
@@ -243,7 +241,10 @@ $options = new ServerOptions(
         '/var/lib/freedsx/replica.sqlite',
         ['dc=example,dc=com'],
     ),
-    replicationConfig: ReplicationConfig::forReplica($consumerConfig),
+    replicationConfig: ReplicationConfig::forReplica(
+        new NodeId('edge1'),
+        $consumerConfig,
+    ),
 );
 
 (new LdapServer($options))->run();

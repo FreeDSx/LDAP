@@ -12,6 +12,7 @@ use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\ServerOptions;
@@ -199,11 +200,14 @@ final class LdapReplicaCommand extends Command
             register_shutdown_function(static fn() => $provider->stop());
         }
 
-        $options->setReplicationConfig(ReplicationConfig::forReplica($this->consumerConfig(
-            $input,
-            $providerPort,
-            $providerDown,
-        )));
+        $options->setReplicationConfig(ReplicationConfig::forReplica(
+            new NodeId('replica'),
+            $this->consumerConfig(
+                $input,
+                $providerPort,
+                $providerDown,
+            ),
+        ));
     }
 
     private function makeServerOptions(InputInterface $input): ServerOptions

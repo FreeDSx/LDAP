@@ -68,6 +68,7 @@ LDAP Server Configuration
     * [Stored Search Limits](#stored-search-limits)
     * [Stored Auth Settings](#stored-auth-settings)
     * [Stored Password Settings](#stored-password-settings)
+    * [Registered Nodes](#registered-nodes)
 * [Directory Synchronization](#directory-synchronization)
     * [ServerOptions:setReplicationConfig](#setreplicationconfig)
     * [ServerOptions:setChangeJournalConfig](#setchangejournalconfig)
@@ -1175,29 +1176,16 @@ $options->getSearchLimitsConfig()->setSearchLimitRules($rules);
 
 ## Directory Stored Configuration
 
-Some settings are stored in the directory, as entries beneath `cn=config`, rather than read from `ServerOptions` alone.
-The first time the server starts, it stores each of them with the value it is configured with. From then on the server
-serves the stored value and ignores the configured one; a start whose configured value differs logs
-`server.config.overridden`. A setting that a newer version of the server adds is stored the same way, with its
-configured value, the first time that version starts; a setting the manager removed stays removed. A setting with no
-configured value at the first start is stored on the first start that configures one, unless the manager has changed
-it since.
+Some settings are stored as entries beneath `cn=config`. The first start stores each with its configured value; after
+that the stored value wins, and a start configured differently logs `server.config.overridden`. The
+[manager](Access-Control.md#manager) changes a setting with a modify of its entry, which reloads the server as `SIGHUP`
+does. A stored value the server cannot read stops it from starting; repair it by replaying a modify with
+[setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs).
 
-The [manager](Access-Control.md#manager) changes a stored setting with a modify of its entry.
-Once the change is stored the server reloads its configuration, as it would on `SIGHUP`, and new connections are served
-with the new value; connections already open keep the values they started with. A change made offline with
-`LdapServer::applyChanges()`, once the server has started once, is read on the next start or `SIGHUP`. A value the
-setting does not accept is refused before anything is stored, and an attribute removed from an entry takes its default.
-
-A stored value the server cannot read stops it from starting. To repair one, replay a modify of its entry with
-[setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs), which writes under the configured options alone.
-
-The [manager](Access-Control.md#manager) and its password policy are stored here too, though changing them reloads
-nothing. Only the manager can read or change these entries. They cannot be deleted or renamed, no entry can be added
-beneath them, and no entry outside `cn=config` can name one in a linked attribute such as `member` or `seeAlso`. They
-are not replicated: a read-only replica stores its own, and its manager changes them the same way. A replicated entry
-naming one of them is stored without that value. A dump with no base DN leaves them out (see
-[Dumping the Directory](General-Usage.md#dumping-the-directory)).
+The manager, the [registered nodes](#registered-nodes) and their password policies are stored here too. Only the
+manager can read or change `cn=config`, and only nodes can be added to or deleted from it. Nothing in it is replicated
+or [dumped](General-Usage.md#dumping-the-directory) without a base DN, and nothing in cn=config can currently be used
+within a linked attribute.
 
 ### Stored Search Limits
 
@@ -1273,6 +1261,32 @@ The first two hold `TRUE` or `FALSE`, and `freeDSxPasswordMaxValues` a whole num
 a boolean or an integer is refused with `invalidAttributeSyntax`, and a maximum below one or too large with
 `constraintViolation`.
 
+### Registered Nodes
+
+The servers of a replication topology are stored beneath `cn=nodes,cn=shared,cn=config`, each named by its
+[id](Replication.md#origin-and-cookies). A provider registers itself when it starts. The manager adds and deletes the
+others on the provider:
+
+```ldif
+dn: cn=edge1,cn=nodes,cn=shared,cn=config
+changetype: add
+objectClass: freeDSxNode
+freeDSxNodeRole: read-only
+userPassword: a-node-secret
+```
+
+`freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
+node is registered only its password and `description` can change; to rename it or give it another role, register it
+again. A password is stored hashed, and one given already hashed must be salted. A node cannot bind with it. The nodes'
+password policy can be edited like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can
+never lock out, expire or force a change of a node's password.
+
+A provider whose id names a `read-only` node takes that entry over as its own and removes its password, logging
+`server.config.node_taken_over`.
+
+The same record can be replayed offline with [applyChanges()](General-Usage.md#replaying-ldif-changelogs), once the
+provider has started for the first time. `seed()` does not register nodes.
+
 ## Directory Synchronization
 
 Record directory changes and serve them to RFC 4533 sync consumers. See [Directory Synchronization](Replication.md) for
@@ -1287,21 +1301,21 @@ supports journaling (all built-in storage does) and the privileged sync control 
 [Directory Synchronization](Replication.md).
 
 ```php
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 
-$options->setReplicationConfig(
-    ReplicationConfig::forProvider(
-        (new ProviderConfig())->setPollInterval(1.0),
-    )->setId(new ReplicaId('dc1')),
-);
+$options->setReplicationConfig(ReplicationConfig::forProvider(
+    new NodeId('dc1'),
+    (new ProviderConfig())->setPollInterval(1.0),
+));
 ```
 
-The identity is stamped into sync cookies, so give each provider a stable, unique one. The poll interval bounds how
-quickly a persisting consumer sees a change, and how quickly the server notices a consumer that has gone away.
+Either role needs a `NodeId`, the server's name in the topology. See
+[Origin and Cookies](Replication.md#origin-and-cookies). The poll interval bounds how quickly a persisting consumer sees
+a change, and how quickly the server notices a consumer that has gone away.
 
-**Default**: no role, with the identity `local`.
+**Default**: no role.
 
 ------------------
 #### setChangeJournalConfig
@@ -1350,7 +1364,10 @@ $options = new ServerOptions(
         '/var/lib/freedsx/replica.sqlite',
         ['dc=example,dc=com'],
     ),
-    replicationConfig: ReplicationConfig::forReplica($consumerConfig),
+    replicationConfig: ReplicationConfig::forReplica(
+        new NodeId('edge1'),
+        $consumerConfig,
+    ),
 );
 ```
 

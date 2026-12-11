@@ -39,9 +39,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\ClientOptions;
-use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -212,7 +209,7 @@ class LdapServerTest extends TestCase
             TestServerOptions::database($storageConfig),
             networkConfig: NetworkConfig::withPort(33389),
         ))
-            ->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())))
+            ->setReplicationConfig(TestServerOptions::replicaRole())
             ->setRunnerConfig(new RunnerConfig($runner));
 
         $this->expectException(RuntimeException::class);
@@ -608,7 +605,7 @@ class LdapServerTest extends TestCase
         $options = (new ServerOptions(
             TestServerOptions::database(PdoConfig::forSqlite(':memory:')),
             networkConfig: NetworkConfig::withPort(33389),
-        ))->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())));
+        ))->setReplicationConfig(TestServerOptions::replicaRole());
         $directory = $this->createMock(DirectoryPreparationInterface::class);
         $directory
             ->expects(self::never())

@@ -19,11 +19,11 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -35,7 +35,7 @@ final class SeededEntriesTest extends TestCase
     {
         $this->subject = new SeededEntries([
             new SectionSeededEntry(new SearchLimitsSection()),
-            new ManagerPolicyEntry(),
+            SystemPolicyEntry::forManager(),
             new ManagerEntry(),
         ]);
     }
@@ -113,7 +113,7 @@ final class SeededEntriesTest extends TestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
 
-        $this->subject->assertValid((new ManagerPolicyEntry())
+        $this->subject->assertValid(SystemPolicyEntry::forManager()
             ->seed(TestServerOptions::defaults())
             ->reset('pwdAttribute'));
     }

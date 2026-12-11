@@ -183,7 +183,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
@@ -193,6 +194,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -294,7 +296,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 => new ReservedContextWriteGuard(
                     $c->get(NamingContextRegistry::class),
                     $c->get(SeededEntries::class),
+                    $c->get(NodeRegistrations::class),
                 ),
+            NodeRegistrations::class => static fn(Container $c): NodeRegistrations => new NodeRegistrations(
+                $c->get(ServerOptions::class)->getReplicationConfig()->getId(),
+            ),
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: $c->get(ReservedContextWriteGuard::class),
             ),
@@ -315,6 +321,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
             SeededEntryInitializer::class => $this->makeSeededEntryInitializer(...),
+            OwnNodeInitializer::class => $this->makeOwnNodeInitializer(...),
             EntryLocator::class => static fn(Container $c): EntryLocator => new EntryLocator(
                 $c->get(ReadEntryInterface::class),
                 $c->get(NamingContextRegistry::class),
@@ -364,6 +371,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(OperationalAttributeGenerator::class),
                 $c->get(StoredPassword::class),
                 $c->get(SeededEntries::class),
+                $c->get(NodeRegistrations::class),
             ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
             TransactionalEntryWrite::class => $this->makeTransactionalEntryWrite(...),
@@ -674,6 +682,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             operationalAttrs: $container->get(OperationalAttributeGenerator::class),
             rdnValues: $container->get(RdnAttributeValues::class),
             password: $container->get(StoredPassword::class),
+            nodes: $container->get(NodeRegistrations::class),
         );
     }
 
@@ -814,8 +823,23 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    private function makeOwnNodeInitializer(Container $container): OwnNodeInitializer
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new OwnNodeInitializer(
+            $this->startupWrites($container),
+            $container->get(ReadEntryInterface::class),
+            $options->getReplicationConfig(),
+            new EventLogger(
+                $options->getLogger(),
+                $options->getEventLogPolicy(),
+            ),
+        );
+    }
+
     /**
-     * The manager comes before the policy beneath it, and storage holds its link to the policy until the policy exists.
+     * The manager's policy comes before the manager, whose entry links to it.
      */
     private function makeSeededEntries(Container $container): SeededEntries
     {
@@ -824,8 +848,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
                 $container->get(ConfigSections::class)->all(),
             ),
+            SystemPolicyEntry::forManager(),
+            SystemPolicyEntry::forNodes(),
             new ManagerEntry(),
-            new ManagerPolicyEntry(),
         ]);
     }
 
@@ -1104,6 +1129,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             [
                 $container->get(ConfigContextInitializer::class),
                 $container->get(SeededEntryInitializer::class),
+                $container->get(OwnNodeInitializer::class),
             ],
             $container->get(StartupTaskRunnerInterface::class),
         );

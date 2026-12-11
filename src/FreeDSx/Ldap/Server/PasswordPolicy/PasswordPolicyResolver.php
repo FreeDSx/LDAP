@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Exception\UnreadableSubentryException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 
 use function array_map;
@@ -46,14 +48,15 @@ final readonly class PasswordPolicyResolver
     ) {}
 
     /**
-     * The explicit per-user pointer outranks a subentry, which in turn outranks the server-wide default.
+     * A node has a policy of its own; otherwise the explicit pointer outranks a subentry, and that the default.
      *
      * @throws UnreadablePasswordPolicyException when the governing policy entry is not a usable policy.
      * @throws OperationException
      */
     public function resolveFor(Entry $user): ?PasswordPolicy
     {
-        return $this->fromUserSubentry($user)
+        return $this->fromNodePolicy($user->getDn())
+            ?? $this->fromUserSubentry($user)
             ?? $this->fromSubtreePolicy($user)
             ?? $this->fromDefaultDn()
             ?? $this->inMemoryFallback;
@@ -106,6 +109,19 @@ final readonly class PasswordPolicyResolver
     }
 
     /**
+     * Decided by where a node is registered, leaving no pointer on its entry to be missing or dangling.
+     *
+     * @throws UnreadablePasswordPolicyException
+     * @throws OperationException
+     */
+    private function fromNodePolicy(Dn $dn): ?PasswordPolicy
+    {
+        return NodeEntry::isNode($dn)
+            ? $this->loadFromDit(new Dn(SystemPolicyEntry::NODES_DN))
+            : null;
+    }
+
+    /**
      * @throws UnreadablePasswordPolicyException
      * @throws OperationException
      */
@@ -151,20 +167,35 @@ final readonly class PasswordPolicyResolver
     }
 
     /**
-     * The nearest governing subentry policy for an entry at the named DN.
+     * The node policy or the nearest governing subentry policy for an entry at the named DN.
      *
      * @throws UnreadablePasswordPolicyException
      * @throws OperationException
      */
     private function fromPosition(string $name): ?PasswordPolicy
     {
-        if ($this->subentries === null || strlen($name) > Dn::MAX_LENGTH || !Dn::isValid($name)) {
+        if (strlen($name) > Dn::MAX_LENGTH || !Dn::isValid($name)) {
+            return null;
+        }
+        $dn = new Dn($name);
+
+        return $this->fromNodePolicy($dn)
+            ?? $this->fromCoveringSubentry($dn);
+    }
+
+    /**
+     * @throws UnreadablePasswordPolicyException
+     * @throws OperationException
+     */
+    private function fromCoveringSubentry(Dn $dn): ?PasswordPolicy
+    {
+        if ($this->subentries === null) {
             return null;
         }
 
         try {
             $covering = $this->subentries->nearestForName(
-                new Dn($name),
+                $dn,
                 PasswordPolicyOid::NAME_PWD_POLICY,
             );
         } catch (UnreadableSubentryException $e) {

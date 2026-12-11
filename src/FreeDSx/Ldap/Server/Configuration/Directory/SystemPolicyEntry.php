@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Configuration\Directory\Manager;
+namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -20,28 +20,49 @@ use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
-use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * The manager's password policy, seeded to delay wrong passwords without lockout, expiry or a forced change.
+ * The password policy of a server-owned account, seeded to delay wrong passwords without lockout, expiry or a reset.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ManagerPolicyEntry implements SeededEntryInterface
+readonly class SystemPolicyEntry implements SeededEntryInterface
 {
-    public const DN = 'cn=policy,' . ManagerEntry::DN;
+    public const MANAGER_DN = 'cn=manager,' . ConfigContextBuilder::SYSTEM_POLICIES_DN;
+
+    public const NODES_DN = 'cn=nodes,' . ConfigContextBuilder::SYSTEM_POLICIES_DN;
 
     private Dn $dn;
 
-    public function __construct()
+    /**
+     * @param bool $neverLocks Whether the policy must keep a guessable name from being locked out or forced to change.
+     */
+    private function __construct(
+        string $dn,
+        private bool $neverLocks,
+    ) {
+        $this->dn = new Dn($dn);
+    }
+
+    public static function forManager(): self
     {
-        $this->dn = new Dn(self::DN);
+        return new self(
+            self::MANAGER_DN,
+            neverLocks: false,
+        );
+    }
+
+    public static function forNodes(): self
+    {
+        return new self(
+            self::NODES_DN,
+            neverLocks: true,
+        );
     }
 
     public function dn(): Dn
@@ -65,19 +86,19 @@ readonly class ManagerPolicyEntry implements SeededEntryInterface
     public function seed(ServerOptions $options): Entry
     {
         return Entry::fromArray(
-            self::DN,
+            $this->dn->toString(),
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,
                     ConfigContextBuilder::OBJECT_CLASS,
                     PasswordPolicyOid::NAME_PWD_POLICY,
                 ],
-                'cn' => ['policy'],
+                'cn' => [$this->dn->getRdn()->getValue()],
                 PasswordPolicyOid::NAME_PWD_ATTRIBUTE => [AttributeTypeOid::NAME_USER_PASSWORD],
                 PasswordPolicyOid::NAME_PWD_LOCKOUT => ['FALSE'],
                 PasswordPolicyOid::NAME_PWD_MAX_AGE => ['0'],
                 PasswordPolicyOid::NAME_PWD_MUST_CHANGE => ['FALSE'],
-                // A well-known name that never locks has its wrong passwords slowed instead.
+                // A guessable name that never locks has its wrong passwords slowed instead.
                 PasswordPolicyOid::NAME_PWD_MIN_DELAY => ['1'],
                 PasswordPolicyOid::NAME_PWD_MAX_DELAY => ['5'],
                 PasswordPolicyOid::NAME_PWD_FAILURE_COUNT_INTERVAL => ['300'],
@@ -93,21 +114,37 @@ readonly class ManagerPolicyEntry implements SeededEntryInterface
     }
 
     /**
-     * @throws InvalidArgumentException when the entry is not a policy a bind can be held to
+     * @throws InvalidArgumentException when the entry is not a policy a bind can be held to, or one that would lock it
      */
     public function assertValid(Entry $entry): void
     {
         if (!PasswordPolicyResolver::isPolicy($entry)) {
-            throw new InvalidArgumentException('The manager password policy must keep the pwdPolicy object class.');
+            throw new InvalidArgumentException('A system password policy must keep the pwdPolicy object class.');
         }
 
         try {
-            PasswordPolicy::fromEntry($entry);
+            $policy = PasswordPolicy::fromEntry($entry);
         } catch (PasswordPolicyException $e) {
             throw new InvalidArgumentException(
                 $e->getMessage(),
                 previous: $e,
             );
         }
+
+        if ($this->neverLocks && !self::neverLocks($policy)) {
+            throw new InvalidArgumentException(
+                'The node password policy cannot lock out, expire or force a change of a password.',
+            );
+        }
+    }
+
+    /**
+     * Anyone who can guess a node's name could otherwise lock it out, and a node cannot reset its own password.
+     */
+    private static function neverLocks(PasswordPolicy $policy): bool
+    {
+        return $policy->lockout->enabled !== true
+            && $policy->change->mustChange !== true
+            && ($policy->expiration->maxAge ?? 0) === 0;
     }
 }

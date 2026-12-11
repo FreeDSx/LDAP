@@ -11,21 +11,40 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Manager;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
-final class ManagerPolicyEntryTest extends TestCase
+final class SystemPolicyEntryTest extends TestCase
 {
-    private ManagerPolicyEntry $subject;
+    private SystemPolicyEntry $subject;
 
     protected function setUp(): void
     {
-        $this->subject = new ManagerPolicyEntry();
+        $this->subject = SystemPolicyEntry::forManager();
+    }
+
+    public function test_the_manager_and_the_nodes_each_have_a_policy_of_their_own(): void
+    {
+        $options = TestServerOptions::defaults();
+        $manager = $this->subject->seed($options);
+        $nodes = SystemPolicyEntry::forNodes()->seed($options);
+
+        self::assertSame(
+            [
+                ['cn=manager,cn=system policies,cn=config', ['manager']],
+                ['cn=nodes,cn=system policies,cn=config', ['nodes']],
+            ],
+            [
+                [$manager->getDn()->toString(), $manager->get('cn')?->getValues()],
+                [$nodes->getDn()->toString(), $nodes->get('cn')?->getValues()],
+            ],
+        );
     }
 
     public function test_the_seeded_policy_never_locks_expires_or_forces_a_change(): void
@@ -74,6 +93,53 @@ final class ManagerPolicyEntryTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->reset('pwdAttribute'));
+    }
+
+    #[DataProvider('lockingSettingProvider')]
+    public function test_the_node_policy_refuses_a_setting_that_could_lock_a_node(
+        string $attribute,
+        string $value,
+    ): void {
+        $nodes = SystemPolicyEntry::forNodes();
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $nodes->assertValid($nodes->seed(TestServerOptions::defaults())->set(
+            $attribute,
+            $value,
+        ));
+    }
+
+    #[DataProvider('lockingSettingProvider')]
+    public function test_the_manager_policy_may_be_tuned_to_lock(
+        string $attribute,
+        string $value,
+    ): void {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->set(
+            $attribute,
+            $value,
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function lockingSettingProvider(): iterable
+    {
+        yield 'lockout' => [
+            'pwdLockout',
+            'TRUE',
+        ];
+        yield 'a forced change' => [
+            'pwdMustChange',
+            'TRUE',
+        ];
+        yield 'expiry' => [
+            'pwdMaxAge',
+            '60',
+        ];
     }
 
     public function test_a_change_dropping_the_policy_object_class_is_refused(): void

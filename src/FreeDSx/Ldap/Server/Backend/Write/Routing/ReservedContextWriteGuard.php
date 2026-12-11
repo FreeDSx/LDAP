@@ -20,11 +20,12 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 /**
- * Keeps every write request off a naming context the server owns, except a modify of an entry the server seeds.
+ * Keeps writes off a naming context the server owns, save a modify of an entry it seeds or a permitted one to a node.
  *
  * @internal
  *
@@ -35,14 +36,22 @@ readonly class ReservedContextWriteGuard
     public function __construct(
         private NamingContextRegistry $registry,
         private SeededEntries $seeded,
+        private NodeRegistrations $nodes = new NodeRegistrations(),
     ) {}
 
     /**
+     * @param bool $isBulkLoad Whether content is being loaded, which registers no nodes.
+     *
      * @throws OperationException
      */
-    public function assertWritable(RequestInterface $request): void
-    {
+    public function assertWritable(
+        RequestInterface $request,
+        bool $isBulkLoad = false,
+    ): void {
         if ($request instanceof ModifyRequest && $this->seeded->isSeededEntry($request->getDn())) {
+            return;
+        }
+        if (!$isBulkLoad && $this->nodes->permits($request)) {
             return;
         }
 

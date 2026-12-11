@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -52,26 +53,16 @@ final readonly class AuthzIdResolver
     ) {}
 
     /**
-     * Resolve an authzId to its directory entry, or null when anonymous, malformed, or with no match.
+     * Resolve an authzId to its directory entry, or null when anonymous, malformed, with no match, or naming a node.
      */
     public function resolve(AuthzId $authzId): ?Entry
     {
-        if ($authzId->isType(AuthzIdType::Dn) && strlen($authzId->getValue()) > Dn::MAX_LENGTH) {
-            return null;
-        }
+        $entry = $this->find($authzId);
 
-        try {
-            return match (true) {
-                $authzId->isType(AuthzIdType::Dn) => $this->backend->get($this->spelling->dn(new Dn($authzId->getValue()))),
-                $authzId->isType(AuthzIdType::Username) => $this->identityResolver->resolve(
-                    $authzId->getValue(),
-                    $this->backend,
-                ),
-                default => null,
-            };
-        } catch (OperationException|UnexpectedValueException|InvalidArgumentException) {
-            return null;
-        }
+        // A node is only ever itself: neither a certificate mapping nor a proxy request may name one.
+        return $entry === null || NodeEntry::isNode($entry->getDn())
+            ? null
+            : $entry;
     }
 
     /**
@@ -156,6 +147,26 @@ final readonly class AuthzIdResolver
         );
 
         throw $exception;
+    }
+
+    private function find(AuthzId $authzId): ?Entry
+    {
+        if ($authzId->isType(AuthzIdType::Dn) && strlen($authzId->getValue()) > Dn::MAX_LENGTH) {
+            return null;
+        }
+
+        try {
+            return match (true) {
+                $authzId->isType(AuthzIdType::Dn) => $this->backend->get($this->spelling->dn(new Dn($authzId->getValue()))),
+                $authzId->isType(AuthzIdType::Username) => $this->identityResolver->resolve(
+                    $authzId->getValue(),
+                    $this->backend,
+                ),
+                default => null,
+            };
+        } catch (OperationException|UnexpectedValueException|InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**

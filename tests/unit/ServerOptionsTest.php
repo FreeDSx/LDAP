@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
@@ -33,7 +34,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -66,7 +66,10 @@ final class ServerOptionsTest extends TestCase
         $config = new ConsumerConfig(new ClientOptions());
         $options = new ServerOptions(
             databaseConfig: TestServerOptions::database(PdoConfig::forSqlite(':memory:')),
-            replicationConfig: ReplicationConfig::forReplica($config),
+            replicationConfig: ReplicationConfig::forReplica(
+                new NodeId('edge1'),
+                $config,
+            ),
         );
 
         self::assertTrue($options->isReadOnly());
@@ -157,7 +160,7 @@ final class ServerOptionsTest extends TestCase
 
     public function test_a_provider_role_journals_without_the_journal_being_configured(): void
     {
-        $this->subject->setReplicationConfig(ReplicationConfig::forProvider());
+        $this->subject->setReplicationConfig(TestServerOptions::providerRole());
 
         self::assertNotNull($this->subject->getChangeJournalConfig());
     }
@@ -177,13 +180,6 @@ final class ServerOptionsTest extends TestCase
             $this->subject->getChangeJournalConfig(),
         );
         self::assertFalse($this->subject->getReplicationConfig()->isProvider());
-    }
-
-    public function test_the_replica_id_defaults_to_the_local_identity(): void
-    {
-        self::assertTrue(
-            $this->subject->getReplicationConfig()->getId()->equals(ReplicaId::local()),
-        );
     }
 
     public function test_it_can_override_the_network_config(): void
@@ -440,7 +436,7 @@ final class ServerOptionsTest extends TestCase
         Closure $read,
     ): void {
         $original = TestServerOptions::forStorage(PdoConfig::forSqlite(':memory:'))
-            ->setReplicationConfig(ReplicationConfig::forProvider());
+            ->setReplicationConfig(TestServerOptions::providerRole());
         $before = $read($original);
         $clone = clone $original;
 

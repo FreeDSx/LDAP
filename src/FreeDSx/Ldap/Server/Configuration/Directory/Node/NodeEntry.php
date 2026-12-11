@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Server\Configuration\Directory\Node;
+
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+
+/**
+ * The entry of one server of the topology, named by its node id.
+ *
+ * @internal
+ *
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+readonly class NodeEntry
+{
+    public const CONTAINER_DN = 'cn=nodes,' . ConfigContextBuilder::SHARED_DN;
+
+    public const OBJECT_CLASS = 'freeDSxNode';
+
+    public const ATTRIBUTE_ROLE = 'freeDSxNodeRole';
+
+    public static function dnOf(NodeId $id): Dn
+    {
+        return new Dn('cn=' . $id->toString() . ',' . self::CONTAINER_DN);
+    }
+
+    public static function build(
+        NodeId $id,
+        NodeRole $role,
+    ): Entry {
+        return Entry::fromArray(
+            self::dnOf($id)->toString(),
+            [
+                'objectClass' => [
+                    ObjectClassOid::NAME_TOP,
+                    ConfigContextBuilder::OBJECT_CLASS,
+                    self::OBJECT_CLASS,
+                ],
+                'cn' => [$id->toString()],
+                self::ATTRIBUTE_ROLE => [$role->value],
+            ],
+        );
+    }
+
+    /**
+     * Whether the DN is where a node is registered, directly beneath the container.
+     */
+    public static function isNode(Dn $dn): bool
+    {
+        return $dn->isChildOf(new Dn(self::CONTAINER_DN));
+    }
+}

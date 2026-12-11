@@ -35,14 +35,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
-use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -128,15 +126,15 @@ final class ConfigContextTest extends TestCase
         );
     }
 
-    public function test_the_manager_is_governed_by_the_policy_seeded_beneath_it(): void
+    public function test_the_manager_is_governed_by_its_system_policy(): void
     {
         $storage = $this->graph->get(ReadEntryInterface::class);
 
         self::assertSame(
-            [[ManagerPolicyEntry::DN], true],
+            [[SystemPolicyEntry::MANAGER_DN], true],
             [
                 $storage->find(new Dn(ManagerEntry::DN))?->get('pwdPolicySubentry')?->getValues(),
-                $storage->exists(new Dn(ManagerPolicyEntry::DN)),
+                $storage->exists(new Dn(SystemPolicyEntry::MANAGER_DN)),
             ],
         );
     }
@@ -201,9 +199,7 @@ final class ConfigContextTest extends TestCase
 
     public function test_a_change_to_the_search_limits_is_left_out_of_the_change_journal(): void
     {
-        $this->options = TestServerOptions::defaults()->setReplicationConfig(
-            ReplicationConfig::forProvider(new ProviderConfig()),
-        );
+        $this->options = TestServerOptions::provider();
         $this->graph = $this->containerFor(
             EntryFixture::inMemoryStorage(),
             $this->options,

@@ -23,10 +23,11 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 
 /**
- * The entry a command leaves behind: applied, held to the schema and any rules of a seeded entry, then stamped.
+ * The entry a command leaves behind: applied, held to the schema and any rules of a server-owned entry, then stamped.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -38,6 +39,7 @@ readonly class EntryMutation
         private OperationalAttributeGenerator $operationalAttrs,
         private StoredPassword $password,
         private SeededEntries $seeded,
+        private NodeRegistrations $nodes,
     ) {}
 
     /**
@@ -76,6 +78,7 @@ readonly class EntryMutation
             $context,
         );
         $this->seeded->assertValid($updated);
+        $this->nodes->assertValid($updated);
         $this->seeded->markChangedSettings(
             $updated,
             array_values($resolved->changes),

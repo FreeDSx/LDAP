@@ -33,7 +33,9 @@ final class ConfigContextBuilderTest extends TestCase
         self::assertSame(
             [
                 'cn=config',
+                'cn=system policies,cn=config',
                 'cn=shared,cn=config',
+                'cn=nodes,cn=shared,cn=config',
             ],
             array_map(
                 static fn(Entry $entry): string => $entry->getDn()->toString(),

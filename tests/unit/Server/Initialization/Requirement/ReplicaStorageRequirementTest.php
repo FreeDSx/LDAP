@@ -13,10 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaStorageRequirement;
@@ -38,7 +35,7 @@ final class ReplicaStorageRequirementTest extends TestCase
 
     public function test_a_replica_without_pdo_storage_is_refused(): void
     {
-        $this->options->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())));
+        $this->options->setReplicationConfig(TestServerOptions::replicaRole());
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage(sprintf(
@@ -52,7 +49,7 @@ final class ReplicaStorageRequirementTest extends TestCase
     public function test_a_replica_on_pdo_storage_is_met(): void
     {
         $this->options
-            ->setReplicationConfig(ReplicationConfig::forReplica(new ConsumerConfig(new ClientOptions())))
+            ->setReplicationConfig(TestServerOptions::replicaRole())
             ->getDatabaseConfig()
             ->setStorageConfig(PdoConfig::forSqlite(':memory:'));
 

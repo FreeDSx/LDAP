@@ -391,7 +391,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
     private function makeInMemoryChangeJournal(Container $container): InMemoryChangeJournal
     {
         return new InMemoryChangeJournal(
-            $container->get(ServerOptions::class)->getReplicationConfig()->getId(),
+            $container->get(ServerOptions::class)->getReplicationConfig()->getOrigin(),
             transactions: $container->get(InMemoryStorage::class),
         );
     }
