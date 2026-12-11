@@ -16,8 +16,12 @@ namespace FreeDSx\Ldap\Sync\Consumer\Checkpoint;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Server\System\Files\FileException;
 
+use function dirname;
 use function file_get_contents;
+use function is_dir;
 use function is_file;
+use function is_readable;
+use function is_writable;
 use function sprintf;
 
 /**
@@ -58,5 +62,38 @@ final readonly class FileReplicationCheckpoint implements ReplicationCheckpointI
     public function clear(): void
     {
         $this->file->remove();
+    }
+
+    /**
+     * Fails now when the checkpoint could not be read or replaced, rather than at the first sync that saves a cookie.
+     *
+     * @throws FileException
+     */
+    public function assertUsable(): void
+    {
+        $path = $this->file->path();
+        $directory = dirname($path);
+
+        // A replace writes a temporary file beside the checkpoint and renames it over the old one.
+        if (!is_dir($directory) || !is_writable($directory)) {
+            throw new FileException(sprintf(
+                'The directory of the replication checkpoint at "%s" is missing or not writable.',
+                $path,
+            ));
+        }
+
+        if (is_dir($path)) {
+            throw new FileException(sprintf(
+                'The replication checkpoint at "%s" is a directory.',
+                $path,
+            ));
+        }
+
+        if (is_file($path) && !is_readable($path)) {
+            throw new FileException(sprintf(
+                'Unable to read the replication checkpoint at "%s".',
+                $path,
+            ));
+        }
     }
 }

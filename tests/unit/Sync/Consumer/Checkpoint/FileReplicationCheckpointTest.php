@@ -16,7 +16,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer\Checkpoint;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Server\System\Files\FileException;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
-use FreeDSx\Ldap\Sync\Consumer\Checkpoint\ReplicationCheckpointInterface;
 use PHPUnit\Framework\TestCase;
 
 final class FileReplicationCheckpointTest extends TestCase
@@ -25,7 +24,7 @@ final class FileReplicationCheckpointTest extends TestCase
 
     private string $path;
 
-    private ReplicationCheckpointInterface $subject;
+    private FileReplicationCheckpoint $subject;
 
     protected function setUp(): void
     {
@@ -40,6 +39,13 @@ final class FileReplicationCheckpointTest extends TestCase
 
     protected function tearDown(): void
     {
+        chmod(
+            $this->directory,
+            0700,
+        );
+        if (is_dir($this->path)) {
+            rmdir($this->path);
+        }
         foreach ($this->filesInDirectory() as $file) {
             unlink($this->directory . '/' . $file);
         }
@@ -51,11 +57,74 @@ final class FileReplicationCheckpointTest extends TestCase
         self::assertNull($this->subject->read());
     }
 
+    public function test_a_checkpoint_in_a_writable_directory_is_usable(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertUsable();
+    }
+
+    public function test_a_checkpoint_whose_directory_is_missing_is_not_usable(): void
+    {
+        $path = $this->directory . '/missing/replica.cookie';
+        $subject = new FileReplicationCheckpoint(AtomicFile::fromPath($path));
+
+        $this->expectExceptionObject(new FileException(sprintf(
+            'The directory of the replication checkpoint at "%s" is missing or not writable.',
+            $path,
+        )));
+
+        $subject->assertUsable();
+    }
+
+    public function test_a_checkpoint_whose_directory_is_not_writable_is_not_usable(): void
+    {
+        $this->skipWhenPermissionsDoNotApply();
+        chmod(
+            $this->directory,
+            0500,
+        );
+
+        $this->expectExceptionObject(new FileException(sprintf(
+            'The directory of the replication checkpoint at "%s" is missing or not writable.',
+            $this->path,
+        )));
+
+        $this->subject->assertUsable();
+    }
+
+    public function test_a_checkpoint_that_cannot_be_read_is_not_usable(): void
+    {
+        $this->skipWhenPermissionsDoNotApply();
+        $this->subject->write('cookie');
+        chmod(
+            $this->path,
+            0000,
+        );
+
+        $this->expectExceptionObject(new FileException(sprintf(
+            'Unable to read the replication checkpoint at "%s".',
+            $this->path,
+        )));
+
+        $this->subject->assertUsable();
+    }
+
+    public function test_a_checkpoint_path_that_is_a_directory_is_not_usable(): void
+    {
+        mkdir($this->path);
+
+        $this->expectExceptionObject(new FileException(sprintf(
+            'The replication checkpoint at "%s" is a directory.',
+            $this->path,
+        )));
+
+        $this->subject->assertUsable();
+    }
+
     public function test_a_checkpoint_that_cannot_be_read_is_reported(): void
     {
-        if (PHP_OS_FAMILY === 'Windows' || (function_exists('posix_geteuid') && posix_geteuid() === 0)) {
-            self::markTestSkipped('File permissions do not keep this user out.');
-        }
+        $this->skipWhenPermissionsDoNotApply();
         $this->subject->write('cookie');
         chmod(
             $this->path,
@@ -125,6 +194,13 @@ final class FileReplicationCheckpointTest extends TestCase
         $this->subject->clear();
 
         self::assertNull($this->subject->read());
+    }
+
+    private function skipWhenPermissionsDoNotApply(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || (function_exists('posix_geteuid') && posix_geteuid() === 0)) {
+            self::markTestSkipped('File permissions do not keep this user out.');
+        }
     }
 
     /**

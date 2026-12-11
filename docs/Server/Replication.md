@@ -253,6 +253,9 @@ The base DN on the primary `ClientOptions` is the subtree the replica mirrors. I
 grant for the replica's bind identity, and be the root (an empty base) or exactly one of the replica's declared naming
 context suffixes. The replica refuses to start otherwise.
 
+**Note**: A file checkpoint's directory must exist and be writable by the server, and an existing checkpoint file must
+be readable. The replica refuses to start otherwise, since it could neither resume from nor record its progress.
+
 A replica syncing from the root must also declare each of the provider's naming contexts. Its sync stops until a
 restart, logged as `server.replica.sync_halted` with the entry's DN, when the provider sends:
 

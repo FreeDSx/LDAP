@@ -32,6 +32,8 @@ final class Session
 
     private bool $presentPhase = false;
 
+    private bool $refreshCookie = false;
+
     public function __construct(
         private readonly int $mode,
         private ?string $cookie,
@@ -97,6 +99,14 @@ final class Session
     }
 
     /**
+     * Whether the completed refresh carried a new cookie, which reaches the cookie handler after the refresh-done one.
+     */
+    public function hasRefreshCookie(): bool
+    {
+        return $this->refreshCookie;
+    }
+
+    /**
      * @internal
      */
     public function updatePhase(?int $phase): self
@@ -119,10 +129,13 @@ final class Session
     /**
      * @internal
      */
-    public function markRefreshComplete(bool $refreshDeletes = false): self
-    {
+    public function markRefreshComplete(
+        bool $refreshDeletes = false,
+        bool $refreshCookie = false,
+    ): self {
         $this->refreshComplete = true;
         $this->refreshDeletes = $refreshDeletes;
+        $this->refreshCookie = $refreshCookie;
 
         return $this;
     }
@@ -136,6 +149,7 @@ final class Session
         $this->refreshComplete = false;
         $this->refreshDeletes = false;
         $this->presentPhase = false;
+        $this->refreshCookie = false;
 
         return $this;
     }

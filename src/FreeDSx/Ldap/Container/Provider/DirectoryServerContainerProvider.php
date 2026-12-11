@@ -164,6 +164,7 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequireme
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaCheckpointRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
@@ -1132,6 +1133,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $consumer = $options->getConsumerConfig();
         if ($consumer !== null) {
             $requirements[] = new ReplicaUpstreamConfidentialityRequirement($consumer);
+            $requirements[] = new ReplicaCheckpointRequirement($consumer);
             $requirements[] = new ReplicaSyncBaseRequirement(
                 $consumer,
                 $container->get(NamingContextRegistry::class),

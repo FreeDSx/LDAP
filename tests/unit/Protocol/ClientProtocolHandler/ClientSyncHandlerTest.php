@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Result\SyncReferralResult;
 use FreeDSx\Ldap\Sync\Session;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\FreeDSx\Ldap\TestFactoryTrait;
@@ -632,6 +633,68 @@ final class ClientSyncHandlerTest extends TestCase
             ],
             $events,
         );
+    }
+
+    #[DataProvider('refreshCookieProvider')]
+    public function test_the_refresh_done_handler_learns_whether_a_new_cookie_is_saved_after_it(
+        string $refreshCookie,
+        bool $saved,
+    ): void {
+        $seen = [];
+        $messageTo = new LdapMessageRequest(
+            1,
+            (new SyncRequest())
+                ->useRefreshDoneHandler(function (Session $session) use (&$seen): void {
+                    $seen[] = $session->hasRefreshCookie();
+                }),
+            new SyncRequestControl(
+                SyncRequestControl::MODE_REFRESH_AND_PERSIST,
+                'current',
+            ),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                new LdapMessageResponse(
+                    1,
+                    new SyncRefreshDelete(
+                        true,
+                        $refreshCookie,
+                    ),
+                ),
+                $this->syncDone(),
+            );
+
+        $this->subject->handleResponse(
+            $messageTo,
+            new LdapMessageResponse(
+                1,
+                new SyncRefreshPresent(
+                    false,
+                    'current',
+                ),
+            ),
+        );
+
+        self::assertSame(
+            [$saved],
+            $seen,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function refreshCookieProvider(): iterable
+    {
+        yield 'a new cookie' => [
+            'refreshed',
+            true,
+        ];
+        yield 'the cookie the session holds' => [
+            'current',
+            false,
+        ];
     }
 
     public function test_a_refresh_done_handler_that_throws_leaves_the_refresh_cookie_unsaved(): void
