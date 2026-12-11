@@ -23,6 +23,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Config\Backend;
 use Tests\Performance\FreeDSx\Ldap\Config\DirectorySettings;
+use Tests\Performance\FreeDSx\Ldap\Config\FeatureLevel;
 use Tests\Performance\FreeDSx\Ldap\Config\OutputFormat;
 use Tests\Performance\FreeDSx\Ldap\Config\RunSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SearchSettings;
@@ -32,9 +33,9 @@ use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
 use Tests\Performance\FreeDSx\Ldap\Driver;
 use Tests\Performance\FreeDSx\Ldap\Report\Report;
 use Tests\Performance\FreeDSx\Ldap\Stats\StatsSnapshot;
-use Tests\Performance\FreeDSx\Ldap\Workload\Mix\DefaultMix;
 use Tests\Performance\FreeDSx\Ldap\Workload\Mix\WorkloadMix;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 use Throwable;
 
 final class BenchCompareCommand extends Command
@@ -101,8 +102,22 @@ final class BenchCompareCommand extends Command
                 'mix',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Op mix, comma-separated weights',
-                DefaultMix::spec(),
+                'Op mix, comma-separated weights (default: the --features level\'s mix)',
+            )
+            ->addOption(
+                'features',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Defaults for --tls and the mix: baseline turns none on, production connects over ldaps and adds failed '
+                    . 'binds; each server\'s own audit and lockout settings are its setup\'s to make',
+                FeatureLevel::Baseline->value,
+            )
+            ->addOption(
+                'tls',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'How both sides are reached, verified against the test certificate: '
+                    . self::enumChoices(TlsMode::cases()) . ' (default from --features)',
             )
             ->addOption(
                 'seed-entries',
@@ -178,6 +193,13 @@ final class BenchCompareCommand extends Command
                 'Ordering rule the source\'s sorted searches name for sn, for a schema that declares none',
             )
             ->addOption(
+                'source-password-hash',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Where the source\'s seeded passwords get their hash: ' . self::enumChoices(SeedPasswordSource::cases()),
+                SeedPasswordSource::Ssha->value,
+            )
+            ->addOption(
                 'source-base-dn',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -238,6 +260,13 @@ final class BenchCompareCommand extends Command
                 'Ordering rule the target\'s sorted searches name for sn, for a schema that declares none',
             )
             ->addOption(
+                'target-password-hash',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Where the target\'s seeded passwords get their hash: ' . self::enumChoices(SeedPasswordSource::cases()),
+                SeedPasswordSource::Ssha->value,
+            )
+            ->addOption(
                 'target-base-dn',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -280,7 +309,7 @@ final class BenchCompareCommand extends Command
                 'no-jit',
                 null,
                 InputOption::VALUE_NONE,
-                'Disable opcache + tracing JIT on the multi-process driver workers (default: enabled).',
+                'Disable the function JIT on the driver and its worker processes (default: enabled).',
             )
             ->addOption(
                 'search-size-limit',
@@ -321,24 +350,32 @@ final class BenchCompareCommand extends Command
 
         try {
             $params = $this->resolveParams($input);
+            $targetSide = $this->sideFromOptions(
+                $input,
+                'target',
+            );
+            $sourceSide = $this->sideFromOptions(
+                $input,
+                'source',
+            );
         } catch (InvalidArgumentException $e) {
             $output->writeln('<error>Configuration error: ' . $e->getMessage() . '</error>');
 
             return Command::INVALID;
         }
 
-        $targetSide = $this->sideFromOptions($input, 'target');
-        $sourceSide = $this->sideFromOptions($input, 'source');
-
         $targetRun = null;
         $sourceRun = null;
         $benches = [];
 
         // Both sides are contacted first: seeding one side is wasted work if the other turns out to be unreachable.
-        $unreachable = $this->unreachableSides(array_values(array_filter([
-            $skipTarget ? null : $targetSide,
-            $skipSource ? null : $sourceSide,
-        ])));
+        $unreachable = $this->unreachableSides(
+            array_values(array_filter([
+                $skipTarget ? null : $targetSide,
+                $skipSource ? null : $sourceSide,
+            ])),
+            $params['tls'],
+        );
 
         if ($unreachable !== []) {
             foreach ($unreachable as $reason) {
@@ -390,6 +427,8 @@ final class BenchCompareCommand extends Command
             targetAccessProblems: $targetRun->accessProblems ?? [],
             sourceAccessProblems: $sourceRun->accessProblems ?? [],
             window: $params['duration'],
+            targetBindCostMs: $targetRun?->bindCostMs,
+            sourceBindCostMs: $sourceRun?->bindCostMs,
         );
         $report->render($output);
 
@@ -402,14 +441,21 @@ final class BenchCompareCommand extends Command
      * @param list<BenchSide> $sides
      * @return list<string> one message per side that could not be reached, empty when all are usable
      */
-    private function unreachableSides(array $sides): array
-    {
+    private function unreachableSides(
+        array $sides,
+        TlsMode $tls,
+    ): array {
         $reasons = [];
 
         foreach ($sides as $side) {
-            $bench = $this->makeBench($side);
+            $bench = null;
 
             try {
+                // StartTLS connects as the bench is made, which fails here for an unreachable side.
+                $bench = $this->makeBench(
+                    $side,
+                    $tls,
+                );
                 $bench->preflight();
                 $bench->assertBindable(
                     $side->runBindDn,
@@ -418,26 +464,29 @@ final class BenchCompareCommand extends Command
             } catch (Throwable $e) {
                 $reasons[] = $e->getMessage();
             } finally {
-                $bench->close();
+                $bench?->close();
             }
         }
 
         return $reasons;
     }
 
-    private function makeBench(BenchSide $side): TargetBench
-    {
+    private function makeBench(
+        BenchSide $side,
+        TlsMode $tls,
+    ): TargetBench {
         return new TargetBench(
             host: $side->host,
             port: $side->port,
             bindDn: $side->bindDn,
             bindPassword: $side->bindPassword,
             rootBaseDn: $side->baseDn,
+            tls: $tls,
         );
     }
 
     /**
-     * @param array{duration: ?int, ops: ?int, mix: string, clients: int, warmup: int, rngSeed: ?int, seedEntries: int, seedGroups: int, seedGroupSize: int, jit: bool, searchSizeLimit: int, searchValue: string, driverProcesses: int} $params
+     * @param array{duration: ?int, ops: ?int, mix: string, tls: TlsMode, clients: int, warmup: int, rngSeed: ?int, seedEntries: int, seedGroups: int, seedGroupSize: int, jit: bool, searchSizeLimit: int, searchValue: string, driverProcesses: int} $params
      * @param list<TargetBench> $benches
      */
     private function runSide(
@@ -447,10 +496,22 @@ final class BenchCompareCommand extends Command
         array $params,
         array &$benches,
     ): SideRun {
-        $bench = $this->makeBench($side);
+        $bench = $this->makeBench(
+            $side,
+            $params['tls'],
+        );
         $benches[] = $bench;
 
         $bench->ensureSubtree();
+
+        // The workload's binds run as this identity, whose password should cost what a seeded person's does.
+        if ($side->passwords === SeedPasswordSource::Server && $side->runBindDn !== $side->bindDn) {
+            $bench->hashPasswordThroughServer(
+                $side->runBindDn,
+                $side->runBindPassword,
+            );
+        }
+
         $bench->assertWritableBy(
             $side->runBindDn,
             $side->runBindPassword,
@@ -471,6 +532,12 @@ final class BenchCompareCommand extends Command
                 $side->runBindPassword,
             )
             : ['had nothing seeded to check access control against'];
+        $bindCostMs = $this->measureBindCost(
+            $progress,
+            $side,
+            $bench,
+            $params['seedEntries'],
+        );
 
         $config = $this->buildConfig(
             $side,
@@ -502,7 +569,32 @@ final class BenchCompareCommand extends Command
         return new SideRun(
             $snapshot,
             $accessProblems,
+            $bindCostMs,
         );
+    }
+
+    private function measureBindCost(
+        OutputInterface $progress,
+        BenchSide $side,
+        TargetBench $bench,
+        int $seedEntries,
+    ): ?float {
+        if ($seedEntries < 1) {
+            return null;
+        }
+        [$personDn, $personPassword] = $bench->seededPersonCredentials();
+        $bindCostMs = $bench->bindCost(
+            $personDn,
+            $personPassword,
+        );
+
+        $progress->writeln(sprintf(
+            '%s bind cost: %.2f ms (median bind as a seeded person).',
+            $side->label,
+            $bindCostMs,
+        ));
+
+        return $bindCostMs;
     }
 
     private function seedSide(
@@ -514,14 +606,16 @@ final class BenchCompareCommand extends Command
         int $seedGroupSize,
     ): void {
         $progress->writeln(sprintf(
-            'Seeding %s bench subtree %s with %d entries (+ cn=alice)...',
+            'Seeding %s bench subtree %s with %d entries (+ cn=alice), passwords hashed by %s...',
             $side->label,
             $bench->benchBaseDn,
             $seedEntries,
+            $side->passwords->value,
         ));
 
         $start = microtime(true);
         $bench->seed(
+            $bench->seedPasswords($side->passwords),
             $seedEntries,
             $seedGroups,
             $seedGroupSize,
@@ -536,7 +630,7 @@ final class BenchCompareCommand extends Command
     }
 
     /**
-     * @param array{duration: ?int, ops: ?int, mix: string, clients: int, warmup: int, rngSeed: ?int, seedEntries: int, seedGroups: int, seedGroupSize: int, jit: bool, searchSizeLimit: int, searchValue: string, driverProcesses: int} $params
+     * @param array{duration: ?int, ops: ?int, mix: string, tls: TlsMode, clients: int, warmup: int, rngSeed: ?int, seedEntries: int, seedGroups: int, seedGroupSize: int, jit: bool, searchSizeLimit: int, searchValue: string, driverProcesses: int} $params
      */
     private function buildConfig(
         BenchSide $side,
@@ -552,6 +646,7 @@ final class BenchCompareCommand extends Command
                 mode: ServerMode::External,
                 host: $side->host,
                 port: $side->port,
+                tls: $params['tls'],
             ),
             run: new RunSettings(
                 clients: $params['clients'],
@@ -632,11 +727,16 @@ final class BenchCompareCommand extends Command
                 $input,
                 "{$prefix}-sort-ordering-rule",
             ),
+            passwords: $this->requireEnum(
+                $input,
+                "{$prefix}-password-hash",
+                SeedPasswordSource::class,
+            ),
         );
     }
 
     /**
-     * @return array{duration: ?int, ops: ?int, mix: string, clients: int, warmup: int, rngSeed: ?int, seedEntries: int, seedGroups: int, seedGroupSize: int, jit: bool, searchSizeLimit: int, searchValue: string, driverProcesses: int}
+     * @return array{duration: ?int, ops: ?int, mix: string, tls: TlsMode, clients: int, warmup: int, rngSeed: ?int, seedEntries: int, seedGroups: int, seedGroupSize: int, jit: bool, searchSizeLimit: int, searchValue: string, driverProcesses: int}
      */
     private function resolveParams(InputInterface $input): array
     {
@@ -656,11 +756,24 @@ final class BenchCompareCommand extends Command
         if ($driverProcesses < 1) {
             throw new InvalidArgumentException('--driver-processes must be >= 1.');
         }
+        $features = $this->requireEnum(
+            $input,
+            'features',
+            FeatureLevel::class,
+        );
 
         return [
             'duration' => $duration,
             'ops' => $ops,
-            'mix' => $this->requireString($input, 'mix'),
+            'mix' => $this->optionalString(
+                $input,
+                'mix',
+            ) ?? $features->mix(),
+            'tls' => $this->optionalEnum(
+                $input,
+                'tls',
+                TlsMode::class,
+            ) ?? $features->tls(),
             'clients' => $this->requireInt($input, 'clients'),
             'warmup' => $this->requireInt($input, 'warmup'),
             'rngSeed' => $this->parseInt($input->getOption('rng-seed'), 'rng-seed'),
@@ -706,30 +819,6 @@ final class BenchCompareCommand extends Command
         }
 
         return $output;
-    }
-
-    private function requireString(
-        InputInterface $input,
-        string $name,
-    ): string {
-        $value = $input->getOption($name);
-
-        if (!is_string($value) || $value === '') {
-            throw new InvalidArgumentException("--{$name} is required.");
-        }
-
-        return $value;
-    }
-
-    private function optionalString(
-        InputInterface $input,
-        string $name,
-    ): ?string {
-        $value = $input->getOption($name);
-
-        return is_string($value) && $value !== ''
-            ? $value
-            : null;
     }
 
     private function requireInt(

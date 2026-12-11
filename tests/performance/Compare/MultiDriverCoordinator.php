@@ -80,10 +80,13 @@ final class MultiDriverCoordinator
     private function startChild(Config $config): Process
     {
         $command = [PHP_BINARY];
+        $command[] = '-dopcache.enable_cli=1';
         if ($config->run->jit) {
-            $command[] = '-dopcache.enable_cli=1';
             $command[] = '-dopcache.jit_buffer_size=128M';
             $command[] = '-dopcache.jit=function';
+        } else {
+            // An ini that enables the JIT would otherwise keep it on for a run that turned it off.
+            $command[] = '-dopcache.jit=disable';
         }
         $command[] = self::WORKER_PATH;
         if (!$config->run->jit) {

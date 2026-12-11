@@ -84,6 +84,7 @@ final readonly class ClientFactory
         return $options
             ->setUseSsl($this->tls === TlsMode::Ldaps)
             ->setSslValidateCert(true)
-            ->setSslCaCert(TlsMode::SSL_CERT);
+            ->setSslCaCert(TlsMode::SSL_CERT)
+            ->setSslPeerName(TlsMode::SSL_PEER_NAME);
     }
 }

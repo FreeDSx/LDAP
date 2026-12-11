@@ -9,15 +9,22 @@
 #       [--seed-entries=2000] [--seed-groups=0] [--seed-group-size=0] [--cpus=4] [--storage=sqlite] [--runner=pcntl] [--mix=default]
 #       [--search-value=<prefix>] [--duration=15] [--warmup=3] [--clients=8] [--driver-processes=1] [--keep-up]
 #       [--persistent] [--swoole-workers=0] [--server-cpuset=0-3] [--driver-cpuset=4-7] [--jit=function]
+#       [--password-hash=strong] [--features=baseline]
 #
 # --storage/--runner/--jit apply only to a freedsx side.
+# --features=production runs every side as a production directory would: LDAPS with the test certificate, an audit log of
+# every write, a password policy recording each bind's outcome without locking anyone out, and failed binds in the mix.
+# OpenLDAP stamps an entry's last bind at most once a second where the others stamp every bind, which it cannot refine.
+# --password-hash=strong (the default) stores every password under a scheme costing about the same to verify: argon2id
+# on FreeDSx and OpenLDAP, PBKDF2-SHA512 on 389DS and OpenDJ with rounds matched to it. Each server hashes its own, and
+# the report prints each side's measured bind cost. --password-hash=ssha stores salted SHA-1 everywhere instead.
 # --jit (function, tracing, or off) is the same for every runner, so a runner comparison is not also a JIT one.
 # --search-value is the cn prefix the subtree, sorted, paged and VLV searches filter on. By default it matches 1,111
 # seeded entries from --seed-entries=1999 on (seed-1 at 2k, seed-24 at 25k); --search-value=seed- matches all.
 # --persistent keeps every server's data in a named volume instead of memory.
 #
 # Every side seeds as its root identity but runs the workload as a non-root bench administrator held to its own access
-# control: a group with full access and userPassword withheld from everyone, mirroring FreeDSx's secure default.
+# control: a group with full access and userPassword withheld from everyone.
 #
 # Examples:
 #
@@ -54,6 +61,8 @@ WORKERS=0
 SERVER_CPUSET=0-3
 DRIVER_CPUSET=4-7
 JIT=function
+PASSWORD_HASH=strong
+FEATURES=baseline
 
 for arg in "$@"; do
     case "$arg" in
@@ -75,9 +84,11 @@ for arg in "$@"; do
         --server-cpuset=*)    SERVER_CPUSET="${arg#*=}" ;;
         --driver-cpuset=*)    DRIVER_CPUSET="${arg#*=}" ;;
         --jit=*)              JIT="${arg#*=}" ;;
+        --password-hash=*)    PASSWORD_HASH="${arg#*=}" ;;
+        --features=*)         FEATURES="${arg#*=}" ;;
         --keep-up)            KEEP_UP=1 ;;
         --persistent)         COMPOSE+=(-f tests/profile/docker-compose.persistent.yml) ;;
-        -h|--help)            sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)            sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)                    echo "unknown arg: $arg" >&2; exit 2 ;;
     esac
 done
@@ -88,16 +99,32 @@ case "$JIT" in
     *) echo "unknown --jit value: $JIT (expected off, function, or tracing)" >&2; exit 2 ;;
 esac
 
+case "$PASSWORD_HASH" in
+    strong|ssha) ;;
+    *) echo "unknown --password-hash value: $PASSWORD_HASH (expected strong or ssha)" >&2; exit 2 ;;
+esac
+
+case "$FEATURES" in
+    baseline) ;;
+    production) COMPOSE+=(-f tests/profile/docker-compose.tls.yml) ;;
+    *) echo "unknown --features value: $FEATURES (expected baseline or production)" >&2; exit 2 ;;
+esac
+
+# Rounds at which PBKDF2-SHA512 costs what argon2id at 7 MiB and 5 passes does per bind (about 11 ms, Docker on Apple silicon).
+PBKDF2_ROUNDS_389DS=56000
+PBKDF2_ROUNDS_OPENDJ=32000
+
 # The non-root identity a reference side runs the workload as, created by its setup hook.
 BENCH_RUN_PW="P@ssword12345"
-# Pre-encoded {SSHA} of BENCH_RUN_PW: every side verifies binds with a hash as cheap as FreeDSx's {SHA} admin.
+# Pre-encoded {SSHA} of BENCH_RUN_PW, which the driver has each server hash again under --password-hash=strong.
 BENCH_RUN_PW_HASH="{SSHA}sSdiTIT0MbdlzPesoNF+lJtOcJRmZHhiZW5jaA=="
 # Setup hook output, kept for when a run identity check fails.
 SETUP_LOG="tests/profile/out/compare-setup.log"
 
 # Resolve a service key to its compose service, container, internal LDAP port, root bind, run bind, base DN, display
-# label, per-service setup hook, and the ordering rule its sorted searches name for sn. Sets ${prefix}_SVC / _CONT /
-# _PORT / _BIND / _PW / _RUN_BIND / _RUN_PW / _BASE / _LABEL / _SETUP / _SORT_RULE.
+# label, per-service setup hook, the ordering rule its sorted searches name for sn, and its LDAPS port. Sets
+# ${prefix}_SVC / _CONT / _PORT / _BIND / _PW / _RUN_BIND / _RUN_PW / _BASE / _LABEL / _SETUP / _SORT_RULE /
+# _LDAPS_PORT / _PASSWORD_SOURCE.
 resolve_svc() {
     local key="$1" p="$2"
     case "$key" in
@@ -106,26 +133,41 @@ resolve_svc() {
             declare -g "${p}_SVC=freedsx-server" "${p}_CONT=freedsx-profile-server" "${p}_PORT=10389" \
                 "${p}_BIND=cn=admin,dc=foo,dc=bar" "${p}_PW=12345" "${p}_BASE=dc=foo,dc=bar" \
                 "${p}_RUN_BIND=cn=admin,dc=foo,dc=bar" "${p}_RUN_PW=12345" \
-                "${p}_LABEL=FreeDSx/$STORAGE" "${p}_SETUP=none" "${p}_SORT_RULE=" ;;
+                "${p}_LABEL=FreeDSx/$STORAGE" "${p}_SETUP=none" "${p}_SORT_RULE=" "${p}_LDAPS_PORT=10389" ;;
         openldap)
             # slapd declares no ordering rule for sn and refuses to sort by it unless the request names one.
             declare -g "${p}_SVC=openldap" "${p}_CONT=freedsx-profile-openldap" "${p}_PORT=389" \
                 "${p}_BIND=cn=admin,dc=example,dc=com" "${p}_PW=P@ssword12345" "${p}_BASE=dc=example,dc=com" \
                 "${p}_RUN_BIND=cn=bench-admin,dc=example,dc=com" "${p}_RUN_PW=$BENCH_RUN_PW" \
-                "${p}_LABEL=OpenLDAP" "${p}_SETUP=openldap" "${p}_SORT_RULE=caseIgnoreOrderingMatch" ;;
+                "${p}_LABEL=OpenLDAP" "${p}_SETUP=openldap" "${p}_SORT_RULE=caseIgnoreOrderingMatch" "${p}_LDAPS_PORT=636" ;;
         opendj)
             declare -g "${p}_SVC=opendj" "${p}_CONT=freedsx-profile-opendj" "${p}_PORT=1389" \
                 "${p}_BIND=cn=Directory Manager" "${p}_PW=P@ssword12345" "${p}_BASE=dc=example,dc=com" \
                 "${p}_RUN_BIND=cn=bench-admin,dc=example,dc=com" "${p}_RUN_PW=$BENCH_RUN_PW" \
-                "${p}_LABEL=OpenDJ" "${p}_SETUP=opendj" "${p}_SORT_RULE=" ;;
+                "${p}_LABEL=OpenDJ" "${p}_SETUP=opendj" "${p}_SORT_RULE=" "${p}_LDAPS_PORT=1636" ;;
         389ds)
             # 389DS answers VLV with operationsError once two entries carry sn if the sort names an ordering rule.
             declare -g "${p}_SVC=389ds" "${p}_CONT=freedsx-profile-389ds" "${p}_PORT=3389" \
                 "${p}_BIND=cn=Directory Manager" "${p}_PW=P@ssword12345" "${p}_BASE=dc=example,dc=com" \
                 "${p}_RUN_BIND=cn=bench-admin,dc=example,dc=com" "${p}_RUN_PW=$BENCH_RUN_PW" \
-                "${p}_LABEL=389DS" "${p}_SETUP=389ds" "${p}_SORT_RULE=" ;;
+                "${p}_LABEL=389DS" "${p}_SETUP=389ds" "${p}_SORT_RULE=" "${p}_LDAPS_PORT=3636" ;;
         *) echo "unknown service: $key (expected freedsx, openldap, opendj, or 389ds)" >&2; exit 2 ;;
     esac
+
+    # The driver hashes FreeDSx's side with FreeDSx's own code, since its seeding identity may not read userPassword.
+    local source=ssha
+    if [[ "$PASSWORD_HASH" == "strong" && "$key" == "freedsx" ]]; then
+        source=argon2
+    elif [[ "$PASSWORD_HASH" == "strong" ]]; then
+        source=server
+    fi
+    declare -g "${p}_PASSWORD_SOURCE=$source"
+
+    # The driver reaches a production side over LDAPS, while setup still talks plain LDAP inside its container.
+    if [[ "$FEATURES" == "production" ]]; then
+        local ldaps_port="${p}_LDAPS_PORT"
+        declare -g "${p}_PORT=${!ldaps_port}"
+    fi
 }
 
 # The bench administrator and its group, its password and limits replaced on every replay of a reused container.
@@ -207,7 +249,7 @@ fi
 resolve_svc "$SOURCE" SRC
 resolve_svc "$TARGET" TGT
 
-# The 'default' mix passes none, leaving the driver on the load test's own default.
+# The 'default' mix passes none, leaving the driver on the --features level's mix.
 MIX_ARG=""
 if [[ "$MIX" != "default" ]]; then
     MIX_ARG="--mix=$MIX"
@@ -252,15 +294,143 @@ setup_opendj() {
         -h localhost -p 4444 -D "$bind" -w "$pw" -X -n >/dev/null 2>&1 \
     || echo "   (pre-encoded password tweak skipped)"
 
+    if [[ "$PASSWORD_HASH" == "strong" ]]; then
+        echo "==> hashing opendj passwords with PBKDF2-HMAC-SHA512 at $PBKDF2_ROUNDS_OPENDJ rounds"
+        docker exec freedsx-profile-opendj /opt/opendj/bin/dsconfig set-password-storage-scheme-prop \
+            --scheme-name PBKDF2-HMAC-SHA512 --set "pbkdf2-iterations:$PBKDF2_ROUNDS_OPENDJ" \
+            -h localhost -p 4444 -D "$bind" -w "$pw" -X -n
+        docker exec freedsx-profile-opendj /opt/opendj/bin/dsconfig set-password-policy-prop \
+            --policy-name "Default Password Policy" --set default-password-storage-scheme:PBKDF2-HMAC-SHA512 \
+            -h localhost -p 4444 -D "$bind" -w "$pw" -X -n
+    fi
+
+    set_opendj_features "$bind" "$pw"
+
     echo "==> adding the bench administrator and its ACIs to opendj"
     { bench_identity_ldif "$base"; bench_unlimited_ldif "$base" opendj; bench_aci_ldif "$base"; } \
         | load_ldif opendj docker exec -i freedsx-profile-opendj /opt/opendj/bin/ldapmodify -c \
             -h localhost -p 1389 -D "$bind" -w "$pw"
 }
 
+# A failure count no run reaches records every failed bind without locking anyone out.
+set_opendj_features() {
+    local bind="$1" pw="$2"
+    local policy=(--set lockout-failure-count:0 --reset last-login-time-attribute --reset last-login-time-format)
+    local audit=false
+
+    if [[ "$FEATURES" == "production" ]]; then
+        echo "==> recording opendj bind outcomes and auditing its writes"
+        policy=(--set lockout-failure-count:2147483647 --set last-login-time-attribute:ds-pwp-last-login-time
+            --set "last-login-time-format:yyyyMMddHHmmss.SSS'Z'")
+        audit=true
+    fi
+
+    docker exec freedsx-profile-opendj /opt/opendj/bin/dsconfig set-password-policy-prop \
+        --policy-name "Default Password Policy" "${policy[@]}" -h localhost -p 4444 -D "$bind" -w "$pw" -X -n
+    docker exec freedsx-profile-opendj /opt/opendj/bin/dsconfig set-log-publisher-prop \
+        --publisher-name "File-Based Audit Logger" --set "enabled:$audit" -h localhost -p 4444 -D "$bind" -w "$pw" -X -n
+}
+
+# 389DS reads its PBKDF2 rounds as the scheme's plugin starts, and a server restart would empty its in-memory database.
+set_389ds_pbkdf2_rounds() {
+    local bind="$1" pw="$2" uri="$3"
+    local scheme="cn=PBKDF2-SHA512,cn=Password Storage Schemes,cn=plugins,cn=config"
+    echo "==> hashing 389ds passwords with PBKDF2-SHA512 at $PBKDF2_ROUNDS_389DS rounds"
+    docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" \
+        config replace nsslapd-dynamic-plugins=on passwordStorageScheme=PBKDF2-SHA512 >/dev/null
+    cat <<EOF | docker exec -i freedsx-profile-389ds ldapmodify -x -H "$uri" -D "$bind" -w "$pw" >/dev/null
+dn: $scheme
+changetype: modify
+replace: nsslapd-pwdPBKDF2NumIterations
+nsslapd-pwdPBKDF2NumIterations: $PBKDF2_ROUNDS_389DS
+
+dn: $scheme
+changetype: modify
+replace: nsslapd-pluginEnabled
+nsslapd-pluginEnabled: off
+
+dn: $scheme
+changetype: modify
+replace: nsslapd-pluginEnabled
+nsslapd-pluginEnabled: on
+EOF
+}
+
+# 389DS loads a certificate only as it starts, and the restart that loads the test one empties the in-memory database.
+ensure_389ds_ldaps() {
+    local bind="$1" pw="$2" base="$3" uri="$4"
+    if docker exec freedsx-profile-389ds bash -c \
+        'echo | openssl s_client -connect 127.0.0.1:3636 2>/dev/null | openssl x509 -noout -subject' 2>/dev/null \
+        | grep -qx "subject=CN=localhost"; then
+        return
+    fi
+
+    echo "==> serving the test certificate over 389ds LDAPS (restarts it)"
+    docker exec freedsx-profile-389ds dsctl localhost tls import-server-key-cert /certs/server.crt /certs/server.key
+    docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" config replace nsslapd-security=on >/dev/null
+    docker restart freedsx-profile-389ds >/dev/null
+    wait_for_389ds "$bind" "$pw" "$uri"
+
+    # The base entry comes back as the container first created it, with its one default access rule.
+    local dc="${base#dc=}"; dc="${dc%%,*}"
+    cat <<EOF | load_ldif 389ds docker exec -i freedsx-profile-389ds ldapmodify -x -c -H "$uri" -D "$bind" -w "$pw"
+dn: $base
+changetype: add
+objectClass: top
+objectClass: domain
+dc: $dc
+aci: (targetattr="dc || description || objectClass")(targetfilter="(objectClass=domain)")(version 3.0; acl "Enable anyone domain read"; allow (read, search, compare)(userdn="ldap:///anyone");)
+EOF
+}
+
+wait_for_389ds() {
+    local bind="$1" pw="$2" uri="$3"
+    for _ in $(seq 1 60); do
+        if docker exec freedsx-profile-389ds bash -c '</dev/tcp/127.0.0.1/3636' 2>/dev/null \
+            && docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" backend suffix list >/dev/null 2>&1; then
+            return
+        fi
+        sleep 2
+    done
+
+    echo "389ds did not answer on LDAPS within two minutes of its restart" >&2
+    exit 1
+}
+
+# The highest failure count 389DS accepts records every failed bind without locking anyone out in any run.
+set_389ds_features() {
+    local bind="$1" pw="$2" uri="$3"
+    local lockout=off account_policy=disable audit=off
+
+    if [[ "$FEATURES" == "production" ]]; then
+        echo "==> recording 389ds bind outcomes and auditing its writes"
+        lockout=on account_policy=enable audit=on
+    fi
+
+    docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" \
+        pwpolicy set --pwdlockout "$lockout" --pwdmaxfailures 32767 >/dev/null
+    docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" \
+        config replace nsslapd-dynamic-plugins=on "nsslapd-auditlog-logging-enabled=$audit" >/dev/null
+    if [[ "$account_policy" == "disable" ]]; then
+        docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" \
+            plugin account-policy disable >/dev/null 2>&1 || true
+        return
+    fi
+
+    # The Account Policy plugin stamps every successful bind.
+    docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" plugin account-policy enable >/dev/null
+    docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" plugin account-policy config-entry set \
+        "cn=config,cn=Account Policy Plugin,cn=plugins,cn=config" --always-record-login yes \
+        --state-attr lastLoginTime >/dev/null
+}
+
 # Silences the per-op access log and raises the scan limits past the 4000 default for an indexed search-list.
 setup_389ds() {
     local bind="$1" pw="$2" base="$3" uri="ldap://localhost:3389"
+    if [[ "$FEATURES" == "production" ]]; then
+        ensure_389ds_ldaps "$bind" "$pw" "$base" "$uri"
+    fi
+
     if ! docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" plugin memberof show 2>/dev/null \
         | grep -qi "nsslapd-pluginEnabled: on"; then
         echo "==> enabling the 389ds memberOf plugin"
@@ -280,6 +450,11 @@ setup_389ds() {
     docker exec freedsx-profile-389ds dsconf -D "$bind" -w "$pw" "$uri" \
         config replace nsslapd-enable-upgrade-hash=off >/dev/null 2>&1 \
     || echo "   (hash-upgrade tweak skipped)"
+
+    if [[ "$PASSWORD_HASH" == "strong" ]]; then
+        set_389ds_pbkdf2_rounds "$bind" "$pw" "$uri"
+    fi
+    set_389ds_features "$bind" "$pw" "$uri"
 
     echo "==> adding the bench administrator and its ACIs to 389ds"
     { bench_identity_ldif "$base"; bench_unlimited_ldif "$base" 389ds; bench_aci_ldif "$base"; } \
@@ -304,10 +479,29 @@ if [[ "$SOURCE" == "389ds" || "$TARGET" == "389ds" ]]; then
     docker compose "${COMPOSE[@]}" build 389ds
 fi
 
-echo "==> up $SRC_LABEL ($SRC_SVC) + $TGT_LABEL ($TGT_SVC) (cpuset=$SERVER_CPUSET each, driver on $DRIVER_CPUSET, seed=$SEED)"
+# FreeDSx's run identity is its own administrator, whose password is rehashed as the server starts.
+FREEDSX_BENCH_ARGS=""
+if [[ "$PASSWORD_HASH" == "strong" ]]; then
+    FREEDSX_BENCH_ARGS="--hash-seeded-passwords"
+fi
+if [[ "$FEATURES" == "production" ]]; then
+    FREEDSX_BENCH_ARGS="$FREEDSX_BENCH_ARGS --tls=ldaps --journal=audit --password-policy=lockout"
+fi
+
+# OpenDJ takes its certificate only from a key store, built here from the test certificate the other sides serve.
+if [[ "$FEATURES" == "production" && ( "$SOURCE" == "opendj" || "$TARGET" == "opendj" ) ]]; then
+    mkdir -p tests/profile/out
+    docker run --rm -v "$PWD":/app -w /app --entrypoint php freedsx-profile:latest -r '
+        $certificate = file_get_contents("tests/resources/cert/test-cases/server.crt");
+        $key = file_get_contents("tests/resources/cert/test-cases/server.key");
+        openssl_pkcs12_export_to_file($certificate, "tests/profile/out/opendj-keystore.p12", $key, "freedsx-bench", ["friendly_name" => "server-cert"]) || exit(1);'
+fi
+
+echo "==> up $SRC_LABEL ($SRC_SVC) + $TGT_LABEL ($TGT_SVC) (cpuset=$SERVER_CPUSET each, driver on $DRIVER_CPUSET, seed=$SEED, passwords=$PASSWORD_HASH, features=$FEATURES)"
 # Sharing cores with the driver can reverse which server looks faster, so each side is pinned to its own.
 PROFILE_CPUS="$CPUS" FREEDSX_STORAGE="$STORAGE" FREEDSX_RUNNER="$RUNNER" SEED_ENTRIES=0 \
-SERVER_CPUSET="$SERVER_CPUSET" SWOOLE_WORKERS="$WORKERS" FREEDSX_JIT="$JIT" \
+SERVER_CPUSET="$SERVER_CPUSET" SWOOLE_WORKERS="$WORKERS" FREEDSX_JIT="$JIT" FREEDSX_BENCH_ARGS="$FREEDSX_BENCH_ARGS" \
+OPENLDAP_FEATURES="$FEATURES" \
     docker compose "${COMPOSE[@]}" up -d --wait "$SRC_SVC" "$TGT_SVC"
 
 mkdir -p "$(dirname "$SETUP_LOG")"
@@ -322,17 +516,17 @@ echo "==> running comparison (driver container on '$NET')"
 # An invalid or failed comparison still tears the stack down, then exits with the driver's status.
 STATUS=0
 docker run --rm --network "$NET" --cpuset-cpus="$DRIVER_CPUSET" -v "$PWD":/app -w /app --entrypoint php \
-    freedsx-profile:latest -d xdebug.mode=off -d opcache.enable_cli=1 -d opcache.jit=off \
+    freedsx-profile:latest -d xdebug.mode=off -d opcache.enable_cli=1 -d opcache.jit_buffer_size=128M -d opcache.jit=function \
     tests/bin/ldap-bench-compare.php \
     --source-host="$SRC_SVC" --source-port="$SRC_PORT" --source-bind-dn="$SRC_BIND" --source-bind-password="$SRC_PW" --source-base-dn="$SRC_BASE" --source-label="$SRC_LABEL" \
     --source-run-bind-dn="$SRC_RUN_BIND" --source-run-bind-password="$SRC_RUN_PW" \
-    --source-sort-ordering-rule="$SRC_SORT_RULE" \
+    --source-sort-ordering-rule="$SRC_SORT_RULE" --source-password-hash="$SRC_PASSWORD_SOURCE" \
     --target-host="$TGT_SVC" --target-port="$TGT_PORT" --target-bind-dn="$TGT_BIND" --target-bind-password="$TGT_PW" --target-base-dn="$TGT_BASE" --target-label="$TGT_LABEL" \
     --target-run-bind-dn="$TGT_RUN_BIND" --target-run-bind-password="$TGT_RUN_PW" \
-    --target-sort-ordering-rule="$TGT_SORT_RULE" \
+    --target-sort-ordering-rule="$TGT_SORT_RULE" --target-password-hash="$TGT_PASSWORD_SOURCE" \
     --seed-entries="$SEED" --seed-groups="$SEED_GROUPS" --seed-group-size="$SEED_GROUP_SIZE" \
     ${MIX_ARG:+"$MIX_ARG"} ${SEARCH_ARG:+"$SEARCH_ARG"} --duration="$DURATION" --warmup="$WARMUP" \
-    --clients="$CLIENTS" --driver-processes="$DRIVER_PROCS" \
+    --clients="$CLIENTS" --driver-processes="$DRIVER_PROCS" --features="$FEATURES" \
 || STATUS=$?
 
 if [[ "$KEEP_UP" -eq 0 ]]; then

@@ -33,6 +33,8 @@ final class ComparisonReport
      * @param list<string> $targetAccessProblems What the target's access control got wrong for its run identity.
      * @param list<string> $sourceAccessProblems What the source's access control got wrong for its run identity.
      * @param ?int $window The seconds each side was asked to run, or null for a run ending on its ops.
+     * @param ?float $targetBindCostMs Median milliseconds of a seeded person's bind on the target.
+     * @param ?float $sourceBindCostMs Median milliseconds of a seeded person's bind on the source.
      */
     public function __construct(
         private readonly ?StatsSnapshot $target,
@@ -43,6 +45,8 @@ final class ComparisonReport
         private readonly array $targetAccessProblems = [],
         private readonly array $sourceAccessProblems = [],
         private readonly ?int $window = null,
+        private readonly ?float $targetBindCostMs = null,
+        private readonly ?float $sourceBindCostMs = null,
     ) {}
 
     public function render(OutputInterface $output): void
@@ -212,6 +216,13 @@ final class ComparisonReport
             $this->sourceLabel,
             $this->source->elapsedSeconds,
         ));
+        $output->writeln(sprintf(
+            'Bind cost (median, seeded person): %s %s  |  %s %s',
+            $this->targetLabel,
+            self::formatMillis($this->targetBindCostMs),
+            $this->sourceLabel,
+            self::formatMillis($this->sourceBindCostMs),
+        ));
 
         if ($this->target->hasThinTails() || $this->source->hasThinTails()) {
             $output->writeln(sprintf(
@@ -265,6 +276,10 @@ final class ComparisonReport
             [
                 'target' => $this->snapshotToArray($this->target),
                 'source' => $this->snapshotToArray($this->source),
+                'bind_cost_ms' => [
+                    'target' => $this->targetBindCostMs,
+                    'source' => $this->sourceBindCostMs,
+                ],
                 'invalid' => $this->invalidReasons(),
             ],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
@@ -319,5 +334,17 @@ final class ComparisonReport
         }
 
         return sprintf('%.2fms', $nanos / 1_000_000);
+    }
+
+    private static function formatMillis(?float $millis): string
+    {
+        if ($millis === null) {
+            return '-';
+        }
+
+        return sprintf(
+            '%.2fms',
+            $millis,
+        );
     }
 }

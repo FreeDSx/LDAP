@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Seed;
 
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use InvalidArgumentException;
 
 use function base64_encode;
+use function count;
 use function pack;
 use function sha1;
+use function sprintf;
 
 /**
  * The userPassword each seeded person stores, drawn from a pool holding one stored value per cleartext.
@@ -27,7 +30,7 @@ final readonly class SeedPasswords
     /**
      * Distinct passwords the pool holds, which keeps seeding to a few hashes under a slow scheme.
      */
-    private const POOL_SIZE = 16;
+    public const POOL_SIZE = 16;
 
     /**
      * @param list<string> $pool The stored value for each cleartext slot.
@@ -57,6 +60,26 @@ final readonly class SeedPasswords
 
         for ($slot = 0; $slot < self::POOL_SIZE; $slot++) {
             $pool[] = $storage->encode(self::cleartext($slot));
+        }
+
+        return new self($pool);
+    }
+
+    /**
+     * Each slot as another server stored it, in slot order.
+     *
+     * @param list<string> $pool
+     *
+     * @throws InvalidArgumentException when the pool does not hold one value per slot.
+     */
+    public static function fromStored(array $pool): self
+    {
+        if (count($pool) !== self::POOL_SIZE) {
+            throw new InvalidArgumentException(sprintf(
+                'Expected %d stored passwords, got %d.',
+                self::POOL_SIZE,
+                count($pool),
+            ));
         }
 
         return new self($pool);

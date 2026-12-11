@@ -104,6 +104,82 @@ trait ConsoleOptionsTrait
     }
 
     /**
+     * @throws InvalidOptionException when the option is missing or empty.
+     */
+    private function requireString(
+        InputInterface $input,
+        string $name,
+    ): string {
+        return $this->optionalString(
+            $input,
+            $name,
+        ) ?? throw new InvalidOptionException("--{$name} is required.");
+    }
+
+    private function optionalString(
+        InputInterface $input,
+        string $name,
+    ): ?string {
+        $value = $input->getOption($name);
+
+        return is_string($value) && $value !== ''
+            ? $value
+            : null;
+    }
+
+    /**
+     * @template T of BackedEnum
+     *
+     * @param class-string<T> $enum
+     *
+     * @return T
+     *
+     * @throws InvalidOptionException when the option is missing or names no case of the enum.
+     */
+    private function requireEnum(
+        InputInterface $input,
+        string $name,
+        string $enum,
+    ): BackedEnum {
+        $value = $this->requireString(
+            $input,
+            $name,
+        );
+
+        return $enum::tryFrom($value) ?? throw new InvalidOptionException(sprintf(
+            'Invalid --%s value "%s". Expected one of: %s.',
+            $name,
+            $value,
+            self::enumChoices($enum::cases()),
+        ));
+    }
+
+    /**
+     * @template T of BackedEnum
+     *
+     * @param class-string<T> $enum
+     *
+     * @return T|null
+     *
+     * @throws InvalidOptionException when the option names no case of the enum.
+     */
+    private function optionalEnum(
+        InputInterface $input,
+        string $name,
+        string $enum,
+    ): ?BackedEnum {
+        if ($this->optionalString($input, $name) === null) {
+            return null;
+        }
+
+        return $this->requireEnum(
+            $input,
+            $name,
+            $enum,
+        );
+    }
+
+    /**
      * The values an enum-backed option accepts, as its help text and errors list them.
      *
      * @param list<BackedEnum> $cases

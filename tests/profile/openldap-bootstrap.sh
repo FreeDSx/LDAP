@@ -13,6 +13,42 @@ mkdir -p "$RUN" "$DATA" "$CONFIG_DIR"
 
 ROOTPW=$(slappasswd -s 'P@ssword12345' -h '{SSHA}')
 
+# Production serves LDAPS with the mounted test certificate, audits every write and records every bind's outcome.
+FEATURES="${OPENLDAP_FEATURES:-baseline}"
+LISTEN="ldap:///"
+PRODUCTION_GLOBAL=""
+PRODUCTION_DATABASE=""
+POLICY_ENTRIES=""
+
+if [[ "$FEATURES" == "production" ]]; then
+    LISTEN="ldap:/// ldaps:///"
+    PRODUCTION_GLOBAL="moduleload      ppolicy
+moduleload      auditlog
+TLSCertificateFile    /certs/server.crt
+TLSCertificateKeyFile /certs/server.key"
+    # Failures are recorded but never lock an account; lastbind stamps at most once a second.
+    PRODUCTION_DATABASE="lastbind        on
+
+overlay         ppolicy
+ppolicy_default \"cn=default,ou=policies,dc=example,dc=com\"
+
+overlay         auditlog
+auditlog        /var/lib/ldap/audit.ldif"
+    POLICY_ENTRIES="
+dn: ou=policies,dc=example,dc=com
+objectClass: organizationalUnit
+ou: policies
+
+dn: cn=default,ou=policies,dc=example,dc=com
+objectClass: device
+objectClass: pwdPolicy
+cn: default
+pwdAttribute: userPassword
+pwdLockout: FALSE
+pwdMaxFailure: 0
+pwdMaxRecordedFailure: 16"
+fi
+
 cat > "$CONF" <<EOF
 include         /usr/local/etc/openldap/schema/core.schema
 include         /usr/local/etc/openldap/schema/cosine.schema
@@ -25,6 +61,10 @@ argsfile        /var/run/slapd/slapd.args
 modulepath      /usr/local/libexec/openldap
 moduleload      memberof
 moduleload      sssvlv
+# The module's defaults hash with argon2id at 7 MiB, 5 passes and 1 lane.
+moduleload      argon2
+password-hash   {ARGON2}
+${PRODUCTION_GLOBAL}
 
 loglevel        none
 
@@ -63,6 +103,8 @@ overlay              sssvlv
 # Each bench connection holds its view open, and the default cap is half the server's threads.
 sssvlv-max           256
 
+${PRODUCTION_DATABASE}
+
 # The bench runs as a member of bench-admins rather than the rootdn and is held to these rules like the other sides.
 access to attrs=userPassword
         by self write
@@ -74,11 +116,12 @@ access to *
         by * read
 EOF
 
-cat > /tmp/base.ldif <<'EOF'
+cat > /tmp/base.ldif <<EOF
 dn: dc=example,dc=com
 objectClass: top
 objectClass: domain
 dc: example
+${POLICY_ENTRIES}
 EOF
 
 # Only an empty data directory is seeded with the base entry, before the config conversion opens the database.
@@ -98,4 +141,4 @@ exec /usr/local/libexec/slapd \
     -u openldap \
     -g openldap \
     -F "$CONFIG_DIR" \
-    -h "ldap:///"
+    -h "$LISTEN"
