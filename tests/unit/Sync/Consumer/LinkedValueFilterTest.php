@@ -14,10 +14,14 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
@@ -36,9 +40,71 @@ final class LinkedValueFilterTest extends TestCase
     protected function setUp(): void
     {
         $this->logger = new RecordingLogger();
+        $schema = SchemaResource::Core->load();
+        $linked = new LinkedAttributes($schema);
         $this->subject = new LinkedValueFilter(
-            new LinkedAttributes(SchemaResource::Core->load()),
+            $linked,
+            new ServerOwnedLinkTargets(
+                NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]),
+                $linked,
+                new AttributeTypeSpelling($schema),
+            ),
             $this->logger,
+        );
+    }
+
+    public function test_a_replicated_value_naming_a_server_owned_entry_is_left_out_and_logged(): void
+    {
+        $stored = $this->subject->storable($this->group(
+            self::BOB,
+            'commonName=manager,cn=config',
+        ));
+
+        self::assertSame(
+            [
+                [self::BOB],
+                [
+                    [
+                        'level' => LogLevel::WARNING,
+                        'message' => 'A replicated value names an entry in a server-owned naming context '
+                            . 'and was left out.',
+                        'context' => [
+                            'dn' => self::GROUP_DN,
+                            'attribute' => 'uniqueMember',
+                        ],
+                    ],
+                ],
+            ],
+            [
+                $stored->get('uniqueMember')?->getValues(),
+                $this->logger->records,
+            ],
+        );
+    }
+
+    public function test_values_left_out_for_both_reasons_log_one_warning_each(): void
+    {
+        $stored = $this->subject->storable($this->group(
+            self::aliceWithUidOf(LinkTarget::MAX_UID_BITS + 1),
+            'cn=manager,cn=config',
+            self::BOB,
+        ));
+
+        self::assertSame(
+            [
+                [self::BOB],
+                [
+                    'A replicated value carries a uid longer than can be stored and was left out.',
+                    'A replicated value names an entry in a server-owned naming context and was left out.',
+                ],
+            ],
+            [
+                $stored->get('uniqueMember')?->getValues(),
+                array_column(
+                    $this->logger->records,
+                    'message',
+                ),
+            ],
         );
     }
 

@@ -39,6 +39,7 @@ final readonly class TransactionalEntryWrite
         private TransactionalWriteInterface $transaction,
         private LockedEntryAccess $locked,
         private ReferenceGuard $references,
+        private ServerOwnedLinkGuard $serverOwnedLinks,
         private ChangeRecorderInterface $changeRecorder = new UnrecordedChanges(),
     ) {}
 
@@ -56,6 +57,7 @@ final readonly class TransactionalEntryWrite
         return $this->transaction->atomic(function () use ($produce, $context): Entry {
             $entry = $produce();
 
+            $this->serverOwnedLinks->assertAddable($entry);
             $this->writes->insert($entry);
             $this->resolved($entry, $context);
             $context->controlEvaluator()?->captureResult($entry);
@@ -179,6 +181,11 @@ final readonly class TransactionalEntryWrite
         if ($entry === null) {
             return null;
         }
+        $this->serverOwnedLinks->assertLinkable(
+            $target->entry,
+            $entry,
+            $links,
+        );
 
         if ($this->persist($entry, $links, $target)) {
             $this->resolved(

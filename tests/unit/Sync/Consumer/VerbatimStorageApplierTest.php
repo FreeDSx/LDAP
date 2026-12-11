@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoDeferredLinks;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
@@ -54,7 +55,14 @@ final class VerbatimStorageApplierTest extends TestCase
                 new AttributeTypeSpelling($schema),
             ),
             new NoDeferredLinks(),
-            new LinkedValueFilter($linked),
+            new LinkedValueFilter(
+                $linked,
+                new ServerOwnedLinkTargets(
+                    $namingContexts,
+                    $linked,
+                    new AttributeTypeSpelling($schema),
+                ),
+            ),
             $namingContexts,
             $this->recordingEventLogger(),
         );
