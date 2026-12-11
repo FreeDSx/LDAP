@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Performance\FreeDSx\Ldap\Workload\Mix;
 
 use InvalidArgumentException;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationInterface;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationRegistry;
 
 /**
@@ -51,6 +52,25 @@ final class WorkloadMix
         $this->ops = array_keys($weights);
         $this->cumulative = $this->accumulate($weights);
         $this->total = $total;
+    }
+
+    /**
+     * Writes weights keyed by op class as the comma-separated spec a --mix option takes.
+     *
+     * @param array<class-string<OperationInterface>, int> $weights
+     */
+    public static function spec(array $weights): string
+    {
+        $parts = [];
+
+        foreach ($weights as $operation => $weight) {
+            $parts[] = $operation::name() . '=' . $weight;
+        }
+
+        return implode(
+            ',',
+            $parts,
+        );
     }
 
     public function pick(): string

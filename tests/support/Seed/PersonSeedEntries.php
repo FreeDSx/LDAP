@@ -17,13 +17,10 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 
-use function base64_encode;
 use function count;
 use function intdiv;
 use function max;
 use function min;
-use function pack;
-use function sha1;
 use function sprintf;
 use function strtolower;
 
@@ -120,6 +117,7 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
     ];
 
     public function __construct(
+        private SeedPasswords $passwords,
         private int $fillerAttributes = 0,
         private SeedDn $dn = new SeedDn(),
     ) {}
@@ -151,14 +149,6 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
     public function isSchemaValid(): bool
     {
         return true;
-    }
-
-    /**
-     * The cleartext the seeded person's stored password hashes, for a client binding as them.
-     */
-    public static function cleartextPassword(int $i): string
-    {
-        return 'password-' . $i;
     }
 
     /**
@@ -234,7 +224,7 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
             'homeDirectory' => ["/home/seed-{$i}"],
             'loginShell' => ['/bin/bash'],
             'gecos' => [$this->givenName($i) . ' ' . $this->surname($i)],
-            'userPassword' => [$this->password($i)],
+            'userPassword' => [$this->passwords->stored($i)],
             'shadowLastChange' => [(string) (19000 + $i % 365)],
             'shadowMax' => ['99999'],
             'shadowWarning' => ['7'],
@@ -386,20 +376,6 @@ final readonly class PersonSeedEntries implements SeedEntryGeneratorInterface
             self::TITLES[$i % count(self::TITLES)],
             self::LOCATIONS[$i % count(self::LOCATIONS)][0],
         );
-    }
-
-    private function password(int $i): string
-    {
-        $salt = pack(
-            'N',
-            $i,
-        );
-        $digest = sha1(
-            self::cleartextPassword($i) . $salt,
-            true,
-        );
-
-        return '{SSHA}' . base64_encode($digest . $salt);
     }
 
     private function phone(

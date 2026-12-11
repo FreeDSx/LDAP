@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Search\Filters;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Seed\PersonSeedEntries;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedDn;
+use Tests\Support\FreeDSx\Ldap\Seed\SeedPasswords;
 use Throwable;
 
 /**
@@ -363,7 +364,10 @@ final class TargetBench
 
     private function people(): PersonSeedEntries
     {
-        return new PersonSeedEntries(dn: $this->seedDn);
+        return new PersonSeedEntries(
+            passwords: SeedPasswords::salted(),
+            dn: $this->seedDn,
+        );
     }
 
     /**

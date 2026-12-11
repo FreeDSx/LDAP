@@ -16,6 +16,7 @@ namespace Tests\Performance\FreeDSx\Ldap\Workload\Operation;
 use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Workload\Connector;
 use Tests\Performance\FreeDSx\Ldap\Workload\HeldConnection;
+use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Bind\PersonBinder;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Bind\PersonConnection;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Bind\PersonLookup;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\Group\GroupMembers;
@@ -38,7 +39,7 @@ final readonly class OperationContext
         public OwnedEntries $ownedEntries,
         public GroupMembers $groupMembers,
         public PersonConnection $personConnection,
-        public PersonLookup $personLookup,
+        public PersonBinder $personBinder,
     ) {}
 
     public static function forWorker(
@@ -52,6 +53,7 @@ final readonly class OperationContext
             $config->directory->writeBase,
             $config->directory->writeBase,
         );
+        $personConnection = new PersonConnection(new HeldConnection($connector));
 
         return new self(
             config: $config,
@@ -71,10 +73,13 @@ final readonly class OperationContext
                 $config,
                 $seedDn,
             ),
-            personConnection: new PersonConnection(new HeldConnection($connector)),
-            personLookup: new PersonLookup(
-                $config->directory->baseDn,
-                $seedDn,
+            personConnection: $personConnection,
+            personBinder: new PersonBinder(
+                new PersonLookup(
+                    $config->directory->baseDn,
+                    $seedDn,
+                ),
+                $personConnection,
             ),
         );
     }

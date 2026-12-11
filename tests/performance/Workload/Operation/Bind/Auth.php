@@ -18,17 +18,16 @@ use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationContext;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationFlag;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\PreparedOperationInterface;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\SeedPicks;
-use Tests\Support\FreeDSx\Ldap\Seed\PersonSeedEntries;
+use Tests\Support\FreeDSx\Ldap\Seed\SeedPasswords;
 
 /**
- * Finds a seeded person by mail and binds as them, the lookup and bind an application makes to authenticate a user.
+ * Authenticates a seeded person with their own password, as an application signing in a user does.
  */
 final readonly class Auth implements PreparedOperationInterface
 {
     public function __construct(
         private SeedPicks $picks,
-        private PersonLookup $people,
-        private PersonConnection $connection,
+        private PersonBinder $binder,
     ) {}
 
     public static function name(): string
@@ -45,25 +44,22 @@ final readonly class Auth implements PreparedOperationInterface
     {
         return new self(
             $context->picks,
-            $context->personLookup,
-            $context->personConnection,
+            $context->personBinder,
         );
     }
 
     public function prepare(LdapClient $client): void
     {
-        $this->connection->open();
+        $this->binder->open();
     }
 
     public function run(LdapClient $client): int
     {
         $idx = $this->picks->seedIndex();
-        $this->connection->bind(
-            $this->people->dnOf(
-                $client,
-                $idx,
-            ),
-            PersonSeedEntries::cleartextPassword($idx),
+        $this->binder->bind(
+            $client,
+            $idx,
+            SeedPasswords::cleartext($idx),
         );
 
         return 0;

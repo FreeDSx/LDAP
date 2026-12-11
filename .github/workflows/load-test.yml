@@ -26,11 +26,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Shared runners are a regression check, not a load-test data point, so they seed a smaller directory than the default.
         include:
-          - { id: memory-swoole,      backend: memory, runner: swoole, profile: 'memory:swoole',      workers: 1 }
-          - { id: sqlite-pcntl,       backend: sqlite, runner: pcntl,  profile: 'sqlite:pcntl',       workers: 1 }
+          # In-memory storage scans every entry a filtered search covers and stays small; one worker is a smoke check.
+          - { id: memory-swoole,      backend: memory, runner: swoole, profile: 'memory:swoole',      workers: 1, entries: 100,  args: '--password-hash=ssha' }
+          - { id: sqlite-pcntl,       backend: sqlite, runner: pcntl,  profile: 'sqlite:pcntl',       workers: 1, entries: 1000, args: '' }
           # Worker count left to auto-detect, so the pool is exercised on whatever cores the runner has.
-          - { id: sqlite-swoole-pool, backend: sqlite, runner: swoole, profile: 'sqlite:swoole-pool', workers: 0 }
+          # Argon2 verification blocks a Swoole worker's loop; the pool keeps {SSHA} until hashing moves off it.
+          - { id: sqlite-swoole-pool, backend: sqlite, runner: swoole, profile: 'sqlite:swoole-pool', workers: 0, entries: 1000, args: '--password-hash=ssha' }
     steps:
       - name: Checkout
         uses: actions/checkout@v3
@@ -73,9 +76,12 @@ jobs:
               --runner=${{ matrix.runner }} \
               --ci-profile=${{ matrix.profile }} \
               --swoole-workers=${{ matrix.workers }} \
+              --seed-entries=${{ matrix.entries }} \
+              --features=production \
               --duration=15 --warmup=3 --clients=16 --rng-seed=1 \
               --output=json \
               --threshold-report=threshold-${{ matrix.id }}.json \
+              ${{ matrix.args }} \
               > raw-${{ matrix.id }}.json
 
       - name: Upload load-test artifacts
@@ -93,7 +99,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [pcntl, swoole]
+        include:
+          - { runner: pcntl,  profile: 'mysql:pcntl',       workers: 1, args: '' }
+          # Worker count left to auto-detect; argon2 verification blocks a Swoole worker's loop, so it keeps {SSHA}.
+          - { runner: swoole, profile: 'mysql:swoole-pool', workers: 0, args: '--password-hash=ssha' }
     services:
       mysql:
         image: mysql:8.0
@@ -151,11 +160,14 @@ jobs:
             php tests/bin/ldap-load-test.php \
               --backend=mysql \
               --runner=${{ matrix.runner }} \
-              --ci-profile=mysql:${{ matrix.runner }} \
-              --swoole-workers=1 \
+              --ci-profile=${{ matrix.profile }} \
+              --swoole-workers=${{ matrix.workers }} \
+              --seed-entries=1000 \
+              --features=production \
               --duration=15 --warmup=3 --clients=16 --rng-seed=1 \
               --output=json \
               --threshold-report=threshold-mysql-${{ matrix.runner }}.json \
+              ${{ matrix.args }} \
               > raw-mysql-${{ matrix.runner }}.json
 
       - name: Upload load-test artifacts

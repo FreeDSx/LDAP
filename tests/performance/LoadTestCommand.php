@@ -14,8 +14,6 @@ declare(strict_types=1);
 namespace Tests\Performance\FreeDSx\Ldap;
 
 use BackedEnum;
-use FreeDSx\Ldap\ClientOptions;
-use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -28,6 +26,7 @@ use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Performance\FreeDSx\Ldap\Config\Backend;
 use Tests\Performance\FreeDSx\Ldap\Config\DirectorySettings;
+use Tests\Performance\FreeDSx\Ldap\Config\FeatureLevel;
 use Tests\Performance\FreeDSx\Ldap\Config\OutputFormat;
 use Tests\Performance\FreeDSx\Ldap\Config\RunSettings;
 use Tests\Performance\FreeDSx\Ldap\Config\SearchSettings;
@@ -41,10 +40,14 @@ use Tests\Performance\FreeDSx\Ldap\Threshold\CiThresholds;
 use Tests\Performance\FreeDSx\Ldap\Threshold\ThresholdEvaluator;
 use Tests\Performance\FreeDSx\Ldap\Threshold\ThresholdResult;
 use Tests\Performance\FreeDSx\Ldap\Threshold\ThresholdSet;
-use Tests\Performance\FreeDSx\Ldap\Workload\Mix\DefaultMix;
+use Tests\Performance\FreeDSx\Ldap\Workload\Connector;
 use Tests\Performance\FreeDSx\Ldap\Workload\Mix\WorkloadMix;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
+use Tests\Support\FreeDSx\Ldap\Server\Command\JournalMode;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordHash;
+use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordPolicyMode;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 use Throwable;
 
 /**
@@ -103,8 +106,16 @@ final class LoadTestCommand extends Command
                 'mix',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Op mix, comma-separated weights',
-                DefaultMix::spec(),
+                'Op mix as comma-separated weights, e.g. search-read=90,add=10 (default: the --features level\'s mix, '
+                    . 'which the report lists)',
+            )
+            ->addOption(
+                'features',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Defaults for --tls, --journal, --password-policy and the mix: baseline turns none on, production '
+                    . 'turns on ldaps, audit, lockout and failed binds',
+                FeatureLevel::Baseline->value,
             )
             ->addOption(
                 'host',
@@ -310,14 +321,38 @@ final class LoadTestCommand extends Command
             ->addOption(
                 'journal',
                 null,
-                InputOption::VALUE_NONE,
-                'Enable the change journal on the spawned server so every write appends a change record.',
+                InputOption::VALUE_REQUIRED,
+                'What the spawned server records for every write: ' . self::enumChoices(JournalMode::cases())
+                    . ' (default from --features)',
+            )
+            ->addOption(
+                'tls',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'How connections are encrypted, verified against the test certificate: '
+                    . self::enumChoices(TlsMode::cases()) . ' (default from --features)',
+            )
+            ->addOption(
+                'password-hash',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Scheme the spawned server stores seeded passwords under (argon2 is its default): '
+                    . self::enumChoices(PasswordHash::cases()),
+                PasswordHash::Argon2->value,
+            )
+            ->addOption(
+                'password-policy',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Default password policy of the spawned server (lockout records every bind\'s outcome but never locks): '
+                    . self::enumChoices(PasswordPolicyMode::cases()) . ' (default from --features)',
             )
             ->addOption(
                 'keep-storage',
                 null,
                 InputOption::VALUE_NONE,
-                'Reuse the spawned server\'s sqlite or mysql storage, seeding only the entries it is missing.',
+                'Reuse the spawned server\'s sqlite or mysql storage, seeding only the entries it is missing; the '
+                    . 'seeded passwords, and the scheme they are hashed under, stay those of the run that created it.',
             )
             ->addOption(
                 'substring-index',
@@ -427,15 +462,7 @@ final class LoadTestCommand extends Command
         usleep(500_000);
 
         try {
-            $client = new LdapClient(
-                (new ClientOptions())
-                    ->setServers([$config->server->host])
-                    ->setPort($config->server->port),
-            );
-            $client->bind(
-                $config->directory->bindDn,
-                $config->directory->bindPassword,
-            );
+            $client = Connector::forConfig($config)->connect();
             $entries = $client->search(
                 Operations::search(Filters::present('objectClass'))
                     ->base('cn=monitor')
@@ -509,13 +536,22 @@ final class LoadTestCommand extends Command
 
     private function buildConfig(InputInterface $input): Config
     {
-        $server = $this->buildServerSettings($input);
+        $features = $this->requireEnum(
+            $input,
+            'features',
+            FeatureLevel::class,
+        );
+        $server = $this->buildServerSettings(
+            $input,
+            $features,
+        );
 
         return new Config(
             server: $server,
             run: $this->buildRunSettings(
                 $input,
                 $server->runner,
+                $features,
             ),
             seed: new SeedSettings(
                 entries: $this->requireInt($input, 'seed-entries'),
@@ -559,8 +595,10 @@ final class LoadTestCommand extends Command
         );
     }
 
-    private function buildServerSettings(InputInterface $input): ServerSettings
-    {
+    private function buildServerSettings(
+        InputInterface $input,
+        FeatureLevel $features,
+    ): ServerSettings {
         return new ServerSettings(
             backend: $this->requireEnum(
                 $input,
@@ -581,7 +619,11 @@ final class LoadTestCommand extends Command
             port: $this->requireInt($input, 'port'),
             swooleWorkers: $this->requireInt($input, 'swoole-workers'),
             monitor: (bool) $input->getOption('monitor'),
-            journal: (bool) $input->getOption('journal'),
+            journal: $this->optionalEnum(
+                $input,
+                'journal',
+                JournalMode::class,
+            ) ?? $features->journal(),
             maxSearchLookthrough: $this->requireInt($input, 'max-search-lookthrough'),
             keepStorage: (bool) $input->getOption('keep-storage'),
             substringIndex: $this->requireEnum(
@@ -598,12 +640,28 @@ final class LoadTestCommand extends Command
                 'sqlite-temp-store',
                 SqliteTempStore::class,
             ),
+            tls: $this->optionalEnum(
+                $input,
+                'tls',
+                TlsMode::class,
+            ) ?? $features->tls(),
+            passwordHash: $this->requireEnum(
+                $input,
+                'password-hash',
+                PasswordHash::class,
+            ),
+            passwordPolicy: $this->optionalEnum(
+                $input,
+                'password-policy',
+                PasswordPolicyMode::class,
+            ) ?? $features->passwordPolicy(),
         );
     }
 
     private function buildRunSettings(
         InputInterface $input,
         RunnerMode $runner,
+        FeatureLevel $features,
     ): RunSettings {
         $ops = $this->parseInt(
             $input->getOption('ops'),
@@ -620,7 +678,10 @@ final class LoadTestCommand extends Command
             duration: $duration ?? ($ops === null ? RunSettings::DEFAULT_DURATION : null),
             ops: $ops,
             warmup: $this->requireInt($input, 'warmup'),
-            mix: $this->requireString($input, 'mix'),
+            mix: $this->optionalString(
+                $input,
+                'mix',
+            ) ?? $features->mix(),
             rngSeed: $this->parseInt($input->getOption('rng-seed'), 'rng-seed'),
             // Forked pcntl workers break under the JIT, which leaves it to Swoole; --no-jit turns it off there too.
             jit: !(bool) $input->getOption('no-jit') && $runner !== RunnerMode::Pcntl,
@@ -650,6 +711,29 @@ final class LoadTestCommand extends Command
             $value,
             self::enumChoices($enum::cases()),
         ));
+    }
+
+    /**
+     * @template T of BackedEnum
+     *
+     * @param class-string<T> $enum
+     *
+     * @return T|null
+     */
+    private function optionalEnum(
+        InputInterface $input,
+        string $name,
+        string $enum,
+    ): ?BackedEnum {
+        if ($this->optionalString($input, $name) === null) {
+            return null;
+        }
+
+        return $this->requireEnum(
+            $input,
+            $name,
+            $enum,
+        );
     }
 
     private function optionalString(InputInterface $input, string $name): ?string
