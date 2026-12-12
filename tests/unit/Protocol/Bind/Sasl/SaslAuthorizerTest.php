@@ -23,11 +23,18 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -38,6 +45,8 @@ final class SaslAuthorizerTest extends TestCase
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
     private const ALICE_DN = 'cn=alice,dc=foo,dc=bar';
+
+    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
 
     private AccessControlInterface&MockObject $accessControl;
 
@@ -51,13 +60,30 @@ final class SaslAuthorizerTest extends TestCase
     {
         $this->accessControl = $this->createMock(AccessControlInterface::class);
         $this->backend = $this->createMock(ReadBackendInterface::class);
-        $this->subject = new SaslAuthorizer(new AuthzIdResolver(
-            $this->accessControl,
-            $this->backend,
-            $this->createMock(BindNameResolverInterface::class),
-            new AttributeTypeSpelling(SchemaResource::Core->load()),
-            new EventLogger(null),
-        ));
+        $entries = $this->createStub(ReadEntryInterface::class);
+        $entries
+            ->method('find')
+            ->willReturn(NodeEntry::build(
+                new NodeId('edge1'),
+                NodeRole::ReadOnly,
+            )->set(
+                'entryUUID',
+                'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
+            ));
+        $spelling = new AttributeTypeSpelling(SchemaResource::Core->load());
+        $this->subject = new SaslAuthorizer(
+            new AuthzIdResolver(
+                $this->accessControl,
+                $this->backend,
+                $this->createMock(BindNameResolverInterface::class),
+                $spelling,
+                new EventLogger(null),
+            ),
+            new NodeElevation(
+                new NodeIdentities($entries),
+                $spelling,
+            ),
+        );
         $this->authenticated = BindToken::fromSasl(
             self::ADMIN_DN,
             new Dn(self::ADMIN_DN),
@@ -174,6 +200,41 @@ final class SaslAuthorizerTest extends TestCase
         $this->subject->authorize(
             $this->contextWith('dn:' . ConfigDn::Manager->value),
             $this->authenticated,
+        );
+    }
+
+    public function test_an_identity_that_authenticated_as_a_node_binds_as_that_node(): void
+    {
+        self::assertInstanceOf(
+            NodeToken::class,
+            $this->subject->authorize(
+                $this->contextWith(null),
+                BindToken::fromSasl(
+                    self::NODE_DN,
+                    new Dn(self::NODE_DN),
+                ),
+            ),
+        );
+    }
+
+    public function test_a_node_acting_as_another_identity_is_refused_even_with_the_proxy_grant(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(self::ALICE_DN)));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->authorize(
+            $this->contextWith('dn:' . self::ALICE_DN),
+            BindToken::fromSasl(
+                self::NODE_DN,
+                new Dn(self::NODE_DN),
+            ),
         );
     }
 

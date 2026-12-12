@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\AccessControl\Subject;
 
 use Closure;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 
 /**
  * Factory for common subject matchers.
@@ -72,6 +74,24 @@ final class Subject
     public static function dnSubtree(string $dn): SubjectMatcherInterface
     {
         return new DnSubtreeSubjectMatcher($dn);
+    }
+
+    /**
+     * Matches any registered read-only node bound as itself.
+     */
+    public static function replicaNodes(): SubjectMatcherInterface
+    {
+        return new ReplicaNodeSubjectMatcher();
+    }
+
+    /**
+     * Matches the registered node with the given id (case-insensitive), bound as itself.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function node(string $id): SubjectMatcherInterface
+    {
+        return new NodeSubjectMatcher(new NodeId($id));
     }
 
     /**

@@ -30,9 +30,11 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class AuthzIdResolverTest extends TestCase
 {
@@ -357,6 +359,47 @@ final class AuthzIdResolverTest extends TestCase
         $this->subject->assume(
             $this->boundToken,
             AuthzId::fromString('dn:' . ConfigDn::Manager->value),
+        );
+    }
+
+    #[DataProvider('nodeProxyProvider')]
+    public function test_a_node_may_not_act_as_another_identity_even_with_every_grant(string $authzId): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(self::PROXIED_DN)));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
+
+        $this->subject->assume(
+            NodeFixture::token(NodeFixture::entry()),
+            AuthzId::fromString($authzId),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function nodeProxyProvider(): iterable
+    {
+        yield 'another entry' => ['dn:' . self::PROXIED_DN];
+        yield 'anonymous' => [''];
+    }
+
+    public function test_a_node_naming_itself_needs_no_proxy_grant(): void
+    {
+        $node = NodeFixture::token(NodeFixture::entry());
+
+        self::assertSame(
+            $node,
+            $this->subject->assume(
+                $node,
+                AuthzId::fromString('dn:cn=edge1,cn=nodes,cn=shared,cn=config'),
+            ),
         );
     }
 

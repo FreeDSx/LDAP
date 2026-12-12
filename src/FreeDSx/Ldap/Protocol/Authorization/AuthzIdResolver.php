@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 use function strlen;
@@ -74,6 +75,13 @@ final readonly class AuthzIdResolver
         AuthenticatedTokenInterface $token,
         AuthzId $authzId,
     ): TokenInterface {
+        // A node only ever acts as itself, whatever proxy grant it holds.
+        if ($token instanceof NodeToken && !$this->isAuthenticatedIdentity($authzId, $token)) {
+            $this->deny(
+                $token,
+                $authzId->toString(),
+            );
+        }
         if ($authzId->isType(AuthzIdType::Anonymous)) {
             return $this->assumeAnonymous(
                 $token,

@@ -60,6 +60,8 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
@@ -274,6 +276,10 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 linked: $container->get(LinkedAttributes::class),
                 sleeper: $container->get(SleeperInterface::class),
                 pollInterval: $provider->getPollInterval(),
+                revocation: new NodeTokenRevocation(
+                    $container->get(NodeIdentities::class),
+                    $context->eventLogger,
+                ),
             );
         }
 

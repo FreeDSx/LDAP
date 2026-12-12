@@ -15,7 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -42,7 +42,7 @@ final class ManagerCustomAuthenticatorTest extends TestCase
 
     private PasswordAuthenticatableInterface&MockObject $custom;
 
-    private ManagerElevatingAuthenticator $subject;
+    private ConfigIdentityAuthenticator $subject;
 
     protected function setUp(): void
     {
@@ -61,7 +61,7 @@ final class ManagerCustomAuthenticatorTest extends TestCase
                 $this->createStub(Socket::class),
                 new ConnectionContext(),
             )
-            ->get(ManagerElevatingAuthenticator::class);
+            ->get(ConfigIdentityAuthenticator::class);
     }
 
     public function test_the_manager_binds_against_its_stored_entry_without_reaching_the_custom_authenticator(): void

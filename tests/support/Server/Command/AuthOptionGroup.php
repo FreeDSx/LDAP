@@ -104,6 +104,12 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_NONE,
                 'Grant cn=user the Proxied Authorization control over the manager entry',
+            )
+            ->addOption(
+                'grant-nodes',
+                null,
+                InputOption::VALUE_NONE,
+                'Grant registered read-only nodes full access and Proxied Authorization below dc=foo,dc=bar',
             );
     }
 
@@ -169,6 +175,25 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 Control::OID_PROXY_AUTHORIZATION,
             )));
         }
+        if ($input->getOption('grant-nodes') === true) {
+            $this->applyNodeGrants($options);
+        }
+    }
+
+    private function applyNodeGrants(ServerOptions $options): void
+    {
+        $content = Target::subtree('dc=foo,dc=bar');
+
+        $options->setAclRules($options->getAclRules()
+            ->withFullAccess(
+                Subject::replicaNodes(),
+                $content,
+            )
+            ->appendControlRules(ControlRule::allow(
+                Subject::replicaNodes(),
+                $content,
+                Control::OID_PROXY_AUTHORIZATION,
+            )));
     }
 
     private function confidentiality(InputInterface $input): ConfidentialityRequirement

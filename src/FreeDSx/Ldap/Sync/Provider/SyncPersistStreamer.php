@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Sync\Provider;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
@@ -33,7 +34,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use Generator;
 
 use function array_pop;
@@ -60,6 +63,7 @@ final readonly class SyncPersistStreamer
         private SleeperInterface $sleeper,
         private float $pollInterval = self::DEFAULT_POLL_INTERVAL,
         private SyncResultBatcher $batcher = new SyncResultBatcher(),
+        private TokenRevocationInterface $revocation = new NoTokenRevocation(),
     ) {}
 
     /**
@@ -114,6 +118,8 @@ final readonly class SyncPersistStreamer
      * The writer polls the queue and offers any abandon/cancel into the shared token, which this loop reads.
      *
      * @return Generator<LdapMessageResponse>
+     *
+     * @throws OperationException when the identity the search runs as is revoked.
      */
     public function stream(
         int $startSeq,
@@ -128,6 +134,12 @@ final readonly class SyncPersistStreamer
         $contentKey = SyncCookie::contentKey($request);
 
         while (true) {
+            if ($this->revocation->isRevoked($token)) {
+                throw new OperationException(
+                    'Insufficient access rights.',
+                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                );
+            }
             $latestSeq = $this->stream->latestSeq();
 
             // A trim past the consumer's position would silently drop changes: force a full re-sync instead.
