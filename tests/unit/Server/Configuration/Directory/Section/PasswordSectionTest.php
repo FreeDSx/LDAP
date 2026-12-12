@@ -45,6 +45,7 @@ final class PasswordSectionTest extends TestCase
                 'freeDSxPasswordAllowPreHashed',
                 'freeDSxPasswordReportAccountLock',
                 'freeDSxPasswordMaxValues',
+                'freeDSxPasswordLastSuccessPrecision',
             ],
             $this->subject->settings(),
         );
@@ -72,13 +73,15 @@ final class PasswordSectionTest extends TestCase
         $options->getPasswordConfig()
             ->setAllowPreHashedPasswords(true)
             ->setReportAccountLock(true)
-            ->setMaxPasswordValues(3);
+            ->setMaxPasswordValues(3)
+            ->setLastSuccessPrecision(300);
 
         self::assertSame(
             [
                 'freeDSxPasswordAllowPreHashed' => ['TRUE'],
                 'freeDSxPasswordReportAccountLock' => ['TRUE'],
                 'freeDSxPasswordMaxValues' => ['3'],
+                'freeDSxPasswordLastSuccessPrecision' => ['300'],
             ],
             array_diff_key(
                 $this->subject->seed($options)->toArray(),
@@ -105,11 +108,12 @@ final class PasswordSectionTest extends TestCase
                 'freeDSxPasswordAllowPreHashed' => ['true'],
                 'freeDSxPasswordReportAccountLock' => ['True'],
                 'freeDSxPasswordMaxValues' => ['4'],
+                'freeDSxPasswordLastSuccessPrecision' => ['0'],
             ]),
         );
 
         self::assertSame(
-            [true, true, 4],
+            [true, true, 4, 0],
             self::settingsOf($options),
         );
     }
@@ -120,7 +124,8 @@ final class PasswordSectionTest extends TestCase
         $options->getPasswordConfig()
             ->setAllowPreHashedPasswords(true)
             ->setReportAccountLock(true)
-            ->setMaxPasswordValues(3);
+            ->setMaxPasswordValues(3)
+            ->setLastSuccessPrecision(300);
 
         $this->subject->applyTo(
             $options,
@@ -128,7 +133,7 @@ final class PasswordSectionTest extends TestCase
         );
 
         self::assertSame(
-            [false, false, 1],
+            [false, false, 1, 60],
             self::settingsOf($options),
         );
     }
@@ -168,6 +173,14 @@ final class PasswordSectionTest extends TestCase
             ['freeDSxPasswordMaxValues' => ['many']],
             'freeDSxPasswordMaxValues',
         ];
+        yield 'a negative precision' => [
+            ['freeDSxPasswordLastSuccessPrecision' => ['-1']],
+            'freeDSxPasswordLastSuccessPrecision',
+        ];
+        yield 'a precision that is not a number' => [
+            ['freeDSxPasswordLastSuccessPrecision' => ['soon']],
+            'freeDSxPasswordLastSuccessPrecision',
+        ];
     }
 
     public function test_an_entry_holding_only_accepted_values_is_valid(): void
@@ -178,11 +191,12 @@ final class PasswordSectionTest extends TestCase
             'freeDSxPasswordAllowPreHashed' => ['FALSE'],
             'freeDSxPasswordReportAccountLock' => ['TRUE'],
             'freeDSxPasswordMaxValues' => ['1'],
+            'freeDSxPasswordLastSuccessPrecision' => ['0'],
         ]));
     }
 
     /**
-     * @return array{bool, bool, int}
+     * @return array{bool, bool, int, int}
      */
     private static function settingsOf(ServerOptions $options): array
     {
@@ -192,6 +206,7 @@ final class PasswordSectionTest extends TestCase
             $config->isAllowPreHashedPasswords(),
             $config->isReportAccountLock(),
             $config->getMaxPasswordValues(),
+            $config->getLastSuccessPrecision(),
         ];
     }
 

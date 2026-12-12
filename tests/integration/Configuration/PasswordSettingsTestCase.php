@@ -44,6 +44,7 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
             'tcp',
             [
                 ...$this->serverArgs(),
+                '--password-policy=lockout',
                 '--manager',
                 '--log',
             ],
@@ -100,6 +101,26 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
         );
     }
 
+    public function test_every_successful_bind_is_recorded_once_the_manager_sets_the_precision_to_zero(): void
+    {
+        $withinDefault = $this->lastSuccessAfterTwoBinds();
+
+        $this->changeSetting(
+            'freeDSxPasswordLastSuccessPrecision',
+            '0',
+        );
+
+        $atZero = $this->lastSuccessAfterTwoBinds();
+
+        self::assertSame(
+            [true, false],
+            [
+                $withinDefault[0] === $withinDefault[1],
+                $atZero[0] === $atZero[1],
+            ],
+        );
+    }
+
     #[DataProvider('refusedValueProvider')]
     public function test_a_value_the_setting_does_not_accept_is_refused_and_changes_nothing(
         string $attribute,
@@ -140,6 +161,18 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
      */
     public static function refusedValueProvider(): iterable
     {
+        yield 'a negative precision' => [
+            'freeDSxPasswordLastSuccessPrecision',
+            '-1',
+            ResultCode::CONSTRAINT_VIOLATION,
+            '60',
+        ];
+        yield 'a precision that is not a number' => [
+            'freeDSxPasswordLastSuccessPrecision',
+            'soon',
+            ResultCode::INVALID_ATTRIBUTE_SYNTAX,
+            '60',
+        ];
         yield 'a maximum below one' => [
             'freeDSxPasswordMaxValues',
             '0',
@@ -209,6 +242,39 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
         } finally {
             $client->close();
         }
+    }
+
+    /**
+     * The stored pwdLastSuccess after each of two successful binds, each on a new connection.
+     *
+     * @return array{string, string}
+     */
+    private function lastSuccessAfterTwoBinds(): array
+    {
+        $first = $this->lastSuccessAfterBind();
+
+        return [
+            $first,
+            $this->lastSuccessAfterBind(),
+        ];
+    }
+
+    private function lastSuccessAfterBind(): string
+    {
+        $client = $this->buildClient('tcp');
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+        $client->unbind();
+
+        $stored = $this->asManager(static fn(LdapClient $manager): ?string => $manager->read(
+            self::USER_DN,
+            ['pwdLastSuccess'],
+        )?->get('pwdLastSuccess')?->firstValue());
+        self::assertNotNull($stored);
+
+        return $stored;
     }
 
     private static function preHashed(): string

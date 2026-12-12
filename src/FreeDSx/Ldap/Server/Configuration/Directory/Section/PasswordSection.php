@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Password write and bind-refusal settings held in their own cn=config entry, each absent one taking its default.
+ * Password write and bind settings held in their own cn=config entry, each absent one taking its default.
  *
  * @internal
  *
@@ -38,6 +38,8 @@ readonly class PasswordSection implements ConfigSectionInterface
     private const REPORT_ACCOUNT_LOCK = 'freeDSxPasswordReportAccountLock';
 
     private const MAX_VALUES = 'freeDSxPasswordMaxValues';
+
+    private const LAST_SUCCESS_PRECISION = 'freeDSxPasswordLastSuccessPrecision';
 
     /**
      * Held once, since every modify the server handles is compared against it.
@@ -60,6 +62,7 @@ readonly class PasswordSection implements ConfigSectionInterface
             self::ALLOW_PRE_HASHED,
             self::REPORT_ACCOUNT_LOCK,
             self::MAX_VALUES,
+            self::LAST_SUCCESS_PRECISION,
         ];
     }
 
@@ -79,6 +82,7 @@ readonly class PasswordSection implements ConfigSectionInterface
                 self::ALLOW_PRE_HASHED => [SettingValues::fromBoolean($config->isAllowPreHashedPasswords())],
                 self::REPORT_ACCOUNT_LOCK => [SettingValues::fromBoolean($config->isReportAccountLock())],
                 self::MAX_VALUES => [(string) $config->getMaxPasswordValues()],
+                self::LAST_SUCCESS_PRECISION => [(string) $config->getLastSuccessPrecision()],
             ],
         );
     }
@@ -98,6 +102,10 @@ readonly class PasswordSection implements ConfigSectionInterface
             )
             ->setMaxPasswordValues(
                 $values->positiveInteger(self::MAX_VALUES) ?? PasswordConfig::DEFAULT_MAX_PASSWORD_VALUES,
+            )
+            ->setLastSuccessPrecision(
+                $values->nonNegativeInteger(self::LAST_SUCCESS_PRECISION)
+                    ?? PasswordConfig::DEFAULT_LAST_SUCCESS_PRECISION,
             );
     }
 
@@ -110,5 +118,6 @@ readonly class PasswordSection implements ConfigSectionInterface
         $values->boolean(self::ALLOW_PRE_HASHED);
         $values->boolean(self::REPORT_ACCOUNT_LOCK);
         $values->positiveInteger(self::MAX_VALUES);
+        $values->nonNegativeInteger(self::LAST_SUCCESS_PRECISION);
     }
 }

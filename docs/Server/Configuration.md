@@ -941,6 +941,9 @@ that binds often from writing and replicating a change on every bind. Set it to 
 $options->getPasswordConfig()->setLastSuccessPrecision(300);
 ```
 
+After the server's first start, this is served from the directory; see
+[Stored Password Settings](#stored-password-settings).
+
 **Default**: `60`
 
 ## Schema
@@ -1252,9 +1255,9 @@ neither TLS nor a unix socket, since no connection could then satisfy it, the ma
 
 ### Stored Password Settings
 
-How `userPassword` values may be written, and what a refused bind reports, is stored in
-`cn=password,cn=shared,cn=config`. The password policy itself, its default DN, the quality checker and the hashing
-settings stay in PHP.
+How `userPassword` values may be written, what a refused bind reports and how often a successful bind is recorded are
+stored in `cn=password,cn=shared,cn=config`. The password policy itself, its default DN, the quality checker and the
+hashing settings stay in PHP.
 
 ```ldif
 dn: cn=password,cn=shared,cn=config
@@ -1264,15 +1267,16 @@ freeDSxPasswordReportAccountLock: TRUE
 -
 ```
 
-| Attribute                          | Setting                                                                 |
-|------------------------------------|-------------------------------------------------------------------------|
-| `freeDSxPasswordAllowPreHashed`    | [setAllowPreHashedPasswords](#passwordconfigsetallowprehashedpasswords) |
-| `freeDSxPasswordReportAccountLock` | [setReportAccountLock](#passwordconfigsetreportaccountlock)             |
-| `freeDSxPasswordMaxValues`         | [setMaxPasswordValues](#passwordconfigsetmaxpasswordvalues)             |
+| Attribute                             | Setting                                                                 |
+|---------------------------------------|-------------------------------------------------------------------------|
+| `freeDSxPasswordAllowPreHashed`       | [setAllowPreHashedPasswords](#passwordconfigsetallowprehashedpasswords) |
+| `freeDSxPasswordReportAccountLock`    | [setReportAccountLock](#passwordconfigsetreportaccountlock)             |
+| `freeDSxPasswordMaxValues`            | [setMaxPasswordValues](#passwordconfigsetmaxpasswordvalues)             |
+| `freeDSxPasswordLastSuccessPrecision` | [setLastSuccessPrecision](#passwordconfigsetlastsuccessprecision)       |
 
-The first two hold `TRUE` or `FALSE`, and `freeDSxPasswordMaxValues` a whole number of one or more. A value that is not
-a boolean or an integer is refused with `invalidAttributeSyntax`, and a maximum below one or too large with
-`constraintViolation`.
+The first two hold `TRUE` or `FALSE`, `freeDSxPasswordMaxValues` a whole number of one or more, and
+`freeDSxPasswordLastSuccessPrecision` a whole number of zero or more. A value that is not a boolean or an integer is
+refused with `invalidAttributeSyntax`, and a number out of its range with `constraintViolation`.
 
 ### Registered Nodes
 
