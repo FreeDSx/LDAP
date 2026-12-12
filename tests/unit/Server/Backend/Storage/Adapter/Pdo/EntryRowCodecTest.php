@@ -163,6 +163,54 @@ final class EntryRowCodecTest extends TestCase
         );
     }
 
+    public function test_a_projection_keeps_the_allowed_attributes_after_more_names_than_are_remembered(): void
+    {
+        $manyOptions = array_map(
+            static fn(int $i): Attribute => new Attribute(
+                'description;x-' . $i,
+                'value',
+            ),
+            range(
+                1,
+                1100,
+            ),
+        );
+        $this->subject->decode(
+            $this->rowFor(new Entry(
+                new Dn(self::DN),
+                ...$manyOptions,
+            )),
+            ['cn' => true],
+        );
+
+        $entry = $this->subject->decode(
+            $this->rowFor(new Entry(
+                new Dn(self::DN),
+                new Attribute(
+                    'CN',
+                    'upper',
+                ),
+                new Attribute(
+                    'sn',
+                    'Surname',
+                ),
+                new Attribute(
+                    'Mail;x-1',
+                    'mixed@example.com',
+                ),
+            )),
+            [
+                'cn' => true,
+                'mail' => true,
+            ],
+        );
+
+        self::assertSame(
+            ['CN', 'Mail;x-1'],
+            $this->descriptions($entry),
+        );
+    }
+
     public function test_no_projection_keeps_every_attribute_in_stored_order(): void
     {
         $entry = $this->roundTrip(new Entry(

@@ -27,9 +27,19 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class EntryRowCodec
+class EntryRowCodec
 {
-    public function __construct(private LinkedAttributes $linked) {}
+    /**
+     * Normalized names held at most, since entries can carry any number of distinct attribute options.
+     */
+    private const BASE_NAME_LIMIT = 1024;
+
+    /**
+     * @var array<string, string> Each stored attribute name seen, mapped to its normalized base name.
+     */
+    private array $baseNames = [];
+
+    public function __construct(private readonly LinkedAttributes $linked) {}
 
     /**
      * The attribute blob stored in an entry's row; a linked attribute is kept in its own table instead.
@@ -151,7 +161,7 @@ readonly class EntryRowCodec
         $attributes = [];
 
         foreach ($raw as $name => $values) {
-            if ($allowed !== null && !isset($allowed[Attribute::normalizeName($name)])) {
+            if ($allowed !== null && !isset($allowed[$this->baseNames[$name] ?? $this->rememberBaseName($name)])) {
                 continue;
             }
 
@@ -178,7 +188,7 @@ readonly class EntryRowCodec
         $attributes = [];
 
         foreach ($links as $name => $values) {
-            if ($allowed !== null && !isset($allowed[Attribute::normalizeName($name)])) {
+            if ($allowed !== null && !isset($allowed[$this->baseNames[$name] ?? $this->rememberBaseName($name)])) {
                 continue;
             }
 
@@ -189,5 +199,17 @@ readonly class EntryRowCodec
         }
 
         return $attributes;
+    }
+
+    /**
+     * Normalizes a stored attribute name once, since every row of a search repeats the same few names.
+     */
+    private function rememberBaseName(string $name): string
+    {
+        if (count($this->baseNames) >= self::BASE_NAME_LIMIT) {
+            $this->baseNames = [];
+        }
+
+        return $this->baseNames[$name] = Attribute::normalizeName($name);
     }
 }
