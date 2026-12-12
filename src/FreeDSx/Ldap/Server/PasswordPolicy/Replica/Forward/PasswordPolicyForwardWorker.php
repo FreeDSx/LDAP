@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
 use FreeDSx\Ldap\Exception\ForwardStateException;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -31,15 +32,13 @@ class PasswordPolicyForwardWorker
 {
     public const TASK_NAME = 'password-policy-forward';
 
-    public const DEFAULT_INTERVAL_SECONDS = 5.0;
-
     private bool $stopping = false;
 
     public function __construct(
         private readonly PasswordPolicyForwarder $forwarder,
         private readonly StoppableSleeperInterface $sleeper,
         private readonly BackoffSleeper $backoff,
-        private readonly float $interval = self::DEFAULT_INTERVAL_SECONDS,
+        private readonly ReplicationSettingsSourceInterface $settings,
         private readonly ?ShutdownSignalsInterface $signals = null,
         private readonly EventLogger $events = new EventLogger(null),
     ) {}
@@ -55,7 +54,7 @@ class PasswordPolicyForwardWorker
             try {
                 $this->forwarder->forwardOnce();
                 $this->backoff->reset();
-                $this->sleeper->sleep($this->interval);
+                $this->sleeper->sleep($this->settings->current()->forwardInterval);
             } catch (ForwardStateException $e) {
                 $this->events->record(
                     ServerEvent::ReplicaForwardFailed,

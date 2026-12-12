@@ -42,6 +42,7 @@ use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
+use FreeDSx\Ldap\ServerOptions;
 
 /**
  * Registers the connection services both servers share, except each one's queue, authenticator, pipeline and teardown.
@@ -207,9 +208,13 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
 
     private function makeConfidentialityMiddleware(Container $container): ConfidentialityMiddleware
     {
+        $options = $container->get(ServerListenerOptionsInterface::class);
+
         return new ConfidentialityMiddleware(
-            $container->get(ServerListenerOptionsInterface::class),
+            $options,
             $container->get(ServerQueue::class),
+            replicationNeedsConfidentiality: $options instanceof ServerOptions
+                && $options->getReplicationConfig()->getProvider()?->isRequireConfidentiality() === true,
         );
     }
 

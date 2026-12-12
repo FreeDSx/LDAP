@@ -125,7 +125,6 @@ use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Subentry\SubentryPlacementGuard;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionSweeper;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Operation\RdnAttributeValues;
@@ -143,6 +142,8 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
@@ -161,6 +162,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory
 use FreeDSx\Ldap\Server\Initialization\Advisory\CredentialHashFloorAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\SqliteHeapLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableConfidentialityAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableReplicationConfidentialityAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
@@ -199,6 +201,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -318,7 +322,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new SearchLimitsSection(),
                 new AuthSection($c->get(ListenerProtection::class)),
                 new PasswordSection(),
+                $c->get(ReplicationSection::class),
             ]),
+            ReplicationSection::class => static fn(): ReplicationSection => new ReplicationSection(),
+            ReplicationSettingsSourceInterface::class => static fn(Container $c): StoredReplicationSettings
+                => new StoredReplicationSettings(
+                    $c->get(ReadEntryInterface::class),
+                    $c->get(ReplicationSection::class),
+                    ReplicationSettings::ofOptions($c->get(ServerOptions::class)),
+                ),
             SeededEntries::class => $this->makeSeededEntries(...),
             ListenerProtection::class => static fn(Container $c): ListenerProtection => new ListenerProtection(
                 $c->get(ServerOptions::class)->getNetworkConfig(),
@@ -1109,7 +1121,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeServedAdvisories(Container $container): array
     {
-        $requirement = $container->get(ServerOptions::class)->getRequireConfidentiality();
+        $options = $container->get(ServerOptions::class);
+        $requirement = $options->getRequireConfidentiality();
         $protection = $container->get(ListenerProtection::class);
 
         return [
@@ -1119,6 +1132,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             new UnsatisfiableConfidentialityAdvisory(
                 $requirement,
+                $protection,
+            ),
+            new UnsatisfiableReplicationConfidentialityAdvisory(
+                $options->getReplicationConfig()->getProvider()?->isRequireConfidentiality() === true,
                 $protection,
             ),
         ];
@@ -1213,9 +1230,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The retention policy to sweep on, or null when journaling is off / has no limits.
+     * The journal to sweep, or null when nothing is journaled or the sweeping process could not see it.
      */
-    private function journalRetentionPolicyIfSweepable(Container $container): ?RetentionPolicy
+    private function sweepableJournal(Container $container): ?ChangeJournalInterface
     {
         $options = $container->get(ServerOptions::class);
 
@@ -1229,27 +1246,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             return null;
         }
 
-        $policy = $options->getChangeJournalConfig()->retention;
-
         return RetentionSweeper::isSweepable(
-            $policy,
             $journal,
             $options->isRunnerMode(RunnerMode::Swoole),
         )
-            ? $policy
+            ? $journal
             : null;
     }
 
     private function makeRetentionSweeper(Container $container): ?RetentionSweeper
     {
-        $policy = $this->journalRetentionPolicyIfSweepable($container);
-
-        if ($policy === null) {
-            return null;
-        }
-
-        // Safe to resolve now: a non-null policy means sync is enabled and the storage was built with a journal.
-        $journal = $this->changeJournal($container);
+        $journal = $this->sweepableJournal($container);
 
         if ($journal === null) {
             return null;
@@ -1259,7 +1266,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         return new RetentionSweeper(
             $journal,
-            $policy,
+            $container->get(ReplicationSettingsSourceInterface::class),
             new EventLogger(
                 $options->getLogger(),
                 $options->getEventLogPolicy(),
@@ -1320,7 +1327,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
 
         $periodicTasks = [];
-        if ($this->journalRetentionPolicyIfSweepable($container) !== null) {
+
+        if ($this->sweepableJournal($container) !== null) {
             $periodicTasks[] = new PeriodicTask(
                 RetentionSweeper::TASK_NAME,
                 RetentionSweeper::DEFAULT_INTERVAL_SECONDS,
@@ -1397,7 +1405,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $config,
                 $sleeper,
             ),
-            interval: $config->getForwardInterval(),
+            settings: $container->get(ReplicationSettingsSourceInterface::class),
             signals: $hostManagedShutdown
                 ? null
                 : new PcntlShutdownSignals(),

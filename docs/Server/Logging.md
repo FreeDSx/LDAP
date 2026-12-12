@@ -49,6 +49,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `ldap.starttls.succeeded`             | on      | info    | TLS is negotiated on the connection                       |
 | `ldap.starttls.failed`                | on      | notice  | StartTLS rejected (no cert / already encrypted)           |
 | `ldap.network.confidentiality_unsatisfiable` | on | warning | No connection can satisfy the required confidentiality |
+| `ldap.network.replication_confidentiality_unsatisfiable` | on | warning | A provider requires TLS for replication but no listener offers it |
 | `ldap.starttls.buffer_discarded`      | on      | warning | Plaintext was pipelined behind a StartTLS request and dropped unread |
 | `ldap.password_modify.success`        | on      | info    | Password modify completes                                 |
 | `ldap.password_modify.failed`         | on      | notice  | Password modify rejected by ACL or constraint             |

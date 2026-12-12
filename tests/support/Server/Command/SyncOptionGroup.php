@@ -71,14 +71,25 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'A subtree registered read-only nodes may not forward password policy state for',
+            )
+            ->addOption(
+                'require-sync-confidentiality',
+                null,
+                InputOption::VALUE_NONE,
+                'Refuse a sync or a password policy forward over a connection that is not TLS or a unix socket',
             );
     }
 
-    public static function provider(): ReplicationConfig
+    /**
+     * A provider polling fast, which tests reach over plain TCP unless they ask for confidentiality.
+     */
+    public static function provider(bool $requireConfidentiality = false): ReplicationConfig
     {
         return ReplicationConfig::forProvider(
             new NodeId(self::PROVIDER_ID),
-            (new ProviderConfig())->setPollInterval(self::SYNC_POLL_INTERVAL),
+            (new ProviderConfig())
+                ->setPollInterval(self::SYNC_POLL_INTERVAL)
+                ->setRequireConfidentiality($requireConfidentiality),
         );
     }
 
@@ -87,7 +98,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
         ServerOptions $options,
     ): void {
         if ($input->getOption('no-provider') !== true) {
-            $options->setReplicationConfig(self::provider());
+            $options->setReplicationConfig(self::provider($input->getOption('require-sync-confidentiality') === true));
         }
         if ($input->getOption('allow-sync') === true) {
             $options->setAclRules($options->getAclRules()->appendControlRules(

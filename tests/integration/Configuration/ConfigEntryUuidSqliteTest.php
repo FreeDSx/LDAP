@@ -42,6 +42,7 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         'cn=limits,cn=shared,cn=config',
         'cn=auth,cn=shared,cn=config',
         'cn=password,cn=shared,cn=config',
+        'cn=replication,cn=shared,cn=config',
         'cn=nodes,cn=shared,cn=config',
         'cn=system policies,cn=config',
         'cn=manager,cn=system policies,cn=config',

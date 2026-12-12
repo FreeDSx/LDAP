@@ -42,6 +42,8 @@ enum ConfigDn: string
 
     case Password = 'cn=password,cn=shared,cn=config';
 
+    case Replication = 'cn=replication,cn=shared,cn=config';
+
     case Nodes = 'cn=nodes,cn=shared,cn=config';
 
     public function dn(): Dn

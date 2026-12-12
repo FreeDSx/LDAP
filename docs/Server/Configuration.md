@@ -72,9 +72,12 @@ LDAP Server Configuration
     * [Stored Search Limits](#stored-search-limits)
     * [Stored Auth Settings](#stored-auth-settings)
     * [Stored Password Settings](#stored-password-settings)
+    * [Stored Replication Settings](#stored-replication-settings)
     * [Registered Nodes](#registered-nodes)
 * [Directory Synchronization](#directory-synchronization)
     * [ServerOptions:setReplicationConfig](#setreplicationconfig)
+    * [ProviderConfig:setPollInterval](#setpollinterval)
+    * [ProviderConfig:setRequireConfidentiality](#setrequireconfidentiality-1)
     * [ServerOptions:setChangeJournalConfig](#setchangejournalconfig)
 * [Read-Only Replica](#read-only-replica)
     * [ConsumerConfig:setBind](#setbind)
@@ -198,6 +201,9 @@ when the transport is a unix socket. Configure [TLS](#tls) before turning this o
 only way left to satisfy it.
 
 After the server's first start, this is served from the directory; see [Stored Auth Settings](#stored-auth-settings).
+
+A provider's sync and password policy forwards have their own requirement; see
+[ProviderConfig:setRequireConfidentiality](#setrequireconfidentiality-1).
 
 **Default**: `ConfidentialityRequirement::None`
 
@@ -1308,6 +1314,30 @@ The first two hold `TRUE` or `FALSE`, `freeDSxPasswordMaxValues` a whole number 
 `freeDSxPasswordLastSuccessPrecision` a whole number of zero or more. A value that is not a boolean or an integer is
 refused with `invalidAttributeSyntax`, and a number out of its range with `constraintViolation`.
 
+### Stored Replication Settings
+
+How the servers of a topology replicate is stored in `cn=replication,cn=shared,cn=config`.
+
+```ldif
+dn: cn=replication,cn=shared,cn=config
+changetype: modify
+replace: freeDSxReplicationRetentionRecords
+freeDSxReplicationRetentionRecords: 1000000
+-
+```
+
+| Attribute                            | Setting                                                                      |
+|--------------------------------------|------------------------------------------------------------------------------|
+| `freeDSxReplicationConfidentiality`  | [setRequireConfidentiality](#setrequireconfidentiality-1)                    |
+| `freeDSxReplicationPollInterval`     | [setPollInterval](#setpollinterval), in milliseconds                         |
+| `freeDSxReplicationForwardInterval`  | [setForwardInterval](#setforwardinterval), in milliseconds                   |
+| `freeDSxReplicationRetentionRecords` | the [retention](Replication.md#retention) record limit, `0` for none         |
+| `freeDSxReplicationRetentionAge`     | the [retention](Replication.md#retention) age limit in seconds, `0` for none |
+
+`freeDSxReplicationConfidentiality` holds `TRUE` or `FALSE`, the intervals a whole number of one or more, and the
+retention limits a whole number of zero or more. A change applies to the next sync or forward, and retention to the
+next sweep.
+
 ### Registered Nodes
 
 The servers of a replication topology are stored beneath `cn=nodes,cn=shared,cn=config`, each named by its
@@ -1361,16 +1391,35 @@ $options->setReplicationConfig(ReplicationConfig::forProvider(
 ```
 
 Either role needs a `NodeId`, the server's name in the topology. See
-[Origin and Cookies](Replication.md#origin-and-cookies). The poll interval bounds how quickly a persisting consumer sees
-a change, and how quickly the server notices a consumer that has gone away.
+[Origin and Cookies](Replication.md#origin-and-cookies).
 
 **Default**: no role.
+
+------------------
+#### setPollInterval
+
+A `ProviderConfig` setter for the seconds between journal polls of a persisting sync. It bounds how quickly a consumer
+sees a change, and how quickly the server notices a consumer that has gone away. Must be greater than zero. It is
+[stored](#stored-replication-settings) after the first start.
+
+**Default**: `1.0` seconds.
+
+------------------
+#### setRequireConfidentiality
+
+A `ProviderConfig` setter for whether a sync or a password policy forward is refused with `confidentialityRequired`
+over a connection that is not TLS, StartTLS or a unix socket. It is separate from
+[ServerOptions:setRequireConfidentiality](#setrequireconfidentiality), and
+[stored](#stored-replication-settings) after the first start.
+
+**Default**: `true`
 
 ------------------
 #### setChangeJournalConfig
 
 The change journal configuration: the retention policy that limits journal growth, and an optional audit sink. When the
-policy sets at least one limit, the journal is pruned on a cadence. See [Retention](Replication.md#retention).
+policy sets at least one limit, the journal is pruned on a cadence. See [Retention](Replication.md#retention). The
+retention is [stored](#stored-replication-settings) after the first start.
 
 Recording changes and serving them are separate. A journal configured on its own records every write without making the
 server a sync provider, which is what you want for auditing alone. Sync requests are then refused with
@@ -1462,7 +1511,8 @@ A `ConsumerConfig` setter for the bounded exponential backoff applied between re
 #### setForwardInterval
 
 A `ConsumerConfig` setter for how long queued password-policy bind state waits before being forwarded to the provider.
-Batching trades a slower global lockout against constant upstream chatter. Must be greater than zero.
+Batching trades a slower global lockout against constant upstream chatter. Must be greater than zero. It is
+[stored](#stored-replication-settings) after the first start.
 
 **Default**: `5.0` seconds.
 

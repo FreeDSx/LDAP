@@ -13,14 +13,17 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Middleware;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
@@ -41,9 +44,13 @@ use FreeDSx\Ldap\ServerOptions;
  */
 final readonly class ConfidentialityMiddleware implements MiddlewareInterface
 {
+    /**
+     * @param bool $replicationNeedsConfidentiality Whether a sync or a password policy forward needs one.
+     */
     public function __construct(
         private ServerListenerOptionsInterface $options,
         private ConnectionControl $connection,
+        private bool $replicationNeedsConfidentiality = false,
     ) {}
 
     /**
@@ -53,7 +60,7 @@ final readonly class ConfidentialityMiddleware implements MiddlewareInterface
         ServerRequestContext $context,
         MiddlewareHandlerInterface $next,
     ): ResponseStream {
-        if ($this->isPermitted($context->message->getRequest())) {
+        if ($this->isPermitted($context->message)) {
             return $next->handle($context);
         }
 
@@ -63,17 +70,37 @@ final readonly class ConfidentialityMiddleware implements MiddlewareInterface
         );
     }
 
-    private function isPermitted(RequestInterface $request): bool
+    private function isPermitted(LdapMessageRequest $message): bool
     {
         if ($this->isConfidential()) {
             return true;
         }
+        if ($this->replicationNeedsConfidentiality && self::replicates($message)) {
+            return false;
+        }
+
+        $request = $message->getRequest();
 
         return match ($this->options->getRequireConfidentiality()) {
             ConfidentialityRequirement::None => true,
             ConfidentialityRequirement::CredentialBind => !$this->carriesCredential($request),
             ConfidentialityRequirement::AllOperations => $this->reachesConfidentiality($request),
         };
+    }
+
+    /**
+     * Whether the request syncs content or forwards password policy state, either of which carries credentials.
+     */
+    private static function replicates(LdapMessageRequest $message): bool
+    {
+        $request = $message->getRequest();
+
+        if ($request instanceof ExtendedRequest) {
+            return $request->getName() === ExtendedRequest::OID_PPOLICY_STATE_FORWARD;
+        }
+
+        return $request instanceof SearchRequest
+            && $message->controls()->has(Control::OID_SYNC_REQUEST);
     }
 
     /**
