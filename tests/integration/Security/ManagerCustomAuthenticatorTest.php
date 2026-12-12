@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -73,7 +73,7 @@ final class ManagerCustomAuthenticatorTest extends TestCase
         self::assertInstanceOf(
             ManagerToken::class,
             $this->subject->authenticate(
-                ManagerEntry::DN,
+                ConfigDn::Manager->value,
                 self::MANAGER_PASSWORD,
             ),
         );
@@ -83,7 +83,7 @@ final class ManagerCustomAuthenticatorTest extends TestCase
     {
         $this->custom
             ->method('authenticate')
-            ->willReturn(BindToken::fromDn(ManagerEntry::DN));
+            ->willReturn(BindToken::fromDn(ConfigDn::Manager->value));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);

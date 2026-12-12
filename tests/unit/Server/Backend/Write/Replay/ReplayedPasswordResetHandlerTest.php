@@ -27,11 +27,9 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -78,7 +76,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
                     'cn' => ['user'],
                     'sn' => ['User'],
                     'userPassword' => ['{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ='],
-                    'pwdPolicySubentry' => [SystemPolicyEntry::MANAGER_DN],
+                    'pwdPolicySubentry' => [ConfigDn::ManagerPolicy->value],
                     'pwdAccountLockedTime' => [self::LOCKED_AT],
                 ],
             ),
@@ -112,7 +110,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
     public function test_a_new_password_for_a_seeded_entry_is_recorded_as_a_reset_lifting_its_lockout(): void
     {
         $handled = $this->handle(new UpdateCommand(
-            new Dn(ManagerEntry::DN),
+            ConfigDn::Manager->dn(),
             [Change::replace(
                 'userPassword',
                 'a-new-secret',
@@ -214,7 +212,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
 
     public function test_a_write_other_than_a_modify_passes_through_unchanged(): void
     {
-        $request = new DeleteCommand(new Dn(ManagerEntry::DN));
+        $request = new DeleteCommand(ConfigDn::Manager->dn());
 
         self::assertSame(
             $request,
@@ -239,7 +237,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
     public function test_a_change_that_sets_no_new_password_passes_through_unchanged(Change $change): void
     {
         $request = new UpdateCommand(
-            new Dn(ManagerEntry::DN),
+            ConfigDn::Manager->dn(),
             [$change],
         );
 
@@ -252,7 +250,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
     public function test_a_seeded_entry_no_policy_governs_passes_through_unchanged(): void
     {
         $request = new UpdateCommand(
-            new Dn(SearchLimitsSection::DN),
+            ConfigDn::Limits->dn(),
             [Change::replace(
                 'userPassword',
                 'a-new-secret',
@@ -307,7 +305,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         string $attribute,
         string $value,
     ): void {
-        $manager = $this->storage->find((new Dn(ManagerEntry::DN))->normalize());
+        $manager = $this->storage->find(ConfigDn::Manager->dn()->normalize());
         self::assertNotNull($manager);
 
         $this->storage->store($manager->set(

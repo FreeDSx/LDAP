@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -349,14 +349,14 @@ final class AuthzIdResolverTest extends TestCase
             ->method('authorizeControl');
         $this->backend
             ->method('get')
-            ->willReturn(new Entry(new Dn(ManagerEntry::DN)));
+            ->willReturn(new Entry(ConfigDn::Manager->dn()));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
 
         $this->subject->assume(
             $this->boundToken,
-            AuthzId::fromString('dn:' . ManagerEntry::DN),
+            AuthzId::fromString('dn:' . ConfigDn::Manager->value),
         );
     }
 

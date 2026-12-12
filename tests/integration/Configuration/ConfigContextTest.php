@@ -37,10 +37,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -131,10 +130,10 @@ final class ConfigContextTest extends TestCase
         $storage = $this->graph->get(ReadEntryInterface::class);
 
         self::assertSame(
-            [[SystemPolicyEntry::MANAGER_DN], true],
+            [[ConfigDn::ManagerPolicy->value], true],
             [
-                $storage->find(new Dn(ManagerEntry::DN))?->get('pwdPolicySubentry')?->getValues(),
-                $storage->exists(new Dn(SystemPolicyEntry::MANAGER_DN)),
+                $storage->find(ConfigDn::Manager->dn())?->get('pwdPolicySubentry')?->getValues(),
+                $storage->exists(ConfigDn::ManagerPolicy->dn()),
             ],
         );
     }
@@ -294,7 +293,7 @@ final class ConfigContextTest extends TestCase
 
         $this->graph->get(AccessControlInterface::class)->authorizeOperation(
             OperationType::Search,
-            $this->bind(ManagerEntry::DN),
+            $this->bind(ConfigDn::Manager->value),
             new Dn(self::CONFIG_DN),
         );
     }

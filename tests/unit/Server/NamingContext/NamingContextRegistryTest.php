@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\NamingContext;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextKind;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\TestCase;
@@ -34,7 +35,7 @@ final class NamingContextRegistryTest extends TestCase
     {
         self::assertSame(
             [
-                [NamingContextRegistry::CONFIG_SUFFIX],
+                [ConfigDn::Root->value],
                 NamingContextKind::ServerConfig,
             ],
             [

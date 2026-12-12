@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -35,8 +36,6 @@ use function sprintf;
  */
 readonly class AuthSection implements ConfigSectionInterface
 {
-    public const DN = 'cn=auth,' . ConfigContextBuilder::SHARED_DN;
-
     private const OBJECT_CLASS = 'freeDSxAuth';
 
     private const REQUIRED = 'freeDSxAuthRequired';
@@ -55,7 +54,7 @@ readonly class AuthSection implements ConfigSectionInterface
      */
     public function __construct(private ListenerProtection $protection)
     {
-        $this->dn = new Dn(self::DN);
+        $this->dn = ConfigDn::Auth->dn();
     }
 
     public function dn(): Dn
@@ -75,7 +74,7 @@ readonly class AuthSection implements ConfigSectionInterface
     public function seed(ServerOptions $options): Entry
     {
         return Entry::fromArray(
-            self::DN,
+            ConfigDn::Auth->value,
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,

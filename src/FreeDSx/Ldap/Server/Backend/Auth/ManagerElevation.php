@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use Throwable;
@@ -34,7 +34,7 @@ readonly class ManagerElevation
 
     public function __construct()
     {
-        $this->managerDn = new Dn(ManagerEntry::DN);
+        $this->managerDn = ConfigDn::Manager->dn();
     }
 
     /**

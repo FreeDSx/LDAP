@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 
 use function array_keys;
@@ -32,8 +33,6 @@ use function array_keys;
  */
 readonly class SearchLimitsSection implements ConfigSectionInterface
 {
-    public const DN = 'cn=limits,' . ConfigContextBuilder::SHARED_DN;
-
     private const OBJECT_CLASS = 'freeDSxLimits';
 
     /**
@@ -57,7 +56,7 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
 
     public function __construct()
     {
-        $this->dn = new Dn(self::DN);
+        $this->dn = ConfigDn::Limits->dn();
     }
 
     public function dn(): Dn
@@ -89,7 +88,7 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
         }
 
         return Entry::fromArray(
-            self::DN,
+            ConfigDn::Limits->value,
             $attributes,
         );
     }

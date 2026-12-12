@@ -13,11 +13,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
@@ -69,7 +69,7 @@ final class SeededEntryInitializerTest extends TestCase
         $this->start($this->optionsWithMaxSearchSize(3));
 
         self::assertSame(
-            [SearchLimitsSection::DN],
+            [ConfigDn::Limits->value],
             $this->logger->valuesOf(
                 ServerEvent::ConfigOverridden,
                 EventContext::DN,
@@ -281,7 +281,7 @@ final class SeededEntryInitializerTest extends TestCase
 
     private function storedEntry(): Entry
     {
-        return $this->storage->find((new Dn(SearchLimitsSection::DN))->normalize())
+        return $this->storage->find(ConfigDn::Limits->dn()->normalize())
             ?? throw new RuntimeException('The search limits entry is not stored.');
     }
 }

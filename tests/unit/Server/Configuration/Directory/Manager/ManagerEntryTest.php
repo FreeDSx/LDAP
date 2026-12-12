@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Manager;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -36,7 +36,7 @@ final class ManagerEntryTest extends TestCase
         $seed = $this->subject->seed(TestServerOptions::defaults()->setManagerPassword(self::HASH));
 
         self::assertSame(
-            [[self::HASH], [SystemPolicyEntry::MANAGER_DN]],
+            [[self::HASH], [ConfigDn::ManagerPolicy->value]],
             [
                 $seed->get('userPassword')?->getValues(),
                 $seed->get('pwdPolicySubentry')?->getValues(),
@@ -97,7 +97,7 @@ final class ManagerEntryTest extends TestCase
         yield 'another policy' => [['cn=weak,dc=foo,dc=bar']];
         yield 'an entry that is no policy' => [['cn=config']];
         yield 'its own policy and another' => [[
-            SystemPolicyEntry::MANAGER_DN,
+            ConfigDn::ManagerPolicy->value,
             'cn=weak,dc=foo,dc=bar',
         ]];
         yield 'a value that is no DN' => [['not a dn']];

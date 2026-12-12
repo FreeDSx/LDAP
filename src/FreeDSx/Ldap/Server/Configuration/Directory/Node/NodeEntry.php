@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
  * The entry of one server of the topology, named by its node id.
@@ -28,15 +29,13 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
  */
 readonly class NodeEntry
 {
-    public const CONTAINER_DN = 'cn=nodes,' . ConfigContextBuilder::SHARED_DN;
-
     public const OBJECT_CLASS = 'freeDSxNode';
 
     public const ATTRIBUTE_ROLE = 'freeDSxNodeRole';
 
     public static function dnOf(NodeId $id): Dn
     {
-        return new Dn('cn=' . $id->toString() . ',' . self::CONTAINER_DN);
+        return new Dn('cn=' . $id->toString() . ',' . ConfigDn::Nodes->value);
     }
 
     public static function build(
@@ -62,6 +61,6 @@ readonly class NodeEntry
      */
     public static function isNode(Dn $dn): bool
     {
-        return $dn->isChildOf(new Dn(self::CONTAINER_DN));
+        return $dn->isChildOf(ConfigDn::Nodes->dn());
     }
 }

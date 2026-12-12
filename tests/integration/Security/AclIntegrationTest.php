@@ -32,7 +32,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -919,7 +919,7 @@ final class AclIntegrationTest extends ServerTestCase
         );
 
         self::assertSame(
-            ['dn:' . ManagerEntry::DN, 'cn=shared,cn=config'],
+            ['dn:' . ConfigDn::Manager->value, 'cn=shared,cn=config'],
             [
                 $this->ldapClient()->whoami(),
                 $this->ldapClient()->read('cn=shared,cn=config')?->getDn()->toString(),

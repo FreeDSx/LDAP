@@ -33,26 +33,22 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class SystemPolicyEntry implements SeededEntryInterface
 {
-    public const MANAGER_DN = 'cn=manager,' . ConfigContextBuilder::SYSTEM_POLICIES_DN;
-
-    public const NODES_DN = 'cn=nodes,' . ConfigContextBuilder::SYSTEM_POLICIES_DN;
-
     private Dn $dn;
 
     /**
      * @param bool $neverLocks Whether the policy must keep a guessable name from being locked out or forced to change.
      */
     private function __construct(
-        string $dn,
+        ConfigDn $dn,
         private bool $neverLocks,
     ) {
-        $this->dn = new Dn($dn);
+        $this->dn = $dn->dn();
     }
 
     public static function forManager(): self
     {
         return new self(
-            self::MANAGER_DN,
+            ConfigDn::ManagerPolicy,
             neverLocks: false,
         );
     }
@@ -60,7 +56,7 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
     public static function forNodes(): self
     {
         return new self(
-            self::NODES_DN,
+            ConfigDn::NodePolicy,
             neverLocks: true,
         );
     }
