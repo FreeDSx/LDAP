@@ -40,6 +40,16 @@ final class SchemaConfig
     public const DEFAULT_MAX_ATTRIBUTE_VALUES = 10000;
 
     /**
+     * Bytes a value may take when its type declares no cap of its own.
+     */
+    public const DEFAULT_MAX_VALUE_BYTES = 32_768;
+
+    /**
+     * Bytes an entry's attribute descriptions and values may take together, linked values aside.
+     */
+    public const DEFAULT_MAX_ENTRY_BYTES = 8_388_608;
+
+    /**
      * Sources merge in order, so a later one overrides an earlier one on OID or name collision. Vendor extensions
      * an overriding definition omits are carried forward, so protections such as X-CONFIDENTIAL survive.
      *
@@ -57,6 +67,10 @@ final class SchemaConfig
     private SchemaLoadMode $loadMode = SchemaLoadMode::Strict;
 
     private int $maxAttributeValues = self::DEFAULT_MAX_ATTRIBUTE_VALUES;
+
+    private int $maxValueBytes = self::DEFAULT_MAX_VALUE_BYTES;
+
+    private int $maxEntryBytes = self::DEFAULT_MAX_ENTRY_BYTES;
 
     private ?Schema $resolved = null;
 
@@ -147,6 +161,48 @@ final class SchemaConfig
             throw new InvalidArgumentException('The attribute value limit cannot be negative.');
         }
         $this->maxAttributeValues = $maxAttributeValues;
+
+        return $this;
+    }
+
+    /**
+     * How many bytes a value may take when its type declares no X-MAX-VALUE-BYTES of its own.
+     */
+    public function getMaxValueBytes(): int
+    {
+        return $this->maxValueBytes;
+    }
+
+    /**
+     * Zero lifts the cap, leaving only the types that declare one of their own bounded.
+     */
+    public function setMaxValueBytes(int $maxValueBytes): self
+    {
+        if ($maxValueBytes < 0) {
+            throw new InvalidArgumentException('The value size limit cannot be negative.');
+        }
+        $this->maxValueBytes = $maxValueBytes;
+
+        return $this;
+    }
+
+    /**
+     * How many bytes an entry's attribute descriptions and values may take together, linked values aside.
+     */
+    public function getMaxEntryBytes(): int
+    {
+        return $this->maxEntryBytes;
+    }
+
+    /**
+     * Zero lifts the cap.
+     */
+    public function setMaxEntryBytes(int $maxEntryBytes): self
+    {
+        if ($maxEntryBytes < 0) {
+            throw new InvalidArgumentException('The entry size limit cannot be negative.');
+        }
+        $this->maxEntryBytes = $maxEntryBytes;
 
         return $this;
     }

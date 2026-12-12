@@ -184,6 +184,128 @@ final class ValueLimitCheckTest extends TestCase
         );
     }
 
+    public function test_option_forms_of_a_type_share_its_value_limit(): void
+    {
+        self::assertEquals(
+            [self::violation('Attribute "gadgetPlain" holds 4 values, which is beyond the limit of 3.')],
+            $this->check(SchemaWrite::add($this->gadgetEntry(
+                new Attribute(
+                    'gadgetPlain',
+                    'value 1',
+                    'value 2',
+                ),
+                new Attribute(
+                    'gadgetPlain;lang-en',
+                    'value 3',
+                ),
+                new Attribute(
+                    'gadgetPlain;lang-fr',
+                    'value 4',
+                ),
+            ))),
+        );
+    }
+
+    public function test_a_modify_of_one_option_form_is_held_to_the_count_of_its_whole_type(): void
+    {
+        $write = SchemaWrite::modify(
+            $this->gadgetEntry(
+                new Attribute(
+                    'gadgetPlain',
+                    ...self::values(3),
+                ),
+                new Attribute(
+                    'gadgetPlain;lang-en',
+                    'value 4',
+                ),
+            ),
+            [Change::add(
+                'gadgetPlain;lang-en',
+                'value 4',
+            )],
+        );
+
+        self::assertEquals(
+            [self::violation('Attribute "gadgetPlain" holds 4 values, which is beyond the limit of 3.')],
+            $this->check($write),
+        );
+    }
+
+    public function test_a_modify_leaves_an_attribute_already_past_its_limit_alone(): void
+    {
+        $write = SchemaWrite::modify(
+            $this->gadgetEntry(
+                new Attribute(
+                    'gadgetPlain',
+                    ...self::values(5),
+                ),
+                new Attribute(
+                    'gadgetLooser',
+                    'value 1',
+                ),
+            ),
+            [Change::add(
+                'gadgetLooser',
+                'value 1',
+            )],
+        );
+
+        self::assertSame(
+            [],
+            $this->check($write),
+        );
+    }
+
+    public function test_a_modify_naming_a_type_by_its_oid_is_held_to_its_limit(): void
+    {
+        $write = SchemaWrite::modify(
+            $this->gadgetEntry(new Attribute(
+                'gadgetPlain',
+                ...self::values(4),
+            )),
+            [Change::add(
+                '1.30',
+                'value 4',
+            )],
+        );
+
+        self::assertEquals(
+            [self::violation('Attribute "gadgetPlain" holds 4 values, which is beyond the limit of 3.')],
+            $this->check($write),
+        );
+    }
+
+    public function test_a_rename_is_held_to_the_limit_of_its_rdn_type_alone(): void
+    {
+        $overLimit = new Attribute(
+            'gadgetPlain',
+            ...self::values(4),
+        );
+        $renamedBy = static fn(string $rdn): Entry => new Entry(
+            new Dn($rdn . ',dc=example,dc=com'),
+            new Attribute(
+                'objectClass',
+                'gadget',
+            ),
+            new Attribute(
+                'gadgetLooser',
+                'value 1',
+            ),
+            $overLimit,
+        );
+
+        self::assertEquals(
+            [
+                [self::violation('Attribute "gadgetPlain" holds 4 values, which is beyond the limit of 3.')],
+                [],
+            ],
+            [
+                $this->check(SchemaWrite::modifyDn($renamedBy('gadgetPlain=value 1'))),
+                $this->check(SchemaWrite::modifyDn($renamedBy('gadgetLooser=value 1'))),
+            ],
+        );
+    }
+
     public function test_a_type_cap_still_holds_after_more_types_than_are_remembered(): void
     {
         $undefined = array_map(

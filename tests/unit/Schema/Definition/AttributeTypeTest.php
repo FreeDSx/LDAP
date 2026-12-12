@@ -222,4 +222,49 @@ final class AttributeTypeTest extends TestCase
             $attr->toDescriptionString(),
         );
     }
+
+    public function test_an_attribute_declares_no_value_size_by_default(): void
+    {
+        $attr = new AttributeType(
+            oid: '2.5.4.13',
+            names: ['description'],
+        );
+
+        self::assertNull($attr->maxValueBytes());
+    }
+
+    #[DataProvider('maxValuesProvider')]
+    public function test_the_declared_value_size_is_read(
+        string $declared,
+        ?int $expected,
+    ): void {
+        $attr = new AttributeType(
+            oid: '2.5.4.13',
+            names: ['description'],
+            extensions: [
+                AttributeType::EXTENSION_MAX_VALUE_BYTES => [$declared],
+            ],
+        );
+
+        self::assertSame(
+            $expected,
+            $attr->maxValueBytes(),
+        );
+    }
+
+    public function test_the_value_size_round_trips_through_the_description_string(): void
+    {
+        $attr = new AttributeType(
+            oid: '0.9.2342.19200300.100.1.60',
+            names: ['jpegPhoto'],
+            extensions: [
+                AttributeType::EXTENSION_MAX_VALUE_BYTES => ['1048576'],
+            ],
+        );
+
+        self::assertSame(
+            "( 0.9.2342.19200300.100.1.60 NAME 'jpegPhoto' X-MAX-VALUE-BYTES '1048576' )",
+            $attr->toDescriptionString(),
+        );
+    }
 }

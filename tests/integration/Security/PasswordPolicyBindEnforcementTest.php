@@ -461,8 +461,8 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     public function test_a_lockout_whose_write_was_refused_is_not_logged(): void
     {
         $authenticator = $this->authenticatorFor(
-            $this->userHoldingTwoPasswords(),
-            $this->lockoutAfter(1),
+            $this->userWhoseFailuresAreFull(),
+            $this->lockoutAfter(2),
         );
 
         $this->attemptBind(
@@ -1202,7 +1202,25 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             self::USER_DN,
             $token->getResolvedDn()->toString(),
         );
-        $this->assertEventRecorded(ServerEvent::PasswordPolicyStateNotRecorded);
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyStateNotRecorded);
+    }
+
+    public function test_a_failed_bind_against_an_entry_over_its_password_value_cap_is_recorded(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->userHoldingTwoPasswords(),
+            new PasswordPolicy(lockout: new PasswordLockoutRules()),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertCount(
+            1,
+            $this->storedValues(PasswordPolicyOid::NAME_PWD_FAILURE_TIME),
+        );
     }
 
     public function test_a_wrong_password_against_an_entry_over_its_password_value_cap_is_invalid_credentials(): void
@@ -1227,8 +1245,9 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $options = TestServerOptions::defaults()
             ->setLogger($this->logger)
             ->setPasswordConfig((new PasswordConfig())->setPolicy($policy));
+        $options->getSchemaConfig()->setMaxAttributeValues(1);
         $authenticator = $this->containerFor(
-            EntryFixture::inMemoryStorage(...$this->directoryHolding($this->userHoldingTwoPasswords())),
+            EntryFixture::inMemoryStorage(...$this->directoryHolding($this->userWhoseFailuresAreFull())),
             $options,
         )->forConnection(
             $this->createMock(Socket::class),
@@ -1239,9 +1258,9 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             ),
         )->get(PasswordPolicyAwareAuthenticator::class);
 
-        $authenticator->authenticate(
-            self::USER_DN,
-            self::PASSWORD,
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
         );
 
         self::assertSame(
@@ -1311,6 +1330,16 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     /**
      * An entry the userPassword schema cap of one value would refuse today, as one stored before the cap could be.
      */
+    /**
+     * A user whose one recorded failure fills a value cap of one, which refuses recording another.
+     */
+    private function userWhoseFailuresAreFull(): Entry
+    {
+        $this->serverOptions()->getSchemaConfig()->setMaxAttributeValues(1);
+
+        return $this->user([PasswordPolicyOid::NAME_PWD_FAILURE_TIME => $this->minutesAgo(1)]);
+    }
+
     private function userHoldingTwoPasswords(): Entry
     {
         return Entry::fromArray(

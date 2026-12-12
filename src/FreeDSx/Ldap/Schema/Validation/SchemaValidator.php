@@ -33,12 +33,14 @@ final readonly class SchemaValidator
 {
     /**
      * @param list<SchemaCheckInterface> $checks Run in this order, so the first violation decides a write's result code.
+     * @param list<SchemaCheckInterface> $limitChecks Run after the others, and in every mode since they guard storage.
      */
     public function __construct(
         private Schema $schema,
         private SchemaValidationMode $mode,
         private AttributeSyntaxResolver $syntaxResolver,
         private array $checks,
+        private array $limitChecks = [],
     ) {}
 
     public function mode(): SchemaValidationMode
@@ -54,30 +56,30 @@ final readonly class SchemaValidator
     public function validate(SchemaWrite $write): void
     {
         if ($this->mode === SchemaValidationMode::Off) {
-            return;
-        }
-
-        $classes = ObjectClassChain::forEntry(
-            $this->schema,
-            $write->entry,
-        );
-        $violations = [];
-
-        foreach ($this->checks as $check) {
-            array_push(
-                $violations,
-                ...$check->check(
-                    $write,
-                    $classes,
+            // An unvalidated write skips resolving object classes, which the limits never read.
+            $this->runChecks(
+                $this->limitChecks,
+                $write,
+                new ObjectClassChain(
+                    $this->schema,
+                    [],
                 ),
             );
-        }
 
-        if ($violations === []) {
             return;
         }
 
-        throw new SchemaValidationException($violations);
+        $this->runChecks(
+            [
+                ...$this->checks,
+                ...$this->limitChecks,
+            ],
+            $write,
+            ObjectClassChain::forEntry(
+                $this->schema,
+                $write->entry,
+            ),
+        );
     }
 
     /**
@@ -101,5 +103,34 @@ final readonly class SchemaValidator
                 ),
             ),
         ]);
+    }
+
+    /**
+     * @param list<SchemaCheckInterface> $checks
+     *
+     * @throws SchemaValidationException
+     */
+    private function runChecks(
+        array $checks,
+        SchemaWrite $write,
+        ObjectClassChain $classes,
+    ): void {
+        $violations = [];
+
+        foreach ($checks as $check) {
+            array_push(
+                $violations,
+                ...$check->check(
+                    $write,
+                    $classes,
+                ),
+            );
+        }
+
+        if ($violations === []) {
+            return;
+        }
+
+        throw new SchemaValidationException($violations);
     }
 }

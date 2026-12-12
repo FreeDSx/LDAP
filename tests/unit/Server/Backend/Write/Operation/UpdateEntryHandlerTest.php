@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -35,11 +36,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\AnonToken;
+use FreeDSx\Ldap\Server\Token\SystemToken;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -456,6 +459,128 @@ final class UpdateEntryHandlerTest extends TestCase
     }
 
     #[DataProvider('validationModeProvider')]
+    public function test_a_change_growing_an_entry_past_its_size_limit_is_refused_in_every_validation_mode(
+        SchemaValidationMode $mode,
+    ): void {
+        $this->cappedGraph(
+            1000,
+            $mode,
+        );
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->modify(Change::add(
+            'description',
+            str_repeat(
+                'y',
+                100,
+            ),
+        ));
+    }
+
+    public function test_a_change_shrinking_an_entry_already_past_its_size_limit_is_stored(): void
+    {
+        $this->cappedGraph(500);
+
+        $this->modify(Change::replace(
+            'description',
+            str_repeat(
+                'y',
+                800,
+            ),
+        ));
+
+        self::assertSame(
+            800,
+            strlen($this->find(self::ALICE)?->get('description')?->firstValue() ?? ''),
+        );
+    }
+
+    public function test_a_change_growing_an_entry_already_past_its_size_limit_is_refused(): void
+    {
+        $this->cappedGraph(500);
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->modify(Change::add(
+            'description',
+            'more',
+        ));
+    }
+
+    public function test_an_add_past_the_entry_size_limit_is_refused(): void
+    {
+        $this->cappedGraph(500);
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->adds()->handle(
+            new AddCommand(Entry::fromArray(
+                'cn=Bob,dc=example,dc=com',
+                [
+                    'objectClass' => [
+                        'top',
+                        'person',
+                    ],
+                    'cn' => 'Bob',
+                    'sn' => 'Jones',
+                    'description' => str_repeat(
+                        'z',
+                        600,
+                    ),
+                ],
+            )),
+            $this->context(),
+        );
+    }
+
+    public function test_a_rename_shrinking_an_entry_already_past_its_size_limit_is_stored(): void
+    {
+        $this->cappedGraph(500);
+
+        $this->rename('cn=Al');
+
+        self::assertNotNull($this->find('cn=Al,dc=example,dc=com'));
+    }
+
+    public function test_a_rename_growing_an_entry_already_past_its_size_limit_is_refused(): void
+    {
+        $this->cappedGraph(500);
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->rename(
+            'cn=Alicia',
+            false,
+        );
+    }
+
+    public function test_a_bookkeeping_change_is_not_held_to_the_entry_size_limit(): void
+    {
+        $this->cappedGraph(500);
+
+        $this->updates()->handle(
+            new UpdateCommand(
+                new Dn(self::ALICE),
+                [Change::add(
+                    'description',
+                    'more',
+                )],
+            ),
+            WriteContext::bookkeeping(
+                new SystemToken(),
+                new ControlBag(),
+            ),
+        );
+
+        self::assertTrue($this->find(self::ALICE)?->get('description')?->has('more'));
+    }
+
+    #[DataProvider('validationModeProvider')]
     public function test_a_change_naming_an_option_beyond_the_storage_bound_is_refused_in_every_validation_mode(
         SchemaValidationMode $mode,
     ): void {
@@ -855,6 +980,75 @@ final class UpdateEntryHandlerTest extends TestCase
                 $changes,
             ),
             $this->context(),
+        );
+    }
+
+    private function rename(
+        string $newRdn,
+        bool $deleteOldRdn = true,
+    ): void {
+        $this->moves()->handle(
+            new MoveCommand(
+                new Dn(self::ALICE),
+                Rdn::create($newRdn),
+                $deleteOldRdn,
+                null,
+            ),
+            $this->context(),
+        );
+    }
+
+    /**
+     * Alice holds about 1,100 bytes, most of them in one description value.
+     */
+    private function cappedGraph(
+        int $maxEntryBytes,
+        SchemaValidationMode $mode = SchemaValidationMode::Off,
+    ): void {
+        $options = TestServerOptions::validated(
+            $mode,
+            SchemaResource::Core,
+        );
+        $options->getSchemaConfig()->setMaxEntryBytes($maxEntryBytes);
+
+        $this->writeGraph(
+            EntryFixture::inMemoryStorage(
+                new Entry(
+                    new Dn('dc=example,dc=com'),
+                    new Attribute(
+                        'dc',
+                        'example',
+                    ),
+                    new Attribute(
+                        'objectClass',
+                        'dcObject',
+                    ),
+                ),
+                new Entry(
+                    new Dn(self::ALICE),
+                    new Attribute(
+                        'objectClass',
+                        'top',
+                        'person',
+                    ),
+                    new Attribute(
+                        'cn',
+                        'Alice',
+                    ),
+                    new Attribute(
+                        'sn',
+                        'Smith',
+                    ),
+                    new Attribute(
+                        'description',
+                        str_repeat(
+                            'x',
+                            900,
+                        ),
+                    ),
+                ),
+            ),
+            $options,
         );
     }
 

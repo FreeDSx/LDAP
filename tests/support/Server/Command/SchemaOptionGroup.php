@@ -15,7 +15,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 
 /**
- * How strictly writes are held to the schema, what it is merged from and how many values an attribute may hold.
+ * How strictly writes are held to the schema, what it is merged from and how much an attribute or entry may hold.
  */
 final class SchemaOptionGroup implements ServerOptionGroupInterface
 {
@@ -44,6 +44,20 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'How many values an attribute may hold when its type declares no cap of its own',
                 (string) SchemaConfig::DEFAULT_MAX_ATTRIBUTE_VALUES,
+            )
+            ->addOption(
+                'max-value-bytes',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'How many bytes a value may take when its type declares no cap of its own',
+                (string) SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+            )
+            ->addOption(
+                'max-entry-bytes',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'How many bytes an entry may hold, linked values aside',
+                (string) SchemaConfig::DEFAULT_MAX_ENTRY_BYTES,
             );
     }
 
@@ -56,6 +70,14 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
             ->setMaxAttributeValues($this->getIntOption(
                 $input,
                 'max-attribute-values',
+            ))
+            ->setMaxValueBytes($this->getIntOption(
+                $input,
+                'max-value-bytes',
+            ))
+            ->setMaxEntryBytes($this->getIntOption(
+                $input,
+                'max-entry-bytes',
             ));
 
         $this->assertReadableWhenGiven(

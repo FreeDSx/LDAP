@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -25,6 +26,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
+use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -62,22 +64,136 @@ trait StorageBoundsTestsTrait
 
     public function testAddStoresAValueLargerThanSixtyFourKilobytes(): void
     {
-        $value = str_repeat('a', 70000);
+        $value = self::photoOf(70_000);
 
-        $this->asAdmin(fn(LdapClient $admin) => $admin->create(new Entry(
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
             'cn=oversized,dc=foo,dc=bar',
-            new Attribute('objectClass', 'top', 'inetOrgPerson'),
-            new Attribute('cn', 'oversized'),
-            new Attribute('sn', 'Oversized'),
-            new Attribute('description', $value),
+            [
+                'objectClass' => [
+                    'top',
+                    'inetOrgPerson',
+                ],
+                'cn' => 'oversized',
+                'sn' => 'Oversized',
+                'jpegPhoto' => $value,
+            ],
         )));
 
         self::assertSame(
             $value,
-            $this->ldapClient()->read('cn=oversized,dc=foo,dc=bar')?->get('description')?->firstValue(),
+            $this->ldapClient()->read('cn=oversized,dc=foo,dc=bar')?->get('jpegPhoto')?->firstValue(),
         );
 
         $this->asAdmin(fn(LdapClient $admin) => $admin->delete('cn=oversized,dc=foo,dc=bar'));
+    }
+
+    public function testAValuePastTheSizeLimitIsRefusedAndTheSessionSurvives(): void
+    {
+        $this->authenticateAdmin();
+
+        try {
+            $this->ldapClient()->send(
+                Operations::add(Entry::fromArray(
+                    'cn=toolargevalue,dc=foo,dc=bar',
+                    [
+                        'objectClass' => [
+                            'top',
+                            'inetOrgPerson',
+                        ],
+                        'cn' => 'toolargevalue',
+                        'sn' => 'Too Large',
+                        'description' => str_repeat(
+                            'x',
+                            SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+                        ),
+                    ],
+                )),
+                Controls::relaxRules(),
+            );
+            self::fail('A value beyond the size limit should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNull($this->ldapClient()->read('cn=toolargevalue,dc=foo,dc=bar'));
+    }
+
+    public function testTheValueLimitsHoldWithValidationOff(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--validation-mode=off',
+                '--max-attribute-values=3',
+            ],
+        );
+        $this->authenticateAdmin();
+        $refusals = [];
+
+        foreach ([
+            'a value past the size limit' => [str_repeat(
+                'x',
+                SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+            )],
+            'more values than the limit' => [
+                'one',
+                'two',
+                'three',
+                'four',
+            ],
+        ] as $case => $values) {
+            try {
+                $this->ldapClient()->create(Entry::fromArray(
+                    'cn=unvalidated,dc=foo,dc=bar',
+                    [
+                        'objectClass' => [
+                            'top',
+                            'inetOrgPerson',
+                        ],
+                        'cn' => 'unvalidated',
+                        'sn' => 'Unvalidated',
+                        'description' => $values,
+                    ],
+                ));
+                $refusals[$case] = null;
+            } catch (OperationException $e) {
+                $refusals[$case] = $e->getCode();
+            }
+        }
+
+        self::assertSame(
+            [
+                'a value past the size limit' => ResultCode::ADMIN_LIMIT_EXCEEDED,
+                'more values than the limit' => ResultCode::ADMIN_LIMIT_EXCEEDED,
+            ],
+            $refusals,
+        );
+    }
+
+    public function testAPhotoPastItsOwnSizeLimitIsRefused(): void
+    {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->ldapClient()->create(Entry::fromArray(
+            'cn=toolargephoto,dc=foo,dc=bar',
+            [
+                'objectClass' => [
+                    'top',
+                    'inetOrgPerson',
+                ],
+                'cn' => 'toolargephoto',
+                'sn' => 'Too Large',
+                'jpegPhoto' => self::photoOf(1_048_577),
+            ],
+        ));
     }
 
     public function testAddStoresAnAttributeWiderThanOneIndexStatement(): void
@@ -758,6 +874,151 @@ trait StorageBoundsTestsTrait
         } finally {
             $this->asAdmin(fn(LdapClient $admin) => $admin->delete($dnToDelete));
         }
+    }
+
+    public function testAnEntryGrowingPastItsSizeLimitIsRefusedAndTheSessionSurvives(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--max-entry-bytes=16384',
+            ],
+        );
+        $this->authenticateAdmin();
+        $this->ldapClient()->create(Entry::fromArray(
+            'cn=growing,dc=foo,dc=bar',
+            [
+                'objectClass' => [
+                    'top',
+                    'inetOrgPerson',
+                ],
+                'cn' => 'growing',
+                'sn' => 'Growing',
+                'description' => str_repeat(
+                    'a',
+                    3000,
+                ),
+            ],
+        ));
+
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                'cn=growing,dc=foo,dc=bar',
+                Change::add(
+                    'description',
+                    str_repeat(
+                        'b',
+                        8000,
+                    ),
+                ),
+            ));
+            self::fail('A write growing the entry past its size limit should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
+
+        self::assertCount(
+            1,
+            $this->ldapClient()->read('cn=growing,dc=foo,dc=bar')?->get('description') ?? [],
+        );
+    }
+
+    public function testFailedBindsStillLockAnAccountWhoseEntryIsAtItsSizeLimit(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--lockout-policy',
+                '--max-entry-bytes=16384',
+            ],
+        );
+        $this->fillToTheEntryLimit(
+            'cn=user,dc=foo,dc=bar',
+            16384,
+        );
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                $this->buildClient('tcp')->bind(
+                    'cn=user,dc=foo,dc=bar',
+                    'not-the-password',
+                );
+            } catch (BindException) {
+            }
+        }
+
+        $this->expectException(BindException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->buildClient('tcp')->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+    }
+
+    /**
+     * An image of the given size, which no syntax check reads past its first bytes.
+     */
+    private static function photoOf(int $bytes): string
+    {
+        $header = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00";
+
+        return $header . str_repeat(
+            "\x01",
+            $bytes - strlen($header),
+        );
+    }
+
+    /**
+     * Grows the entry's description until one more byte would pass the limit, by halving the room left each time.
+     */
+    private function fillToTheEntryLimit(
+        string $dn,
+        int $limit,
+    ): void {
+        $this->authenticateAdmin();
+        $low = 0;
+        $high = $limit;
+
+        while ($low < $high) {
+            $length = intdiv(
+                $low + $high + 1,
+                2,
+            );
+
+            try {
+                $this->ldapClient()->send(Operations::modify(
+                    $dn,
+                    Change::replace(
+                        'description',
+                        str_repeat(
+                            'x',
+                            $length,
+                        ),
+                    ),
+                ));
+                $low = $length;
+            } catch (OperationException) {
+                $high = $length - 1;
+            }
+        }
+
+        // A fill refused at every length, or at none, never found the limit.
+        self::assertGreaterThan(
+            0,
+            $low,
+        );
+        self::assertLessThan(
+            $limit,
+            $low,
+        );
     }
 
     private function longValuePrefix(): string

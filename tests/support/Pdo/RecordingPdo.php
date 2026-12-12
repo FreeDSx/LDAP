@@ -82,6 +82,17 @@ final class RecordingPdo extends PDO
     }
 
     /**
+     * Drops everything recorded so far, letting a test seeding many entries keep only what it asserts on.
+     */
+    public function forget(): void
+    {
+        $this->prepared = [];
+        $this->executed = [];
+        $this->runs->exchangeArray([]);
+        $this->bindings->exchangeArray([]);
+    }
+
+    /**
      * Bound parameter tuples [value, pdoType] for each executed statement whose query holds the needle.
      *
      * @return list<array<int|string, array{mixed, int}>>

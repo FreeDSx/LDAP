@@ -24,6 +24,8 @@ enum SchemaRule
 
     case ValueLimit;
 
+    case ValueSize;
+
     case EquivalentValues;
 
     case DistinctDescriptions;
@@ -61,13 +63,14 @@ enum SchemaRule
     }
 
     /**
-     * Value syntax, the value cap and the RFC 4512 §2.2 data model hold whatever the policy.
+     * Value syntax, the value caps and the RFC 4512 §2.2 data model hold whatever the policy.
      */
     public function isRelaxableByPolicy(): bool
     {
         return match ($this) {
             self::AttributeSyntax,
             self::ValueLimit,
+            self::ValueSize,
             self::EquivalentValues,
             self::DistinctDescriptions => false,
             default => true,

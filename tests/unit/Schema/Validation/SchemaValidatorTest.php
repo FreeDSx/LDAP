@@ -202,6 +202,72 @@ final class SchemaValidatorTest extends TestCase
         $subject->validate(SchemaWrite::add($entry));
     }
 
+    public function test_off_mode_still_holds_an_attribute_to_its_value_limit(): void
+    {
+        $options = TestServerOptions::validatedCore(SchemaValidationMode::Off);
+        $options->getSchemaConfig()->setMaxAttributeValues(3);
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'objectClass',
+                'top',
+            ),
+            new Attribute(
+                'description',
+                'one',
+                'two',
+                'three',
+                'four',
+            ),
+        );
+
+        self::assertSame(
+            [SchemaRule::ValueLimit],
+            $this->rulesBrokenBy(fn() => $this->validatorFor($options)->validate(SchemaWrite::add($entry))),
+        );
+    }
+
+    public function test_off_mode_still_holds_a_value_to_its_size_limit(): void
+    {
+        $options = TestServerOptions::validatedCore(SchemaValidationMode::Off);
+        $options->getSchemaConfig()->setMaxValueBytes(8);
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'objectClass',
+                'top',
+            ),
+            new Attribute(
+                'description',
+                'nine bytes',
+            ),
+        );
+
+        self::assertSame(
+            [SchemaRule::ValueSize],
+            $this->rulesBrokenBy(fn() => $this->validatorFor($options)->validate(SchemaWrite::add($entry))),
+        );
+    }
+
+    public function test_a_value_beyond_its_size_limit_is_reported_after_the_schema_rules(): void
+    {
+        $options = TestServerOptions::validatedCore(SchemaValidationMode::Strict);
+        $options->getSchemaConfig()->setMaxValueBytes(8);
+        $entry = $this->personEntry();
+        $entry->add(new Attribute(
+            'mail',
+            'alice@example.com',
+        ));
+
+        self::assertSame(
+            [
+                SchemaRule::AllowedAttributes,
+                SchemaRule::ValueSize,
+            ],
+            $this->rulesBrokenBy(fn() => $this->validatorFor($options)->validate(SchemaWrite::add($entry))),
+        );
+    }
+
     public function test_system_add_skips_no_user_modification_but_keeps_structure_checks(): void
     {
         $entry = $this->personEntry();

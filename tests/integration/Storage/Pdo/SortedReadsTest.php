@@ -366,6 +366,7 @@ final class SortedReadsTest extends TestCase
                     'x',
                 ),
             );
+            $this->pdo->forget();
         }
     }
 

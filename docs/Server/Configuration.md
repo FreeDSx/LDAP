@@ -51,6 +51,9 @@ LDAP Server Configuration
     * [SchemaConfig:setSources](#schemaconfigsetsources)
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
     * [SchemaConfig:setLoadMode](#schemaconfigsetloadmode)
+    * [SchemaConfig:setMaxAttributeValues](#schemaconfigsetmaxattributevalues)
+    * [SchemaConfig:setMaxValueBytes](#schemaconfigsetmaxvaluebytes)
+    * [SchemaConfig:setMaxEntryBytes](#schemaconfigsetmaxentrybytes)
 * [RootDSE Options](#rootdse-options)
     * [ServerOptions:setDseAltServer](#setdsealtserver)
     * [ServerOptions:setDseVendorName](#setdsevendorname)
@@ -925,10 +928,8 @@ After the server's first start, this is served from the directory; see
 
 How many `userPassword` values an entry may hold, counting those under attribute options. A failed simple bind verifies
 each value it reads. An entry already over the limit keeps its values but cannot gain more. The core schema also caps
-each `userPassword` description at one value (`X-MAX-VALUES`), so raising this takes a schema override too. Under
-`Strict` or `Lenient` validation, that cap refuses every write to an entry over it until its passwords are replaced.
-A bind to such an entry is still answered by its password, but its password policy state is not recorded, and
-`ldap.password_policy.state_not_recorded` is logged naming the entry.
+`userPassword` at one value across its options (`X-MAX-VALUES`), so raising this takes a schema override too. An entry
+already over that cap keeps its passwords, in every validation mode, and a change to them must leave it within the cap.
 
 After the server's first start, this is served from the directory; see
 [Stored Password Settings](#stored-password-settings).
@@ -991,7 +992,7 @@ How `add`/`modify` writes are validated:
 
 * `Strict` rejects violations
 * `Lenient` logs them but allows the write
-* `Off` skips validation
+* `Off` skips schema validation, but entry limits below are still enforced.
 
 See [Validation Mode](Schema.md#validation-mode).
 
@@ -1004,6 +1005,31 @@ Whether a definition referencing something no source provides fails the load. Se
 [SchemaLoadMode](Schema.md#schemaloadmode).
 
 **Default**: `SchemaLoadMode::Strict`
+
+------------------
+#### SchemaConfig:setMaxAttributeValues
+
+How many values an attribute may hold across its options when its type declares no `X-MAX-VALUES` of its own.
+Zero lifts the cap. See [How Many Values an Attribute May Hold](Schema.md#how-many-values-an-attribute-may-hold).
+
+**Default**: `10000`
+
+------------------
+#### SchemaConfig:setMaxValueBytes
+
+How many bytes a value may take when its type declares no `X-MAX-VALUE-BYTES` of its own. Zero lifts the cap. See
+[How Large a Value or Entry May Be](Schema.md#how-large-a-value-or-entry-may-be).
+
+**Default**: `32768` (32 KiB)
+
+------------------
+#### SchemaConfig:setMaxEntryBytes
+
+How many bytes an entry may hold, linked attributes aside. Every attribute and value also counts a fixed overhead
+toward the limit, so an entry of many small attributes or values reaches it sooner than its raw size suggests. Zero
+lifts the cap. See [How Large a Value or Entry May Be](Schema.md#how-large-a-value-or-entry-may-be).
+
+**Default**: `8388608` (8 MiB)
 
 ## RootDSE Options
 

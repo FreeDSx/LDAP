@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\EntrySizeLimit;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
@@ -40,6 +41,7 @@ readonly class EntryMutation
         private StoredPassword $password,
         private SeededEntries $seeded,
         private NodeRegistrations $nodes,
+        private EntrySizeLimit $entrySize,
     ) {}
 
     /**
@@ -55,6 +57,7 @@ readonly class EntryMutation
     ): Entry {
         // Read first, since applying the changes alters the entry in place.
         $passwordsBefore = $this->password->valuesOf($entry);
+        $sizeBefore = $this->entrySize->sizeOf($entry);
         $resolved = $this->password->resolveDeletes(
             $command,
             $passwordsBefore,
@@ -76,6 +79,7 @@ readonly class EntryMutation
                 $links,
             ),
             $context,
+            $sizeBefore,
         );
         $this->seeded->assertValid($updated);
         $this->nodes->assertValid($updated);
@@ -101,6 +105,7 @@ readonly class EntryMutation
         WriteContext $context,
     ): Entry {
         $passwordsBefore = $this->password->valuesOf($entry);
+        $sizeBefore = $this->entrySize->sizeOf($entry);
         $moved = $this->entryHandler->apply($entry, $command);
         $this->password->prepareForStorage(
             $moved,
@@ -110,6 +115,7 @@ readonly class EntryMutation
         $this->schemaGate->assertMoveAllowed(
             $moved,
             $context,
+            $sizeBefore,
         );
         $this->operationalAttrs->applyForModify(
             $moved,
