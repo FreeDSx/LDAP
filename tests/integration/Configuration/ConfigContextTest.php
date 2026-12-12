@@ -26,8 +26,10 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Backend\Auth\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
@@ -39,6 +41,7 @@ use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -71,7 +74,7 @@ final class ConfigContextTest extends TestCase
 
     private ServerOptions $options;
 
-    private ManagerElevatingAuthenticator $authenticator;
+    private ConfigIdentityAuthenticator $authenticator;
 
     private InMemoryStorage $storage;
 
@@ -102,10 +105,14 @@ final class ConfigContextTest extends TestCase
         );
 
         $stored = $this->graph->get(PasswordAuthenticatableInterface::class);
-        $this->authenticator = new ManagerElevatingAuthenticator(
+        $this->authenticator = new ConfigIdentityAuthenticator(
             $stored,
             null,
             new ManagerElevation(),
+            new NodeElevation(
+                $this->graph->get(NodeIdentities::class),
+                $this->graph->get(AttributeTypeSpelling::class),
+            ),
         );
 
         $this->graph->get(ConfigContextInitializer::class)->initialize();

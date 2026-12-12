@@ -108,6 +108,7 @@ enum ServerEvent: string
     case ConcurrencyLimited             = 'server.concurrency_limited';
     case ConfigOverridden               = 'server.config.overridden';
     case NodeTakenOver                  = 'server.config.node_taken_over';
+    case NodeRevoked                    = 'server.config.node_revoked';
 
     public function level(): string
     {
@@ -255,6 +256,7 @@ enum ServerEvent: string
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
             self::ConfigOverridden => 'Settings stored in the directory replace configured options that differ.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
+            self::NodeRevoked => 'A node\'s session ended because its registration or password changed.',
         };
     }
 

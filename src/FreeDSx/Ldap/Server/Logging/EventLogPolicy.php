@@ -121,6 +121,7 @@ final readonly class EventLogPolicy
             ServerEvent::ConcurrencyLimited,
             ServerEvent::ConfigOverridden,
             ServerEvent::NodeTakenOver,
+            ServerEvent::NodeRevoked,
             ServerEvent::ConfidentialityUnsatisfiable,
         );
     }

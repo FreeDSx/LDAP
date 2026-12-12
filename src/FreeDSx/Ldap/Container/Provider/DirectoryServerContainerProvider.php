@@ -165,6 +165,7 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaCheckpointRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaNodeBindRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
@@ -183,6 +184,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
@@ -300,6 +302,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 ),
             NodeRegistrations::class => static fn(Container $c): NodeRegistrations => new NodeRegistrations(
                 $c->get(ServerOptions::class)->getReplicationConfig()->getId(),
+            ),
+            NodeIdentities::class => static fn(Container $c): NodeIdentities => new NodeIdentities(
+                $c->get(ReadEntryInterface::class),
             ),
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: $c->get(ReservedContextWriteGuard::class),
@@ -1161,6 +1166,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $requirements[] = new ReplicaSyncBaseRequirement(
                 $consumer,
                 $container->get(NamingContextRegistry::class),
+                $container->get(AttributeTypeSpelling::class),
+            );
+            $requirements[] = new ReplicaNodeBindRequirement(
+                $options->getReplicationConfig(),
                 $container->get(AttributeTypeSpelling::class),
             );
         }

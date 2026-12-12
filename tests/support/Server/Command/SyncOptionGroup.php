@@ -45,7 +45,8 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'allow-sync',
                 null,
                 InputOption::VALUE_NONE,
-                'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar, dc=other,dc=test and the root',
+                'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar, dc=other,dc=test and the '
+                . 'root, and registered read-only nodes over dc=foo,dc=bar',
             )
             ->addOption(
                 'no-provider',
@@ -81,6 +82,11 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 $this->syncControlRule(Target::subtree('dc=foo,dc=bar')),
                 $this->syncControlRule(Target::subtree('dc=other,dc=test')),
                 $this->syncControlRule(Target::dn('')),
+                ControlRule::allow(
+                    Subject::replicaNodes(),
+                    Target::subtree('dc=foo,dc=bar'),
+                    Control::OID_SYNC_REQUEST,
+                ),
             ));
         }
 

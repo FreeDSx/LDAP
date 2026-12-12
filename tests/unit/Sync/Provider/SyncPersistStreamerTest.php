@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
@@ -54,6 +55,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
@@ -111,6 +113,8 @@ final class SyncPersistStreamerTest extends TestCase
 
     private bool $filterMatches = true;
 
+    private bool $revoked = false;
+
     /**
      * @var list<string>
      */
@@ -167,6 +171,11 @@ final class SyncPersistStreamerTest extends TestCase
             ->method('evaluate')
             ->willReturnCallback(fn(): bool => $this->filterMatches);
 
+        $revocation = $this->createStub(TokenRevocationInterface::class);
+        $revocation
+            ->method('isRevoked')
+            ->willReturnCallback(fn(): bool => $this->revoked);
+
         $linked = new LinkedAttributes(UidLinkSchema::load());
         $this->subject = new SyncPersistStreamer(
             entries: $this->entries,
@@ -184,6 +193,7 @@ final class SyncPersistStreamerTest extends TestCase
             linked: $linked,
             sleeper: new CallbackSleeper(fn() => ($this->onSleep)()),
             pollInterval: 0.0,
+            revocation: $revocation,
         );
     }
 
@@ -1072,6 +1082,26 @@ final class SyncPersistStreamerTest extends TestCase
             $this->firstSent(fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultDone),
             'An abandon must not produce a SearchResultDone.',
         );
+        self::assertNotNull(
+            $this->firstSent(fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SyncNewCookie),
+        );
+    }
+
+    public function test_a_revoked_identity_ends_the_stream_at_the_next_poll(): void
+    {
+        $this->onSleep = function (): void {
+            $this->revoked = true;
+        };
+
+        try {
+            $this->drive($this->subject);
+            self::fail('The stream should have ended with a refusal.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
         self::assertNotNull(
             $this->firstSent(fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SyncNewCookie),
         );

@@ -16,15 +16,18 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
@@ -91,10 +94,14 @@ final class DefaultAccessControlEnforcementTest extends TestCase
         ));
 
         $stored = $container->get(PasswordAuthenticatableInterface::class);
-        $this->authenticator = new ManagerElevatingAuthenticator(
+        $this->authenticator = new ConfigIdentityAuthenticator(
             $stored,
             null,
             new ManagerElevation(),
+            new NodeElevation(
+                $container->get(NodeIdentities::class),
+                $container->get(AttributeTypeSpelling::class),
+            ),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(
             new RuleBasedAccessControl(AclRules::secureDefault()),

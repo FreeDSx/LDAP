@@ -41,12 +41,15 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -81,7 +84,7 @@ final class SaslBindTest extends TestCase
         $this->subject = new SaslBind(
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
-            authorizer: new SaslAuthorizer($this->authzIdResolver()),
+            authorizer: $this->authorizer($this->authzIdResolver()),
             mechanisms: [ServerOptions::SASL_PLAIN],
         );
     }
@@ -414,7 +417,7 @@ final class SaslBindTest extends TestCase
         $subject = new SaslBind(
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
-            authorizer: new SaslAuthorizer($this->authzIdResolver()),
+            authorizer: $this->authorizer($this->authzIdResolver()),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
         );
 
@@ -467,7 +470,7 @@ final class SaslBindTest extends TestCase
         $subject = new SaslBind(
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
-            authorizer: new SaslAuthorizer($this->authzIdResolver()),
+            authorizer: $this->authorizer($this->authzIdResolver()),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
             policyEnforcer: $enforcer,
         );
@@ -535,7 +538,7 @@ final class SaslBindTest extends TestCase
         $subject = new SaslBind(
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
-            authorizer: new SaslAuthorizer($this->authzIdResolver()),
+            authorizer: $this->authorizer($this->authzIdResolver()),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
             policyEnforcer: $enforcer,
         );
@@ -580,7 +583,7 @@ final class SaslBindTest extends TestCase
         $subject = new SaslBind(
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
-            authorizer: new SaslAuthorizer($this->authzIdResolver()),
+            authorizer: $this->authorizer($this->authzIdResolver()),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
         );
 
@@ -634,6 +637,17 @@ final class SaslBindTest extends TestCase
         );
     }
 
+    private function authorizer(AuthzIdResolver $resolver): SaslAuthorizer
+    {
+        return new SaslAuthorizer(
+            $resolver,
+            new NodeElevation(
+                new NodeIdentities($this->createStub(ReadEntryInterface::class)),
+                new AttributeTypeSpelling(SchemaResource::Core->load()),
+            ),
+        );
+    }
+
     private function resolverWith(
         AccessControlInterface $accessControl,
         ReadBackendInterface $backend,
@@ -655,7 +669,7 @@ final class SaslBindTest extends TestCase
         return new SaslBind(
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
-            authorizer: new SaslAuthorizer($resolver),
+            authorizer: $this->authorizer($resolver),
             mechanisms: [ServerOptions::SASL_PLAIN],
             eventLogger: $eventLogger ?? new EventLogger(null),
             policyEnforcer: $enforcer,

@@ -54,6 +54,7 @@ final class NodeRegistryServerTest extends ServerTestCase
             [
                 '--sasl',
                 '--manager',
+                '--grant-nodes',
             ],
         );
     }
@@ -226,7 +227,39 @@ final class NodeRegistryServerTest extends ServerTestCase
         self::assertNull($this->read(self::NODE_DN));
     }
 
-    public function test_a_node_cannot_simple_bind_with_its_password(): void
+    public function test_a_node_simple_binds_with_its_password(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->ldapClient()->bind(
+            self::NODE_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function test_a_node_sasl_binds_with_its_password(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->ldapClient()->bindSasl(
+            (new PlainOptions())
+                ->setUsername(self::NODE_DN)
+                ->setPassword(self::PASSWORD),
+            MechanismName::PLAIN,
+        );
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function test_a_wrong_password_for_a_node_is_refused(): void
     {
         $this->register(self::NODE_DN);
 
@@ -235,52 +268,107 @@ final class NodeRegistryServerTest extends ServerTestCase
 
         $this->ldapClient()->bind(
             self::NODE_DN,
+            'not-the-password',
+        );
+    }
+
+    /**
+     * @param callable(LdapClient): mixed $write
+     */
+    #[DataProvider('nodeWriteProvider')]
+    public function test_a_node_cannot_write_where_it_is_granted_to(callable $write): void
+    {
+        $this->register(self::NODE_DN);
+        $this->ldapClient()->bind(
+            self::NODE_DN,
             self::PASSWORD,
         );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $write($this->ldapClient());
     }
 
-    public function test_the_right_password_of_a_node_is_counted_as_a_failure_like_a_wrong_one(): void
+    /**
+     * @return iterable<string, array{callable(LdapClient): mixed}>
+     */
+    public static function nodeWriteProvider(): iterable
+    {
+        yield 'a modify' => [static fn(LdapClient $node) => $node->sendAndReceive(Operations::modify(
+            'cn=user,dc=foo,dc=bar',
+            Change::replace(
+                'description',
+                'changed',
+            ),
+        ))];
+        yield 'an add' => [static fn(LdapClient $node) => $node->create(Entry::fromArray(
+            'cn=added,dc=foo,dc=bar',
+            [
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'added',
+                'sn' => 'Added',
+            ],
+        ))];
+        yield 'a delete' => [static fn(LdapClient $node) => $node->delete('cn=user,dc=foo,dc=bar')];
+    }
+
+    public function test_a_node_cannot_act_as_another_identity_where_it_is_granted_to(): void
     {
         $this->register(self::NODE_DN);
-
-        try {
-            $this->buildClient('tcp')->bind(
-                self::NODE_DN,
-                self::PASSWORD,
-            );
-            self::fail('A node should not have been able to bind.');
-        } catch (BindException) {
-        }
-        $node = $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read(
+        $this->ldapClient()->bind(
             self::NODE_DN,
-            [
-                'pwdFailureTime',
-                'pwdLastSuccess',
-            ],
-        ));
+            self::PASSWORD,
+        );
 
-        self::assertSame(
-            [1, null],
-            [
-                $node?->get('pwdFailureTime')?->count(),
-                $node?->get('pwdLastSuccess'),
-            ],
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
+
+        $this->ldapClient()->sendAndReceive(
+            Operations::whoami(),
+            Controls::proxyAuthorization(AuthzId::fromString('dn:cn=user,dc=foo,dc=bar')),
         );
     }
 
-    public function test_a_node_cannot_sasl_bind_with_its_password(): void
+    /**
+     * @param callable(LdapClient): mixed $change
+     */
+    #[DataProvider('registrationChangeProvider')]
+    public function test_a_bound_node_is_refused_once_its_registration_changes(callable $change): void
     {
         $this->register(self::NODE_DN);
-
-        $this->expectException(BindException::class);
-        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
-
-        $this->ldapClient()->bindSasl(
-            (new PlainOptions())
-                ->setUsername(self::NODE_DN)
-                ->setPassword(self::PASSWORD),
-            MechanismName::PLAIN,
+        $this->ldapClient()->bind(
+            self::NODE_DN,
+            self::PASSWORD,
         );
+
+        $this->asManager($change);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->ldapClient()->whoami();
+    }
+
+    /**
+     * @return iterable<string, array{callable(LdapClient): mixed}>
+     */
+    public static function registrationChangeProvider(): iterable
+    {
+        yield 'removed' => [static fn(LdapClient $manager) => $manager->delete(self::NODE_DN)];
+        yield 'given another password' => [static fn(LdapClient $manager) => $manager->sendAndReceive(
+            new PasswordModifyRequest(
+                self::NODE_DN,
+                null,
+                'another-node-secret',
+            ),
+        )];
+        yield 'left with no password' => [static fn(LdapClient $manager) => $manager->sendAndReceive(
+            Operations::modify(
+                self::NODE_DN,
+                Change::reset('userPassword'),
+            ),
+        )];
     }
 
     public function test_not_even_the_manager_may_act_as_a_node(): void

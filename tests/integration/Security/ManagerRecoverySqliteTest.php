@@ -21,12 +21,15 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Backend\Auth\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -112,14 +115,18 @@ final class ManagerRecoverySqliteTest extends TestCase
         $this->serveOnce($replica);
 
         (new LdapServer($this->options($replica)))->applyChanges(new StringLdifLoader(self::RECOVERY_LDIF));
-        $stored = Container::forServer($this->options($replica))->get(PasswordAuthenticatableInterface::class);
+        $container = Container::forServer($this->options($replica));
 
         self::assertInstanceOf(
             ManagerToken::class,
-            (new ManagerElevatingAuthenticator(
-                $stored,
+            (new ConfigIdentityAuthenticator(
+                $container->get(PasswordAuthenticatableInterface::class),
                 null,
                 new ManagerElevation(),
+                new NodeElevation(
+                    $container->get(NodeIdentities::class),
+                    $container->get(AttributeTypeSpelling::class),
+                ),
             ))->authenticate(
                 ConfigDn::Manager->value,
                 self::RECOVERED_PASSWORD,

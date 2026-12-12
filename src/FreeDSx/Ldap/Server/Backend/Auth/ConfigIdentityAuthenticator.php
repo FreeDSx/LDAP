@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -20,13 +21,13 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use SensitiveParameter;
 
 /**
- * Authenticates the manager against its stored entry ahead of any other authenticator, then elevates it.
+ * Authenticates the manager and the registered nodes against their stored entries ahead of any other authenticator.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ManagerElevatingAuthenticator implements PasswordAuthenticatableInterface
+readonly class ConfigIdentityAuthenticator implements PasswordAuthenticatableInterface
 {
     /**
      * @param PasswordAuthenticatableInterface|null $custom An operator's authenticator for every other name, if any.
@@ -34,7 +35,8 @@ readonly class ManagerElevatingAuthenticator implements PasswordAuthenticatableI
     public function __construct(
         private PasswordAuthenticatableInterface $stored,
         private ?PasswordAuthenticatableInterface $custom,
-        private ManagerElevation $elevation,
+        private ManagerElevation $manager,
+        private NodeElevation $nodes,
     ) {}
 
     /**
@@ -45,8 +47,8 @@ readonly class ManagerElevatingAuthenticator implements PasswordAuthenticatableI
         #[SensitiveParameter]
         string $password,
     ): AuthenticatedTokenInterface {
-        if ($this->elevation->isManagerName($name)) {
-            return $this->elevation->elevate($this->stored->authenticate(
+        if ($this->isConfigName($name)) {
+            return $this->elevate($this->stored->authenticate(
                 $name,
                 $password,
             ));
@@ -56,21 +58,21 @@ readonly class ManagerElevatingAuthenticator implements PasswordAuthenticatableI
             $name,
             $password,
         );
-        if (!$this->elevation->isManager($token->getResolvedDn())) {
+        if (!$this->isConfigIdentity($token->getResolvedDn())) {
             return $token;
         }
         if ($this->custom !== null) {
-            $this->refuseAuthenticatingTheManagerElsewhere();
+            $this->refuseAuthenticatingElsewhere();
         }
 
-        return $this->elevation->elevate($token);
+        return $this->elevate($token);
     }
 
     public function getSaslIdentity(
         string $username,
         MechanismName $mechanism,
     ): ?SaslIdentity {
-        if ($this->elevation->isManagerName($username)) {
+        if ($this->isConfigName($username)) {
             return $this->stored->getSaslIdentity(
                 $username,
                 $mechanism,
@@ -82,8 +84,8 @@ readonly class ManagerElevatingAuthenticator implements PasswordAuthenticatableI
             $mechanism,
         );
 
-        // Only the stored entry may say who the manager is.
-        return $identity !== null && $this->custom !== null && $this->elevation->isManager($identity->resolvedDn)
+        // Only the stored entry may say who the manager or a node is.
+        return $identity !== null && $this->custom !== null && $this->isConfigIdentity($identity->resolvedDn)
             ? null
             : $identity;
     }
@@ -91,7 +93,25 @@ readonly class ManagerElevatingAuthenticator implements PasswordAuthenticatableI
     /**
      * @throws OperationException
      */
-    private function refuseAuthenticatingTheManagerElsewhere(): never
+    private function elevate(AuthenticatedTokenInterface $token): AuthenticatedTokenInterface
+    {
+        return $this->nodes->elevate($this->manager->elevate($token));
+    }
+
+    private function isConfigName(string $name): bool
+    {
+        return $this->manager->isManagerName($name) || $this->nodes->isNodeName($name);
+    }
+
+    private function isConfigIdentity(Dn $dn): bool
+    {
+        return $this->manager->isManager($dn) || $this->nodes->isNode($dn);
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function refuseAuthenticatingElsewhere(): never
     {
         throw new OperationException(
             PasswordAuthenticatableInterface::INVALID_CREDENTIALS,

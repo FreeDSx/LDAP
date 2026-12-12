@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\CancelRequestException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Response\IntermediateResponse;
@@ -60,6 +61,10 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
     private const MAX_PERSIST_RESULTS = 5;
 
     private const IDSET_CONTAINER = 'ou=idset,dc=foo,dc=bar';
+
+    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+
+    private const NODE_PASSWORD = 'a-node-secret';
 
     /**
      * The first cookie change after this entry's add means every deletion journaled before it was sent.
@@ -506,6 +511,49 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         );
     }
 
+    public function testListenEndsOnceTheNodeItBoundAsIsRemoved(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(Entry::fromArray(
+            self::NODE_DN,
+            [
+                'objectClass' => 'freeDSxNode',
+                'freeDSxNodeRole' => 'read-only',
+                'userPassword' => self::NODE_PASSWORD,
+            ],
+        )));
+        $client = $this->listenClient();
+        $client->bind(
+            self::NODE_DN,
+            self::NODE_PASSWORD,
+        );
+        $syncRepl = $client->syncRepl();
+        $syncRepl->request()
+            ->base('dc=foo,dc=bar')
+            ->useSubtreeScope();
+        $removed = false;
+
+        $this->armListenDeadline();
+        try {
+            $syncRepl->listen(function () use (&$removed): void {
+                if ($removed) {
+                    return;
+                }
+                $removed = true;
+                $this->asManager(static fn(LdapClient $manager) => $manager->delete(self::NODE_DN));
+            });
+            self::fail('The listen should have ended with an error.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        } finally {
+            if (!$removed) {
+                $this->asManager(static fn(LdapClient $manager) => $manager->delete(self::NODE_DN));
+            }
+        }
+    }
+
     /**
      * Server flags shared by every runner.
      *
@@ -517,6 +565,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             '--storage=sqlite',
             '--seed=' . self::SEED_LDIF,
             '--allow-sync',
+            '--manager',
         ];
     }
 

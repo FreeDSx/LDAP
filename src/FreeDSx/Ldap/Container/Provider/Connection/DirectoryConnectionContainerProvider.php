@@ -48,10 +48,10 @@ use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\NodeRefusingAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
@@ -65,6 +65,8 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -80,6 +82,7 @@ use FreeDSx\Ldap\Server\Middleware\ConfigChangeReloadMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
+use FreeDSx\Ldap\Server\Middleware\NodeSessionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuditMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\PasswordPolicyRequestMiddleware;
@@ -109,6 +112,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordResetGate;
+use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\SaslOptions;
@@ -145,7 +149,12 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             PasswordPolicyWriteHandler::class => $this->makePasswordPolicyWriteHandler(...),
             PasswordPolicyAwareAuthenticator::class => $this->makePasswordPolicyAwareAuthenticator(...),
             ManagerElevation::class => static fn(): ManagerElevation => new ManagerElevation(),
-            ManagerElevatingAuthenticator::class => $this->makeManagerElevatingAuthenticator(...),
+            NodeElevation::class => static fn(Container $container): NodeElevation => new NodeElevation(
+                $container->get(NodeIdentities::class),
+                $container->get(AttributeTypeSpelling::class),
+            ),
+            TokenRevocationInterface::class => $this->makeTokenRevocation(...),
+            ConfigIdentityAuthenticator::class => $this->makeConfigIdentityAuthenticator(...),
             AuthzIdResolver::class => $this->makeAuthzIdResolver(...),
             SimpleBind::class => $this->makeSimpleBind(...),
             SaslBindPolicyEnforcer::class => $this->makeSaslBindPolicyEnforcer(...),
@@ -153,6 +162,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             SaslExchange::class => $this->makeSaslExchange(...),
             SaslAuthorizer::class => static fn(Container $container): SaslAuthorizer => new SaslAuthorizer(
                 $container->get(AuthzIdResolver::class),
+                $container->get(NodeElevation::class),
                 $container->get(ManagerElevation::class),
             ),
             SaslBind::class => $this->makeSaslBind(...),
@@ -170,6 +180,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ),
             ConfigChangeReloadMiddleware::class => $this->makeConfigChangeReloadMiddleware(...),
             ResponseWriterMiddleware::class => $this->makeResponseWriterMiddleware(...),
+            NodeSessionMiddleware::class => $this->makeNodeSessionMiddleware(...),
             MiddlewareChain::class => $this->makeMiddlewareChain(...),
         ];
     }
@@ -297,13 +308,13 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     }
 
     /**
-     * The authenticator a bind checks a password against, with the manager always checked against its stored entry.
+     * The authenticator a bind checks a password against, with the manager and nodes checked against their entries.
      */
-    private function makeManagerElevatingAuthenticator(Container $container): ManagerElevatingAuthenticator
+    private function makeConfigIdentityAuthenticator(Container $container): ConfigIdentityAuthenticator
     {
         $hasCustom = $container->get(ServerOptions::class)->getPasswordAuthenticator() !== null;
 
-        return new ManagerElevatingAuthenticator(
+        return new ConfigIdentityAuthenticator(
             $this->policyAware(
                 $container,
                 $container->get(PasswordAuthenticator::class),
@@ -312,6 +323,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 ? $container->get(PasswordPolicyAwareAuthenticator::class)
                 : null,
             $container->get(ManagerElevation::class),
+            $container->get(NodeElevation::class),
         );
     }
 
@@ -320,11 +332,27 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         PasswordAuthenticatableInterface $authenticator,
     ): PasswordPolicyAwareAuthenticator {
         return new PasswordPolicyAwareAuthenticator(
-            new NodeRefusingAuthenticator($authenticator),
+            $authenticator,
             $container->get(BindNameResolverInterface::class),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordPolicyBindGuard::class),
+        );
+    }
+
+    private function makeTokenRevocation(Container $container): NodeTokenRevocation
+    {
+        return new NodeTokenRevocation(
+            $container->get(NodeIdentities::class),
+            $container->get(EventLogger::class),
+        );
+    }
+
+    private function makeNodeSessionMiddleware(Container $container): NodeSessionMiddleware
+    {
+        return new NodeSessionMiddleware(
+            $container->get(ServerAuthorization::class),
+            $container->get(TokenRevocationInterface::class),
         );
     }
 
@@ -344,7 +372,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return new SimpleBind(
             queue: $container->get(ServerQueue::class),
-            authenticator: $container->get(ManagerElevatingAuthenticator::class),
+            authenticator: $container->get(ConfigIdentityAuthenticator::class),
             eventLogger: $container->get(EventLogger::class),
         );
     }
@@ -362,7 +390,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
 
     private function makeMechanismOptionsBuilderFactory(Container $container): MechanismOptionsBuilderFactory
     {
-        $authenticator = $container->get(ManagerElevatingAuthenticator::class);
+        $authenticator = $container->get(ConfigIdentityAuthenticator::class);
         $passwordStorage = $container->get(PasswordStorageService::class);
 
         if (!in_array(ServerOptions::SASL_EXTERNAL, $container->get(ServerOptions::class)->getSaslMechanisms(), true)) {
@@ -552,6 +580,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $container->get(ConfigChangeReloadMiddleware::class),
                 // The single sink: drains every operation response and renders any thrown failure.
                 $container->get(ResponseWriterMiddleware::class),
+                $container->get(NodeSessionMiddleware::class),
                 // Ahead of the access check to give every identity the same answer for a DN the grammar rejects.
                 $container->get(TargetDnSyntaxMiddleware::class),
                 // Replica only: drains its referral through the writer and refuses a write before the access checks.

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
@@ -33,7 +34,8 @@ readonly class SaslAuthorizer
 {
     public function __construct(
         private AuthzIdResolver $authzIdResolver,
-        private ManagerElevation $elevation = new ManagerElevation(),
+        private NodeElevation $nodes,
+        private ManagerElevation $manager = new ManagerElevation(),
     ) {}
 
     /**
@@ -45,7 +47,7 @@ readonly class SaslAuthorizer
         SaslContext $context,
         BindToken $authenticated,
     ): AuthenticatedTokenInterface {
-        $bound = $this->elevation->elevate($authenticated);
+        $bound = $this->nodes->elevate($this->manager->elevate($authenticated));
         $rawAuthzId = $this->requestedAuthzId(
             $context->getAuthzId(),
             $bound->getUsername(),
