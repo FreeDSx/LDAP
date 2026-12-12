@@ -207,6 +207,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             metrics: $container->get(MetricsRelay::class),
             resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
             backgroundTasks: $container->get(BackgroundTasksInterface::class),
+            metricsRecorder: $metricsRecorder,
         );
     }
 

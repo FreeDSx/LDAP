@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionCloseMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
@@ -33,5 +34,6 @@ final readonly class MetricsDelta
         public TrafficMetrics $traffic = new TrafficMetrics(),
         public JournalMetrics $journal = new JournalMetrics(),
         public ?ReplicaMetrics $replica = null,
+        public ConnectionCloseMetrics $closes = new ConnectionCloseMetrics(),
     ) {}
 }

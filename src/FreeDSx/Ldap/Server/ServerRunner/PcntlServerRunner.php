@@ -21,12 +21,13 @@ use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
+use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcesses;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
-use FreeDSx\Ldap\Server\System\Process\Child\ReapedChild;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ConnectionChild;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -79,6 +80,7 @@ class PcntlServerRunner implements ServerRunnerInterface
         BackgroundTasksInterface $backgroundTasks,
         private readonly MetricsRelay $metrics = new MetricsRelay(),
         private readonly ResettableInterface $resettable = new NonResettable(),
+        private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
     ) {
         $this->childProcesses = new ChildProcesses();
         $this->acceptBackoff = new AcceptBackoff();
@@ -151,11 +153,11 @@ class PcntlServerRunner implements ServerRunnerInterface
         );
     }
 
-    private function recordClosedChild(ReapedChild $reaped): void
+    private function recordClosedChild(ChildProcess $child): void
     {
         $this->events()->record(
             ServerEvent::ClientClosed,
-            ['child_pid' => $reaped->process->getPid()],
+            ['child_pid' => $child->getPid()],
         );
     }
 
@@ -433,6 +435,7 @@ class PcntlServerRunner implements ServerRunnerInterface
             $this->childForker,
             $this->socketServerFactory->isTlsHandshakeDeferred(),
             $this->handledSignals,
+            $this->metricsRecorder,
         ))->run(
             $socket,
             $reporter,

@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionCloseMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
@@ -328,6 +329,52 @@ final class InMemoryMetricsRecorderTest extends TestCase
                 pruneFailures: 1,
             ),
             $this->subject->snapshot()->journal,
+        );
+    }
+
+    public function test_taking_the_delta_returns_the_close_reasons_and_resets_them(): void
+    {
+        $this->subject->connectionObserved(ConnectionObservation::IdleTimeout);
+        $this->subject->connectionObserved(ConnectionObservation::IdleTimeout);
+        $this->subject->connectionObserved(ConnectionObservation::ProtocolError);
+        $this->subject->connectionObserved(ConnectionObservation::Unavailable);
+
+        $closes = $this->subject->takeDelta()->closes;
+
+        self::assertEquals(
+            new ConnectionCloseMetrics(
+                idleTimeouts: 2,
+                protocolErrors: 1,
+                unavailable: 1,
+            ),
+            $closes,
+        );
+        self::assertEquals(
+            new ConnectionCloseMetrics(),
+            $this->subject->takeDelta()->closes,
+        );
+    }
+
+    public function test_merging_a_delta_adds_its_close_reasons_to_the_totals(): void
+    {
+        $this->subject->connectionObserved(ConnectionObservation::ReadTimeout);
+
+        $this->subject->mergeDelta(new MetricsDelta(closes: new ConnectionCloseMetrics(
+            writeTimeouts: 1,
+            readTimeouts: 2,
+            requestSizeExceeded: 3,
+            unavailable: 4,
+        )));
+
+        $connections = $this->subject->snapshot()->connections;
+        self::assertSame(
+            [1, 3, 3, 4],
+            [
+                $connections->writeTimeouts,
+                $connections->readTimeouts,
+                $connections->requestSizeExceeded,
+                $connections->unavailable,
+            ],
         );
     }
 

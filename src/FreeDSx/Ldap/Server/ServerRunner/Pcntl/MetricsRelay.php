@@ -25,7 +25,6 @@ use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
-use FreeDSx\Ldap\Server\System\Process\Child\ReapedChild;
 
 use function getmypid;
 use function time;
@@ -112,9 +111,9 @@ class MetricsRelay implements ChildReporterFactoryInterface
     }
 
     /**
-     * Takes each reaped child's last operations and close reason, folds in what the running ones reported, and publishes.
+     * Takes each reaped child's last report, close reason included, folds in what the running ones reported, and publishes.
      *
-     * @param list<ReapedChild> $reaped
+     * @param list<ChildProcess> $reaped
      * @param list<ChildProcess> $running
      */
     public function sweep(
@@ -122,8 +121,8 @@ class MetricsRelay implements ChildReporterFactoryInterface
         array $running,
     ): void {
         foreach ($reaped as $child) {
-            $child->process->getReporter()?->release();
-            $this->recordClose($child);
+            $child->getReporter()?->release();
+            $this->recorder->connectionObserved(ConnectionObservation::Closed);
         }
 
         foreach ($running as $child) {
@@ -131,15 +130,6 @@ class MetricsRelay implements ChildReporterFactoryInterface
         }
 
         $this->publish();
-    }
-
-    private function recordClose(ReapedChild $child): void
-    {
-        $this->recorder->connectionObserved(ConnectionObservation::Closed);
-
-        if ($child->closeReason !== null) {
-            $this->recorder->connectionObserved($child->closeReason);
-        }
     }
 
     /**

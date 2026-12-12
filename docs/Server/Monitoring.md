@@ -125,4 +125,7 @@ Prometheus is pull-based, but under PCNTL each process records its own events an
 endpoint, so push each process's events to a Pushgateway or StatsD. Under the single-process Swoole runner a pull-based
 `/metrics` endpoint works. No Prometheus or StatsD adapters are bundled; implement the interface against your client.
 
+A PCNTL connection process ends without running object destructors. A recorder or logger you supply that buffers events
+should send each one as it happens or flush from a shutdown function.
+
 When running the PCNTL runner, prefer `opcache.jit=off`; see the JIT note in [General Usage](General-Usage.md).

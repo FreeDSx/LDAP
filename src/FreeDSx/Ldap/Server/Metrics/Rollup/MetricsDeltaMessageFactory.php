@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionCloseMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
@@ -38,12 +39,14 @@ final class MetricsDeltaMessageFactory implements ChannelMessageFactory
         $traffic = $data['traffic'] ?? null;
         $journal = $data['journal'] ?? null;
         $replica = $data['replica'] ?? null;
+        $closes = $data['closes'] ?? null;
 
         return new MetricsDeltaMessage(new MetricsDelta(
             OperationMetrics::fromArray(is_array($operations) ? $operations : []),
             TrafficMetrics::fromArray(is_array($traffic) ? $traffic : []),
             JournalMetrics::fromArray(is_array($journal) ? $journal : []),
             ReplicaMetrics::fromArray(is_array($replica) ? $replica : []),
+            ConnectionCloseMetrics::fromArray(is_array($closes) ? $closes : []),
         ));
     }
 }
