@@ -13,10 +13,17 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Write\Operation;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+
+use function array_diff;
 
 /**
  * The userPassword an entry stores: deleted by what it verifies, validated, then encoded for storage.
@@ -31,6 +38,7 @@ readonly class StoredPassword
         private StoredPasswordGuard $guard,
         private PasswordStorageEncoder $encoder,
         private PasswordDeleteResolver $deletes,
+        private CredentialHashFloor $floor,
     ) {}
 
     /**
@@ -80,5 +88,48 @@ readonly class StoredPassword
             $heldBefore,
             $context,
         );
+        $this->assertCredentialFloor(
+            $entry,
+            $heldBefore,
+        );
+    }
+
+    /**
+     * Holds a new password of the manager or a node to the minimum hash cost, leaving the values it already held alone.
+     *
+     * @param list<string> $heldBefore
+     *
+     * @throws OperationException
+     */
+    private function assertCredentialFloor(
+        Entry $entry,
+        array $heldBefore,
+    ): void {
+        $supplied = array_diff(
+            $this->guard->valuesOf($entry),
+            $heldBefore,
+        );
+
+        if ($supplied === [] || !self::isCredential($entry->getDn())) {
+            return;
+        }
+
+        foreach ($supplied as $value) {
+            if ($this->floor->meets($value)) {
+                continue;
+            }
+
+            throw new OperationException(
+                'The password of the manager or a node must be hashed at the minimum hash cost, by the scheme its'
+                    . ' password policy selects when given in the clear.',
+                ResultCode::CONSTRAINT_VIOLATION,
+            );
+        }
+    }
+
+    private static function isCredential(Dn $dn): bool
+    {
+        return NodeEntry::isNode($dn)
+            || ConfigDn::Manager->dn()->equals($dn);
     }
 }

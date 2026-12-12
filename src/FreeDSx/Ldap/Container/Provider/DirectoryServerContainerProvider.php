@@ -144,6 +144,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverChain;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
@@ -155,6 +156,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\CredentialHashFloorAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\SqliteHeapLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableConfidentialityAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
@@ -369,6 +371,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(StoredPasswordGuard::class),
                 $c->get(PasswordStorageEncoder::class),
                 $c->get(PasswordDeleteResolver::class),
+                $c->get(CredentialHashFloor::class),
             ),
             EntryMutation::class => static fn(Container $c): EntryMutation => new EntryMutation(
                 $c->get(WriteEntryOperationHandler::class),
@@ -1105,6 +1108,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $advisories = [
             new BlockingSqliteAdvisory($options),
             new CleartextPasswordStorageAdvisory($options->getPasswordConfig()->getStorage()),
+            new CredentialHashFloorAdvisory(
+                $options->getPasswordConfig()->getStorage(),
+                $container->get(CredentialHashFloor::class),
+            ),
         ];
 
         if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {
@@ -1153,6 +1160,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             new ManagerPasswordRequirement(
                 $options->getManagerPassword(),
                 $container->get(PasswordStorageService::class),
+                $container->get(CredentialHashFloor::class),
             ),
             new ReplicaStorageRequirement($options),
             new ForkSafeStorageRequirement($options),

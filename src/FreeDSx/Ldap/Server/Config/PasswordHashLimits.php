@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use function sprintf;
 
 /**
- * The most work verifying a password may ask of the server, which the stored hash and the presented length decide.
+ * The most work verifying a password may ask of the server, and the least the manager's and nodes' hashes must ask.
  *
  * @api
  *
@@ -32,6 +32,21 @@ final class PasswordHashLimits
     private const MIN_PASSWORD_LENGTH = 16;
 
     /**
+     * The fewest rounds a SHA crypt hash computes, as crypt() raises a lower count to it.
+     */
+    private const SHA_CRYPT_LEAST_ROUNDS = 1000;
+
+    /**
+     * The lowest cost bcrypt accepts.
+     */
+    private const BCRYPT_LEAST_COST = 4;
+
+    /**
+     * The least memory, in KiB, argon2 accepts.
+     */
+    private const ARGON2_LEAST_MEMORY = 8;
+
+    /**
      * @param positive-int $shaCryptRounds
      * @param positive-int $bcryptCost
      * @param positive-int $extendedDesRounds
@@ -39,6 +54,10 @@ final class PasswordHashLimits
      * @param positive-int $argon2MemoryPasses
      * @param positive-int $argon2Threads
      * @param positive-int $maxPasswordLength
+     * @param positive-int $minShaCryptRounds
+     * @param positive-int $minBcryptCost
+     * @param positive-int $minArgon2Memory
+     * @param positive-int $minArgon2MemoryPasses
      *
      * @throws InvalidArgumentException when a limit is below its minimum
      */
@@ -50,7 +69,31 @@ final class PasswordHashLimits
         private int $argon2MemoryPasses = 1_048_576,
         private int $argon2Threads = 4,
         private int $maxPasswordLength = 512,
+        private int $minShaCryptRounds = 5000,
+        private int $minBcryptCost = 10,
+        private int $minArgon2Memory = 7168,
+        private int $minArgon2MemoryPasses = 35_840,
     ) {
+        self::atLeast(
+            $minShaCryptRounds,
+            self::SHA_CRYPT_LEAST_ROUNDS,
+            'minShaCryptRounds',
+        );
+        self::atLeast(
+            $minBcryptCost,
+            self::BCRYPT_LEAST_COST,
+            'minBcryptCost',
+        );
+        self::atLeast(
+            $minArgon2Memory,
+            self::ARGON2_LEAST_MEMORY,
+            'minArgon2Memory',
+        );
+        self::atLeast(
+            $minArgon2MemoryPasses,
+            1,
+            'minArgon2MemoryPasses',
+        );
         self::atLeast(
             $shaCryptRounds,
             1,
@@ -265,6 +308,110 @@ final class PasswordHashLimits
             $bytes,
             self::MIN_PASSWORD_LENGTH,
             'maxPasswordLength',
+        );
+
+        return $this;
+    }
+
+    /**
+     * The fewest rounds a SHA-256 or SHA-512 crypt hash of the manager or a node must name.
+     *
+     * @return positive-int
+     */
+    public function getMinShaCryptRounds(): int
+    {
+        return $this->minShaCryptRounds;
+    }
+
+    /**
+     * @param positive-int $rounds
+     *
+     * @throws InvalidArgumentException when the minimum is below the 1000 rounds crypt() computes at least
+     */
+    public function setMinShaCryptRounds(int $rounds): self
+    {
+        $this->minShaCryptRounds = self::atLeast(
+            $rounds,
+            self::SHA_CRYPT_LEAST_ROUNDS,
+            'minShaCryptRounds',
+        );
+
+        return $this;
+    }
+
+    /**
+     * The lowest bcrypt cost a hash of the manager or a node may name.
+     *
+     * @return positive-int
+     */
+    public function getMinBcryptCost(): int
+    {
+        return $this->minBcryptCost;
+    }
+
+    /**
+     * @param positive-int $cost
+     *
+     * @throws InvalidArgumentException when the minimum is below the lowest cost bcrypt accepts
+     */
+    public function setMinBcryptCost(int $cost): self
+    {
+        $this->minBcryptCost = self::atLeast(
+            $cost,
+            self::BCRYPT_LEAST_COST,
+            'minBcryptCost',
+        );
+
+        return $this;
+    }
+
+    /**
+     * The least memory, in KiB, an argon2 hash of the manager or a node may name.
+     *
+     * @return positive-int
+     */
+    public function getMinArgon2Memory(): int
+    {
+        return $this->minArgon2Memory;
+    }
+
+    /**
+     * @param positive-int $kibibytes
+     *
+     * @throws InvalidArgumentException when the minimum is below the least memory argon2 accepts
+     */
+    public function setMinArgon2Memory(int $kibibytes): self
+    {
+        $this->minArgon2Memory = self::atLeast(
+            $kibibytes,
+            self::ARGON2_LEAST_MEMORY,
+            'minArgon2Memory',
+        );
+
+        return $this;
+    }
+
+    /**
+     * The least memory times passes, in KiB, an argon2 hash of the manager or a node may name.
+     *
+     * @return positive-int
+     */
+    public function getMinArgon2MemoryPasses(): int
+    {
+        return $this->minArgon2MemoryPasses;
+    }
+
+    /**
+     * @param positive-int $kibibytePasses
+     *
+     * @throws InvalidArgumentException when the minimum is below 1
+     */
+    public function setMinArgon2MemoryPasses(int $kibibytePasses): self
+    {
+        $this->minArgon2MemoryPasses = self::atLeast(
+            $kibibytePasses,
+            1,
+            'minArgon2MemoryPasses',
         );
 
         return $this;

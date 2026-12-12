@@ -21,6 +21,8 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -55,6 +57,22 @@ final class NodeRegistrationSqliteTest extends TestCase
         objectClass: freeDSxNode
         freeDSxNodeRole: read-only
         userPassword: {SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ=
+        LDIF;
+
+    private const CHEAPLY_HASHED_LDIF = <<<LDIF
+        dn: cn=edge1,cn=nodes,cn=shared,cn=config
+        changetype: add
+        objectClass: freeDSxNode
+        freeDSxNodeRole: read-only
+        userPassword: {BCRYPT}\$2y\$04\$U2vBd4pKm/BL9yMBji4/HeI/79jBzqZqOksknDioGB4Mg.FuaUuuG
+        LDIF;
+
+    private const NEW_DESCRIPTION_LDIF = <<<LDIF
+        dn: cn=edge1,cn=nodes,cn=shared,cn=config
+        changetype: modify
+        replace: description
+        description: the edge replica
+        -
         LDIF;
 
     private const NEW_PASSWORD_LDIF = <<<LDIF
@@ -140,6 +158,36 @@ final class NodeRegistrationSqliteTest extends TestCase
         $this->replay(self::WEAKLY_HASHED_LDIF);
     }
 
+    public function test_a_node_registered_offline_below_the_minimum_hash_cost_is_refused(): void
+    {
+        $this->expectException(RecordRefusedException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->replay(self::CHEAPLY_HASHED_LDIF);
+    }
+
+    public function test_a_node_stored_below_the_minimum_hash_cost_keeps_taking_unrelated_changes(): void
+    {
+        (new LdapServer($this->options(
+            'dc1',
+            new PasswordHashLimits(minBcryptCost: 4),
+        )))->applyChanges(new StringLdifLoader(self::CHEAPLY_HASHED_LDIF));
+        $stored = $this->stored(self::NODE_DN)?->get('userPassword')?->getValues();
+
+        $this->replay(self::NEW_DESCRIPTION_LDIF);
+
+        $node = $this->stored(self::NODE_DN);
+        self::assertNotNull($node);
+        self::assertSame(
+            ['the edge replica'],
+            $node->get('description')?->getValues(),
+        );
+        self::assertSame(
+            $stored,
+            $node->get('userPassword')?->getValues(),
+        );
+    }
+
     public function test_a_provider_given_another_id_is_registered_beside_its_old_one(): void
     {
         $this->start('dc2');
@@ -177,11 +225,14 @@ final class NodeRegistrationSqliteTest extends TestCase
             ->find((new Dn($dn))->normalize());
     }
 
-    private function options(string $id): ServerOptions
-    {
+    private function options(
+        string $id,
+        PasswordHashLimits $limits = new PasswordHashLimits(),
+    ): ServerOptions {
         return new ServerOptions(
             databaseConfig: TestServerOptions::database(PdoConfig::forSqlite($this->path)),
             replicationConfig: ReplicationConfig::forProvider(new NodeId($id)),
+            passwordConfig: new PasswordConfig($limits),
         );
     }
 }

@@ -108,6 +108,17 @@ final class NodeRegistryServerTest extends ServerTestCase
         );
     }
 
+    public function test_registering_a_node_with_a_hash_below_the_minimum_cost_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            self::NODE_DN,
+            '{SSHA}x4YEGdfI4i0qROaY3NTHCmwSJY5zYWx0',
+        )));
+    }
+
     public function test_an_identity_other_than_the_manager_cannot_register_a_node(): void
     {
         $this->ldapClient()->bind(

@@ -29,7 +29,8 @@ final class NodeFixture
 {
     public const UUID = 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6';
 
-    public const PASSWORD_HASH = '{SSHA}c2VjcmV0c2FsdA==';
+    public const PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$d3lBQTQ2TS9KV3lvNzRPUg'
+        . '$DFq7FW/Cl1hkmIUILHM1Rens4u6n+iE2fxWzRQbwrKI';
 
     private function __construct() {}
 

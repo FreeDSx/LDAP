@@ -899,7 +899,7 @@ class ContainerTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage(
-            'The manager password must be a well-formed salted {ARGON2}, {BCRYPT}, {SSHA} or {CRYPT} hash.',
+            'The manager password must be an {ARGON2} argon2id, {BCRYPT} or {CRYPT} hash at the minimum hash cost',
         );
 
         $container->get(ServerInitialization::class)->start();
@@ -977,6 +977,22 @@ class ContainerTest extends TestCase
 
         self::assertContains(
             ServerEvent::CleartextPasswordStorage->value,
+            $logger->events(),
+        );
+    }
+
+    public function test_starting_with_a_scheme_below_the_credential_minimum_warns(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $logger = new RecordingLogger();
+        $options = TestServerOptions::forStorage($this->sharedStorage())->setLogger($logger);
+        $options->getPasswordConfig()->setStorage(PasswordStorage::bcrypt(4));
+
+        $this->containerFor($options)->get(ServerInitialization::class)->start();
+
+        self::assertContains(
+            ServerEvent::CredentialHashBelowFloor->value,
             $logger->events(),
         );
     }

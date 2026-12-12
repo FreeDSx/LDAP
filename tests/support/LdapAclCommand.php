@@ -30,7 +30,6 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 
 class LdapAclCommand extends Command
 {
@@ -121,6 +120,12 @@ class LdapAclCommand extends Command
     public const PRIVATE_MEMBERS_GROUP_DN = 'cn=private-members,dc=foo,dc=bar';
 
     /**
+     * The manager password hashed with argon2id at the minimum cost.
+     */
+    private const MANAGER_PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$YkNIVHo2OWZLRVMxTjd0MQ'
+        . '$FcO6m8CTWk4xi1lxXio6pDw2cvjLAscSjdCyU50a7nA';
+
+    /**
      * Defines secretCode and a confidential descendant of a readable supertype, the way an operator would load them.
      */
     private const SECRET_CODE_SCHEMA = __DIR__ . '/../resources/schema/acl-secret-code.ldif';
@@ -171,7 +176,7 @@ class LdapAclCommand extends Command
             ),
         ))
                 ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL))
-                ->setManagerPassword(AuthOptionGroup::ssha(self::MANAGER_PASSWORD))
+                ->setManagerPassword(self::MANAGER_PASSWORD_HASH)
                 ->setSearchLimitsConfig(new SearchLimitsConfig(
                     searchLimitRules: (new SearchLimitRules())->withRules(
                         SearchLimitRule::for(

@@ -52,6 +52,11 @@ readonly class InitializationWarning
         return new self(ServerEvent::CleartextPasswordStorage);
     }
 
+    public static function credentialHashBelowFloor(): self
+    {
+        return new self(ServerEvent::CredentialHashBelowFloor);
+    }
+
     public static function cleartextBindsAllowed(): self
     {
         return new self(ServerEvent::CleartextBindsAllowed);
