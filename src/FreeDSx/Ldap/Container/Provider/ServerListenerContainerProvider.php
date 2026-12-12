@@ -19,9 +19,11 @@ use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
 use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
@@ -68,10 +70,12 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoff;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\SwooleProcessControl;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\RunningWorkers;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\WorkerStarts;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
@@ -193,6 +197,17 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                         new BlockingSleeper(),
                         new SystemClock(),
                         $options->getNetworkConfig()->getShutdownTimeout(),
+                        $this->makeEventLogger($options),
+                    ),
+                    restartBackoff: new RestartBackoff(
+                        new WorkerStarts($workers),
+                        new ExponentialBackoff(
+                            base: 0.5,
+                            max: 30.0,
+                            jitter: 0.0,
+                        ),
+                        new SystemClock(),
+                        new CoroutineStoppableSleeper(),
                         $this->makeEventLogger($options),
                     ),
                     resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),

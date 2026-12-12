@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\NoWorkerStartRecorder;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\NoRestartBackoff;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoffInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerStartRecorderInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
@@ -48,6 +50,7 @@ final readonly class WorkerFactory
      * @param int $workerId The pool's id for the worker; 0 for a single process.
      * @param bool $withBackgroundTasks Only one worker may run them, since they must run once per server.
      * @param WorkerStartRecorderInterface $startRecorder Tells a pool's master when it may stop the worker.
+     * @param RestartBackoffInterface $restartBackoff Holds back a pool worker whose predecessors kept ending early.
      */
     public function make(
         ConnectionSlots $connectionSlots,
@@ -55,6 +58,7 @@ final readonly class WorkerFactory
         int $workerId = 0,
         bool $withBackgroundTasks = true,
         WorkerStartRecorderInterface $startRecorder = new NoWorkerStartRecorder(),
+        RestartBackoffInterface $restartBackoff = new NoRestartBackoff(),
     ): Worker {
         return new Worker(
             new WorkerConfiguration(
@@ -64,6 +68,7 @@ final readonly class WorkerFactory
             $this->socketServerFactory,
             $connectionSlots,
             $startRecorder,
+            $restartBackoff,
             $this->metricsRecorder,
             $withBackgroundTasks
                 ? $this->backgroundTasks

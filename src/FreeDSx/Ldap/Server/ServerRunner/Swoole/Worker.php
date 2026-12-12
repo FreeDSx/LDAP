@@ -23,6 +23,8 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\NoWorkerStartRecorder;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\NoRestartBackoff;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoffInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerStartRecorderInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -90,6 +92,7 @@ class Worker
         private readonly SocketServerFactory $socketServerFactory,
         private readonly ConnectionSlots $connectionSlots,
         private readonly WorkerStartRecorderInterface $startRecorder = new NoWorkerStartRecorder(),
+        private readonly RestartBackoffInterface $restartBackoff = new NoRestartBackoff(),
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
         private readonly ?BackgroundTasksInterface $backgroundTasks = null,
         private readonly int $workerId = 0,
@@ -112,15 +115,7 @@ class Worker
             $this->servable = new Channel(1);
             // Registered before the start is recorded, since the master signals only workers that recorded one.
             $this->registerShutdownSignals($context);
-            if (!$this->startRecorder->recordStart($this->workerId)) {
-                $this->beginShutdown([EventContext::REASON => self::POOL_STOPPING]);
-            }
-            // Adopting a round may read the directory's settings, and storage is reachable only within a coroutine.
-            if (!$this->isShuttingDown) {
-                $this->inOwnCoroutine(function () use ($context): void {
-                    $this->configuration->adoptOnStart($context);
-                });
-            }
+            $this->start($context);
             Coroutine::create(fn() => $this->followReloads($context));
 
             $isServable = true;
@@ -132,6 +127,30 @@ class Worker
         });
 
         $this->events()->record(ServerEvent::ShutdownCompleted);
+    }
+
+    /**
+     * Records the start for a pool's master, waits out any restart delay, then adopts the newest reload round.
+     *
+     * @param array<string, scalar> $context
+     */
+    private function start(array $context): void
+    {
+        if (!$this->startRecorder->recordStart($this->workerId)) {
+            $this->beginShutdown([EventContext::REASON => self::POOL_STOPPING]);
+
+            return;
+        }
+        // Waited once the master can signal this worker, for a stop during the wait to shut it down cleanly.
+        $this->restartBackoff->awaitStart($this->workerId);
+        if ($this->isShuttingDown) {
+            return;
+        }
+
+        // Adopting a round may read the directory's settings, and storage is reachable only within a coroutine.
+        $this->inOwnCoroutine(function () use ($context): void {
+            $this->configuration->adoptOnStart($context);
+        });
     }
 
     /**
@@ -361,6 +380,7 @@ class Worker
         // Closing wakes both waits from any context, where a push outside a coroutine is a fatal error.
         $this->reloadWakeup?->close();
         $this->servable?->close();
+        $this->restartBackoff->stop();
         $this->events()->record(
             ServerEvent::ShutdownStarted,
             $cause,

@@ -109,6 +109,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.shutdown.draining`           | on      | info    | The server stopped accepting and is waiting on open connections |
 | `server.shutdown.forced`             | on      | warning | Connections still open past the shutdown timeout were closed |
 | `server.shutdown.completed`          | on      | info    | The server has stopped                                    |
+| `server.process.restart_delayed`     | on      | warning | A process serving clients waited before restarting, after ending within 10 s of starting |
 | `server.client.connected`            | on      | info    | A client connected                                        |
 | `server.client.rejected`             | on      | warning | A client was turned away, because the connection limit was reached, the server is shutting down, or it could not be started |
 | `server.client.tls_failed`           | on      | warning | TLS could not be negotiated with an LDAPS client          |
@@ -171,6 +172,7 @@ Every event carries a structured `context` array with a stable shape:
 | `state`, `consecutive_failures`                            | `server.replica.sync_failed`                                       | The state the sync failed in (`connecting`, `refreshing` or `persisting`), and the failures since it last made progress, this one included. |
 | `reason`, `dn`, `state`                                    | `server.replica.sync_halted`                                       | `outside_naming_context` for an entry outside every naming context the replica declares, `server_owned_context` for one within a context the server owns such as `cn=config`, or `cross_context_move` for one moved from one of its naming contexts into another; with the entry's DN in `dn` and the state the sync halted in. |
 | `backoff_seconds`                                          | `server.replica.sync_failed`, `server.replica.forward_failed`      | How long the daemon waits before trying again.                                                     |
+| `consecutive_failures`, `backoff_seconds`                  | `server.process.restart_delayed`                                   | How many processes in a row ended soon after starting, and how long this one waited: 0.5 s at first, doubling up to 30 s. |
 | `dn`                                                       | `server.config.overridden`, `server.config.node_taken_over`, `server.config.node_revoked` | The `cn=config` entry whose settings are served in place of the configured options, or the node. |
 | `socket`, `requested_workers`                              | `server.socket.unusable`, `server.concurrency_limited`             | The unix socket path, and the worker count that was configured.                                    |
 | `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Swoole worker, the PCNTL client process, and the signal that caused the event.                 |

@@ -18,14 +18,17 @@ use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 use Throwable;
 
+use function count;
 use function extension_loaded;
 use function file_put_contents;
 use function fwrite;
+use function microtime;
 use function posix_kill;
 use function shell_exec;
 use function str_starts_with;
@@ -316,6 +319,86 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         }
     }
 
+    public function testAPoolWaitsLongerBeforeEachRestartOfAWorkerThatCannotStart(): void
+    {
+        $this->requirePosix();
+        $faultFile = $this->bindFaultFile();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--fail-bind-when=' . $faultFile,
+            ],
+        );
+
+        try {
+            $this->keepAWorkerFromStarting($faultFile);
+            $this->waitForServerOutput(ServerEvent::ProcessRestartDelayed->messageTemplate());
+
+            // Waits of 0.5, 1 and 2 s leave room for a few starts in 3 s, where no wait allowed hundreds.
+            self::assertLessThan(
+                8,
+                $this->workerPidsSeenWithin(3.0),
+            );
+        } finally {
+            @unlink($faultFile);
+        }
+    }
+
+    #[DataProvider('stopSignalTargetProvider')]
+    public function testAPoolStoppedWhileAWorkerWaitsToRestartStopsAtOnceWithoutForcingIt(bool $signalsEveryProcess): void
+    {
+        $this->requirePosix();
+        $faultFile = $this->bindFaultFile();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--shutdown-timeout=2',
+                '--fail-bind-when=' . $faultFile,
+            ],
+        );
+
+        try {
+            $this->keepAWorkerFromStarting($faultFile);
+            $this->waitForServerOutputCount(
+                ServerEvent::ProcessRestartDelayed->messageTemplate(),
+                2,
+            );
+            // The worker after the 1 s wait is then halfway through its own wait of 2 s.
+            usleep(1_000_000);
+            $this->signalPool(
+                SIGTERM,
+                $signalsEveryProcess,
+            );
+            $output = $this->waitForServerExit(4.0);
+
+            self::assertSame(
+                [0, 0],
+                [
+                    $this->serverExitCode(),
+                    substr_count(
+                        $output,
+                        ServerEvent::ShutdownForced->messageTemplate(),
+                    ),
+                ],
+            );
+        } finally {
+            @unlink($faultFile);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function stopSignalTargetProvider(): iterable
+    {
+        yield 'the master alone'
+            => [false];
+        yield 'every process, as a service manager or Ctrl+C would'
+            => [true];
+    }
+
     protected function reloadServer(): void
     {
         $this->reloadPool('Server configuration reloaded');
@@ -399,6 +482,67 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         }
 
         return $clients;
+    }
+
+    private function bindFaultFile(): string
+    {
+        return sys_get_temp_dir() . '/freedsx_pool_bind_' . uniqid(
+            '',
+            true,
+        );
+    }
+
+    /**
+     * Sends the signal to the master, and to each worker as well when asked.
+     */
+    private function signalPool(
+        int $signal,
+        bool $signalsEveryProcess,
+    ): void {
+        $workers = $signalsEveryProcess
+            ? $this->serverChildPids()
+            : [];
+        $this->sendServerSignal($signal);
+
+        foreach ($workers as $pid) {
+            posix_kill(
+                $pid,
+                $signal,
+            );
+        }
+    }
+
+    /**
+     * Creates the fault file and kills a worker, leaving each of its replacements to end abruptly as it binds.
+     */
+    private function keepAWorkerFromStarting(string $faultFile): void
+    {
+        file_put_contents(
+            $faultFile,
+            '',
+        );
+        posix_kill(
+            $this->serverChildPids()[0],
+            SIGKILL,
+        );
+    }
+
+    /**
+     * How many distinct worker pids the master holds over the window, sampled every 20 ms.
+     */
+    private function workerPidsSeenWithin(float $seconds): int
+    {
+        $seen = [];
+        $until = microtime(true) + $seconds;
+
+        while (microtime(true) < $until) {
+            foreach ($this->serverChildPids() as $pid) {
+                $seen[$pid] = true;
+            }
+            usleep(20_000);
+        }
+
+        return count($seen);
     }
 
     /**

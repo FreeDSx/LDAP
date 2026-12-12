@@ -14,10 +14,11 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FailingAcceptSocketServerFactory;
+use Tests\Support\FreeDSx\Ldap\Server\FailingBindSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\FailingChildForker;
 
 /**
- * Forks and accepts that fail on cue, swapped into the server's container.
+ * Forks, accepts and binds that fail on cue, swapped into the server's container.
  */
 final class FaultOptionGroup implements OptionGroupInterface
 {
@@ -39,6 +40,13 @@ final class FaultOptionGroup implements OptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'Fail this many accepts in each accepting process before accepting for real; 0 for none',
                 '0',
+            )
+            ->addOption(
+                'fail-bind-when',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Fail every listening socket bind while this file exists, as a worker that cannot start would',
+                '',
             );
     }
 
@@ -71,6 +79,17 @@ final class FaultOptionGroup implements OptionGroupInterface
             );
         }
 
+        $failBindWhen = $this->getStringOption(
+            $input,
+            'fail-bind-when',
+        );
+        if ($failBindWhen !== '') {
+            $instances[SocketServerFactory::class] = $this->failingBindFactory(
+                $options,
+                $failBindWhen,
+            );
+        }
+
         return $instances;
     }
 
@@ -83,12 +102,37 @@ final class FaultOptionGroup implements OptionGroupInterface
         return new FailingAcceptSocketServerFactory(
             network: $options->getNetworkConfig(),
             runner: $runnerConfig->getMode(),
-            eventLogger: new EventLogger(
-                $options->getLogger(),
-                $options->getEventLogPolicy(),
-            ),
-            reusePort: $runnerConfig->getMode() === RunnerMode::Swoole && $runnerConfig->resolvedWorkers() > 1,
+            eventLogger: $this->eventLogger($options),
+            reusePort: $this->reusesPort($options),
             failingAccepts: $failAccept,
         );
+    }
+
+    private function failingBindFactory(
+        ServerOptions $options,
+        string $faultFile,
+    ): FailingBindSocketServerFactory {
+        return new FailingBindSocketServerFactory(
+            network: $options->getNetworkConfig(),
+            runner: $options->getRunnerConfig()->getMode(),
+            eventLogger: $this->eventLogger($options),
+            reusePort: $this->reusesPort($options),
+            faultFile: $faultFile,
+        );
+    }
+
+    private function eventLogger(ServerOptions $options): EventLogger
+    {
+        return new EventLogger(
+            $options->getLogger(),
+            $options->getEventLogPolicy(),
+        );
+    }
+
+    private function reusesPort(ServerOptions $options): bool
+    {
+        $runnerConfig = $options->getRunnerConfig();
+
+        return $runnerConfig->getMode() === RunnerMode::Swoole && $runnerConfig->resolvedWorkers() > 1;
     }
 }
