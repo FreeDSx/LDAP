@@ -66,4 +66,9 @@ readonly class InitializationWarning
     {
         return new self(ServerEvent::ConfidentialityUnsatisfiable);
     }
+
+    public static function replicationConfidentialityUnsatisfiable(): self
+    {
+        return new self(ServerEvent::ReplicationConfidentialityUnsatisfiable);
+    }
 }

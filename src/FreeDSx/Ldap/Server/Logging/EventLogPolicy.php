@@ -124,6 +124,7 @@ final readonly class EventLogPolicy
             ServerEvent::NodeTakenOver,
             ServerEvent::NodeRevoked,
             ServerEvent::ConfidentialityUnsatisfiable,
+            ServerEvent::ReplicationConfidentialityUnsatisfiable,
         );
     }
 

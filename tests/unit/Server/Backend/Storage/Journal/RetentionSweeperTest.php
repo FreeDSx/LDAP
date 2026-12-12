@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionSweeper;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -31,6 +32,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\FixedReplicationSettings;
 
 final class RetentionSweeperTest extends TestCase
 {
@@ -61,7 +63,7 @@ final class RetentionSweeperTest extends TestCase
         $this->appendChanges(5);
         $sweeper = new RetentionSweeper(
             $this->journal,
-            new RetentionPolicy(maxRecords: 2),
+            self::retaining(new RetentionPolicy(maxRecords: 2)),
             $this->eventLogger,
         );
 
@@ -95,7 +97,7 @@ final class RetentionSweeperTest extends TestCase
         $this->appendChanges(1);
         $sweeper = new RetentionSweeper(
             $this->journal,
-            new RetentionPolicy(maxAgeSeconds: 60),
+            self::retaining(new RetentionPolicy(maxAgeSeconds: 60)),
             $this->eventLogger,
         );
 
@@ -116,7 +118,7 @@ final class RetentionSweeperTest extends TestCase
         $this->appendChanges(3);
         $sweeper = new RetentionSweeper(
             $this->journal,
-            new RetentionPolicy(),
+            self::retaining(new RetentionPolicy()),
             $this->eventLogger,
         );
 
@@ -139,7 +141,7 @@ final class RetentionSweeperTest extends TestCase
             ->willThrowException(new RuntimeException('boom'));
         $sweeper = new RetentionSweeper(
             $journal,
-            new RetentionPolicy(maxRecords: 1),
+            self::retaining(new RetentionPolicy(maxRecords: 1)),
             $this->eventLogger,
         );
 
@@ -163,7 +165,7 @@ final class RetentionSweeperTest extends TestCase
             ->willThrowException(new RuntimeException('boom'));
         $sweeper = new RetentionSweeper(
             $journal,
-            new RetentionPolicy(maxRecords: 1),
+            self::retaining(new RetentionPolicy(maxRecords: 1)),
             new EventLogger(null),
             $metrics,
         );
@@ -186,7 +188,7 @@ final class RetentionSweeperTest extends TestCase
         $this->appendChanges(3);
         $sweeper = new RetentionSweeper(
             $this->journal,
-            new RetentionPolicy(maxRecords: 1),
+            self::retaining(new RetentionPolicy(maxRecords: 1)),
             new EventLogger(null),
             $metrics,
         );
@@ -203,13 +205,35 @@ final class RetentionSweeperTest extends TestCase
         );
     }
 
+    public function test_each_sweep_prunes_to_the_retention_in_force_at_the_time(): void
+    {
+        $this->appendChanges(5);
+        $settings = self::retaining(new RetentionPolicy());
+        $sweeper = new RetentionSweeper(
+            $this->journal,
+            $settings,
+            $this->eventLogger,
+        );
+
+        $before = $sweeper->sweep();
+        $settings->settings = new ReplicationSettings(retention: new RetentionPolicy(maxRecords: 2));
+
+        self::assertSame(
+            [
+                0,
+                3,
+            ],
+            [
+                $before,
+                $sweeper->sweep(),
+            ],
+        );
+    }
+
     public function test_it_is_sweepable_in_a_single_process_regardless_of_journal_scope(): void
     {
-        $journal = $this->journalSharing(false);
-
         self::assertTrue(RetentionSweeper::isSweepable(
-            new RetentionPolicy(maxRecords: 1),
-            $journal,
+            $this->journalSharing(false),
             true,
         ));
     }
@@ -217,24 +241,18 @@ final class RetentionSweeperTest extends TestCase
     public function test_it_is_sweepable_when_forking_only_for_a_cross_process_journal(): void
     {
         self::assertTrue(RetentionSweeper::isSweepable(
-            new RetentionPolicy(maxRecords: 1),
             $this->journalSharing(true),
             false,
         ));
         self::assertFalse(RetentionSweeper::isSweepable(
-            new RetentionPolicy(maxRecords: 1),
             $this->journalSharing(false),
             false,
         ));
     }
 
-    public function test_it_is_never_sweepable_without_a_limit(): void
+    private static function retaining(RetentionPolicy $policy): FixedReplicationSettings
     {
-        self::assertFalse(RetentionSweeper::isSweepable(
-            new RetentionPolicy(),
-            $this->journalSharing(true),
-            true,
-        ));
+        return new FixedReplicationSettings(new ReplicationSettings(retention: $policy));
     }
 
     private function journalSharing(bool $shares): ChangeJournalInterface

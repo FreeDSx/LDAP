@@ -46,6 +46,7 @@ final class EventLogPolicyTest extends TestCase
         ServerEvent::PasswordPolicyUnreadable,
         ServerEvent::PasswordPolicyHistoryUnreadable,
         ServerEvent::ConfidentialityUnsatisfiable,
+        ServerEvent::ReplicationConfidentialityUnsatisfiable,
     ];
 
     private const AUDIT_TRAIL_ENABLED = [

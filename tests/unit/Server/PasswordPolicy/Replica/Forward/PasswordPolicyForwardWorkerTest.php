@@ -23,9 +23,11 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\FixedReplicationSettings;
 
 final class PasswordPolicyForwardWorkerTest extends TestCase
 {
@@ -69,6 +71,7 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
                 new ReconnectBackoff(),
                 $this->backoffSleeper,
             ),
+            new FixedReplicationSettings(new ReplicationSettings(forwardInterval: 0.25)),
             events: new EventLogger(
                 $this->eventLog,
                 EventLogPolicy::default(),
@@ -76,7 +79,7 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
         );
     }
 
-    public function test_run_drains_then_sleeps_the_poll_interval(): void
+    public function test_run_drains_then_sleeps_the_forward_interval_in_force(): void
     {
         $this->forwarder
             ->expects(self::once())
@@ -86,7 +89,7 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
         $this->subject->run();
 
         self::assertSame(
-            [PasswordPolicyForwardWorker::DEFAULT_INTERVAL_SECONDS],
+            [0.25],
             $this->slept,
         );
     }
@@ -126,6 +129,41 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
                 ServerEvent::ReplicaForwardFailed,
                 EventContext::EXCEPTION_CLASS,
             ),
+        );
+    }
+
+    public function test_each_drain_sleeps_the_forward_interval_in_force_at_the_time(): void
+    {
+        $settings = new FixedReplicationSettings(new ReplicationSettings(forwardInterval: 0.25));
+        $slept = [];
+        $sleeper = $this->createMock(StoppableSleeperInterface::class);
+        $sleeper->method('sleep')
+            ->willReturnCallback(function (float $seconds) use (&$slept, $settings): void {
+                $slept[] = $seconds;
+                $settings->settings = new ReplicationSettings(forwardInterval: 0.75);
+
+                if (count($slept) === 2) {
+                    $this->subject->stop();
+                }
+            });
+        $this->subject = new PasswordPolicyForwardWorker(
+            $this->forwarder,
+            $sleeper,
+            new BackoffSleeper(
+                new ReconnectBackoff(),
+                $this->backoffSleeper,
+            ),
+            $settings,
+        );
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                0.25,
+                0.75,
+            ],
+            $slept,
         );
     }
 

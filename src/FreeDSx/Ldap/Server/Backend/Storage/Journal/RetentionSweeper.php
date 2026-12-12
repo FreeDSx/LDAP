@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Journal;
 
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -24,7 +25,7 @@ use Throwable;
 use function microtime;
 
 /**
- * Prunes the change journal per its retention policy, emitting a structured event with the outcome.
+ * Prunes the change journal per the retention policy in force, emitting a structured event with the outcome.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -36,25 +37,23 @@ final readonly class RetentionSweeper
 
     public function __construct(
         private ChangeJournalInterface $journal,
-        private RetentionPolicy $policy,
+        private ReplicationSettingsSourceInterface $settings,
         private EventLogger $eventLogger = new EventLogger(null),
         private MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
     ) {}
 
     /**
-     * A sweep is warranted only when the policy sets a limit and the journal is observable by the sweeping process.
+     * A sweep is warranted only when the journal is observable by the sweeping process.
      */
     public static function isSweepable(
-        RetentionPolicy $policy,
         ChangeJournalInterface $journal,
         bool $singleProcess,
     ): bool {
-        return $policy->hasLimits()
-            && ($singleProcess || $journal->sharesAcrossProcesses());
+        return $singleProcess || $journal->sharesAcrossProcesses();
     }
 
     /**
-     * Prune once.
+     * Prune once, unless the policy in force sets no limit.
      *
      * @return int The number of records removed (0 on failure).
      */
@@ -63,7 +62,13 @@ final readonly class RetentionSweeper
         $startedAt = microtime(true);
 
         try {
-            $removed = $this->journal->prune($this->policy);
+            $policy = $this->settings->current()->retention;
+
+            if (!$policy->hasLimits()) {
+                return 0;
+            }
+
+            $removed = $this->journal->prune($policy);
         } catch (Throwable $e) {
             $this->metricsRecorder->journalObserved(JournalObservation::PruneFailed);
             $this->eventLogger->record(

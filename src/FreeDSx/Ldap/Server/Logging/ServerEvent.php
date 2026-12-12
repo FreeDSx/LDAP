@@ -45,6 +45,7 @@ enum ServerEvent: string
     case CredentialHashBelowFloor       = 'ldap.password.credential_hash_below_floor';
     case CleartextBindsAllowed          = 'ldap.network.cleartext_binds';
     case ConfidentialityUnsatisfiable   = 'ldap.network.confidentiality_unsatisfiable';
+    case ReplicationConfidentialityUnsatisfiable = 'ldap.network.replication_confidentiality_unsatisfiable';
     case AuthorizationDeniedWrite       = 'ldap.authz.denied.write';
     case AuthorizationDeniedRead        = 'ldap.authz.denied.read';
     case ProxyAuthorizationDenied       = 'ldap.authz.denied.proxy';
@@ -139,6 +140,7 @@ enum ServerEvent: string
             self::CredentialHashBelowFloor,
             self::CleartextBindsAllowed,
             self::ConfidentialityUnsatisfiable,
+            self::ReplicationConfidentialityUnsatisfiable,
             self::PasswordPolicyStateNotRecorded,
             self::PasswordPolicyUnreadable,
             self::PasswordPolicyHistoryUnreadable,
@@ -195,6 +197,8 @@ enum ServerEvent: string
             self::CredentialHashBelowFloor => 'The configured scheme hashes below the manager and node minimum cost.',
             self::CleartextBindsAllowed => 'The listener accepts credential binds over an unprotected connection.',
             self::ConfidentialityUnsatisfiable => 'The listener requires a protected connection it can never provide.',
+            self::ReplicationConfidentialityUnsatisfiable
+                => 'Replication requires a protected connection no listener offers.',
             self::AuthorizationDeniedWrite => 'Access control denied a write.',
             self::AuthorizationDeniedRead => 'Access control denied a read.',
             self::ProxyAuthorizationDenied => 'Proxied authorization was denied.',

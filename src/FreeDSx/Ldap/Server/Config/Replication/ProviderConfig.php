@@ -29,7 +29,26 @@ final class ProviderConfig
      */
     public const DEFAULT_POLL_INTERVAL = 1.0;
 
+    public const DEFAULT_REQUIRE_CONFIDENTIALITY = true;
+
     private float $pollInterval = self::DEFAULT_POLL_INTERVAL;
+
+    private bool $requireConfidentiality = self::DEFAULT_REQUIRE_CONFIDENTIALITY;
+
+    /**
+     * Whether a sync or a password policy forward is refused over a connection that is not TLS or a unix socket.
+     */
+    public function isRequireConfidentiality(): bool
+    {
+        return $this->requireConfidentiality;
+    }
+
+    public function setRequireConfidentiality(bool $requireConfidentiality): self
+    {
+        $this->requireConfidentiality = $requireConfidentiality;
+
+        return $this;
+    }
 
     public function getPollInterval(): float
     {

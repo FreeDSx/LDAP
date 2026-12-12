@@ -29,6 +29,9 @@ rules are unchanged, and they still have to permit the search over the base bein
 A FreeDSx [replica](#read-only-replica) bound as its registered node already has the grant under the secure default. The
 grant below is for other consumers.
 
+A consumer must connect over TLS, StartTLS or a unix socket, or its sync is refused with `confidentialityRequired`. See
+[Stored Replication Settings](Configuration.md#stored-replication-settings) to lift this.
+
 ```php
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\LdapServer;
@@ -165,10 +168,11 @@ $options->setChangeJournalConfig(new ChangeJournalConfig(retention: $retention))
 ```
 
 Set either limit, both, or neither. The default policy keeps everything. A record becomes eligible for removal once it
-fails either limit.
+fails either limit. After the first start the limits are [stored](Configuration.md#stored-replication-settings), where
+the manager can change them without a restart.
 
-When a policy sets at least one limit, a retention sweep runs about every sixty seconds on both runners, and prunes off
-to the side so it does not block new connections. It runs as a short-lived forked child under PCNTL, or a background
+A retention sweep runs about every sixty seconds on both runners, and prunes when a limit is set. It runs off to the
+side so it does not block new connections. It runs as a short-lived forked child under PCNTL, or a background
 coroutine under Swoole. A prune that removes records writes a `storage.journal.pruned` entry to the event log with the count and
 duration. See [Logging](Logging.md).
 
