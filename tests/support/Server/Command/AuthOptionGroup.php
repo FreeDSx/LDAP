@@ -5,11 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
-use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
@@ -82,10 +78,10 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 'Grant the EXTERNAL cert identity (cn=extuser) the Proxied Authorization control over dc=foo,dc=bar',
             )
             ->addOption(
-                'allow-ppolicy-forward',
+                'lockout-policy',
                 null,
                 InputOption::VALUE_NONE,
-                'Enable password policy with lockout and grant cn=user the privileged ppolicy-state forward extended op',
+                'Enable a default password policy that locks an account after repeated bind failures',
             )
             ->addOption(
                 'manager',
@@ -162,8 +158,9 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         if ($input->getOption('allow-anonymous-writes') === true) {
             $this->applyAnonymousWrites($options);
         }
-        if ($input->getOption('allow-ppolicy-forward') === true) {
-            $this->applyPasswordPolicyForward($options);
+        if ($input->getOption('lockout-policy') === true) {
+            $options->getPasswordConfig()
+                ->setPolicy(PasswordOptionGroup::lockoutPolicy());
         }
         if ($input->getOption('manager') === true) {
             $options->setManagerPassword(self::managerPassword());
@@ -255,32 +252,6 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 Target::subtree('dc=foo,dc=bar'),
                 Control::OID_PROXY_AUTHORIZATION,
             )),
-        );
-    }
-
-    private function applyPasswordPolicyForward(ServerOptions $options): void
-    {
-        $options->getPasswordConfig()
-            ->setPolicy(PasswordOptionGroup::lockoutPolicy());
-        $options->setAclRules(
-            $options->getAclRules()
-                ->appendExtendedOperationRules(
-                    ExtendedOperationRule::allow(
-                        Subject::dn(SyncOptionGroup::SYNC_IDENTITY),
-                        ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
-                    ),
-                )
-                // Matches the base the replica syncs, so the forward reaches exactly what it replicates.
-                ->prependAttributeRules(
-                    AttributeRule::allow(
-                        Subject::dn(SyncOptionGroup::SYNC_IDENTITY),
-                        Target::subtree('dc=foo,dc=bar'),
-                        PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-                        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-                        PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-                        PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
-                    )->forWrite(),
-                ),
         );
     }
 }

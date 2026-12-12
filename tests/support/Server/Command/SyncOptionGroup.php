@@ -6,9 +6,12 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
@@ -29,9 +32,13 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
 
     public const SYNC_IDENTITY = 'cn=user,dc=foo,dc=bar';
 
-    public const SYNC_PASSWORD = '12345';
-
     public const PROVIDER_ID = 'provider';
+
+    public const REPLICA_ID = 'replica';
+
+    public const REPLICA_DN = 'cn=' . self::REPLICA_ID . ',cn=nodes,cn=shared,cn=config';
+
+    public const REPLICA_PASSWORD = 'a-replica-secret';
 
     /**
      * Tests assert on replicated state, so they should not wait a production poll for it.
@@ -45,8 +52,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'allow-sync',
                 null,
                 InputOption::VALUE_NONE,
-                'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar, dc=other,dc=test and the '
-                . 'root, and registered read-only nodes over dc=foo,dc=bar',
+                'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar, dc=other,dc=test and the root',
             )
             ->addOption(
                 'no-provider',
@@ -58,7 +64,13 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'hide-from-sync',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'A subtree cn=user, the sync identity, may not search or compare',
+                'A subtree cn=user, the sync identity, and registered read-only nodes may not search or compare',
+            )
+            ->addOption(
+                'deny-replica-forward',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'A subtree registered read-only nodes may not forward password policy state for',
             );
     }
 
@@ -82,11 +94,6 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 $this->syncControlRule(Target::subtree('dc=foo,dc=bar')),
                 $this->syncControlRule(Target::subtree('dc=other,dc=test')),
                 $this->syncControlRule(Target::dn('')),
-                ControlRule::allow(
-                    Subject::replicaNodes(),
-                    Target::subtree('dc=foo,dc=bar'),
-                    Control::OID_SYNC_REQUEST,
-                ),
             ));
         }
 
@@ -95,13 +102,44 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             'hide-from-sync',
         );
         if ($hiddenFromSync !== '') {
-            $options->setAclRules($options->getAclRules()->prependOperationRules(OperationRule::deny(
-                Subject::dn(self::SYNC_IDENTITY),
-                Target::subtree($hiddenFromSync),
-                OperationType::Search,
-                OperationType::Compare,
-            )));
+            $options->setAclRules($options->getAclRules()->prependOperationRules(
+                $this->hiddenFrom(
+                    Subject::dn(self::SYNC_IDENTITY),
+                    $hiddenFromSync,
+                ),
+                $this->hiddenFrom(
+                    Subject::replicaNodes(),
+                    $hiddenFromSync,
+                ),
+            ));
         }
+
+        $deniedForward = $this->getStringOption(
+            $input,
+            'deny-replica-forward',
+        );
+        if ($deniedForward !== '') {
+            $options->setAclRules($options->getAclRules()->prependAttributeRules(AttributeRule::deny(
+                Subject::replicaNodes(),
+                Target::subtree($deniedForward),
+                PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+                PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+            )->forWrite()));
+        }
+    }
+
+    private function hiddenFrom(
+        SubjectMatcherInterface $subject,
+        string $subtree,
+    ): OperationRule {
+        return OperationRule::deny(
+            $subject,
+            Target::subtree($subtree),
+            OperationType::Search,
+            OperationType::Compare,
+        );
     }
 
     private function syncControlRule(TargetMatcherInterface $target): ControlRule

@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
@@ -16,7 +20,9 @@ use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\ServerOptions;
+use RuntimeException;
 use Symfony\Component\Console\Command\Command;
+use Throwable;
 use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -65,7 +71,6 @@ final class LdapReplicaCommand extends Command
                 'The provider listen port.',
                 (string) TestWorker::port(TestWorker::OFFSET_PROVIDER),
             )
-            ->addOption('forward', null, InputOption::VALUE_NONE, 'Enable ppolicy-state forwarding to the provider.')
             ->addOption(
                 'report-account-lock',
                 null,
@@ -206,9 +211,12 @@ final class LdapReplicaCommand extends Command
             ));
             register_shutdown_function(static fn() => $provider->stop());
         }
+        if (!$providerDown && $this->getStringOption($input, 'scripted-provider') === '') {
+            $this->registerReplica($providerPort);
+        }
 
         $options->setReplicationConfig(ReplicationConfig::forReplica(
-            new NodeId('replica'),
+            new NodeId(SyncOptionGroup::REPLICA_ID),
             $this->consumerConfig(
                 $input,
                 $providerPort,
@@ -264,8 +272,8 @@ final class LdapReplicaCommand extends Command
                 )),
         );
         $consumerConfig->setBind(Operations::bind(
-            SyncOptionGroup::SYNC_IDENTITY,
-            SyncOptionGroup::SYNC_PASSWORD,
+            SyncOptionGroup::REPLICA_DN,
+            SyncOptionGroup::REPLICA_PASSWORD,
         ));
         $consumerConfig->setForwardInterval((float) $this->getStringOption(
             $input,
@@ -318,6 +326,10 @@ final class LdapReplicaCommand extends Command
         $args = $input->getOption('keep-provider-db') === true
             ? ['--keep-db']
             : ['--seed=' . self::SEED];
+        // The manager registers this replica once the provider serves, under the lockout policy the replica applies.
+        $args[] = '--manager';
+        $args[] = '--lockout-policy';
+        $args[] = '--deny-replica-forward=dc=other,dc=test';
 
         $changes = $this->getStringOption(
             $input,
@@ -325,11 +337,6 @@ final class LdapReplicaCommand extends Command
         );
         if ($changes !== '') {
             $args[] = '--changes=' . $changes;
-        }
-
-        if ($input->getOption('forward') === true) {
-            $args[] = '--allow-ppolicy-forward';
-            $args[] = '--manager';
         }
 
         $precision = $this->getStringOption(
@@ -377,6 +384,48 @@ final class LdapReplicaCommand extends Command
             '--hide-from-sync=' . self::HIDDEN_FROM_SYNC,
             ...$this->providerArgs($input),
         ];
+    }
+
+    /**
+     * Registers this replica as a read-only node, which a provider kept from an earlier run already has.
+     *
+     * @throws OperationException
+     */
+    private function registerReplica(int $providerPort): void
+    {
+        $manager = new LdapClient((new ClientOptions())
+            ->setServers(['127.0.0.1'])
+            ->setPort($providerPort));
+
+        try {
+            $manager->bind(
+                AuthOptionGroup::MANAGER_DN,
+                AuthOptionGroup::MANAGER_PASSWORD,
+            );
+        } catch (Throwable $e) {
+            throw new RuntimeException(
+                'The manager could not bind to the provider to register the replica.',
+                0,
+                $e,
+            );
+        }
+
+        try {
+            $manager->create(Entry::fromArray(
+                SyncOptionGroup::REPLICA_DN,
+                [
+                    'objectClass' => 'freeDSxNode',
+                    'freeDSxNodeRole' => 'read-only',
+                    'userPassword' => SyncOptionGroup::REPLICA_PASSWORD,
+                ],
+            ));
+        } catch (OperationException $e) {
+            if ($e->getCode() !== ResultCode::ENTRY_ALREADY_EXISTS) {
+                throw $e;
+            }
+        } finally {
+            $manager->unbind();
+        }
     }
 
     /**

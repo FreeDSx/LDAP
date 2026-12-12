@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
+
+use FreeDSx\Ldap\Exception\ForwardStateRejectedException;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\LdapResult;
+use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
+use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSender;
+use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+
+use function array_shift;
+
+final class LdapClientForwardStateSenderTest extends TestCase
+{
+    private const UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    private PrimaryConnectionFactory&MockObject $connections;
+
+    private LdapClient&MockObject $client;
+
+    private LdapClientForwardStateSender $subject;
+
+    protected function setUp(): void
+    {
+        $this->client = $this->createMock(LdapClient::class);
+        $this->connections = $this->createMock(PrimaryConnectionFactory::class);
+        $this->subject = new LdapClientForwardStateSender($this->connections);
+    }
+
+    public function test_a_session_that_forwarded_before_is_bound_again_once_refused_access(): void
+    {
+        $this->connections
+            ->expects(self::exactly(2))
+            ->method('connectLdapClient')
+            ->willReturn($this->client);
+        $this->answering(
+            ResultCode::SUCCESS,
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ResultCode::SUCCESS,
+        );
+
+        $this->subject->send($this->request());
+        $this->sendRefused();
+        $this->subject->send($this->request());
+    }
+
+    public function test_a_session_refused_access_before_it_ever_forwarded_is_kept(): void
+    {
+        $this->connections
+            ->expects(self::once())
+            ->method('connectLdapClient')
+            ->willReturn($this->client);
+        $this->answering(
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+        );
+
+        $this->sendRefused();
+        $this->sendRefused();
+    }
+
+    #[DataProvider('otherRefusalProvider')]
+    public function test_any_other_refusal_keeps_the_session(int $resultCode): void
+    {
+        $this->connections
+            ->expects(self::once())
+            ->method('connectLdapClient')
+            ->willReturn($this->client);
+        $this->answering(
+            ResultCode::SUCCESS,
+            $resultCode,
+            ResultCode::SUCCESS,
+        );
+
+        $this->subject->send($this->request());
+        $this->sendRefused();
+        $this->subject->send($this->request());
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function otherRefusalProvider(): iterable
+    {
+        yield 'a constraint violation' => [ResultCode::CONSTRAINT_VIOLATION];
+        yield 'a protocol error' => [ResultCode::PROTOCOL_ERROR];
+    }
+
+    private function answering(int ...$resultCodes): void
+    {
+        $this->client
+            ->method('sendAndReceive')
+            ->willReturnCallback(static function () use (&$resultCodes): LdapMessageResponse {
+                $resultCode = array_shift($resultCodes);
+                if ($resultCode !== ResultCode::SUCCESS) {
+                    throw new OperationException(
+                        'Refused.',
+                        (int) $resultCode,
+                    );
+                }
+
+                return new LdapMessageResponse(
+                    1,
+                    new ExtendedResponse(new LdapResult($resultCode)),
+                );
+            });
+    }
+
+    private function sendRefused(): void
+    {
+        try {
+            $this->subject->send($this->request());
+            self::fail('The forward should have been refused.');
+        } catch (ForwardStateRejectedException) {
+        }
+    }
+
+    private function request(): ForwardPasswordPolicyStateRequest
+    {
+        return new ForwardPasswordPolicyStateRequest(
+            self::UUID,
+            [],
+        );
+    }
+}

@@ -51,7 +51,7 @@ abstract class ManagerTestCase extends ServerTestCase
                 '--manager',
                 '--allow-proxy-to-manager',
                 // A default policy locking after two failures, which the manager's own policy has to override.
-                '--allow-ppolicy-forward',
+                '--lockout-policy',
             ],
         );
     }

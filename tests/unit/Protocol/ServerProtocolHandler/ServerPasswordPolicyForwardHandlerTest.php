@@ -47,11 +47,17 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
+use FreeDSx\Ldap\Server\Token\AnonToken;
+use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\ManagerToken;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -156,7 +162,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                 null,
                 [GeneralizedTime::parse('20260520130000Z')],
             )),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
     }
 
@@ -206,7 +212,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                     new DateTimeZone('UTC'),
                 )],
             )),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
 
         self::assertCount(
@@ -261,7 +267,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->messageFor(new ForwardPasswordPolicyStateRequest(self::UUID, [
                 new DateTimeImmutable('2026-05-20 11:59:00', new DateTimeZone('UTC')),
             ])),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
 
         self::assertCount(
@@ -280,7 +286,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->messageFor(new ForwardPasswordPolicyStateRequest(self::UUID, [
                 new DateTimeImmutable('2026-05-20 11:59:00', new DateTimeZone('UTC')),
             ])),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
 
         self::assertCount(
@@ -313,7 +319,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                     new DateTimeZone('UTC'),
                 )],
             )),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
 
         $messages = [...$stream->messages];
@@ -509,7 +515,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                     ),
                 ],
             )),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
 
         self::assertNotNull($compute);
@@ -589,7 +595,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                     new DateTimeZone('UTC'),
                 )],
             )),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
     }
 
@@ -616,7 +622,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
                 self::UUID,
                 [new DateTimeImmutable(self::NOW)],
             )),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
     }
 
@@ -632,7 +638,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->messageFor(new ForwardPasswordPolicyStateRequest(self::UUID, [
                 new DateTimeImmutable('2026-05-20 13:00:00', new DateTimeZone('UTC')),
             ])),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
     }
 
@@ -646,8 +652,53 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
 
         $this->subject->handleRequest(
             $this->messageFor(new ExtendedRequest(ExtendedRequest::OID_PPOLICY_STATE_FORWARD)),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
+    }
+
+    #[DataProvider('nonReplicaProvider')]
+    public function test_only_a_registered_read_only_node_may_forward(TokenInterface $token): void
+    {
+        $this->storeTarget(['cn' => ['user']]);
+        $this->accessControl
+            ->expects(self::never())
+            ->method('authorizeAttribute');
+        $this->writes
+            ->expects(self::never())
+            ->method('handle');
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->handleRequest(
+            $this->messageFor(new ForwardPasswordPolicyStateRequest(
+                self::UUID,
+                [new DateTimeImmutable(
+                    '2026-05-20 11:59:00',
+                    new DateTimeZone('UTC'),
+                )],
+            )),
+            $token,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{TokenInterface}>
+     */
+    public static function nonReplicaProvider(): iterable
+    {
+        yield 'an ordinary identity' => [BindToken::fromDn('cn=replica,dc=foo,dc=bar')];
+        yield 'the manager' => [ManagerToken::of(BindToken::fromDn('cn=manager,cn=config'))];
+        yield 'a read-write node' => [NodeFixture::token(NodeFixture::entry(
+            'main1',
+            NodeRole::ReadWrite,
+        ))];
+        yield 'anonymous' => [new AnonToken()];
+    }
+
+    private static function replica(): NodeToken
+    {
+        return NodeFixture::token(NodeFixture::entry());
     }
 
     private function resolverWith(?PasswordPolicy $policy): PasswordPolicyResolver
@@ -702,7 +753,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
 
         $this->lastStream = $this->subject->handleRequest(
             $this->messageFor($request),
-            $this->createMock(TokenInterface::class),
+            self::replica(),
         );
 
         return $captured;

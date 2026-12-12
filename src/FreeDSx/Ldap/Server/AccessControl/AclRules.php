@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
+use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
@@ -393,14 +394,14 @@ final readonly class AclRules
     }
 
     /**
-     * Grant a replica's bind identity the privileged capabilities it needs: the content-sync control over $target and
-     * the password-policy forward extended operation.
+     * Grant replicas, by default every registered read-only node, the content-sync control and the password-policy
+     * forward over $target.
      *
      * $target bounds both what may be synced and which entries policy state may be forwarded for. No attribute read
-     * grant is needed, since a sync ships visible entries whole. This is intentional for replication to work properly.
+     * grant is needed, since a sync ships visible entries whole. Only a registered node may forward.
      */
     public function withReplicaGrants(
-        SubjectMatcherInterface $replica,
+        SubjectMatcherInterface $replica = new ReplicaNodeSubjectMatcher(),
         TargetMatcherInterface $target = new AnyTargetMatcher(),
     ): self {
         return $this
@@ -425,20 +426,14 @@ final readonly class AclRules
     }
 
     /**
-     * The secure default. Reads are open to authenticated identities, writes require a grant:
-     *
-     * - Search and Compare are allowed to any authenticated identity, on any entry.
-     * - cn=monitor is limited to the administrator.
-     * - An identity may Modify its own entry, limited to a set of personal attributes.
-     * - Everything else is left to the administrator, when one is configured.
-     *
-     * Nothing can grant itself group membership or edit another entry without an explicit rule.
+     * The secure default, where reads are open to authenticated identities and writes require a grant.
      *
      * @param list<string> $selfWritableAttributes Attributes an identity may change on its own entry.
      *
      * @see self::withSelfServiceWrites()
      * @see self::withMonitorAccess()
      * @see self::withCredentialProtection()
+     * @see self::withReplicaGrants()
      */
     public static function secureDefault(
         ?SubjectMatcherInterface $administrators = null,
@@ -461,9 +456,11 @@ final readonly class AclRules
             $rules = $rules->withFullAccess($administrators);
         }
 
+        // After the credential protection, whose deny on the lock would otherwise come first.
         return $rules
             ->withMonitorAccess($administrators)
-            ->withCredentialProtection($administrators);
+            ->withCredentialProtection($administrators)
+            ->withReplicaGrants();
     }
 
     /**

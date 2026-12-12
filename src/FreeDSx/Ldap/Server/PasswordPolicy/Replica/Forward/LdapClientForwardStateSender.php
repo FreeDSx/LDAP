@@ -36,6 +36,11 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
 {
     private ?LdapClient $client = null;
 
+    /**
+     * Whether the current connection has had a forward accepted since it bound.
+     */
+    private bool $accepted = false;
+
     public function __construct(private readonly PrimaryConnectionFactory $connectionFactory) {}
 
     /**
@@ -44,10 +49,11 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
     public function send(ForwardPasswordPolicyStateRequest $request): void
     {
         $this->assertAccepted($this->exchange($request));
+        $this->accepted = true;
     }
 
     /**
-     * @throws ForwardStateRejectedException when the primary answered with a result code (the connection stays open).
+     * @throws ForwardStateRejectedException when the primary answered with a result code.
      * @throws ForwardStateException on a transport failure (the connection is dropped so the next send reconnects).
      */
     private function exchange(ForwardPasswordPolicyStateRequest $request): object
@@ -57,11 +63,7 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
                 ->sendAndReceive($request)
                 ->getResponse();
         } catch (OperationException $e) {
-            throw new ForwardStateRejectedException(
-                sprintf(
-                    'The primary rejected the password-policy forward with result code %d.',
-                    $e->getCode(),
-                ),
+            $this->rejected(
                 $e->getCode(),
                 $e,
             );
@@ -82,7 +84,7 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
     }
 
     /**
-     * @throws ForwardStateException when the primary rejected the forward (the connection stays open for a retry).
+     * @throws ForwardStateException when the primary rejected the forward.
      */
     private function assertAccepted(object $response): void
     {
@@ -90,16 +92,39 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
             throw new ForwardStateException('The primary returned an unexpected response to the password-policy forward.');
         }
         if ($response->getResultCode() !== ResultCode::SUCCESS) {
-            throw new ForwardStateRejectedException(sprintf(
-                'The primary rejected the password-policy forward with result code %d.',
-                $response->getResultCode(),
-            ));
+            $this->rejected($response->getResultCode());
         }
+    }
+
+    /**
+     * A session that forwarded before and is now refused access is dropped, as its registration may have changed.
+     *
+     * Note: A refusal on a session that never forwarded is for the subject, and keeps the session.
+     *
+     * @throws ForwardStateRejectedException
+     */
+    private function rejected(
+        int $resultCode,
+        ?Throwable $previous = null,
+    ): never {
+        if ($resultCode === ResultCode::INSUFFICIENT_ACCESS_RIGHTS && $this->accepted) {
+            $this->reset();
+        }
+
+        throw new ForwardStateRejectedException(
+            sprintf(
+                'The primary rejected the password-policy forward with result code %d.',
+                $resultCode,
+            ),
+            $resultCode,
+            $previous,
+        );
     }
 
     private function reset(): void
     {
         $this->client?->disconnect();
         $this->client = null;
+        $this->accepted = false;
     }
 }

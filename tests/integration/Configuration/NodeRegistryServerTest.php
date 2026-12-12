@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
+use DateTimeImmutable;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
@@ -20,10 +21,12 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -369,6 +372,19 @@ final class NodeRegistryServerTest extends ServerTestCase
                 Change::reset('userPassword'),
             ),
         )];
+    }
+
+    public function test_not_even_the_manager_may_forward_password_policy_state(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(
+            new ForwardPasswordPolicyStateRequest(
+                Uuid::v4(),
+                [new DateTimeImmutable('-1 second')],
+            ),
+        ));
     }
 
     public function test_not_even_the_manager_may_act_as_a_node(): void

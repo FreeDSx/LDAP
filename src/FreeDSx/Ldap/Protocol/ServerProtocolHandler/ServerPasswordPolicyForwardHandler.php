@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
@@ -70,6 +71,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
             );
         }
 
+        self::assertForwardedByReplica($token);
         $this->assertTimesArePlausible($request);
         $this->apply(
             $request,
@@ -81,6 +83,22 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
             OperationOutcomeResult::succeeded(),
             new ExtendedResponse(new LdapResult(ResultCode::SUCCESS)),
         );
+    }
+
+    /**
+     * Only a registered node may forward, whatever any other identity is granted.
+     *
+     * @throws OperationException
+     */
+    private static function assertForwardedByReplica(TokenInterface $token): void
+    {
+        $replica = new ReplicaNodeSubjectMatcher();
+        if (!$replica->matches($token, null)) {
+            throw new OperationException(
+                'Insufficient access rights.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            );
+        }
     }
 
     /**

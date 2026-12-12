@@ -34,13 +34,16 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class AclRulesTest extends TestCase
 {
@@ -96,6 +99,61 @@ final class AclRulesTest extends TestCase
             ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
             $extendedOp->extendedOpOids,
         );
+    }
+
+    public function test_withReplicaGrants_defaults_to_the_registered_read_only_nodes(): void
+    {
+        self::assertInstanceOf(
+            ReplicaNodeSubjectMatcher::class,
+            AclRules::fromEmpty()->withReplicaGrants()->controls[0]->subject,
+        );
+    }
+
+    public function test_the_secure_default_lets_a_registered_replica_sync_and_forward_a_lock(): void
+    {
+        $accessControl = new RuleBasedAccessControl(AclRules::secureDefault(Subject::dn(self::ADMIN_DN)));
+        $replica = NodeFixture::token(NodeFixture::entry());
+
+        $accessControl->authorizeControl(
+            $replica,
+            new Dn('dc=foo,dc=bar'),
+            Control::OID_SYNC_REQUEST,
+        );
+        $accessControl->authorizeExtendedOperation(
+            $replica,
+            ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
+        );
+        $accessControl->authorizeAttribute(
+            $replica,
+            new Dn(self::USER_DN),
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            AttributeAccess::Write,
+        );
+
+        $this->addToAssertionCount(3);
+    }
+
+    #[DataProvider('nonReplicaProvider')]
+    public function test_the_secure_default_grants_sync_to_no_one_but_a_registered_replica(TokenInterface $token): void
+    {
+        $accessControl = new RuleBasedAccessControl(AclRules::secureDefault(Subject::dn(self::ADMIN_DN)));
+
+        self::assertFalse($accessControl->mayUseControl(
+            $token,
+            Control::OID_SYNC_REQUEST,
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{TokenInterface}>
+     */
+    public static function nonReplicaProvider(): iterable
+    {
+        yield 'an ordinary identity' => [BindToken::fromDn(self::USER_DN)];
+        yield 'a read-write node' => [NodeFixture::token(NodeFixture::entry(
+            'main1',
+            NodeRole::ReadWrite,
+        ))];
     }
 
     /**

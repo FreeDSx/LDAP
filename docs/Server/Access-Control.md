@@ -44,23 +44,20 @@ Bind, WhoAmI, and StartTLS are handled before access control and are always perm
 With no access control configured, the server applies a secure default (`AclRules::secureDefault()`). It configures:
 
 - Anonymous clients are denied.
-- Authenticated clients may search and compare any entry.
-- Writes require a grant. An identity may modify its own entry, limited to a small set of personal attributes.
-- Everything else is left to the administrator, when one is configured.
-- `userPassword` can be changed only by the entry owner and the administrator, and is never returned in search results.
-- Password policy attributes:
-  - `pwdHistory`, which holds prior passwords, is never returned in search results.
-  - The state attributes (lockout, failures, last bind and the rest) are readable only by the administrator.
-  - `pwdAccountLockedTime`, which locks and unlocks an account, can be written only by the administrator.
-- Password Modify (RFC 3062) is limited to self and the administrator.
-- Privileged controls and extended operations are limited to the administrator.
+- Authenticated clients may search and compare.
+- An identity may change its own password.
+- `userPassword` and `pwdHistory` are restricted from reads and searches.
+- [Registered](Configuration.md#registered-nodes) replicas may sync and forward password policy state.
+
+Everything else is left to the administrator, when one is configured. This includes password resets, locking and
+unlocking accounts, reading password policy state, and privileged controls and extended operations.
 
 To keep this protection and add your own rules, start from the secure default and compose on top with the `with*`
-methods. This is the recommended way to extend access control, for example to grant a privileged control:
+methods. This is the recommended way to extend access control, for example to let a help desk unlock accounts:
 
 ```php
 AclRules::secureDefault()
-    ->withReplicaGrants(Subject::dn('cn=replica,dc=example,dc=com'));
+    ->withAccountUnlock(Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com'));
 ```
 
 Each category has three setters. Rules are evaluated in order and the first match wins, so the one you pick decides
@@ -286,11 +283,11 @@ replacing them, so they compose on `secureDefault()` or on a policy built from `
 | `withFullAccess($subject, $target = new AnyTargetMatcher())`   | Every operation, every attribute write, and relocation over the target            |
 | `withSelfServiceWrites($attributes = AclRules::SELF_WRITABLE_ATTRIBUTES)` | Modify on an identity's own entry, limited to the given attributes |
 | `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, plus privileged controls, extended operations and the password policy state for the administrator |
-| `withReplicaGrants($replica, $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
+| `withReplicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `withPasswordPolicyStateAccess($subject)`                 | Reading the password policy state attributes, alongside any grant already made    |
 | `withAccountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target, and reading `pwdAccountLockedTime` on any entry |
 
-`AclRules::secureDefault()` is built from the first three. `withFullAccess()` is what it applies to the configured
+`AclRules::secureDefault()` is built from the first four. `withFullAccess()` is what it applies to the configured
 [administrator](#administrators), so reaching for it directly is how you grant a second identity the same rights.
 
 It covers operations, attribute writes, and [relocation](#relocation-rules) only. Controls, extended operations, and
@@ -314,7 +311,8 @@ the set. A `deny` sitting earlier continues to win.
 
 `withCredentialProtection()` is the exception, and puts its rules first. `withReplicaGrants()` and `withAccountUnlock()`
 put their `pwdAccountLockedTime` write first as well, to get ahead of its deny on the lock. On a policy built from
-`fromEmpty()`, call them after `withCredentialProtection()`. `secureDefault()` applies it already.
+`fromEmpty()`, call them after `withCredentialProtection()`. `secureDefault()` already applies the credential
+protection.
 
 ### Server-Generated Entries
 
@@ -403,6 +401,8 @@ Use the `Subject` factory to build subject matchers.
 | `Subject::dn(string $dn)`                                                                            | A client bound as the specific DN (case-insensitive)                  |
 | `Subject::dnSubtree(string $dn)`                                                                     | A client whose bound DN is within the given subtree                   |
 | `Subject::group(string $groupDn, string $memberAttribute = 'member', int $cacheTtl = 5)`             | A client whose bound DN appears in the group entry's member attribute |
+| `Subject::replicaNodes()`                                                                            | Any [registered](Configuration.md#registered-nodes) read-only node    |
+| `Subject::node(string $id)`                                                                          | The registered node with the given id (case-insensitive)              |
 | `Subject::callback(Closure $fn)`                                                                     | Delegates to `fn(TokenInterface $token, Dn $targetDn): bool`          |
 
 **Group membership caching**: `Subject::group()` re-reads the group entry at most once per `$cacheTtl` seconds

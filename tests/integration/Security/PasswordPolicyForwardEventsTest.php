@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -29,11 +28,11 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
-use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -51,7 +50,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
 
     private const USER_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-    private const REPLICA_DN = 'cn=replica,dc=foo,dc=bar';
+    private const REPLICA_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
 
     private FrozenClock $clock;
 
@@ -188,7 +187,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
     ): void {
         $options = TestServerOptions::defaults()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::secureDefault()->withReplicaGrants(Subject::dn(self::REPLICA_DN)))
+            ->setAclRules(AclRules::secureDefault())
             ->setPasswordConfig((new PasswordConfig())->setPolicy(new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 3600,
@@ -220,7 +219,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
                 1,
                 $request,
             ),
-            BindToken::fromDn(self::REPLICA_DN),
+            NodeFixture::token(NodeFixture::entry()),
         );
     }
 

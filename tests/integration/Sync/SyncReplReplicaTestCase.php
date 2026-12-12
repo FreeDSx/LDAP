@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
@@ -720,6 +721,12 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
             false,
         );
 
+        // The rename waits for the forward, which it would otherwise race.
+        self::assertTrue(
+            $this->waitForProviderLock($dn),
+            'The account should first lock on the provider via forward.',
+        );
+
         $this->writeToProvider(static function (LdapClient $provider) use ($dn): void {
             $provider->rename(
                 $dn,
@@ -1397,6 +1404,31 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         } catch (Throwable) {
             return null;
         }
+    }
+
+    private function waitForProviderLock(
+        string $dn,
+        float $timeoutSeconds = 15.0,
+    ): bool {
+        $deadline = microtime(true) + $timeoutSeconds;
+
+        do {
+            $locked = false;
+            $this->writeToProvider(static function (LdapClient $provider) use ($dn, &$locked): void {
+                $locked = $provider->read(
+                    $dn,
+                    [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+                )?->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME) !== null;
+            });
+
+            if ($locked) {
+                return true;
+            }
+
+            usleep(100_000);
+        } while (microtime(true) < $deadline);
+
+        return false;
     }
 
     private function providerUuidOf(string $dn): string

@@ -30,7 +30,6 @@ final class SyncReplSwooleForwardTest extends SyncReplForwardTestCase
             'ldap-replica',
             'tcp',
             [
-                '--forward',
                 '--report-account-lock',
                 '--runner=swoole',
                 '--provider-last-success-precision=0',

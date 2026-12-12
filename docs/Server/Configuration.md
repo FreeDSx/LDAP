@@ -1294,7 +1294,8 @@ userPassword: a-node-secret
 
 `freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
 node is registered only its password and `description` can change; to rename it or give it another role, register it
-again. A password is stored hashed, and one given already hashed must be salted. A node cannot bind with it. The nodes'
+again. A password is stored hashed, and one given already hashed must be salted. A replica binds to its provider as its
+node with this password. A node cannot write, and is refused once it is removed or its password changes. The nodes'
 password policy can be edited like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can
 never lock out, expire or force a change of a node's password.
 

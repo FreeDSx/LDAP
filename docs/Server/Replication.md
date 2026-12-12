@@ -26,6 +26,9 @@ Sync needs three things: a provider role, a storage that supports it, and the sy
 sync control is privileged, so it is the one access-control addition sync requires. Your normal operation and attribute
 rules are unchanged, and they still have to permit the search over the base being synced.
 
+A FreeDSx [replica](#read-only-replica) bound as its registered node already has the grant under the secure default. The
+grant below is for other consumers.
+
 ```php
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\LdapServer;
@@ -206,6 +209,10 @@ A FreeDSx server can run as a read-only replica of a provider. It serves reads f
 runs a background daemon that keeps that copy in step with the provider over RFC 4533. Client writes to a replica are not
 accepted; by default they are referred to the provider.
 
+First register the replica on the provider as a `read-only` [node](Configuration.md#registered-nodes) named by the
+replica's id. The replica binds to the provider as that node, which the secure default allows to sync and forward
+password policy state.
+
 A `ConsumerConfig` describes how to reach and authenticate to the provider. Pass it as the replication role on the
 server options. The replica's own listener and storage are configured as usual.
 
@@ -233,8 +240,8 @@ $consumerConfig = new ConsumerConfig(
     $checkpoint,
 );
 
-// How the replica authenticates to the provider (a simple bind here; use Operations::bindSasl() for SASL/EXTERNAL).
-$consumerConfig->setBind(Operations::bind('cn=replica,dc=example,dc=com', 'secret'));
+// Bind as the node registered for this replica on the provider (a simple bind here; Operations::bindSasl() for SASL).
+$consumerConfig->setBind(Operations::bind('cn=edge1,cn=nodes,cn=shared,cn=config', 'a-node-secret'));
 
 $options = new ServerOptions(
     databaseConfig: DatabaseConfig::forSqlite(
@@ -320,6 +327,21 @@ Access control is enforced independently on each side, and FreeDSx ACL is server
 
 Because the two are separate, configure and review both. A replica does not inherit the provider's policy.
 
+To keep part of the directory from one replica, deny that node the search on the provider:
+
+```php
+use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+
+$aclRules = $myAclRules->prependOperationRules(OperationRule::deny(
+    Subject::node('edge1'),
+    Target::subtree('ou=finance,dc=example,dc=com'),
+    OperationType::Search,
+));
+```
+
 ### Password Policy
 
 With a password policy enabled, a replica applies the provider's lockout, expiry, and grace state. Bind failures and
@@ -329,19 +351,11 @@ brute-force attempt spread over several replicas is caught the same as one again
 To turn this on:
 
 - Enable a password policy on both the provider and the replica with `PasswordConfig::setPolicy(...)`.
-- On the provider, grant the replica's bind identity with `withReplicaGrants(...)`. It sets up everything a replica
-  identity needs, so use it in place of the sync-only grant from the Quick Start.
+- Bind the replica as its registered node, as shown above. Only a registered node may forward.
 - Give the replica PDO storage (SQLite or MySQL), as every replica requires.
 
-```php
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-
-$aclRules = $myAclRules->withReplicaGrants(
-    Subject::dn('cn=replica,dc=example,dc=com'),
-    Target::subtree('dc=example,dc=com'),
-);
-```
+The secure default grants registered replicas what forwarding needs. Access rules built with `AclRules::fromEmpty()`
+must add it with `withReplicaGrants()`, after `withCredentialProtection()`.
 
 Cluster-wide lockout is not instantaneous, so keep replicas behind connection rate limiting. If the provider is not a
 FreeDSx server, the replica still enforces the lockout state it receives but does not contribute its own.

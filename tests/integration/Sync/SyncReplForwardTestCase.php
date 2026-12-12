@@ -36,6 +36,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -87,6 +88,47 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         self::assertTrue(
             $this->pollUntil(fn(): bool => $this->providerHasLock($dn)),
             'The replica failures should forward and lock the account on the provider.',
+        );
+    }
+
+    public function test_a_replica_forwards_again_once_its_node_is_registered_anew(): void
+    {
+        $dn = 'cn=reregistered,ou=people,dc=foo,dc=bar';
+        $this->createAccountOnProvider($dn);
+        self::assertNotNull($this->waitForReplica($dn));
+        // A first forward leaves the replica holding a session the re-registration then revokes.
+        self::assertNull($this->replicaBindFailure(
+            $dn,
+            'oldpass',
+        ));
+        self::assertTrue($this->pollUntil(fn(): bool => $this->timeOnProvider(
+            $dn,
+            self::PWD_LAST_SUCCESS,
+        ) !== null));
+
+        $this->asProviderManager(static function (LdapClient $manager): void {
+            $manager->delete(SyncOptionGroup::REPLICA_DN);
+            $manager->create(Entry::fromArray(
+                SyncOptionGroup::REPLICA_DN,
+                [
+                    'objectClass' => 'freeDSxNode',
+                    'freeDSxNodeRole' => 'read-only',
+                    'userPassword' => SyncOptionGroup::REPLICA_PASSWORD,
+                ],
+            ));
+        });
+        $this->tryReplicaBind(
+            $dn,
+            'wrong',
+        );
+        $this->tryReplicaBind(
+            $dn,
+            'wrong',
+        );
+
+        self::assertTrue(
+            $this->pollUntil(fn(): bool => $this->providerHasLock($dn)),
+            'A replica whose forwarding session was revoked should bind again and forward.',
         );
     }
 
@@ -287,8 +329,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         try {
             $client->bind(
-                'cn=user,dc=foo,dc=bar',
-                '12345',
+                SyncOptionGroup::REPLICA_DN,
+                SyncOptionGroup::REPLICA_PASSWORD,
             );
             $client->sendAndReceive(new ForwardPasswordPolicyStateRequest(
                 Uuid::v4(),
@@ -326,8 +368,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         try {
             $client->bind(
-                'cn=user,dc=foo,dc=bar',
-                '12345',
+                SyncOptionGroup::REPLICA_DN,
+                SyncOptionGroup::REPLICA_PASSWORD,
             );
             $client->sendAndReceive(new ForwardPasswordPolicyStateRequest(
                 $uuid,
@@ -353,8 +395,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         try {
             $client->bind(
-                'cn=user,dc=foo,dc=bar',
-                '12345',
+                SyncOptionGroup::REPLICA_DN,
+                SyncOptionGroup::REPLICA_PASSWORD,
             );
 
             $this->expectException(OperationException::class);
@@ -1102,8 +1144,8 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         try {
             $client->bind(
-                'cn=user,dc=foo,dc=bar',
-                '12345',
+                SyncOptionGroup::REPLICA_DN,
+                SyncOptionGroup::REPLICA_PASSWORD,
             );
             $client->sendAndReceive(new ForwardPasswordPolicyStateRequest(
                 $uuid,
