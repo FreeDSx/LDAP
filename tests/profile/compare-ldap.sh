@@ -6,9 +6,9 @@
 # Usage (from the repo root):
 #
 #   composer compare-ldap -- [--source=freedsx|openldap|opendj|389ds] [--target=freedsx|openldap|opendj|389ds]
-#       [--seed-entries=2000] [--seed-groups=0] [--seed-group-size=0] [--cpus=4] [--storage=sqlite] [--runner=pcntl] [--mix=default]
+#       [--seed-entries=2000] [--seed-groups=0] [--seed-group-size=0] [--cpus=auto] [--storage=sqlite] [--runner=pcntl] [--mix=default]
 #       [--search-value=<prefix>] [--duration=15] [--warmup=3] [--clients=8] [--driver-processes=1] [--keep-up]
-#       [--persistent] [--swoole-workers=0] [--server-cpuset=0-3] [--driver-cpuset=4-7] [--jit=function]
+#       [--persistent] [--swoole-workers=0] [--server-cpuset=auto] [--driver-cpuset=auto] [--jit=function]
 #       [--password-hash=strong] [--features=baseline]
 #
 # --storage/--runner/--jit apply only to a freedsx side.
@@ -22,6 +22,8 @@
 # --search-value is the cn prefix the subtree, sorted, paged and VLV searches filter on. By default it matches 1,111
 # seeded entries from --seed-entries=1999 on (seed-1 at 2k, seed-24 at 25k); --search-value=seed- matches all.
 # --persistent keeps every server's data in a named volume instead of memory.
+# --server-cpuset and --driver-cpuset split the CPUs Docker sees in half by default, the server taking any odd one, and
+# --cpus defaults to the size of the server's set. Pass both cpusets to choose your own split.
 #
 # Every side seeds as its root identity but runs the workload as a non-root bench administrator held to its own access
 # control: a group with full access and userPassword withheld from everyone.
@@ -47,7 +49,7 @@ TARGET=openldap
 SEED=2000
 SEED_GROUPS=0
 SEED_GROUP_SIZE=0
-CPUS=4
+CPUS=auto
 STORAGE=sqlite
 RUNNER=pcntl
 MIX=default
@@ -58,8 +60,8 @@ CLIENTS=8
 DRIVER_PROCS=1
 KEEP_UP=0
 WORKERS=0
-SERVER_CPUSET=0-3
-DRIVER_CPUSET=4-7
+SERVER_CPUSET=auto
+DRIVER_CPUSET=auto
 JIT=function
 PASSWORD_HASH=strong
 FEATURES=baseline
@@ -88,7 +90,7 @@ for arg in "$@"; do
         --features=*)         FEATURES="${arg#*=}" ;;
         --keep-up)            KEEP_UP=1 ;;
         --persistent)         COMPOSE+=(-f tests/profile/docker-compose.persistent.yml) ;;
-        -h|--help)            sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)            sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)                    echo "unknown arg: $arg" >&2; exit 2 ;;
     esac
 done
@@ -109,6 +111,44 @@ case "$FEATURES" in
     production) COMPOSE+=(-f tests/profile/docker-compose.tls.yml) ;;
     *) echo "unknown --features value: $FEATURES (expected baseline or production)" >&2; exit 2 ;;
 esac
+
+# Counts the CPUs a cpuset list such as 0-3,6 names.
+cpuset_size() {
+    local count=0 part
+    local IFS=,
+    for part in $1; do
+        if [[ "$part" == *-* ]]; then
+            count=$(( count + ${part#*-} - ${part%-*} + 1 ))
+        else
+            count=$(( count + 1 ))
+        fi
+    done
+    echo "$count"
+}
+
+# Each side gets half the CPUs, since a driver on too few cores holds back only the faster server and skews the ratio.
+resolve_cpu_split() {
+    if [[ "$SERVER_CPUSET" == "auto" && "$DRIVER_CPUSET" == "auto" ]]; then
+        local total server
+        total=$(docker info --format '{{.NCPU}}')
+        if (( total < 4 )); then
+            echo "Docker sees $total CPUs and an automatic split needs at least 4: pass --server-cpuset and --driver-cpuset" >&2
+            exit 2
+        fi
+        server=$(( (total + 1) / 2 ))
+        SERVER_CPUSET="0-$(( server - 1 ))"
+        DRIVER_CPUSET="$server-$(( total - 1 ))"
+    elif [[ "$SERVER_CPUSET" == "auto" || "$DRIVER_CPUSET" == "auto" ]]; then
+        echo "--server-cpuset and --driver-cpuset are passed together or not at all" >&2
+        exit 2
+    fi
+
+    if [[ "$CPUS" == "auto" ]]; then
+        CPUS=$(cpuset_size "$SERVER_CPUSET")
+    fi
+}
+
+resolve_cpu_split
 
 # Rounds at which PBKDF2-SHA512 costs what argon2id at 7 MiB and 5 passes does per bind (about 11 ms, Docker on Apple silicon).
 PBKDF2_ROUNDS_389DS=56000
