@@ -35,6 +35,12 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
      */
     public const EXTERNAL_USER_DN = 'cn=extuser,dc=foo,dc=bar';
 
+    /**
+     * The manager password hashed with argon2id at the minimum cost, fixed so a test's hash is the same run to run.
+     */
+    private const MANAGER_PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$d3lBQTQ2TS9KV3lvNzRPUg'
+        . '$DFq7FW/Cl1hkmIUILHM1Rens4u6n+iE2fxWzRQbwrKI';
+
     private const EXTERNAL_CA_CERT = __DIR__ . '/../../../resources/cert/test-cases/ext-ca.crt';
 
     public function define(Command $command): void
@@ -120,22 +126,11 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
     }
 
     /**
-     * The manager password, salted and hashed as a manager password has to be.
+     * The manager password, hashed as a manager password has to be.
      */
     public static function managerPassword(): string
     {
-        return self::ssha(self::MANAGER_PASSWORD);
-    }
-
-    /**
-     * The password under the {SSHA} scheme with a fixed salt, which keeps a test's hash the same run to run.
-     */
-    public static function ssha(string $password): string
-    {
-        return '{SSHA}' . base64_encode(sha1(
-            $password . 'salt',
-            true,
-        ) . 'salt');
+        return self::MANAGER_PASSWORD_HASH;
     }
 
     public function apply(

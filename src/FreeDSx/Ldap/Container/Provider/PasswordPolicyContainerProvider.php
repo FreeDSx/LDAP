@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Decoder\Request\PasswordModifyRequestDecoder;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
@@ -84,6 +85,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             PasswordStorageServices::class => $this->makePasswordStorageServices(...),
             PasswordStorageSelector::class => $this->makePasswordStorageSelector(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
+            CredentialHashFloor::class => $this->makeCredentialHashFloor(...),
         ];
     }
 
@@ -188,6 +190,11 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             $container->get(PasswordModifyRequestDecoder::class),
             $maxElements === 0 ? null : $maxElements,
         );
+    }
+
+    private function makeCredentialHashFloor(Container $container): CredentialHashFloor
+    {
+        return new CredentialHashFloor($container->get(ServerOptions::class)->getPasswordConfig()->getHashLimits());
     }
 
     /**

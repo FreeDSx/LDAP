@@ -142,6 +142,55 @@ final class SystemPolicyEntryTest extends TestCase
         ];
     }
 
+    #[DataProvider('cheapSchemeProvider')]
+    public function test_a_system_policy_refuses_a_scheme_below_the_minimum_hash_cost(
+        SystemPolicyEntry $policy,
+        string $scheme,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('A system password policy cannot store with ssha or clear');
+
+        $policy->assertValid($policy->seed(TestServerOptions::defaults())->set(
+            'pwdStorageScheme',
+            $scheme,
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{SystemPolicyEntry, string}>
+     */
+    public static function cheapSchemeProvider(): iterable
+    {
+        yield 'the manager under ssha' => [
+            SystemPolicyEntry::forManager(),
+            'ssha',
+        ];
+        yield 'the nodes under clear' => [
+            SystemPolicyEntry::forNodes(),
+            'clear',
+        ];
+    }
+
+    #[DataProvider('strongSchemeProvider')]
+    public function test_a_system_policy_may_store_with_a_scheme_at_the_minimum_hash_cost(string $scheme): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->set(
+            'pwdStorageScheme',
+            $scheme,
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function strongSchemeProvider(): iterable
+    {
+        yield 'argon2id' => ['argon2id'];
+        yield 'bcrypt' => ['bcrypt'];
+    }
+
     public function test_a_change_dropping_the_policy_object_class_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);

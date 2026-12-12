@@ -15,15 +15,15 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
-use FreeDSx\Ldap\Server\Backend\Auth\StrongPasswordHash;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use SensitiveParameter;
 
 use function sprintf;
 
 /**
- * A configured manager password must be a well-formed salted hash under a scheme a bind could verify.
+ * A configured manager password must be a well-formed hash at the minimum cost, under a scheme a bind could verify.
  *
  * @internal
  *
@@ -35,6 +35,7 @@ readonly class ManagerPasswordRequirement implements RequirementInterface
         #[SensitiveParameter]
         private ?string $managerPassword,
         private PasswordStorageService $passwordStorage,
+        private CredentialHashFloor $floor,
     ) {}
 
     public function assertMet(): void
@@ -46,10 +47,11 @@ readonly class ManagerPasswordRequirement implements RequirementInterface
         if ($this->passwordStorage->recover($this->managerPassword) !== null) {
             throw new RuntimeException('The manager password must be given hashed, under a one-way {SCHEME} prefix.');
         }
-        // An unsalted or truncating hash is cheap to reverse, and a malformed one locks the manager out for good.
-        if (!StrongPasswordHash::matches($this->managerPassword)) {
+        // A cheap hash is quick to reverse, and a malformed one locks the manager out for good.
+        if (!$this->floor->meets($this->managerPassword)) {
             throw new RuntimeException(
-                'The manager password must be a well-formed salted {ARGON2}, {BCRYPT}, {SSHA} or {CRYPT} hash.',
+                'The manager password must be an {ARGON2} argon2id, {BCRYPT} or {CRYPT} hash at the minimum hash cost;'
+                . ' replace the configured hash, as the stored one changes only by a modify or an offline replay.',
             );
         }
 

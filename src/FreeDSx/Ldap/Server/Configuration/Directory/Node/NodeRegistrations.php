@@ -24,7 +24,6 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\Backend\Auth\StrongPasswordHash;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 
 use function array_push;
@@ -100,9 +99,6 @@ readonly class NodeRegistrations
         }
         if (!self::hasRole($entry)) {
             self::refuse('The role of a node must be "read-write" or "read-only".');
-        }
-        if (!self::hasOnlyStrongPasswords($entry)) {
-            self::refuse('The password of a node must be stored as a salted one-way hash.');
         }
     }
 
@@ -188,22 +184,6 @@ readonly class NodeRegistrations
         // Held to the exact value, so a later check reading the role compares it as stored.
         return $role !== null
             && NodeRole::tryFrom($role) !== null;
-    }
-
-    private static function hasOnlyStrongPasswords(Entry $entry): bool
-    {
-        $passwords = self::valuesOf(
-            $entry,
-            AttributeTypeOid::NAME_USER_PASSWORD,
-        );
-
-        foreach ($passwords as $password) {
-            if (!StrongPasswordHash::matches($password)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /**

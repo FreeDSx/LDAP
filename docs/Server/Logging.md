@@ -54,6 +54,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `ldap.password_modify.failed`         | on      | notice  | Password modify rejected by ACL or constraint             |
 | `ldap.password.hash_over_limits`      | on      | warning | A stored hash over the hash limits was not verified       |
 | `ldap.password.cleartext_storage`     | on      | warning | At startup, the configured scheme stores passwords as cleartext |
+| `ldap.password.credential_hash_below_floor` | on | warning | At startup, the configured scheme hashes below the manager and node minimum |
 | `ldap.network.cleartext_binds`        | on      | warning | At startup and on each reload, credential binds are accepted in the clear |
 | `ldap.authz.denied.write`             | on      | notice  | ACL denies an Add / Modify / Delete / ModifyDn / Compare  |
 | `ldap.authz.denied.read`              | on      | notice  | ACL denies a Search or Paging request                     |

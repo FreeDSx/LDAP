@@ -864,6 +864,9 @@ history check. The limits never fall below the configured hashing.
 longer password fails to bind, and a cleartext `userPassword` or Password Modify new password over it is refused with
 `constraintViolation`. It cannot be set below 16, the length of a generated password.
 
+The `min*` limits are the least work a [manager](Access-Control.md#manager) or [node](#registered-nodes) password hash
+must ask for.
+
 ```php
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
@@ -877,7 +880,8 @@ $options->setPasswordConfig(new PasswordConfig(
 ```
 
 **Default**: SHA crypt 1,000,000 rounds, bcrypt cost 14, extended DES 1,000,000 rounds, argon2 256 MiB of memory,
-memory times passes of 1 GiB and 4 threads, and passwords of 512 bytes
+memory times passes of 1 GiB and 4 threads, and passwords of 512 bytes. The minimums are SHA crypt 5,000 rounds,
+bcrypt cost 10, and argon2 7 MiB of memory with memory times passes of 35 MiB
 
 ------------------
 #### PasswordConfig:setAllowPreHashedPasswords
@@ -1294,10 +1298,11 @@ userPassword: a-node-secret
 
 `freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
 node is registered only its password and `description` can change; to rename it or give it another role, register it
-again. A password is stored hashed, and one given already hashed must be salted. A replica binds to its provider as its
-node with this password. A node cannot write, and is refused once it is removed or its password changes. The nodes'
-password policy can be edited like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can
-never lock out, expire or force a change of a node's password.
+again. A password is stored hashed at the [minimum hash costs](#passwordconfigsethashlimits). A replica binds to its
+provider as its node with this password. A node cannot write, and is refused once it is removed or its password
+changes. The nodes' password policy can be edited like the manager's and exists at
+`cn=nodes,cn=system policies,cn=config`, though it can never lock out, expire or force a change of a node's password,
+or store with `ssha` or `clear`.
 
 A provider whose id names a `read-only` node takes that entry over as its own and removes its password, logging
 `server.config.node_taken_over`.

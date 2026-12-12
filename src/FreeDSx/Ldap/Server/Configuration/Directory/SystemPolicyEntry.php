@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\ServerOptions;
@@ -132,6 +133,17 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
                 'The node password policy cannot lock out, expire or force a change of a password.',
             );
         }
+        if (!self::hashesAboveTheFloor($policy)) {
+            throw new InvalidArgumentException(
+                'A system password policy cannot store with ssha or clear, which fall below the minimum hash cost.',
+            );
+        }
+    }
+
+    private static function hashesAboveTheFloor(PasswordPolicy $policy): bool
+    {
+        return $policy->storageScheme !== PasswordStorageScheme::Ssha
+            && $policy->storageScheme !== PasswordStorageScheme::Clear;
     }
 
     /**

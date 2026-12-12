@@ -126,8 +126,9 @@ access control. The password is always checked against this entry, even with a c
 bind as the manager gets these rights: proxied authorization or a SASL authorization identity naming it is refused.
 
 `setManagerPassword()` gives the entry its first password, stored on the first start that configures one. From then on
-the directory owns it, and the manager changes it with a modify of its own entry. The password must be hashed, under a
-one-way scheme the server can verify, or the server refuses to start.
+the directory owns it, and the manager changes it with a modify of its own entry. The password must be an argon2id,
+bcrypt or SHA-2 crypt hash at the [minimum hash costs](Configuration.md#passwordconfigsethashlimits), or the server
+refuses to start, and later changes are held to the same minimums.
 
 ```php
 // '{ARGON2}' . password_hash('the-password', PASSWORD_ARGON2ID)
@@ -137,7 +138,7 @@ $options->setManagerPassword('{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$...');
 The manager's password policy is `cn=manager,cn=system policies,cn=config`, seeded so that it never locks the manager
 out, expires its password, or forces a change. A wrong password is answered after a delay instead, starting at one
 second and doubling to at most five, and failures stop counting after five minutes. A correct password is never
-delayed. The manager can tune it with a modify.
+delayed. The manager can tune it with a modify, though not to store with `ssha` or `clear`.
 
 With no password configured, the manager cannot simple bind. To let it bind only by certificate, map a client
 certificate to `dn:cn=manager,cn=config` with an `ExternalCredentialMapperInterface` for SASL EXTERNAL. The default

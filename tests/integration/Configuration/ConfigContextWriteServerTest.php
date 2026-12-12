@@ -20,6 +20,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -55,6 +56,20 @@ final class ConfigContextWriteServerTest extends ServerTestCase
         $this->setServerMode('ldap-backend-storage');
 
         parent::setUp();
+    }
+
+    public function test_the_manager_is_refused_a_password_below_the_minimum_hash_cost(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::Manager->value,
+            Change::replace(
+                'userPassword',
+                '{SSHA}x4YEGdfI4i0qROaY3NTHCmwSJY5zYWx0',
+            ),
+        )));
     }
 
     #[DataProvider('configWriteProvider')]

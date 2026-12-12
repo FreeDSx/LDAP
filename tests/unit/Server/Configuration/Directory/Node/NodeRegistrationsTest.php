@@ -198,10 +198,6 @@ final class NodeRegistrationsTest extends TestCase
         yield 'a second role under an attribute option' => [['freeDSxNodeRole;x-a' => ['read-write']]];
         yield 'the name of another node beside its own' => [['cn' => ['edge1', 'dc1']]];
         yield 'another object class' => [['objectClass' => ['top', 'person']]];
-        yield 'a cleartext password' => [['userPassword' => ['secret']]];
-        yield 'an unsalted password' => [['userPassword' => ['{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ=']]];
-        yield 'a weak password beside a strong one' => [['userPassword' => [self::SALTED, 'secret']]];
-        yield 'a weak password under an attribute option' => [['userPassword;x-old' => ['secret']]];
         yield 'a name that is no node id' => [
             [],
             'cn=edge 1,cn=nodes,cn=shared,cn=config',

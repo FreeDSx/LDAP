@@ -42,6 +42,7 @@ enum ServerEvent: string
     case PasswordModifyFailed           = 'ldap.password_modify.failed';
     case PasswordHashOverLimits         = 'ldap.password.hash_over_limits';
     case CleartextPasswordStorage       = 'ldap.password.cleartext_storage';
+    case CredentialHashBelowFloor       = 'ldap.password.credential_hash_below_floor';
     case CleartextBindsAllowed          = 'ldap.network.cleartext_binds';
     case ConfidentialityUnsatisfiable   = 'ldap.network.confidentiality_unsatisfiable';
     case AuthorizationDeniedWrite       = 'ldap.authz.denied.write';
@@ -135,6 +136,7 @@ enum ServerEvent: string
             self::ReplicaForwardFailed,
             self::PasswordHashOverLimits,
             self::CleartextPasswordStorage,
+            self::CredentialHashBelowFloor,
             self::CleartextBindsAllowed,
             self::ConfidentialityUnsatisfiable,
             self::PasswordPolicyStateNotRecorded,
@@ -190,6 +192,7 @@ enum ServerEvent: string
             self::PasswordModifyFailed => 'A password modify was rejected.',
             self::PasswordHashOverLimits => 'A stored password hash was over the hash limits and was not verified.',
             self::CleartextPasswordStorage => 'Passwords are stored as cleartext under the configured scheme.',
+            self::CredentialHashBelowFloor => 'The configured scheme hashes below the manager and node minimum cost.',
             self::CleartextBindsAllowed => 'The listener accepts credential binds over an unprotected connection.',
             self::ConfidentialityUnsatisfiable => 'The listener requires a protected connection it can never provide.',
             self::AuthorizationDeniedWrite => 'Access control denied a write.',
