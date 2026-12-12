@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupInterface;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionCloseMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\LifecycleMetrics;
@@ -280,6 +281,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
             $this->trafficMetrics(),
             $this->journalMetrics(),
             $this->replicaChange,
+            $this->closeMetrics(),
         );
 
         $this->resetDelta();
@@ -301,6 +303,12 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->journalPruneSuccesses = 0;
         $this->journalPruneFailures = 0;
         $this->replicaChange = null;
+        $this->writeTimeouts = 0;
+        $this->idleTimeouts = 0;
+        $this->readTimeouts = 0;
+        $this->requestSizeExceeded = 0;
+        $this->protocolErrors = 0;
+        $this->unavailable = 0;
     }
 
     public function mergeDelta(MetricsDelta $delta): void
@@ -308,6 +316,7 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->mergeOperations($delta->operations);
         $this->mergeTraffic($delta->traffic);
         $this->mergeJournal($delta->journal);
+        $this->mergeCloses($delta->closes);
         $this->replica = $delta->replica ?? $this->replica;
     }
 
@@ -337,6 +346,18 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         return new JournalMetrics(
             $this->journalPruneSuccesses,
             $this->journalPruneFailures,
+        );
+    }
+
+    private function closeMetrics(): ConnectionCloseMetrics
+    {
+        return new ConnectionCloseMetrics(
+            $this->writeTimeouts,
+            $this->idleTimeouts,
+            $this->readTimeouts,
+            $this->requestSizeExceeded,
+            $this->protocolErrors,
+            $this->unavailable,
         );
     }
 
@@ -429,6 +450,34 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->journalPruneFailures = max(
             0,
             $this->journalPruneFailures + $delta->pruneFailures,
+        );
+    }
+
+    private function mergeCloses(ConnectionCloseMetrics $delta): void
+    {
+        $this->writeTimeouts = max(
+            0,
+            $this->writeTimeouts + $delta->writeTimeouts,
+        );
+        $this->idleTimeouts = max(
+            0,
+            $this->idleTimeouts + $delta->idleTimeouts,
+        );
+        $this->readTimeouts = max(
+            0,
+            $this->readTimeouts + $delta->readTimeouts,
+        );
+        $this->requestSizeExceeded = max(
+            0,
+            $this->requestSizeExceeded + $delta->requestSizeExceeded,
+        );
+        $this->protocolErrors = max(
+            0,
+            $this->protocolErrors + $delta->protocolErrors,
+        );
+        $this->unavailable = max(
+            0,
+            $this->unavailable + $delta->unavailable,
         );
     }
 

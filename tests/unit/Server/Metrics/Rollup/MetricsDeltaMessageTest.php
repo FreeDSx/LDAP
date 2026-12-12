@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessageFactory;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionCloseMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
@@ -51,6 +52,14 @@ final class MetricsDeltaMessageTest extends TestCase
                 1_000,
                 2_000,
                 3,
+            ),
+            new ConnectionCloseMetrics(
+                writeTimeouts: 1,
+                idleTimeouts: 2,
+                readTimeouts: 3,
+                requestSizeExceeded: 4,
+                protocolErrors: 5,
+                unavailable: 6,
             ),
         );
 
@@ -92,6 +101,10 @@ final class MetricsDeltaMessageTest extends TestCase
         self::assertEquals(
             $delta->replica,
             $rebuilt->delta()->replica,
+        );
+        self::assertEquals(
+            $delta->closes,
+            $rebuilt->delta()->closes,
         );
     }
 }

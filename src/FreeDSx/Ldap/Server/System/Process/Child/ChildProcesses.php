@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\System\Process\Child;
 
 use Countable;
 
-use function class_exists;
 use function count;
 use function pcntl_waitpid;
 
@@ -34,11 +33,6 @@ class ChildProcesses implements Countable
      * @var list<ChildProcess>
      */
     private array $children = [];
-
-    public function __construct()
-    {
-        self::loadReapClasses();
-    }
 
     public function add(ChildProcess $child): void
     {
@@ -66,7 +60,7 @@ class ChildProcesses implements Countable
     /**
      * Removes and returns the children that have exited, without waiting on any still running.
      *
-     * @return list<ReapedChild>
+     * @return list<ChildProcess>
      */
     public function reapExited(): array
     {
@@ -87,13 +81,8 @@ class ChildProcesses implements Countable
                 continue;
             }
 
-            // A failed wait has no status to read, but the child is gone all the same.
-            $reaped[] = new ReapedChild(
-                $child,
-                $result > 0
-                    ? ChildExitCode::closeReasonFor($status)
-                    : null,
-            );
+            // A failed wait is reaped too, since the child is gone all the same.
+            $reaped[] = $child;
         }
         $this->children = $running;
 
@@ -110,14 +99,5 @@ class ChildProcesses implements Countable
         }
 
         $this->children = [];
-    }
-
-    /**
-     * Loads what reaping needs up front, guarding against no descriptor being free to load it later.
-     */
-    private static function loadReapClasses(): void
-    {
-        class_exists(ReapedChild::class);
-        class_exists(ChildExitCode::class);
     }
 }

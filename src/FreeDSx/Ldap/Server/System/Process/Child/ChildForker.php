@@ -67,10 +67,7 @@ class ChildForker
         Closure $track,
         Closure $inParent,
     ): void {
-        pcntl_sigprocmask(
-            SIG_BLOCK,
-            self::BLOCKED_SIGNALS,
-        );
+        $this->blockSignals();
 
         $pid = @pcntl_fork();
         if ($pid === 0) {
@@ -92,6 +89,17 @@ class ChildForker
         } finally {
             $this->unblockSignals();
         }
+    }
+
+    /**
+     * Holds the handled signals until they are unblocked or the process ends.
+     */
+    public function blockSignals(): void
+    {
+        pcntl_sigprocmask(
+            SIG_BLOCK,
+            self::BLOCKED_SIGNALS,
+        );
     }
 
     /**

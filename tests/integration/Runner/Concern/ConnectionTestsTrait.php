@@ -25,6 +25,7 @@ use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 use function microtime;
 use function substr_count;
+use function usleep;
 
 trait ConnectionTestsTrait
 {
@@ -213,6 +214,30 @@ trait ConnectionTestsTrait
         );
     }
 
+    public function testAConnectionClosedForARequestTakingTooLongIsCountedInTheMonitor(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--monitor',
+                '--request-read-timeout=' . self::REQUEST_READ_TIMEOUT,
+            ],
+        );
+
+        $this->dripRequestUntilClosed(
+            false,
+            4 * self::REQUEST_READ_TIMEOUT,
+        );
+        $this->waitForServerOutput('The connection was closed because a request took too long to arrive.');
+        $this->authenticateAdmin();
+
+        self::assertSame(
+            '1',
+            $this->readTimeoutsCountedWithin(5.0),
+        );
+    }
+
     public function testAnIdleConnectionOutlivesTheRequestReadTimeout(): void
     {
         $this->createServerProcess(
@@ -227,5 +252,30 @@ trait ConnectionTestsTrait
             'dn:cn=user,dc=foo,dc=bar',
             $this->ldapClient()->whoami(),
         );
+    }
+
+    /**
+     * The read timeouts cn=monitor counts once one shows, since a closed connection is folded in at the next sweep.
+     */
+    private function readTimeoutsCountedWithin(float $seconds): ?string
+    {
+        $deadline = microtime(true) + $seconds;
+
+        do {
+            $counted = $this->ldapClient()
+                ->readOrFail(
+                    'cn=monitor',
+                    ['connectionsReadTimeouts'],
+                )
+                ->get('connectionsReadTimeouts')
+                ?->firstValue();
+
+            if ($counted !== '0') {
+                return $counted;
+            }
+            usleep(100_000);
+        } while (microtime(true) < $deadline);
+
+        return $counted;
     }
 }

@@ -29,7 +29,6 @@ use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
-use FreeDSx\Ldap\Server\System\Process\Child\ReapedChild;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -80,12 +79,9 @@ final class MetricsRelayTest extends TestCase
     public function test_a_reaped_child_has_its_last_operations_and_close_reason_counted(): void
     {
         $this->subject->sweep(
-            [new ReapedChild(
-                new ChildProcess(
-                    1,
-                    $this->reporterOfOneSearch(),
-                ),
-                ConnectionObservation::IdleTimeout,
+            [new ChildProcess(
+                1,
+                $this->reporterOfOneSearch(ConnectionObservation::IdleTimeout),
             )],
             [],
         );
@@ -163,7 +159,7 @@ final class MetricsRelayTest extends TestCase
         );
     }
 
-    private function reporterOfOneSearch(): ChildReporter
+    private function reporterOfOneSearch(?ConnectionObservation $closedBy = null): ChildReporter
     {
         $channel = $this->rollup->openChannel();
         $childRecorder = new InMemoryMetricsRecorder();
@@ -173,6 +169,9 @@ final class MetricsRelayTest extends TestCase
             0.1,
             ResultCode::SUCCESS,
         ));
+        if ($closedBy !== null) {
+            $childRecorder->connectionObserved($closedBy);
+        }
         $channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
 
         return new ChildReporter(

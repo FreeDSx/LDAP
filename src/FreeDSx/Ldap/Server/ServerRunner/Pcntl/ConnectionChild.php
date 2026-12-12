@@ -18,8 +18,8 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildExitCode;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
@@ -29,9 +29,13 @@ use Throwable;
 use function array_merge;
 use function pcntl_signal;
 use function posix_getpid;
+use function posix_kill;
+use function register_shutdown_function;
+
+use const SIGKILL;
 
 /**
- * Serves one connection in the child the forking runner started for it, then exits with how it closed.
+ * Serves one connection in the child the forking runner started for it, then records how it closed and exits.
  *
  * @internal
  *
@@ -50,6 +54,7 @@ class ConnectionChild
         private readonly ChildForker $childForker,
         private readonly bool $isTlsHandshakeDeferred,
         private readonly array $shutdownSignals,
+        private readonly MetricsRecorderInterface $metricsRecorder,
     ) {}
 
     public function run(
@@ -75,11 +80,33 @@ class ConnectionChild
                 cause: $e,
             );
         } finally {
+            if ($closeReason !== null) {
+                $this->metricsRecorder->connectionObserved($closeReason);
+            }
             $reporter?->finish();
         }
 
-        // Convey a timeout close to the parent through the exit code.
-        exit(ChildExitCode::forCloseReason($closeReason));
+        $this->exitWithoutTeardown($socket);
+    }
+
+    /**
+     * Ends the process before PHP frees what it inherited from the parent, which copies each memory page it touches.
+     */
+    private function exitWithoutTeardown(Socket $socket): never
+    {
+        // The order matters:
+        //  - signals are blocked first, since a late reload could reopen storage
+        //  - storage is released before the kill, letting a database see a clean close
+        //  - the kill is registered last, letting earlier shutdown functions still run
+        $this->childForker->blockSignals();
+        $socket->close();
+        $this->resettable->reset();
+        register_shutdown_function(static fn(): bool => posix_kill(
+            posix_getpid(),
+            SIGKILL,
+        ));
+
+        exit();
     }
 
     /**
