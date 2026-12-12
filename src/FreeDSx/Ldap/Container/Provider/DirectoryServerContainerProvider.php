@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Schema\Validation\Check\SingleValueCheck;
 use FreeDSx\Ldap\Schema\Validation\Check\StructuralClassChangeCheck;
 use FreeDSx\Ldap\Schema\Validation\Check\StructuralClassCheck;
 use FreeDSx\Ldap\Schema\Validation\Check\ValueLimitCheck;
+use FreeDSx\Ldap\Schema\Validation\Check\ValueSizeCheck;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
@@ -119,6 +120,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\MoveEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChangeReplay;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChanges;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\UpdateEntryHandler;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\EntrySizeLimit;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Subentry\SubentryPlacementGuard;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
@@ -338,10 +340,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReadEntryInterface::class),
                 $c->get(ListEntryInterface::class),
             ),
+            EntrySizeLimit::class => static fn(Container $c): EntrySizeLimit => new EntrySizeLimit(
+                $c->get(LinkedAttributes::class),
+                $c->get(ServerOptions::class)->getSchemaConfig()->getMaxEntryBytes(),
+            ),
             SchemaViolationGate::class => static fn(Container $c): SchemaViolationGate => new SchemaViolationGate(
                 $c->get(SchemaValidator::class),
                 $c->get(LinkedAttributes::class),
                 $c->get(ServerOptions::class)->getSchema(),
+                $c->get(EntrySizeLimit::class),
             ),
             RdnAttributeValues::class => static fn(Container $c): RdnAttributeValues => new RdnAttributeValues(
                 $c->get(EqualityComparatorResolver::class),
@@ -377,6 +384,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(StoredPassword::class),
                 $c->get(SeededEntries::class),
                 $c->get(NodeRegistrations::class),
+                $c->get(EntrySizeLimit::class),
             ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
             TransactionalEntryWrite::class => $this->makeTransactionalEntryWrite(...),
@@ -917,7 +925,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The validator no-ops on its own when validation is Off, so one is always built.
+     * Always built, since the storage limits hold even when validation is Off.
      */
     private function buildSchemaValidator(Container $container): SchemaValidator
     {
@@ -932,6 +940,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container,
                 $syntaxResolver,
             ),
+            $this->makeLimitChecks($container),
         );
     }
 
@@ -962,10 +971,28 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             new DefinedObjectClassesCheck($schema),
             new AllowedAttributesCheck($schema),
             new SingleValueCheck($schema),
+        ];
+    }
+
+    /**
+     * What an entry may hold, which every validation mode enforces since it guards storage rather than the data model.
+     *
+     * @return list<SchemaCheckInterface>
+     */
+    private function makeLimitChecks(Container $container): array
+    {
+        $options = $container->get(ServerOptions::class);
+        $schema = $options->getSchema();
+
+        return [
             new ValueLimitCheck(
                 $schema,
                 $container->get(LinkedAttributes::class),
                 $options->getSchemaConfig()->getMaxAttributeValues(),
+            ),
+            new ValueSizeCheck(
+                $schema,
+                $options->getSchemaConfig()->getMaxValueBytes(),
             ),
         ];
     }

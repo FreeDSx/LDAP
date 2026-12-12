@@ -25,6 +25,11 @@ final class DirectoryDataOptionGroup implements DirectoryLoaderInterface
 
     private const SASL_SEED_LDIF = __DIR__ . '/../../../resources/seed/server-sasl-seed.ldif';
 
+    /**
+     * Bytes of padding each description value carries, well under the default value size limit.
+     */
+    private const PADDING_PER_VALUE = 16_384;
+
     public function define(Command $command): void
     {
         $command
@@ -158,13 +163,10 @@ final class DirectoryDataOptionGroup implements DirectoryLoaderInterface
             );
         }
 
-        $padding = str_repeat(
-            'x',
-            $this->getIntOption(
-                $input,
-                'entry-padding',
-            ),
-        );
+        $padding = $this->padding($this->getIntOption(
+            $input,
+            'entry-padding',
+        ));
         $entryCount = $this->getIntOption(
             $input,
             'entries',
@@ -179,9 +181,34 @@ final class DirectoryDataOptionGroup implements DirectoryLoaderInterface
         return $entries;
     }
 
+    /**
+     * The padding as distinct description values, since one value may hold only so much.
+     *
+     * @return list<string>
+     */
+    private function padding(int $bytes): array
+    {
+        $values = [];
+
+        for ($offset = 0; $offset < $bytes; $offset += self::PADDING_PER_VALUE) {
+            $values[] = $offset . str_repeat(
+                'x',
+                min(
+                    self::PADDING_PER_VALUE,
+                    $bytes - $offset,
+                ),
+            );
+        }
+
+        return $values;
+    }
+
+    /**
+     * @param list<string> $padding
+     */
     private function extraEntry(
         int $number,
-        string $padding,
+        array $padding,
     ): Entry {
         $attributes = [
             'cn' => "entry-{$number}",
@@ -190,7 +217,7 @@ final class DirectoryDataOptionGroup implements DirectoryLoaderInterface
             // Must be a type the schema defines, or every assertion on it is Undefined (RFC 4511 4.5.1.7).
             'employeeNumber' => (string) $number,
         ];
-        if ($padding !== '') {
+        if ($padding !== []) {
             $attributes['description'] = $padding;
         }
 

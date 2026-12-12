@@ -47,6 +47,7 @@ final readonly class SchemaViolationGate
         private SchemaValidator $validator,
         private LinkedAttributes $linked,
         private Schema $schema,
+        private EntrySizeLimit $entrySize,
     ) {}
 
     /**
@@ -62,16 +63,20 @@ final readonly class SchemaViolationGate
                 $context->isSystem(),
             ),
             $context,
+            0,
         );
     }
 
     /**
+     * @param int $sizeBefore The entry's size before the changes, as {@see EntrySizeLimit::sizeOf()} measures it.
+     *
      * @throws OperationException
      */
     public function assertModifyAllowed(
         UpdateCommand $command,
         Entry $updated,
         WriteContext $context,
+        int $sizeBefore,
     ): void {
         $this->assertAllowed(
             SchemaWrite::modify(
@@ -80,15 +85,19 @@ final readonly class SchemaViolationGate
                 $context->isSystem(),
             ),
             $context,
+            $sizeBefore,
         );
     }
 
     /**
+     * @param int $sizeBefore The entry's size before the rename, as {@see EntrySizeLimit::sizeOf()} measures it.
+     *
      * @throws OperationException
      */
     public function assertMoveAllowed(
         Entry $moved,
         WriteContext $context,
+        int $sizeBefore,
     ): void {
         $this->assertAllowed(
             SchemaWrite::modifyDn(
@@ -96,6 +105,7 @@ final readonly class SchemaViolationGate
                 $context->isSystem(),
             ),
             $context,
+            $sizeBefore,
         );
     }
 
@@ -105,6 +115,7 @@ final readonly class SchemaViolationGate
     private function assertAllowed(
         SchemaWrite $write,
         WriteContext $context,
+        int $sizeBefore,
     ): void {
         $this->assertDescriptionsStorable($write->entry);
         $this->assertTypesNamed($write);
@@ -122,6 +133,11 @@ final readonly class SchemaViolationGate
                 $context,
             );
         }
+        $this->entrySize->assertWithin(
+            $sizeBefore,
+            $write->entry,
+            $context,
+        );
     }
 
     /**

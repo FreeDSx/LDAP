@@ -41,12 +41,17 @@ final readonly class AttributeType implements NamedDefinitionInterface
     public const EXTENSION_MAX_VALUES = 'X-MAX-VALUES';
 
     /**
+     * Caps how many bytes each value of this type may take.
+     */
+    public const EXTENSION_MAX_VALUE_BYTES = 'X-MAX-VALUE-BYTES';
+
+    /**
      * The value an extension carries when it is set; extension values are qdstrings, not booleans.
      */
     public const EXTENSION_ENABLED_VALUE = 'TRUE';
 
     /**
-     * The value X-MAX-VALUES carries to lift the cap for a type entirely.
+     * The value X-MAX-VALUES or X-MAX-VALUE-BYTES carries to lift its cap for a type entirely.
      */
     public const EXTENSION_UNLIMITED_VALUES = 0;
 
@@ -113,11 +118,15 @@ final readonly class AttributeType implements NamedDefinitionInterface
      */
     public function maxValues(): ?int
     {
-        $declared = $this->extensions[self::EXTENSION_MAX_VALUES][0] ?? null;
+        return $this->declaredLimit(self::EXTENSION_MAX_VALUES);
+    }
 
-        return $declared !== null && ctype_digit($declared)
-            ? (int) $declared
-            : null;
+    /**
+     * How many bytes each value may take, zero for no cap or null to leave the server default in force.
+     */
+    public function maxValueBytes(): ?int
+    {
+        return $this->declaredLimit(self::EXTENSION_MAX_VALUE_BYTES);
     }
 
     /**
@@ -215,5 +224,17 @@ final readonly class AttributeType implements NamedDefinitionInterface
         }
 
         return implode(' ', $parts) . ' )';
+    }
+
+    /**
+     * A limit an extension declares, where anything but digits reads as undeclared since extensions carry no syntax.
+     */
+    private function declaredLimit(string $extension): ?int
+    {
+        $declared = $this->extensions[$extension][0] ?? null;
+
+        return $declared !== null && ctype_digit($declared)
+            ? (int) $declared
+            : null;
     }
 }

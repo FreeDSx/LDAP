@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
@@ -32,6 +34,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function file_exists;
@@ -256,14 +259,20 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
     }
 
     /**
-     * Unvalidated, since the core schema caps userPassword at one value before the password maximum is reached.
+     * The schema lets userPassword hold two values, since its core cap of one holds in every validation mode.
      *
      * @param positive-int $maxPasswordValues
      */
     private function options(int $maxPasswordValues): ServerOptions
     {
         $options = new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
-        $options->getSchemaConfig()->setValidationMode(SchemaValidationMode::Off);
+        $options->getSchemaConfig()
+            ->setValidationMode(SchemaValidationMode::Off)
+            ->addSource(FixedSchemaSource::withAttributeTypes(new AttributeType(
+                oid: AttributeTypeOid::OID_USER_PASSWORD,
+                names: [AttributeTypeOid::NAME_USER_PASSWORD],
+                extensions: [AttributeType::EXTENSION_MAX_VALUES => ['2']],
+            )));
         $options->getPasswordConfig()->setMaxPasswordValues($maxPasswordValues);
 
         return $options;

@@ -68,7 +68,7 @@ Failures return one of these codes, with a diagnostic naming the attribute or cl
 | `attributeOrValueExists` (20)    | An attribute given twice, a value repeated under an equivalent spelling         |
 | `objectClassModsProhibited` (69) | Changing the structural object class                                            |
 | `namingViolation` (64)           | A naming attribute with no equality matching rule, an operational or linked one |
-| `adminLimitExceeded` (11)        | An attribute past its [value](Conformance.md#attributes-have-a-value-ceiling) or [description length](Conformance.md#attribute-descriptions-length-limits) limit |
+| `adminLimitExceeded` (11)        | An attribute past its [value](Conformance.md#attributes-have-a-value-ceiling) or [description length](Conformance.md#attribute-descriptions-length-limits) limit, or a value or entry past its [size](Conformance.md#value-and-entry-size-limits) limit |
 
 ## Entry Requirements
 
@@ -132,11 +132,14 @@ $entry = Entry::fromArray(
 
 **Default**: `SchemaValidationMode::Strict`
 
-| Mode      | Behaviour                                                     |
-|-----------|---------------------------------------------------------------|
-| `Strict`  | Violations are rejected with an LDAP error.                   |
-| `Lenient` | Most violations are logged and the write is allowed.          |
-| `Off`     | All writes pass through without checks (and without logging). |
+| Mode      | Behaviour                                                                    |
+|-----------|------------------------------------------------------------------------------|
+| `Strict`  | Violations are rejected with an LDAP error.                                  |
+| `Lenient` | Most violations are logged and the write is allowed.                         |
+| `Off`     | Writes pass through without schema checks (and without logging).            |
+
+The storage limits on [value counts](#how-many-values-an-attribute-may-hold) and on
+[value and entry sizes](#how-large-a-value-or-entry-may-be) hold in every mode, `Off` included.
 
 `Lenient` logs each relaxed violation as a `ldap.schema.violation` event with `validation_mode: lenient` (see
 [Server Logging](Logging.md)). Useful for migrations or editing legacy entries a changed schema would
@@ -437,7 +440,8 @@ from a member's back-link. Withhold the attribute itself where that matters, wit
 
 ## How Many Values an Attribute May Hold
 
-An attribute may hold at most 10,000 values by default. A write that would leave it holding more is refused with
+An attribute may hold at most 10,000 values by default, counted across its options (`description` and
+`description;lang-en` share one count). A write that would leave it holding more is refused with
 `adminLimitExceeded` (11), naming the attribute and the limit.
 
 The cap exists because an ordinary attribute is stored as one serialized value set, which every write decodes and
@@ -472,12 +476,48 @@ can survive rather than what is sensible, and raise it knowing the write cost gr
 
 A few things worth knowing:
 
-- It is checked on write, not held as an invariant over stored data. An entry written under a higher limit keeps its
-  values until something writes it again, and lowering the limit refuses nothing retroactively.
+- It is checked on write, not held as an invariant over stored data, and only for the attributes a write changes. An
+  attribute written under a higher limit keeps its values until a write changes it, and lowering the limit refuses
+  nothing retroactively.
 - It applies to writes the server raises itself, not only to client writes, so a replica holds to the same ceiling as
   the server it replicates. A topology should agree on the limit for the same reason it already agrees on schema.
-- Neither the Relax Rules control nor `Lenient` validation waives it. The ceiling is what the storage can carry rather
-  than a rule about the data.
+- Neither the Relax Rules control nor `Lenient` or `Off` validation waives it. The ceiling is what the storage can
+  carry rather than a rule about the data.
+
+## How Large a Value or Entry May Be
+
+For the limits on attributes, values and entries, see
+[Attributes Have a Value Ceiling](Conformance.md#attributes-have-a-value-ceiling),
+[Attribute Descriptions Length Limits](Conformance.md#attribute-descriptions-length-limits) and
+[Value and Entry Size Limits](Conformance.md#value-and-entry-size-limits), and the
+[setMaxAttributeValues](Configuration.md#schemaconfigsetmaxattributevalues),
+[setMaxValueBytes](Configuration.md#schemaconfigsetmaxvaluebytes) and
+[setMaxEntryBytes](Configuration.md#schemaconfigsetmaxentrybytes) settings.
+
+### Raising or Lowering the Limits
+
+`maxValueBytes` and `maxEntryBytes` on `SchemaConfig` set the defaults:
+
+```php
+use FreeDSx\Ldap\Server\Config\SchemaConfig;
+
+$schemaConfig = (new SchemaConfig())
+    ->setMaxValueBytes(16_384)
+    ->setMaxEntryBytes(4_194_304);
+```
+
+A single type can override the value size in either direction with the `X-MAX-VALUE-BYTES` extension, for a type that
+legitimately holds more, such as a certificate revocation list:
+
+```
+attributeTypes: ( 2.5.4.39 NAME 'certificateRevocationList'
+  SYNTAX 1.3.6.1.4.1.1466.115.121.1.9 X-MAX-VALUE-BYTES '4194304' )
+```
+
+A value must still fit in a single request. A cap above the request size limit adds nothing on its own.
+Zero lifts either cap, both as the configured default and as an extension value.
+
+Neither the Relax Rules control nor any validation mode waives either cap.
 
 ## Operational Attributes
 

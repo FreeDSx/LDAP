@@ -72,6 +72,14 @@ final readonly class WriteMode
     }
 
     /**
+     * Whether the write records server-maintained state, such as the password policy's.
+     */
+    public function isBookkeeping(): bool
+    {
+        return $this->isSystem && $this->keepsModifyMetadata;
+    }
+
+    /**
      * Whether the write leaves modifyTimestamp and modifiersName as they were.
      */
     public function keepsModifyMetadata(): bool

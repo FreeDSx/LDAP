@@ -35,6 +35,7 @@ final class WriteContextTest extends TestCase
 
         self::assertFalse($context->isSystem());
         self::assertFalse($context->keepsModifyMetadata());
+        self::assertFalse($context->isBookkeeping());
         self::assertNull($context->bulkLoadOptions());
     }
 
@@ -47,6 +48,7 @@ final class WriteContextTest extends TestCase
 
         self::assertTrue($context->isSystem());
         self::assertFalse($context->keepsModifyMetadata());
+        self::assertFalse($context->isBookkeeping());
     }
 
     public function test_a_bookkeeping_context_keeps_the_modify_metadata(): void
@@ -58,6 +60,7 @@ final class WriteContextTest extends TestCase
 
         self::assertTrue($context->isSystem());
         self::assertTrue($context->keepsModifyMetadata());
+        self::assertTrue($context->isBookkeeping());
     }
 
     public function test_a_bulk_load_context_carries_its_options(): void
@@ -70,6 +73,7 @@ final class WriteContextTest extends TestCase
         );
 
         self::assertTrue($context->isSystem());
+        self::assertFalse($context->isBookkeeping());
         self::assertSame(
             $options,
             $context->bulkLoadOptions(),

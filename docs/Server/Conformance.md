@@ -90,7 +90,8 @@ The following are FreeDSx specific schema extensions.
 | `X-CONFIDENTIAL` | Reading the attribute needs an explicit grant. Without one it is neither returned nor matched by a filter, even one naming a supertype. |
 | `X-LINKED` | Values are DNs stored as rows in the link table rather than in the entry itself. This enforces referential integrity. |
 | `X-LINKED-BY` | The attribute is the reverse of a linked attribute and is derived from it (as `memberOf` is derived from `member`.   |
-| `X-MAX-VALUES` | How many values the attribute may hold. Zero lifts the cap. |
+| `X-MAX-VALUES` | How many values the attribute may hold across its options. Zero lifts the cap. |
+| `X-MAX-VALUE-BYTES` | How many bytes each value of the attribute may take. Zero lifts the cap. |
 
 [Schema Validation](Schema.md) covers what each one changes in practice.
 
@@ -186,11 +187,12 @@ See [Password Policy](Password-Policy.md#locking-and-unlocking-an-account).
 ## Attributes Have a Value Ceiling
 
 RFC 4512 places no limits on the number of values a multi-value attribute may hold. An attribute here holds at most
-10,000 values by default, and a write beyond that is refused with `adminLimitExceeded`. `userPassword` holds one value
-by default, where RFC 4519 sets no limit, and a second is refused with `constraintViolation`.
+10,000 values by default across its options, and a write beyond that is refused with `adminLimitExceeded`.
+`userPassword` holds one value by default, where RFC 4519 sets no limit, and a second is refused with
+`constraintViolation`.
 
 Unbound values are not a scalable / sustainable directory configuration. Neither the Relax Rules control nor a lenient
-validation policy waives the limit. Linked attributes are exempt.
+validation policy, nor turning validation off, waives the limit. Linked attributes are exempt.
 
 See [Schema Validation](Schema.md#how-many-values-an-attribute-may-hold) for the configured default and
 the `X-MAX-VALUES` if you need to override it.
@@ -200,6 +202,15 @@ the `X-MAX-VALUES` if you need to override it.
 RFC 4512 places no limit on the length of an attribute description. A description stored here, its type and options
 together, is at most 256 bytes, and a write beyond that is refused with `adminLimitExceeded`. A schema naming a longer
 type is refused when it loads.
+
+## Value and Entry Size Limits
+
+RFC 4512 places no limit on the size of a value, and LDAP none on the size of an entry. A value here takes at most
+32 KiB by default (`jpegPhoto` 1 MiB), and an entry at most 8 MiB, linked attributes aside. A write beyond either is
+refused with `adminLimitExceeded`, and neither the Relax Rules control nor any validation mode waives it.
+
+See [Schema Validation](Schema.md#how-large-a-value-or-entry-may-be) for the configured defaults and the
+`X-MAX-VALUE-BYTES` extension if you need to override them.
 
 ## Paging and the Client Size Limit
 

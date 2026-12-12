@@ -109,6 +109,12 @@ final class SchemaRuleTest extends TestCase
             'byPolicy' => false,
         ];
 
+        yield 'value size' => [
+            'rule' => SchemaRule::ValueSize,
+            'byControl' => false,
+            'byPolicy' => false,
+        ];
+
         yield 'equivalent values' => [
             'rule' => SchemaRule::EquivalentValues,
             'byControl' => false,

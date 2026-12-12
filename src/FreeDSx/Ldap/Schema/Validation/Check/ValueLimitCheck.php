@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Schema\Validation\Check;
 
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Schema;
@@ -29,7 +30,7 @@ use function count;
 use function sprintf;
 
 /**
- * An attribute may hold no more values than its type's cap, or the server default when it declares none.
+ * A type a write supplies may hold no more values, across its option forms, than its cap or else the server default.
  *
  * @internal
  *
@@ -62,13 +63,28 @@ class ValueLimitCheck implements SchemaCheckInterface
         SchemaWrite $write,
         ObjectClassChain $classes,
     ): array {
+        $touched = $this->touchedTypes($write);
+        $counts = [];
+        $names = [];
+
         foreach ($write->entry->getAttributes() as $attribute) {
             // Values held apart from the entry cost one row each, so their count is not what this bounds.
             if ($this->linked->heldApart($attribute)) {
                 continue;
             }
-            $limit = $this->valueLimitFor($attribute);
-            $count = count($attribute->getValues());
+            $type = $this->typeOf($attribute->getName());
+
+            // An attribute left alone keeps what it holds, or a full entry would refuse recording a failed bind.
+            if ($touched !== null && !isset($touched[$type])) {
+                continue;
+            }
+            // Option forms share their type's count, or each new option would bring a fresh allowance.
+            $counts[$type] = ($counts[$type] ?? 0) + count($attribute->getValues());
+            $names[$type] ??= $attribute->getName();
+        }
+
+        foreach ($counts as $type => $count) {
+            $limit = $this->valueLimits->for(Attribute::normalizeName($names[$type]));
 
             if ($limit === AttributeType::EXTENSION_UNLIMITED_VALUES || $count <= $limit) {
                 continue;
@@ -80,7 +96,7 @@ class ValueLimitCheck implements SchemaCheckInterface
                     ResultCode::ADMIN_LIMIT_EXCEEDED,
                     sprintf(
                         'Attribute "%s" holds %d values, which is beyond the limit of %d.',
-                        $attribute->getName(),
+                        $names[$type],
                         $count,
                         $limit,
                     ),
@@ -92,11 +108,32 @@ class ValueLimitCheck implements SchemaCheckInterface
     }
 
     /**
-     * Keyed case-insensitively so every spelling of a type shares one entry.
+     * The types a write supplies values for, or null on an add, which supplies every one.
+     *
+     * @return array<string, true>|null
      */
-    private function valueLimitFor(Attribute $attribute): int
+    private function touchedTypes(SchemaWrite $write): ?array
     {
-        return $this->valueLimits->for(Attribute::normalizeName($attribute->getName()));
+        if ($write->operation === OperationType::Add) {
+            return null;
+        }
+        $types = [];
+
+        foreach ($write->suppliedNames() as $name) {
+            $types[$this->typeOf($name)] = true;
+        }
+
+        return $types;
+    }
+
+    /**
+     * The schema's OID for a type, or its folded name when the schema does not define it, which any spelling matches.
+     */
+    private function typeOf(string $name): string
+    {
+        $folded = Attribute::normalizeName($name);
+
+        return $this->schema->getAttributeType($folded)->oid ?? $folded;
     }
 
     private function resolveValueLimit(string $type): int

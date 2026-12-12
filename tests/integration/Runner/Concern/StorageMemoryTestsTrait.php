@@ -18,13 +18,15 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 
+use function array_map;
+use function range;
 use function str_repeat;
 
 trait StorageMemoryTestsTrait
 {
     public function testAWriteThatRunsSqliteOutOfMemoryIsAnsweredBusyStoresNothingAndTheNextWriteSucceeds(): void
     {
-        // The server's own work fits in a megabyte with room to spare, while a two megabyte value needs over two.
+        // The server's own work fits in a megabyte with room to spare, while a two megabyte entry needs over two.
         $this->createServerProcess(
             'tcp',
             [
@@ -40,9 +42,15 @@ trait StorageMemoryTestsTrait
                     'cn' => 'heavy',
                     'sn' => 'Test',
                     'objectClass' => 'inetOrgPerson',
-                    'description' => str_repeat(
-                        'x',
-                        2_000_000,
+                    'description' => array_map(
+                        static fn(int $i): string => $i . str_repeat(
+                            'x',
+                            32_000,
+                        ),
+                        range(
+                            1,
+                            64,
+                        ),
                     ),
                 ],
             )));
