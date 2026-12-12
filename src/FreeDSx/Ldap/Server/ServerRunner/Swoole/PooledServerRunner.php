@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoffInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
@@ -49,6 +50,7 @@ class PooledServerRunner implements ServerRunnerInterface
         private readonly WorkerFactory $workerFactory,
         private readonly int $workers,
         private readonly WorkerProcesses $workerProcesses,
+        private readonly RestartBackoffInterface $restartBackoff,
         private readonly ResettableInterface $resettable = new NonResettable(),
     ) {
         if ($this->workers < 2) {
@@ -97,6 +99,7 @@ class PooledServerRunner implements ServerRunnerInterface
                     $workerId,
                     $workerId === self::OWNER_WORKER_ID,
                     $this->workerProcesses,
+                    $this->restartBackoff,
                 )
                 ->run();
         } finally {

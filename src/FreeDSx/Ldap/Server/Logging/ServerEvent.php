@@ -85,6 +85,7 @@ enum ServerEvent: string
     case ShutdownDraining               = 'server.shutdown.draining';
     case ShutdownForced                 = 'server.shutdown.forced';
     case ShutdownCompleted              = 'server.shutdown.completed';
+    case ProcessRestartDelayed          = 'server.process.restart_delayed';
     case ClientConnected                = 'server.client.connected';
     case ClientRejected                 = 'server.client.rejected';
     case ClientTlsFailed                = 'server.client.tls_failed';
@@ -129,6 +130,7 @@ enum ServerEvent: string
             self::BulkImportFailed,
             self::JournalPruneFailed,
             self::ShutdownForced,
+            self::ProcessRestartDelayed,
             self::ClientRejected,
             self::ClientTlsFailed,
             self::ClientNotifyFailed,
@@ -238,6 +240,7 @@ enum ServerEvent: string
             self::ShutdownDraining => 'Accept loop ended, draining active connections.',
             self::ShutdownForced => 'Shutdown timeout exceeded, forcing close of active connections.',
             self::ShutdownCompleted => 'The server shutdown process has completed.',
+            self::ProcessRestartDelayed => 'A process serving clients that ended soon after starting waited before restarting.',
             self::ClientConnected => 'A new client has connected.',
             self::ClientRejected => 'A client connection was rejected.',
             self::ClientTlsFailed => 'Unable to negotiate TLS with the client. Closing connection.',

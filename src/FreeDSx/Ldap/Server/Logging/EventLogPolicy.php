@@ -97,6 +97,7 @@ final readonly class EventLogPolicy
             ServerEvent::ShutdownDraining,
             ServerEvent::ShutdownForced,
             ServerEvent::ShutdownCompleted,
+            ServerEvent::ProcessRestartDelayed,
             ServerEvent::ClientConnected,
             ServerEvent::ClientRejected,
             ServerEvent::ClientTlsFailed,
