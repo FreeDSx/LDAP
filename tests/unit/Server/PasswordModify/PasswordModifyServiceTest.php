@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -142,7 +143,7 @@ final class PasswordModifyServiceTest extends TestCase
                 null,
                 'reset123',
             ),
-            ManagerToken::of(BindToken::fromDn(ManagerEntry::DN)),
+            ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)),
             new ControlBag(),
         );
     }
@@ -152,7 +153,7 @@ final class PasswordModifyServiceTest extends TestCase
         $this->resolver
             ->method('resolve')
             ->willReturn(new Entry(
-                new Dn(ManagerEntry::DN),
+                ConfigDn::Manager->dn(),
                 new Attribute(
                     'userPassword',
                     '12345',
@@ -164,11 +165,11 @@ final class PasswordModifyServiceTest extends TestCase
 
         $this->subject->change(
             new PasswordModifyRequest(
-                ManagerEntry::DN,
+                ConfigDn::Manager->value,
                 null,
                 'reset123',
             ),
-            ManagerToken::of(BindToken::fromDn(ManagerEntry::DN)),
+            ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)),
             new ControlBag(),
         );
     }

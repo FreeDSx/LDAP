@@ -20,9 +20,8 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 
 use function count;
@@ -37,15 +36,13 @@ use function sprintf;
  */
 readonly class ManagerEntry implements SeededEntryInterface
 {
-    public const DN = 'cn=manager,' . NamingContextRegistry::CONFIG_SUFFIX;
-
     private const OBJECT_CLASS = 'freeDSxManager';
 
     private Dn $dn;
 
     public function __construct()
     {
-        $this->dn = new Dn(self::DN);
+        $this->dn = ConfigDn::Manager->dn();
     }
 
     public function dn(): Dn
@@ -64,7 +61,7 @@ readonly class ManagerEntry implements SeededEntryInterface
     public function seed(ServerOptions $options): Entry
     {
         $entry = Entry::fromArray(
-            self::DN,
+            ConfigDn::Manager->value,
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,
@@ -72,7 +69,7 @@ readonly class ManagerEntry implements SeededEntryInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['manager'],
-                PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => [SystemPolicyEntry::MANAGER_DN],
+                PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => [ConfigDn::ManagerPolicy->value],
             ],
         );
         $password = $options->getManagerPassword();
@@ -102,7 +99,7 @@ readonly class ManagerEntry implements SeededEntryInterface
     public function assertValid(Entry $entry): void
     {
         $pointers = $entry->get(PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY)?->getValues() ?? [];
-        $policy = new Dn(SystemPolicyEntry::MANAGER_DN);
+        $policy = ConfigDn::ManagerPolicy->dn();
 
         // A write can leave the linked pointer unread, and an entry with none falls back to a policy that can be read.
         if ($pointers === []) {
@@ -114,7 +111,7 @@ readonly class ManagerEntry implements SeededEntryInterface
 
         throw new InvalidArgumentException(sprintf(
             'The manager is governed only by %s.',
-            SystemPolicyEntry::MANAGER_DN,
+            ConfigDn::ManagerPolicy->value,
         ));
     }
 }

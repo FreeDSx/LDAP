@@ -15,7 +15,6 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Change;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\Exception\RuntimeException;
@@ -27,7 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -122,7 +121,7 @@ final class ManagerRecoverySqliteTest extends TestCase
                 null,
                 new ManagerElevation(),
             ))->authenticate(
-                ManagerEntry::DN,
+                ConfigDn::Manager->value,
                 self::RECOVERED_PASSWORD,
             ),
         );
@@ -137,7 +136,7 @@ final class ManagerRecoverySqliteTest extends TestCase
         (new LdapServer($this->options($replica)))->applyChanges(new StringLdifLoader(self::RECOVERY_LDIF));
         $manager = Container::forServer($this->options($replica))
             ->get(ReadBackendInterface::class)
-            ->get(new Dn(ManagerEntry::DN));
+            ->get(ConfigDn::Manager->dn());
 
         self::assertNotNull($manager);
         self::assertFalse($manager->has('pwdAccountLockedTime'));
@@ -211,7 +210,7 @@ final class ManagerRecoverySqliteTest extends TestCase
     {
         return Container::forServer($this->options(true))
             ->get(ReadBackendInterface::class)
-            ->get(new Dn(ManagerEntry::DN))
+            ->get(ConfigDn::Manager->dn())
             ?? throw new RuntimeException('The manager entry is not stored.');
     }
 

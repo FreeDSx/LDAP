@@ -24,7 +24,7 @@ use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevatingAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +38,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
 {
     use ServerContainerTrait;
 
-    private const MANAGER_DN = ManagerEntry::DN;
+    private const MANAGER_DN = ConfigDn::Manager->value;
 
     private const PASSWORD = '12345';
 
@@ -81,7 +81,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
                 ],
             ),
             Entry::fromArray(
-                ManagerEntry::DN,
+                ConfigDn::Manager->value,
                 [
                     'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxManager'],
                     'cn' => ['manager'],

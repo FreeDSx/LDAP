@@ -16,9 +16,9 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 use function array_map;
 use function sprintf;
@@ -45,7 +45,7 @@ readonly class NamingContextDeclarationRequirement implements RequirementInterfa
         $reserved = array_map(
             static fn(Dn $dn): array => [$dn, $dn],
             [
-                new Dn(NamingContextRegistry::CONFIG_SUFFIX),
+                ConfigDn::Root->dn(),
                 GeneratedEntry::Subschema->dn(),
                 GeneratedEntry::Monitor->dn(),
             ],

@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
+
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use PHPUnit\Framework\TestCase;
+
+use function array_filter;
+use function array_map;
+use function array_values;
+
+final class ConfigDnTest extends TestCase
+{
+    public function test_every_entry_below_the_root_hangs_from_another_fixed_entry(): void
+    {
+        $orphans = array_filter(
+            ConfigDn::cases(),
+            static fn(ConfigDn $dn): bool => $dn !== ConfigDn::Root && !self::hasFixedParent($dn),
+        );
+
+        self::assertSame(
+            [],
+            array_values(array_map(
+                static fn(ConfigDn $dn): string => $dn->value,
+                $orphans,
+            )),
+        );
+    }
+
+    private static function hasFixedParent(ConfigDn $dn): bool
+    {
+        $parent = $dn->dn()->getParent();
+
+        if ($parent === null) {
+            return false;
+        }
+
+        foreach (ConfigDn::cases() as $candidate) {
+            if ($candidate->dn()->equals($parent)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

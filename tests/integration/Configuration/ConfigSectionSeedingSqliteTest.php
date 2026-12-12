@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\LdapServer;
@@ -23,7 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -126,7 +125,7 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
     {
         return Container::forServer($this->options(new SearchLimitsConfig()))
             ->get(ReadEntryInterface::class)
-            ->find((new Dn(SearchLimitsSection::DN))->normalize())
+            ->find(ConfigDn::Limits->dn()->normalize())
             ?? throw new RuntimeException('The search limits entry is not stored.');
     }
 

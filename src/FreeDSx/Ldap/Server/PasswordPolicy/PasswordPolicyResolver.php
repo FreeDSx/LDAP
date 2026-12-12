@@ -22,8 +22,8 @@ use FreeDSx\Ldap\Exception\UnreadableSubentryException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 
 use function array_map;
@@ -117,7 +117,7 @@ final readonly class PasswordPolicyResolver
     private function fromNodePolicy(Dn $dn): ?PasswordPolicy
     {
         return NodeEntry::isNode($dn)
-            ? $this->loadFromDit(new Dn(SystemPolicyEntry::NODES_DN))
+            ? $this->loadFromDit(ConfigDn::NodePolicy->dn())
             : null;
     }
 

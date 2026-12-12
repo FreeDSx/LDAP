@@ -13,7 +13,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -30,7 +30,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 {
     use ConsoleOptionsTrait;
 
-    public const MANAGER_DN = ManagerEntry::DN;
+    public const MANAGER_DN = ConfigDn::Manager->value;
 
     public const MANAGER_PASSWORD = 'manager-pass';
 

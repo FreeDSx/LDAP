@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
@@ -389,7 +390,7 @@ final class ReloadCoordinatorTest extends TestCase
     {
         return new ReloadCoordinator(new DirectorySettings(
             EntryFixture::inMemoryStorage(Entry::fromArray(
-                SearchLimitsSection::DN,
+                ConfigDn::Limits->value,
                 [
                     'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
                     'cn' => ['limits'],

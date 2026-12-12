@@ -28,7 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -217,7 +217,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
     {
         return Container::forServer($this->options(1))
             ->get(ReadEntryInterface::class)
-            ->find((new Dn(PasswordSection::DN))->normalize())
+            ->find(ConfigDn::Password->dn()->normalize())
             ?? throw new RuntimeException('The password entry is not stored.');
     }
 

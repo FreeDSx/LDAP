@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\NamingContext;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 use function array_filter;
 use function array_map;
@@ -29,11 +30,6 @@ use function array_values;
 readonly class NamingContextRegistry
 {
     /**
-     * The suffix of the server's own configuration tree.
-     */
-    public const CONFIG_SUFFIX = 'cn=config';
-
-    /**
      * @param list<NamingContext> $contexts No suffix may contain another.
      */
     public function __construct(private array $contexts) {}
@@ -47,7 +43,7 @@ readonly class NamingContextRegistry
     {
         return new self([
             new NamingContext(
-                new Dn(self::CONFIG_SUFFIX),
+                ConfigDn::Root->dn(),
                 NamingContextKind::ServerConfig,
             ),
             ...array_map(

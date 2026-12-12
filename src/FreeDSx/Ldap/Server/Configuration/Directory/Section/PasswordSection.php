@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -30,8 +31,6 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class PasswordSection implements ConfigSectionInterface
 {
-    public const DN = 'cn=password,' . ConfigContextBuilder::SHARED_DN;
-
     private const OBJECT_CLASS = 'freeDSxPassword';
 
     private const ALLOW_PRE_HASHED = 'freeDSxPasswordAllowPreHashed';
@@ -47,7 +46,7 @@ readonly class PasswordSection implements ConfigSectionInterface
 
     public function __construct()
     {
-        $this->dn = new Dn(self::DN);
+        $this->dn = ConfigDn::Password->dn();
     }
 
     public function dn(): Dn
@@ -69,7 +68,7 @@ readonly class PasswordSection implements ConfigSectionInterface
         $config = $options->getPasswordConfig();
 
         return Entry::fromArray(
-            self::DN,
+            ConfigDn::Password->value,
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,

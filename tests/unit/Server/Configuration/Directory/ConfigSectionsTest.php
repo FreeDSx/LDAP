@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
@@ -49,7 +49,7 @@ final class ConfigSectionsTest extends TestCase
 
     public function test_every_section_the_server_serves_is_held_in_the_shared_subtree(): void
     {
-        $shared = new Dn(ConfigContextBuilder::SHARED_DN);
+        $shared = ConfigDn::Shared->dn();
         $sections = $this->containerFor(EntryFixture::inMemoryStorage())
             ->get(ConfigSections::class)
             ->all();

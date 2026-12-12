@@ -24,7 +24,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
@@ -152,8 +152,8 @@ final class SaslAuthorizerTest extends TestCase
             $this->subject->authorize(
                 $this->contextWith(null),
                 BindToken::fromSasl(
-                    ManagerEntry::DN,
-                    new Dn(ManagerEntry::DN),
+                    ConfigDn::Manager->value,
+                    ConfigDn::Manager->dn(),
                 ),
             ),
         );
@@ -166,13 +166,13 @@ final class SaslAuthorizerTest extends TestCase
             ->willReturn(true);
         $this->backend
             ->method('get')
-            ->willReturn(new Entry(new Dn(ManagerEntry::DN)));
+            ->willReturn(new Entry(ConfigDn::Manager->dn()));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
 
         $this->subject->authorize(
-            $this->contextWith('dn:' . ManagerEntry::DN),
+            $this->contextWith('dn:' . ConfigDn::Manager->value),
             $this->authenticated,
         );
     }
