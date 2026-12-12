@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Token\NodeToken;
 use RuntimeException;
 
 /**
- * Builds stored node entries and the sessions bound as them.
+ * Builds node entries, stored or to register, and the sessions bound as them.
  */
 final class NodeFixture
 {
@@ -56,6 +56,24 @@ final class NodeFixture
                 'userPassword',
                 ...$passwords,
             );
+    }
+
+    /**
+     * The entry a manager adds to register a node, its password given in the clear.
+     */
+    public static function registration(
+        string $dn,
+        string $password,
+        string $role = NodeRole::ReadOnly->value,
+    ): Entry {
+        return Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => [NodeEntry::OBJECT_CLASS],
+                NodeEntry::ATTRIBUTE_ROLE => [$role],
+                'userPassword' => [$password],
+            ],
+        );
     }
 
     public static function token(Entry $entry): NodeToken

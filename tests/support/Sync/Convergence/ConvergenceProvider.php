@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
@@ -302,6 +303,7 @@ final class ConvergenceProvider
         return new ServerSyncHandler(
             backend: $container->get(ReadBackendInterface::class),
             projector: $projector,
+            namingContexts: $container->get(NamingContextRegistry::class),
             limits: $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits(),
             changeStream: $journal,
             persistStreamer: new SyncPersistStreamer(

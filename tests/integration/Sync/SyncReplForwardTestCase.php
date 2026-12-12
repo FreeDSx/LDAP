@@ -37,6 +37,7 @@ use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -108,13 +109,9 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         $this->asProviderManager(static function (LdapClient $manager): void {
             $manager->delete(SyncOptionGroup::REPLICA_DN);
-            $manager->create(Entry::fromArray(
+            $manager->create(NodeFixture::registration(
                 SyncOptionGroup::REPLICA_DN,
-                [
-                    'objectClass' => 'freeDSxNode',
-                    'freeDSxNodeRole' => 'read-only',
-                    'userPassword' => SyncOptionGroup::REPLICA_PASSWORD,
-                ],
+                SyncOptionGroup::REPLICA_PASSWORD,
             ));
         });
         $this->tryReplicaBind(

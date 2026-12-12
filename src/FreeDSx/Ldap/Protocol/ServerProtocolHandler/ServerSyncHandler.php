@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
@@ -33,6 +34,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -65,6 +67,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
     public function __construct(
         private readonly ReadBackendInterface $backend,
         private readonly SyncResultProjector $projector,
+        private readonly NamingContextRegistry $namingContexts,
         private readonly SearchLimits $limits = new SearchLimits(),
         private readonly ?ChangeStream $changeStream = null,
         private readonly ?SyncPersistStreamer $persistStreamer = null,
@@ -94,7 +97,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         $this->assertModeSupported($mode);
         $this->assertDereferenceAliasesSupported($request);
 
-        $this->assertBaseDnProvided($request);
+        $this->assertBaseOutsideServerInternal($this->assertBaseDnProvided($request));
         $messageId = $message->getMessageId();
         $latestSeq = $stream->latestSeq();
         $contentKey = SyncCookie::contentKey($request);
@@ -209,6 +212,23 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 ResultCode::PROTOCOL_ERROR,
             );
         }
+    }
+
+    /**
+     * Refuses a sync of the contexts the server owns, which sync results would otherwise carry with their credentials.
+     *
+     * @throws OperationException
+     */
+    private function assertBaseOutsideServerInternal(Dn $baseDn): void
+    {
+        if (!$this->namingContexts->isWithinServerInternal($baseDn)) {
+            return;
+        }
+
+        throw new OperationException(
+            'Content synchronization of the server configuration is not supported.',
+            ResultCode::UNWILLING_TO_PERFORM,
+        );
     }
 
     /**

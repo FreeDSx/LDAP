@@ -286,6 +286,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new ServerSyncHandler(
             backend: $backend,
             projector: $projector,
+            namingContexts: $container->get(NamingContextRegistry::class),
             limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
             changeStream: $stream,
             persistStreamer: $streamer,

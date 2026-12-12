@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
@@ -36,6 +37,7 @@ use FreeDSx\Ldap\Sync\SyncRepl;
 use RuntimeException;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Sync\PersistDeletionLog;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
@@ -513,13 +515,9 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
 
     public function testListenEndsOnceTheNodeItBoundAsIsRemoved(): void
     {
-        $this->asManager(static fn(LdapClient $manager) => $manager->create(Entry::fromArray(
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             self::NODE_DN,
-            [
-                'objectClass' => 'freeDSxNode',
-                'freeDSxNodeRole' => 'read-only',
-                'userPassword' => self::NODE_PASSWORD,
-            ],
+            self::NODE_PASSWORD,
         )));
         $client = $this->listenClient();
         $client->bind(
@@ -552,6 +550,76 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
                 $this->asManager(static fn(LdapClient $manager) => $manager->delete(self::NODE_DN));
             }
         }
+    }
+
+    public function testListenFromTheRootAsANodeReceivesNoServerConfiguration(): void
+    {
+        $other = 'cn=edge2,' . ConfigDn::Nodes->value;
+        $marker = 'cn=config-marker,dc=foo,dc=bar';
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            self::NODE_DN,
+            self::NODE_PASSWORD,
+        )));
+        $client = $this->listenClient();
+        $client->bind(
+            self::NODE_DN,
+            self::NODE_PASSWORD,
+        );
+        $syncRepl = $client->syncRepl();
+        $syncRepl->request()
+            ->base('')
+            ->useSubtreeScope();
+        $dns = [];
+        $wrote = false;
+
+        $this->armListenDeadline();
+        try {
+            $syncRepl->listen(function (SyncEntryResult $entry) use (&$dns, &$wrote, $other, $marker): void {
+                $dn = strtolower($entry->getEntry()->getDn()->toString());
+                $dns[] = $dn;
+
+                if (!$wrote) {
+                    $wrote = true;
+                    $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+                        $other,
+                        self::NODE_PASSWORD,
+                    )));
+                    $this->onAnotherConnection(static fn(LdapClient $w) => $w->create(Entry::fromArray(
+                        $marker,
+                        [
+                            'cn' => 'config-marker',
+                            'sn' => 'Marker',
+                            'objectClass' => 'inetOrgPerson',
+                        ],
+                    )));
+                }
+
+                if ($dn === $marker) {
+                    throw new CancelRequestException();
+                }
+            });
+        } finally {
+            $this->asManager(static function (LdapClient $manager) use ($other): void {
+                $manager->delete(self::NODE_DN);
+                $manager->delete($other);
+            });
+            $this->onAnotherConnection(static fn(LdapClient $w) => $w->delete($marker));
+        }
+
+        self::assertContains(
+            $marker,
+            $dns,
+        );
+        self::assertSame(
+            [],
+            array_values(array_filter(
+                $dns,
+                static fn(string $dn): bool => str_ends_with(
+                    $dn,
+                    ConfigDn::Root->value,
+                ),
+            )),
+        );
     }
 
     /**

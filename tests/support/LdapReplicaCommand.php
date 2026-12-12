@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\ClientOptions;
-use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\LdapServer;
@@ -35,6 +34,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerOptionGroupInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Command\StorageOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 /**
  * Runs a read-only replica of a provider it spawns locally, mirroring it over RFC 4533.
@@ -411,13 +411,9 @@ final class LdapReplicaCommand extends Command
         }
 
         try {
-            $manager->create(Entry::fromArray(
+            $manager->create(NodeFixture::registration(
                 SyncOptionGroup::REPLICA_DN,
-                [
-                    'objectClass' => 'freeDSxNode',
-                    'freeDSxNodeRole' => 'read-only',
-                    'userPassword' => SyncOptionGroup::REPLICA_PASSWORD,
-                ],
+                SyncOptionGroup::REPLICA_PASSWORD,
             ));
         } catch (OperationException $e) {
             if ($e->getCode() !== ResultCode::ENTRY_ALREADY_EXISTS) {

@@ -55,6 +55,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -218,6 +220,7 @@ final class ServerSyncHandlerTest extends TestCase
         $this->subject = new ServerSyncHandler(
             backend: $this->backend,
             projector: $this->syncProjector,
+            namingContexts: $this->fromContainer(NamingContextRegistry::class),
             changeStream: $this->changeStream,
             persistStreamer: $this->persistStreamer,
         );
@@ -262,6 +265,7 @@ final class ServerSyncHandlerTest extends TestCase
         $handler = new ServerSyncHandler(
             backend: $this->backend,
             projector: $this->syncProjector,
+            namingContexts: $this->fromContainer(NamingContextRegistry::class),
             limits: new SearchLimits(
                 maxSearchTimeLimit: 120,
                 maxSearchLookthrough: 5000,
@@ -745,6 +749,7 @@ final class ServerSyncHandlerTest extends TestCase
                 schema: SchemaResource::Core->load(),
                 linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
             ),
+            namingContexts: $this->fromContainer(NamingContextRegistry::class),
         );
 
         self::expectException(OperationException::class);
@@ -754,6 +759,38 @@ final class ServerSyncHandlerTest extends TestCase
             $this->syncMessage(null),
             $this->token,
         );
+    }
+
+    #[DataProvider('serverConfigurationBases')]
+    public function test_a_sync_of_the_server_configuration_is_refused(string $base): void
+    {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+        self::expectExceptionMessage('Content synchronization of the server configuration is not supported.');
+
+        $this->subject->handleRequest(
+            new LdapMessageRequest(
+                1,
+                (new SearchRequest(Filters::present('objectClass')))
+                    ->base($base)
+                    ->useSubtreeScope(),
+                new SyncRequestControl(SyncRequestControl::MODE_REFRESH_ONLY),
+            ),
+            $this->token,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function serverConfigurationBases(): iterable
+    {
+        yield 'the configuration root' => [ConfigDn::Root->value];
+        yield 'an entry within it' => [ConfigDn::Manager->value];
+        yield 'the shared subtree' => [ConfigDn::Shared->value];
+        yield 'a differently cased root' => ['CN=Config'];
+        yield 'an escaped root' => ['cn=conf\69g'];
+        yield 'an entry with a multi-valued name' => ['cn=manager+cn=x,cn=config'];
     }
 
     private function liveEntryHolding(string $uuid): ?Entry

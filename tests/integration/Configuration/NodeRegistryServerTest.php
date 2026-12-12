@@ -26,12 +26,14 @@ use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 /**
  * Registers the servers of a topology with a provider, which only its manager may do.
@@ -116,9 +118,9 @@ final class NodeRegistryServerTest extends ServerTestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
 
-        $this->ldapClient()->create(self::node(
+        $this->ldapClient()->create(NodeFixture::registration(
             self::NODE_DN,
-            'read-only',
+            self::PASSWORD,
         ));
     }
 
@@ -402,10 +404,11 @@ final class NodeRegistryServerTest extends ServerTestCase
 
     private function register(
         string $dn,
-        string $role = 'read-only',
+        string $role = NodeRole::ReadOnly->value,
     ): void {
-        $this->asManager(static fn(LdapClient $manager) => $manager->create(self::node(
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             $dn,
+            self::PASSWORD,
             $role,
         )));
     }
@@ -413,19 +416,5 @@ final class NodeRegistryServerTest extends ServerTestCase
     private function read(string $dn): ?Entry
     {
         return $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read($dn));
-    }
-
-    private static function node(
-        string $dn,
-        string $role,
-    ): Entry {
-        return Entry::fromArray(
-            $dn,
-            [
-                'objectClass' => ['freeDSxNode'],
-                'freeDSxNodeRole' => [$role],
-                'userPassword' => [self::PASSWORD],
-            ],
-        );
     }
 }
