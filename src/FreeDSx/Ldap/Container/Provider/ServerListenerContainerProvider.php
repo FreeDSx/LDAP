@@ -59,6 +59,7 @@ use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
@@ -96,6 +97,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return [
             SocketServerFactory::class => $this->makeSocketServerFactory(...),
             ChildForker::class => static fn(): ChildForker => new ChildForker(),
+            TaskProcesses::class => $this->makeTaskProcesses(...),
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
             SleeperInterface::class => $this->makeSleeper(...),
             StartupTaskRunnerInterface::class => $this->makeStartupTaskRunner(...),
@@ -128,6 +130,18 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 MetricsRelay::class,
             ),
         ];
+    }
+
+    private function makeTaskProcesses(Container $container): TaskProcesses
+    {
+        $options = $container->get(ServerListenerOptionsInterface::class);
+
+        return new TaskProcesses(
+            childForker: $container->get(ChildForker::class),
+            eventLogger: $this->makeEventLogger($options),
+            gracefulStopSeconds: $options->getNetworkConfig()->getShutdownTimeout(),
+            reporters: $container->get(ChildReporterFactoryInterface::class),
+        );
     }
 
     private function makeSocketServerFactory(Container $container): SocketServerFactory

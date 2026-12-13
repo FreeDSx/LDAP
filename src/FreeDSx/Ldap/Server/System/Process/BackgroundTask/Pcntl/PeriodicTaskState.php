@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\System\Process\BackgroundTask;
+namespace FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl;
 
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 
