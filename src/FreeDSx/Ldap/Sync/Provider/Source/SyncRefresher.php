@@ -16,17 +16,21 @@ namespace FreeDSx\Ldap\Sync\Provider\Source;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use Generator;
 
 /**
- * Reads the content of a sync without a usable cookie: every live entry in scope the identity may see, as an add.
+ * Reads the refresh phase of a sync: every live entry in scope, or with a usable cookie the changes since it.
  *
  * @internal
  *
@@ -37,10 +41,43 @@ readonly class SyncRefresher
     public function __construct(
         private ReadBackendInterface $backend,
         private SyncResultProjector $projector,
+        private SyncChanges $changes,
         private SearchLimits $limits = new SearchLimits(),
+        private SyncResultBatcher $batcher = new SyncResultBatcher(),
     ) {}
 
     /**
+     * The changes since a cookie's seq, batched as they are sent.
+     *
+     * @param int $throughSeq The seq the refresh's cookie claims, which is also where a persist phase resumes.
+     * @return Generator<LdapMessageResponse>
+     *
+     * @throws JournalLapsedException
+     */
+    public function refreshSince(
+        int $sinceSeq,
+        int $throughSeq,
+        ChangeScope $scope,
+        SearchRequest $request,
+        TokenInterface $token,
+        int $messageId,
+    ): Generator {
+        yield from $this->batcher->batch(
+            $this->changes->since(
+                $sinceSeq,
+                $throughSeq,
+                $scope,
+                $request,
+                $token,
+                refresh: true,
+            ),
+            $messageId,
+        );
+    }
+
+    /**
+     * Every live entry in scope the identity may see, as an add.
+     *
      * @return Generator<SyncResult>
      */
     public function refresh(

@@ -63,6 +63,8 @@ use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
@@ -188,6 +190,14 @@ final class ServerSyncHandlerTest extends TestCase
             linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
         );
 
+        $changes = new SyncChanges(
+            entries: $this->entries,
+            projector: $projector,
+            stream: $stream,
+            linked: $this->fromContainer(LinkedAttributes::class),
+        );
+        $checkpoints = new SyncCheckpoints($stream);
+
         $this->subject = new ServerSyncHandler(
             access: new SyncAccessGuard(
                 $this->fromContainer(NamingContextRegistry::class),
@@ -196,15 +206,13 @@ final class ServerSyncHandlerTest extends TestCase
             refresher: new SyncRefresher(
                 $this->backend,
                 $projector,
+                $changes,
             ),
-            checkpoints: new SyncCheckpoints($stream),
+            checkpoints: $checkpoints,
             streamer: new SyncPersistStreamer(
-                entries: $this->entries,
-                projector: $projector,
-                stream: $stream,
-                linked: $this->fromContainer(LinkedAttributes::class),
-                sleeper: new CallbackSleeper(),
-                namingContexts: $this->fromContainer(NamingContextRegistry::class),
+                changes: $changes,
+                checkpoints: $checkpoints,
+                poll: new PollInterval(new CallbackSleeper()),
             ),
         );
     }

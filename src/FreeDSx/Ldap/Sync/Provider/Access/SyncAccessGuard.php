@@ -17,13 +17,14 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
- * Refuses a sync of the contexts the server owns, which carry credentials, but for a node syncing cn=shared.
+ * Decides what a sync is served, which excludes the contexts the server owns but for a node's cn=shared.
  *
  * @internal
  *
@@ -37,6 +38,24 @@ readonly class SyncAccessGuard
     ) {}
 
     /**
+     * The changes a sync of the search spans, which skip the contexts the server owns below its base as a refresh does.
+     */
+    public function scopeFor(SearchRequest $request): ChangeScope
+    {
+        $baseDn = $request->getBaseDn() ?? new Dn('');
+
+        $scope = match ($request->getScope()) {
+            SearchRequest::SCOPE_BASE_OBJECT => ChangeScope::baseObject($baseDn),
+            SearchRequest::SCOPE_SINGLE_LEVEL => ChangeScope::oneLevel($baseDn),
+            default => ChangeScope::wholeSubtree($baseDn),
+        };
+
+        return $scope->without(...$this->namingContexts->serverInternalBelow($baseDn));
+    }
+
+    /**
+     * Refuses a sync of a base the identity is not served, or a filter on state each server keeps for itself.
+     *
      * @throws OperationException
      */
     public function assertServedTo(

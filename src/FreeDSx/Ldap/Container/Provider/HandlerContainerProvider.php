@@ -86,6 +86,8 @@ use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 
@@ -279,23 +281,31 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             nodeBindState: $container->get(NodeBindState::class),
         );
 
+        $changes = new SyncChanges(
+            entries: $container->get(ReadEntryInterface::class),
+            projector: $projector,
+            stream: $stream,
+            linked: $container->get(LinkedAttributes::class),
+        );
+        $checkpoints = new SyncCheckpoints($stream);
+
         return new ServerSyncHandler(
             access: $container->get(SyncAccessGuard::class),
             refresher: new SyncRefresher(
                 backend: $container->get(ReadBackendInterface::class),
                 projector: $projector,
+                changes: $changes,
                 limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
             ),
-            checkpoints: new SyncCheckpoints($stream),
+            checkpoints: $checkpoints,
             // A persist sees every write, since a journal that is not shared belongs to a storage held to one process.
             streamer: new SyncPersistStreamer(
-                entries: $container->get(ReadEntryInterface::class),
-                projector: $projector,
-                stream: $stream,
-                linked: $container->get(LinkedAttributes::class),
-                sleeper: $container->get(SleeperInterface::class),
-                namingContexts: $container->get(NamingContextRegistry::class),
-                pollInterval: $provider->getPollInterval(),
+                changes: $changes,
+                checkpoints: $checkpoints,
+                poll: new PollInterval(
+                    $container->get(SleeperInterface::class),
+                    $provider->getPollInterval(),
+                ),
                 revocation: new NodeTokenRevocation(
                     $container->get(NodeIdentities::class),
                     $context->eventLogger,

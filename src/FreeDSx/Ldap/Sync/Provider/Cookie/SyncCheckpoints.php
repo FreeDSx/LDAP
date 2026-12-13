@@ -36,6 +36,14 @@ readonly class SyncCheckpoints
     }
 
     /**
+     * Whether the journal still holds every change after the seq.
+     */
+    public function retainsSince(int $seq): bool
+    {
+        return $this->stream->retainsSince($seq);
+    }
+
+    /**
      * The seq the sync resumes after, or null when it must refresh in full.
      */
     public function resumeFrom(
