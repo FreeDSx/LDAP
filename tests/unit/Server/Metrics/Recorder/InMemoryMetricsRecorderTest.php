@@ -18,16 +18,21 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionCloseMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\UntrackedObservation;
 
 final class InMemoryMetricsRecorderTest extends TestCase
 {
@@ -38,15 +43,25 @@ final class InMemoryMetricsRecorderTest extends TestCase
         $this->subject = new InMemoryMetricsRecorder();
     }
 
+    public function test_it_ignores_an_observation_it_does_not_track(): void
+    {
+        $this->subject->record(new UntrackedObservation());
+
+        self::assertEquals(
+            new MetricsSnapshot(),
+            $this->subject->snapshot(),
+        );
+    }
+
     public function test_it_records_operations_with_counts_errors_and_durations(): void
     {
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.5,
             ResultCode::SUCCESS,
         ));
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             false,
             0.25,
@@ -78,21 +93,21 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_it_records_bind_method_and_search_scope_breakdowns(): void
     {
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Bind,
             true,
             0.1,
             ResultCode::SUCCESS,
             bindMethod: 'anonymous',
         ));
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Bind,
             true,
             0.1,
             ResultCode::SUCCESS,
             bindMethod: 'simple',
         ));
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
@@ -114,22 +129,22 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_it_tracks_in_flight_operations_per_type_and_prunes_at_zero(): void
     {
-        $this->subject->operationStarted(OperationType::Search);
-        $this->subject->operationStarted(OperationType::Search);
-        $this->subject->operationStarted(OperationType::Bind);
+        $this->subject->record(new OperationStartedObservation(OperationType::Search));
+        $this->subject->record(new OperationStartedObservation(OperationType::Search));
+        $this->subject->record(new OperationStartedObservation(OperationType::Bind));
 
         self::assertSame(
             ['search' => 2, 'bind' => 1],
             $this->subject->snapshot()->operationsInProgress,
         );
 
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
@@ -144,7 +159,7 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_observing_more_than_started_floors_the_in_flight_gauge(): void
     {
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
@@ -159,9 +174,9 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_the_active_connection_gauge_rises_on_open_and_falls_on_close(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::Opened);
-        $this->subject->connectionObserved(ConnectionObservation::Opened);
-        $this->subject->connectionObserved(ConnectionObservation::Closed);
+        $this->subject->record(ConnectionObservation::Opened);
+        $this->subject->record(ConnectionObservation::Opened);
+        $this->subject->record(ConnectionObservation::Closed);
 
         $connections = $this->subject->snapshot()->connections;
 
@@ -177,7 +192,7 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_closing_more_than_were_opened_floors_the_gauge_at_zero(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::Closed);
+        $this->subject->record(ConnectionObservation::Closed);
 
         self::assertSame(
             0,
@@ -187,15 +202,15 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_it_counts_rejected_and_timed_out_connections(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::Rejected);
-        $this->subject->connectionObserved(ConnectionObservation::WriteTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::WriteTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::IdleTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::ReadTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::ReadTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::ReadTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::RequestSizeExceeded);
-        $this->subject->connectionObserved(ConnectionObservation::ProtocolError);
+        $this->subject->record(ConnectionObservation::Rejected);
+        $this->subject->record(ConnectionObservation::WriteTimeout);
+        $this->subject->record(ConnectionObservation::WriteTimeout);
+        $this->subject->record(ConnectionObservation::IdleTimeout);
+        $this->subject->record(ConnectionObservation::ReadTimeout);
+        $this->subject->record(ConnectionObservation::ReadTimeout);
+        $this->subject->record(ConnectionObservation::ReadTimeout);
+        $this->subject->record(ConnectionObservation::RequestSizeExceeded);
+        $this->subject->record(ConnectionObservation::ProtocolError);
 
         $connections = $this->subject->snapshot()->connections;
 
@@ -227,21 +242,21 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_taking_the_delta_returns_the_metrics_and_resets_them(): void
     {
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.5,
             ResultCode::SUCCESS,
             searchScope: 'sub',
         ));
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Bind,
             true,
             0.1,
             ResultCode::SUCCESS,
             bindMethod: 'simple',
         ));
-        $this->subject->trafficObserved(new TrafficObservation(
+        $this->subject->record(new TrafficObservation(
             bytesSent: 120,
             bytesReceived: 30,
             entriesReturned: 4,
@@ -281,9 +296,9 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_taking_the_delta_returns_the_journal_prunes_and_resets_them(): void
     {
-        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
-        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
-        $this->subject->journalObserved(JournalObservation::PruneFailed);
+        $this->subject->record(JournalObservation::PruneSucceeded);
+        $this->subject->record(JournalObservation::PruneSucceeded);
+        $this->subject->record(JournalObservation::PruneFailed);
 
         $journal = $this->subject->takeDelta()->journal;
 
@@ -303,8 +318,8 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_resetting_the_delta_clears_the_journal_prunes_a_child_inherited(): void
     {
-        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
-        $this->subject->journalObserved(JournalObservation::PruneFailed);
+        $this->subject->record(JournalObservation::PruneSucceeded);
+        $this->subject->record(JournalObservation::PruneFailed);
 
         $this->subject->resetDelta();
 
@@ -316,7 +331,7 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_merging_a_delta_adds_its_journal_prunes_to_the_totals(): void
     {
-        $this->subject->journalObserved(JournalObservation::PruneSucceeded);
+        $this->subject->record(JournalObservation::PruneSucceeded);
 
         $this->subject->mergeDelta(new MetricsDelta(journal: new JournalMetrics(
             pruneSuccesses: 2,
@@ -334,10 +349,10 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_taking_the_delta_returns_the_close_reasons_and_resets_them(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::IdleTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::IdleTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::ProtocolError);
-        $this->subject->connectionObserved(ConnectionObservation::Unavailable);
+        $this->subject->record(ConnectionObservation::IdleTimeout);
+        $this->subject->record(ConnectionObservation::IdleTimeout);
+        $this->subject->record(ConnectionObservation::ProtocolError);
+        $this->subject->record(ConnectionObservation::Unavailable);
 
         $closes = $this->subject->takeDelta()->closes;
 
@@ -357,7 +372,7 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_merging_a_delta_adds_its_close_reasons_to_the_totals(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::ReadTimeout);
+        $this->subject->record(ConnectionObservation::ReadTimeout);
 
         $this->subject->mergeDelta(new MetricsDelta(closes: new ConnectionCloseMetrics(
             writeTimeouts: 1,
@@ -380,14 +395,14 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_resetting_the_delta_clears_the_accumulators_but_keeps_connections(): void
     {
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.5,
             ResultCode::SUCCESS,
         ));
-        $this->subject->trafficObserved(new TrafficObservation(bytesSent: 50));
-        $this->subject->connectionObserved(ConnectionObservation::Opened);
+        $this->subject->record(new TrafficObservation(bytesSent: 50));
+        $this->subject->record(ConnectionObservation::Opened);
 
         $this->subject->resetDelta();
 
@@ -408,13 +423,13 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_merging_a_delta_sums_into_the_totals(): void
     {
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.5,
             ResultCode::SUCCESS,
         ));
-        $this->subject->trafficObserved(new TrafficObservation(
+        $this->subject->record(new TrafficObservation(
             bytesSent: 10,
             entriesReturned: 1,
         ));
@@ -485,8 +500,8 @@ final class InMemoryMetricsRecorderTest extends TestCase
             2_000,
             2,
         );
-        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
-        $this->subject->replicaObserved($latest);
+        $this->subject->record(new ReplicaMetrics(ReplicaState::Connecting));
+        $this->subject->record($latest);
 
         self::assertSame(
             $latest,
@@ -497,7 +512,7 @@ final class InMemoryMetricsRecorderTest extends TestCase
     public function test_a_delta_carries_the_replica_state_only_when_it_changed(): void
     {
         $state = new ReplicaMetrics(ReplicaState::Persisting);
-        $this->subject->replicaObserved($state);
+        $this->subject->record($state);
 
         self::assertSame(
             $state,
@@ -508,7 +523,7 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_resetting_the_delta_drops_a_replica_state_a_child_inherited(): void
     {
-        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->subject->record(new ReplicaMetrics(ReplicaState::Persisting));
 
         $this->subject->resetDelta();
 
@@ -518,7 +533,7 @@ final class InMemoryMetricsRecorderTest extends TestCase
     public function test_merging_a_delta_replaces_the_replica_state_unless_it_carries_none(): void
     {
         $reported = new ReplicaMetrics(ReplicaState::Retrying);
-        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->subject->record(new ReplicaMetrics(ReplicaState::Persisting));
 
         $this->subject->mergeDelta(new MetricsDelta(replica: $reported));
         $this->subject->mergeDelta(new MetricsDelta());
@@ -531,9 +546,18 @@ final class InMemoryMetricsRecorderTest extends TestCase
 
     public function test_it_records_the_start_time_and_counts_reloads(): void
     {
-        $this->subject->serverStarted(1_000);
-        $this->subject->serverReloaded(2_000);
-        $this->subject->serverReloaded(3_000);
+        $this->subject->record(new ServerObservation(
+            ServerTransition::Started,
+            1_000,
+        ));
+        $this->subject->record(new ServerObservation(
+            ServerTransition::Reloaded,
+            2_000,
+        ));
+        $this->subject->record(new ServerObservation(
+            ServerTransition::Reloaded,
+            3_000,
+        ));
 
         $lifecycle = $this->subject->snapshot()->lifecycle;
 

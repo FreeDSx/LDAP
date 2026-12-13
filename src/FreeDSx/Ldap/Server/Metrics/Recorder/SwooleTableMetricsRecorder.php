@@ -17,9 +17,13 @@ use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
@@ -177,149 +181,18 @@ final class SwooleTableMetricsRecorder implements
         return $table;
     }
 
-    public function operationStarted(OperationType $operation): void
+    public function record(MetricObservationInterface $observation): void
     {
-        $this->add(
-            $this->inProgressKey($operation->value),
-            1,
-        );
-    }
-
-    public function operationObserved(OperationObservation $observation): void
-    {
-        $operation = $observation->operation->value;
-
-        $this->add(
-            $this->inProgressKey($operation),
-            -1,
-        );
-        $this->add(
-            self::OPERATION_COUNT . $operation,
-            1,
-        );
-        $this->add(
-            self::OPERATION_MICROS . $operation,
-            (int) ($observation->durationSeconds * self::MICROSECONDS),
-        );
-        if ($observation->resultCode !== null) {
-            $this->add(
-                self::RESULT_CODE . $observation->resultCode,
-                1,
-            );
-        }
-
-        if (!$observation->succeeded) {
-            $this->add(
-                self::OPERATION_ERROR . $operation,
-                1,
-            );
-        }
-
-        if ($observation->bindMethod !== null) {
-            $this->add(
-                self::BIND_METHOD . $observation->bindMethod,
-                1,
-            );
-        }
-
-        if ($observation->searchScope !== null) {
-            $this->add(
-                self::SEARCH_SCOPE . $observation->searchScope,
-                1,
-            );
-        }
-    }
-
-    public function trafficObserved(TrafficObservation $observation): void
-    {
-        $this->add(
-            self::TRAFFIC_SENT,
-            $observation->bytesSent,
-        );
-        $this->add(
-            self::TRAFFIC_RECEIVED,
-            $observation->bytesReceived,
-        );
-        $this->add(
-            self::TRAFFIC_ENTRIES,
-            $observation->entriesReturned,
-        );
-    }
-
-    public function connectionObserved(ConnectionObservation $observation): void
-    {
-        match ($observation) {
-            ConnectionObservation::Opened => $this->onOpened(),
-            ConnectionObservation::Closed => $this->add($this->activeKey(), -1),
-            ConnectionObservation::Rejected => $this->add(self::CONNECTIONS_REJECTED, 1),
-            ConnectionObservation::WriteTimeout => $this->add(self::CONNECTIONS_WRITE_TIMEOUTS, 1),
-            ConnectionObservation::IdleTimeout => $this->add(self::CONNECTIONS_IDLE_TIMEOUTS, 1),
-            ConnectionObservation::ReadTimeout => $this->add(self::CONNECTIONS_READ_TIMEOUTS, 1),
-            ConnectionObservation::RequestSizeExceeded => $this->add(self::CONNECTIONS_REQUEST_SIZE, 1),
-            ConnectionObservation::ProtocolError => $this->add(self::CONNECTIONS_PROTOCOL_ERRORS, 1),
-            ConnectionObservation::Unavailable => $this->add(self::CONNECTIONS_UNAVAILABLE, 1),
+        match (true) {
+            $observation instanceof OperationStartedObservation => $this->operationStarted($observation->operation),
+            $observation instanceof OperationObservation => $this->operationObserved($observation),
+            $observation instanceof TrafficObservation => $this->trafficObserved($observation),
+            $observation instanceof ConnectionObservation => $this->connectionObserved($observation),
+            $observation instanceof JournalObservation => $this->journalObserved($observation),
+            $observation instanceof ReplicaMetrics => $this->replicaObserved($observation),
+            $observation instanceof ServerObservation => $this->serverObserved($observation),
+            default => null,
         };
-    }
-
-    public function journalObserved(JournalObservation $observation): void
-    {
-        match ($observation) {
-            JournalObservation::PruneSucceeded => $this->add(self::JOURNAL_PRUNE_SUCCESSES, 1),
-            JournalObservation::PruneFailed => $this->add(self::JOURNAL_PRUNE_FAILURES, 1),
-        };
-    }
-
-    /**
-     * The times keep the later value, so a restarted worker does not erase what its predecessor recorded.
-     */
-    public function replicaObserved(ReplicaMetrics $replica): void
-    {
-        $this->setLater(
-            self::REPLICA_LAST_SUCCESS,
-            $replica->lastSuccessAt,
-        );
-        $this->setLater(
-            self::REPLICA_LAST_FAILURE,
-            $replica->lastFailureAt,
-        );
-        $this->set(
-            self::REPLICA_FAILURES,
-            $replica->consecutiveFailures,
-        );
-        $this->set(
-            self::REPLICA_WORKER,
-            $this->workerId,
-        );
-        // Written last, since the state is what puts the other rows in a snapshot.
-        $this->set(
-            self::REPLICA_STATE,
-            $this->replicaStateCode($replica->state),
-        );
-    }
-
-    /**
-     * Every worker reports the same start, so the first to record it wins rather than the last.
-     */
-    public function serverStarted(int $startedAt): void
-    {
-        if ($this->get(self::LIFECYCLE_STARTED) === 0) {
-            $this->set(
-                self::LIFECYCLE_STARTED,
-                $startedAt,
-            );
-        }
-    }
-
-    public function serverReloaded(int $reloadedAt): void
-    {
-        $this->set(
-            self::LIFECYCLE_RELOAD_AT,
-            $reloadedAt,
-        );
-        $this->add(
-            self::LIFECYCLE_RELOAD_COUNT . $this->workerId,
-            1,
-        );
     }
 
     public function snapshot(): MetricsSnapshot
@@ -420,6 +293,161 @@ final class SwooleTableMetricsRecorder implements
                 pruneFailures: $this->get(self::JOURNAL_PRUNE_FAILURES),
             ),
             replica: $this->replicaMetrics(),
+        );
+    }
+
+    private function operationStarted(OperationType $operation): void
+    {
+        $this->add(
+            $this->inProgressKey($operation->value),
+            1,
+        );
+    }
+
+    private function operationObserved(OperationObservation $observation): void
+    {
+        $operation = $observation->operation->value;
+
+        $this->add(
+            $this->inProgressKey($operation),
+            -1,
+        );
+        $this->add(
+            self::OPERATION_COUNT . $operation,
+            1,
+        );
+        $this->add(
+            self::OPERATION_MICROS . $operation,
+            (int) ($observation->durationSeconds * self::MICROSECONDS),
+        );
+        if ($observation->resultCode !== null) {
+            $this->add(
+                self::RESULT_CODE . $observation->resultCode,
+                1,
+            );
+        }
+
+        if (!$observation->succeeded) {
+            $this->add(
+                self::OPERATION_ERROR . $operation,
+                1,
+            );
+        }
+
+        if ($observation->bindMethod !== null) {
+            $this->add(
+                self::BIND_METHOD . $observation->bindMethod,
+                1,
+            );
+        }
+
+        if ($observation->searchScope !== null) {
+            $this->add(
+                self::SEARCH_SCOPE . $observation->searchScope,
+                1,
+            );
+        }
+    }
+
+    private function trafficObserved(TrafficObservation $observation): void
+    {
+        $this->add(
+            self::TRAFFIC_SENT,
+            $observation->bytesSent,
+        );
+        $this->add(
+            self::TRAFFIC_RECEIVED,
+            $observation->bytesReceived,
+        );
+        $this->add(
+            self::TRAFFIC_ENTRIES,
+            $observation->entriesReturned,
+        );
+    }
+
+    private function connectionObserved(ConnectionObservation $observation): void
+    {
+        match ($observation) {
+            ConnectionObservation::Opened => $this->onOpened(),
+            ConnectionObservation::Closed => $this->add($this->activeKey(), -1),
+            ConnectionObservation::Rejected => $this->add(self::CONNECTIONS_REJECTED, 1),
+            ConnectionObservation::WriteTimeout => $this->add(self::CONNECTIONS_WRITE_TIMEOUTS, 1),
+            ConnectionObservation::IdleTimeout => $this->add(self::CONNECTIONS_IDLE_TIMEOUTS, 1),
+            ConnectionObservation::ReadTimeout => $this->add(self::CONNECTIONS_READ_TIMEOUTS, 1),
+            ConnectionObservation::RequestSizeExceeded => $this->add(self::CONNECTIONS_REQUEST_SIZE, 1),
+            ConnectionObservation::ProtocolError => $this->add(self::CONNECTIONS_PROTOCOL_ERRORS, 1),
+            ConnectionObservation::Unavailable => $this->add(self::CONNECTIONS_UNAVAILABLE, 1),
+        };
+    }
+
+    private function journalObserved(JournalObservation $observation): void
+    {
+        match ($observation) {
+            JournalObservation::PruneSucceeded => $this->add(self::JOURNAL_PRUNE_SUCCESSES, 1),
+            JournalObservation::PruneFailed => $this->add(self::JOURNAL_PRUNE_FAILURES, 1),
+        };
+    }
+
+    /**
+     * The times keep the later value, so a restarted worker does not erase what its predecessor recorded.
+     */
+    private function replicaObserved(ReplicaMetrics $replica): void
+    {
+        $this->setLater(
+            self::REPLICA_LAST_SUCCESS,
+            $replica->lastSuccessAt,
+        );
+        $this->setLater(
+            self::REPLICA_LAST_FAILURE,
+            $replica->lastFailureAt,
+        );
+        $this->set(
+            self::REPLICA_FAILURES,
+            $replica->consecutiveFailures,
+        );
+        $this->set(
+            self::REPLICA_WORKER,
+            $this->workerId,
+        );
+        // Written last, since the state is what puts the other rows in a snapshot.
+        $this->set(
+            self::REPLICA_STATE,
+            $this->replicaStateCode($replica->state),
+        );
+    }
+
+    private function serverObserved(ServerObservation $observation): void
+    {
+        match ($observation->transition) {
+            ServerTransition::Started => $this->serverStarted($observation->at),
+            ServerTransition::Reloaded => $this->serverReloaded($observation->at),
+        };
+    }
+
+    /**
+     * Every worker reports the same start, which the first to record it keeps.
+     */
+    private function serverStarted(int $startedAt): void
+    {
+        if ($this->get(self::LIFECYCLE_STARTED) !== 0) {
+            return;
+        }
+
+        $this->set(
+            self::LIFECYCLE_STARTED,
+            $startedAt,
+        );
+    }
+
+    private function serverReloaded(int $reloadedAt): void
+    {
+        $this->set(
+            self::LIFECYCLE_RELOAD_AT,
+            $reloadedAt,
+        );
+        $this->add(
+            self::LIFECYCLE_RELOAD_COUNT . $this->workerId,
+            1,
         );
     }
 

@@ -20,6 +20,8 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
@@ -67,19 +69,25 @@ class MetricsRelay implements ChildReporterFactoryInterface
 
     public function serverStarted(): void
     {
-        $this->recorder->serverStarted(time());
+        $this->recorder->record(new ServerObservation(
+            ServerTransition::Started,
+            time(),
+        ));
         $this->publish();
     }
 
     public function serverReloaded(): void
     {
-        $this->recorder->serverReloaded(time());
+        $this->recorder->record(new ServerObservation(
+            ServerTransition::Reloaded,
+            time(),
+        ));
         $this->publish();
     }
 
     public function connectionRejected(): void
     {
-        $this->recorder->connectionObserved(ConnectionObservation::Rejected);
+        $this->recorder->record(ConnectionObservation::Rejected);
         $this->publish();
     }
 
@@ -107,7 +115,7 @@ class MetricsRelay implements ChildReporterFactoryInterface
 
     public function childStarted(): void
     {
-        $this->recorder->connectionObserved(ConnectionObservation::Opened);
+        $this->recorder->record(ConnectionObservation::Opened);
     }
 
     /**
@@ -122,7 +130,7 @@ class MetricsRelay implements ChildReporterFactoryInterface
     ): void {
         foreach ($reaped as $child) {
             $child->getReporter()?->release();
-            $this->recorder->connectionObserved(ConnectionObservation::Closed);
+            $this->recorder->record(ConnectionObservation::Closed);
         }
 
         foreach ($running as $child) {

@@ -104,7 +104,7 @@ class ReplicaStatusTracker
         }
 
         $this->recorded = $metrics;
-        $this->recorder->replicaObserved($metrics);
+        $this->recorder->record($metrics);
         $this->flush->flushNow();
     }
 

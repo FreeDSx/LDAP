@@ -30,7 +30,7 @@ final readonly class MetricsResponseInterceptor implements ResponseInterceptor
     public function intercept(LdapMessageResponse $response): LdapMessageResponse
     {
         if ($response->getResponse() instanceof SearchResultEntry) {
-            $this->recorder->trafficObserved(new TrafficObservation(entriesReturned: 1));
+            $this->recorder->record(new TrafficObservation(entriesReturned: 1));
         }
 
         return $response;

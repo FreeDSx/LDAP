@@ -354,7 +354,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
      */
     protected function onMessageEncoded(string $encoded): void
     {
-        $this->metricsRecorder->trafficObserved(new TrafficObservation(
+        $this->metricsRecorder->record(new TrafficObservation(
             bytesSent: strlen($encoded),
         ));
     }
@@ -379,7 +379,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     {
         $this->arrival->arrived();
         $this->lastMessageBytes = (int) $message->getLastPosition();
-        $this->metricsRecorder->trafficObserved(new TrafficObservation(
+        $this->metricsRecorder->record(new TrafficObservation(
             bytesReceived: $this->lastMessageBytes,
         ));
     }

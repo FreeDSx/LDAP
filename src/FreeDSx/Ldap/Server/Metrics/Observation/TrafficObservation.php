@@ -18,7 +18,7 @@ namespace FreeDSx\Ldap\Server\Metrics\Observation;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class TrafficObservation
+final readonly class TrafficObservation implements MetricObservationInterface
 {
     public function __construct(
         public int $bytesSent = 0,

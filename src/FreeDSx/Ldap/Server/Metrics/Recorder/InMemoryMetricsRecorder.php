@@ -18,7 +18,11 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
+use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupInterface;
@@ -161,90 +165,18 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
      */
     private int $entriesReturned = 0;
 
-    public function trafficObserved(TrafficObservation $observation): void
+    public function record(MetricObservationInterface $observation): void
     {
-        $this->bytesSent = max(
-            0,
-            $this->bytesSent + $observation->bytesSent,
-        );
-        $this->bytesReceived = max(
-            0,
-            $this->bytesReceived + $observation->bytesReceived,
-        );
-        $this->entriesReturned = max(
-            0,
-            $this->entriesReturned + $observation->entriesReturned,
-        );
-    }
-
-    public function operationStarted(OperationType $operation): void
-    {
-        $this->operationsInProgress[$operation->value] = ($this->operationsInProgress[$operation->value] ?? 0) + 1;
-    }
-
-    public function operationObserved(OperationObservation $observation): void
-    {
-        $this->clearInProgress($observation->operation);
-        $operation = $observation->operation->value;
-        $this->operationCounts[$operation] = ($this->operationCounts[$operation] ?? 0) + 1;
-        $this->operationDurationSeconds[$operation] = ($this->operationDurationSeconds[$operation] ?? 0.0)
-            + $observation->durationSeconds;
-
-        if ($observation->resultCode !== null) {
-            $this->resultCodeCounts[$observation->resultCode] = ($this->resultCodeCounts[$observation->resultCode] ?? 0) + 1;
-        }
-
-        if (!$observation->succeeded) {
-            $this->operationErrors[$operation] = ($this->operationErrors[$operation] ?? 0) + 1;
-        }
-
-        if ($observation->bindMethod !== null) {
-            $this->bindCounts[$observation->bindMethod] = ($this->bindCounts[$observation->bindMethod] ?? 0) + 1;
-        }
-
-        if ($observation->searchScope !== null) {
-            $this->searchScopeCounts[$observation->searchScope] = ($this->searchScopeCounts[$observation->searchScope] ?? 0) + 1;
-        }
-    }
-
-    public function connectionObserved(ConnectionObservation $observation): void
-    {
-        match ($observation) {
-            ConnectionObservation::Opened => $this->onOpened(),
-            ConnectionObservation::Closed => $this->activeConnections = max(0, $this->activeConnections - 1),
-            ConnectionObservation::Rejected => $this->rejectedConnections++,
-            ConnectionObservation::WriteTimeout => $this->writeTimeouts++,
-            ConnectionObservation::IdleTimeout => $this->idleTimeouts++,
-            ConnectionObservation::ReadTimeout => $this->readTimeouts++,
-            ConnectionObservation::RequestSizeExceeded => $this->requestSizeExceeded++,
-            ConnectionObservation::ProtocolError => $this->protocolErrors++,
-            ConnectionObservation::Unavailable => $this->unavailable++,
+        match (true) {
+            $observation instanceof OperationStartedObservation => $this->operationStarted($observation->operation),
+            $observation instanceof OperationObservation => $this->operationObserved($observation),
+            $observation instanceof TrafficObservation => $this->trafficObserved($observation),
+            $observation instanceof ConnectionObservation => $this->connectionObserved($observation),
+            $observation instanceof JournalObservation => $this->journalObserved($observation),
+            $observation instanceof ReplicaMetrics => $this->replicaObserved($observation),
+            $observation instanceof ServerObservation => $this->serverObserved($observation),
+            default => null,
         };
-    }
-
-    public function journalObserved(JournalObservation $observation): void
-    {
-        match ($observation) {
-            JournalObservation::PruneSucceeded => $this->journalPruneSuccesses = $this->journalPruneSuccesses + 1,
-            JournalObservation::PruneFailed => $this->journalPruneFailures = $this->journalPruneFailures + 1,
-        };
-    }
-
-    public function replicaObserved(ReplicaMetrics $replica): void
-    {
-        $this->replica = $replica;
-        $this->replicaChange = $replica;
-    }
-
-    public function serverStarted(int $startedAt): void
-    {
-        $this->startedAt = $startedAt;
-    }
-
-    public function serverReloaded(int $reloadedAt): void
-    {
-        $this->lastReloadAt = $reloadedAt;
-        $this->reloadCount++;
     }
 
     public function snapshot(): MetricsSnapshot
@@ -318,6 +250,95 @@ final class InMemoryMetricsRecorder implements MetricsRecorderInterface, Metrics
         $this->mergeJournal($delta->journal);
         $this->mergeCloses($delta->closes);
         $this->replica = $delta->replica ?? $this->replica;
+    }
+
+    private function trafficObserved(TrafficObservation $observation): void
+    {
+        $this->bytesSent = max(
+            0,
+            $this->bytesSent + $observation->bytesSent,
+        );
+        $this->bytesReceived = max(
+            0,
+            $this->bytesReceived + $observation->bytesReceived,
+        );
+        $this->entriesReturned = max(
+            0,
+            $this->entriesReturned + $observation->entriesReturned,
+        );
+    }
+
+    private function operationStarted(OperationType $operation): void
+    {
+        $this->operationsInProgress[$operation->value] = ($this->operationsInProgress[$operation->value] ?? 0) + 1;
+    }
+
+    private function operationObserved(OperationObservation $observation): void
+    {
+        $this->clearInProgress($observation->operation);
+        $operation = $observation->operation->value;
+        $this->operationCounts[$operation] = ($this->operationCounts[$operation] ?? 0) + 1;
+        $this->operationDurationSeconds[$operation] = ($this->operationDurationSeconds[$operation] ?? 0.0)
+            + $observation->durationSeconds;
+
+        if ($observation->resultCode !== null) {
+            $this->resultCodeCounts[$observation->resultCode] = ($this->resultCodeCounts[$observation->resultCode] ?? 0) + 1;
+        }
+
+        if (!$observation->succeeded) {
+            $this->operationErrors[$operation] = ($this->operationErrors[$operation] ?? 0) + 1;
+        }
+
+        if ($observation->bindMethod !== null) {
+            $this->bindCounts[$observation->bindMethod] = ($this->bindCounts[$observation->bindMethod] ?? 0) + 1;
+        }
+
+        if ($observation->searchScope !== null) {
+            $this->searchScopeCounts[$observation->searchScope] = ($this->searchScopeCounts[$observation->searchScope] ?? 0) + 1;
+        }
+    }
+
+    private function connectionObserved(ConnectionObservation $observation): void
+    {
+        match ($observation) {
+            ConnectionObservation::Opened => $this->onOpened(),
+            ConnectionObservation::Closed => $this->activeConnections = max(0, $this->activeConnections - 1),
+            ConnectionObservation::Rejected => $this->rejectedConnections++,
+            ConnectionObservation::WriteTimeout => $this->writeTimeouts++,
+            ConnectionObservation::IdleTimeout => $this->idleTimeouts++,
+            ConnectionObservation::ReadTimeout => $this->readTimeouts++,
+            ConnectionObservation::RequestSizeExceeded => $this->requestSizeExceeded++,
+            ConnectionObservation::ProtocolError => $this->protocolErrors++,
+            ConnectionObservation::Unavailable => $this->unavailable++,
+        };
+    }
+
+    private function journalObserved(JournalObservation $observation): void
+    {
+        match ($observation) {
+            JournalObservation::PruneSucceeded => $this->journalPruneSuccesses = $this->journalPruneSuccesses + 1,
+            JournalObservation::PruneFailed => $this->journalPruneFailures = $this->journalPruneFailures + 1,
+        };
+    }
+
+    private function replicaObserved(ReplicaMetrics $replica): void
+    {
+        $this->replica = $replica;
+        $this->replicaChange = $replica;
+    }
+
+    private function serverObserved(ServerObservation $observation): void
+    {
+        match ($observation->transition) {
+            ServerTransition::Started => $this->startedAt = $observation->at,
+            ServerTransition::Reloaded => $this->serverReloaded($observation->at),
+        };
+    }
+
+    private function serverReloaded(int $reloadedAt): void
+    {
+        $this->lastReloadAt = $reloadedAt;
+        $this->reloadCount++;
     }
 
     private function operationMetrics(): OperationMetrics

@@ -94,7 +94,7 @@ final class ChildReporterTest extends TestCase
     public function test_releasing_an_exited_child_shows_a_replica_it_left_running_as_stopped(): void
     {
         $childRecorder = new InMemoryMetricsRecorder();
-        $childRecorder->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $childRecorder->record(new ReplicaMetrics(ReplicaState::Persisting));
         $this->channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
 
         $this->subject->release();
@@ -108,7 +108,7 @@ final class ChildReporterTest extends TestCase
     private function reportOneSearch(): void
     {
         $childRecorder = new InMemoryMetricsRecorder();
-        $childRecorder->operationObserved(new OperationObservation(
+        $childRecorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,

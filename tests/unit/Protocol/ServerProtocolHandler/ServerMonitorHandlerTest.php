@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
@@ -130,9 +131,9 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_the_live_connection_gauges(): void
     {
-        $this->metrics->connectionObserved(ConnectionObservation::Opened);
-        $this->metrics->connectionObserved(ConnectionObservation::Opened);
-        $this->metrics->connectionObserved(ConnectionObservation::Closed);
+        $this->metrics->record(ConnectionObservation::Opened);
+        $this->metrics->record(ConnectionObservation::Opened);
+        $this->metrics->record(ConnectionObservation::Closed);
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -148,13 +149,13 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_operation_totals_and_a_per_type_breakdown(): void
     {
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Search,
             false,
             0.1,
@@ -179,13 +180,13 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_a_result_code_breakdown(): void
     {
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Add,
             false,
             0.1,
@@ -205,14 +206,14 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_bind_method_and_search_scope_breakdowns(): void
     {
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Bind,
             true,
             0.1,
             ResultCode::SUCCESS,
             bindMethod: 'anonymous',
         ));
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
@@ -234,13 +235,13 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_the_average_latency_per_type_in_milliseconds(): void
     {
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
-        $this->metrics->operationObserved(new OperationObservation(
+        $this->metrics->record(new OperationObservation(
             OperationType::Search,
             true,
             0.3,
@@ -307,8 +308,8 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_connections_closed_by_an_oversized_request(): void
     {
-        $this->metrics->connectionObserved(ConnectionObservation::RequestSizeExceeded);
-        $this->metrics->connectionObserved(ConnectionObservation::RequestSizeExceeded);
+        $this->metrics->record(ConnectionObservation::RequestSizeExceeded);
+        $this->metrics->record(ConnectionObservation::RequestSizeExceeded);
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -320,8 +321,8 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_connections_closed_because_a_request_took_too_long_to_arrive(): void
     {
-        $this->metrics->connectionObserved(ConnectionObservation::ReadTimeout);
-        $this->metrics->connectionObserved(ConnectionObservation::ReadTimeout);
+        $this->metrics->record(ConnectionObservation::ReadTimeout);
+        $this->metrics->record(ConnectionObservation::ReadTimeout);
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -333,8 +334,8 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_connections_closed_by_a_protocol_error(): void
     {
-        $this->metrics->connectionObserved(ConnectionObservation::ProtocolError);
-        $this->metrics->connectionObserved(ConnectionObservation::ProtocolError);
+        $this->metrics->record(ConnectionObservation::ProtocolError);
+        $this->metrics->record(ConnectionObservation::ProtocolError);
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -346,9 +347,9 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_journal_retention_sweep_outcomes(): void
     {
-        $this->metrics->journalObserved(JournalObservation::PruneSucceeded);
-        $this->metrics->journalObserved(JournalObservation::PruneFailed);
-        $this->metrics->journalObserved(JournalObservation::PruneFailed);
+        $this->metrics->record(JournalObservation::PruneSucceeded);
+        $this->metrics->record(JournalObservation::PruneFailed);
+        $this->metrics->record(JournalObservation::PruneFailed);
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -364,7 +365,7 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_the_replicas_sync_state(): void
     {
-        $this->metrics->replicaObserved(new ReplicaMetrics(
+        $this->metrics->record(new ReplicaMetrics(
             ReplicaState::Retrying,
             1_700_000_000,
             1_700_000_060,
@@ -393,7 +394,7 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_omits_the_times_a_replica_has_not_reached_yet(): void
     {
-        $this->metrics->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
+        $this->metrics->record(new ReplicaMetrics(ReplicaState::Connecting));
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -415,8 +416,8 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_connections_closed_by_a_lost_dependency(): void
     {
-        $this->metrics->connectionObserved(ConnectionObservation::Unavailable);
-        $this->metrics->connectionObserved(ConnectionObservation::Unavailable);
+        $this->metrics->record(ConnectionObservation::Unavailable);
+        $this->metrics->record(ConnectionObservation::Unavailable);
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -428,7 +429,7 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_traffic_totals(): void
     {
-        $this->metrics->trafficObserved(new TrafficObservation(
+        $this->metrics->record(new TrafficObservation(
             bytesSent: 2048,
             bytesReceived: 256,
             entriesReturned: 7,
@@ -452,7 +453,7 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_omits_in_flight_operations_under_the_forking_runner(): void
     {
-        $this->metrics->operationStarted(OperationType::Search);
+        $this->metrics->record(new OperationStartedObservation(OperationType::Search));
 
         $entry = $this->handleAndCaptureEntry();
 
@@ -461,7 +462,7 @@ final class ServerMonitorHandlerTest extends TestCase
 
     public function test_it_reports_in_flight_operations_under_a_coroutine_runner(): void
     {
-        $this->metrics->operationStarted(OperationType::Search);
+        $this->metrics->record(new OperationStartedObservation(OperationType::Search));
 
         $subject = new ServerMonitorHandler(
             options: (TestServerOptions::defaults())->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),

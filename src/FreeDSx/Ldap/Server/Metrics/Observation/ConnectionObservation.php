@@ -18,7 +18,7 @@ namespace FreeDSx\Ldap\Server\Metrics\Observation;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-enum ConnectionObservation: string
+enum ConnectionObservation: string implements MetricObservationInterface
 {
     case Opened = 'opened';
 
