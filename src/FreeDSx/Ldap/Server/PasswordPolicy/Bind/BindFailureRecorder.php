@@ -176,9 +176,7 @@ readonly class BindFailureRecorder
         array $retained,
     ): bool {
         return match (true) {
-            $policy->lockout->enabled !== true,
-            $policy->lockout->maxFailure === null,
-            $policy->lockout->maxFailure === 0,
+            !$policy->lockout->locksOut(),
             $this->lockout->isLockoutEffective(
                 $state,
                 $policy,
@@ -195,12 +193,12 @@ readonly class BindFailureRecorder
         PasswordPolicy $policy,
         int $failureCount,
     ): float {
-        $minDelay = $policy->lockout->minDelay ?? 0;
-        $maxDelay = $policy->lockout->maxDelay ?? 0;
-
-        if ($minDelay <= 0 || $maxDelay <= 0 || $failureCount < 1) {
+        if (!$policy->lockout->delays() || $failureCount < 1) {
             return 0.0;
         }
+
+        $minDelay = $policy->lockout->minDelay;
+        $maxDelay = $policy->lockout->maxDelay;
 
         // Cap the exponent so the doubling cannot overflow before the maxDelay clamp applies.
         $doublings = min(

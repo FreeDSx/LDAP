@@ -24,9 +24,17 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
@@ -34,6 +42,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -42,7 +51,10 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\TestCase;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\CountingPasswordStorageService;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\RecordingBindStrategy;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
@@ -59,17 +71,27 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         '20240101000000.919Z#1.3.6.1.4.1.1466.115.121.1.40#{SSHA}three-fields',
     ];
 
+    private const UUID = '11111111-1111-4111-8111-111111111111';
+
+    private const CURRENT_PASSWORD = 'current-password';
+
     private FrozenClock $clock;
 
     private PasswordPolicyContext $context;
 
     private RecordingLogger $logger;
 
+    private RecordingBindStrategy $strategy;
+
     protected function setUp(): void
     {
         $this->clock = FrozenClock::fromString(self::NOW);
         $this->context = new PasswordPolicyContext();
         $this->logger = new RecordingLogger();
+        $this->strategy = new RecordingBindStrategy($this->fromContainer(
+            AccountStateEvaluator::class,
+            [ClockInterface::class => $this->clock],
+        ));
     }
 
     public function test_no_governing_policy_yields_no_changes(): void
@@ -264,6 +286,138 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         );
     }
 
+    public function test_a_wrong_safe_modify_password_is_counted_and_answered_before_a_history_violation(): void
+    {
+        $this->assertWrongPassword(fn(): mixed => $this->guard(new PasswordPolicy(
+            change: new PasswordChangeRules(safeModify: true),
+            quality: new PasswordQualityRules(inHistory: 3),
+            lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+            ),
+        ))->enforce($this->attempt(
+            $this->entryWithPassword([
+                PasswordPolicyOid::NAME_PWD_HISTORY => $this->historyValue('reused-password'),
+            ]),
+            'reused-password',
+            'wrong-password',
+        )));
+
+        self::assertSame(
+            [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
+            $this->changedAttributes($this->strategy->recordedChanges->changes),
+        );
+    }
+
+    public function test_the_lockout_a_wrong_safe_modify_password_trips_is_what_the_response_control_reports(): void
+    {
+        $guard = $this->guard(
+            new PasswordPolicy(
+                change: new PasswordChangeRules(safeModify: true),
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 1,
+                ),
+            ),
+            reportAccountLock: true,
+        );
+
+        $this->assertWrongPassword(fn(): mixed => $guard->enforce($this->attempt(
+            $this->entryWithPassword(),
+            'a-fresh-password',
+            'wrong-password',
+        )));
+
+        self::assertSame(
+            PwdPolicyError::ACCOUNT_LOCKED,
+            $this->context->getOutcome()?->errorCode,
+        );
+    }
+
+    public function test_a_wrong_safe_modify_password_records_nothing_under_a_policy_that_neither_locks_nor_delays(): void
+    {
+        $this->assertWrongPassword(fn(): mixed => $this->guard(new PasswordPolicy(
+            change: new PasswordChangeRules(safeModify: true),
+        ))->enforce($this->attempt(
+            $this->entryWithPassword(),
+            'a-fresh-password',
+            'wrong-password',
+        )));
+
+        self::assertTrue($this->strategy->recordedChanges->isEmpty());
+        self::assertContains(
+            ServerEvent::PasswordPolicyChangeRejected->value,
+            $this->recordedEvents(),
+        );
+    }
+
+    public function test_a_disallowed_self_change_is_refused_before_its_old_password_is_checked(): void
+    {
+        $this->assertRejectedWith(
+            PwdPolicyError::PASSWORD_MOD_NOT_ALLOWED,
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            fn(): mixed => $this->guard(new PasswordPolicy(
+                change: new PasswordChangeRules(
+                    allowUserChange: false,
+                    safeModify: true,
+                ),
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 3,
+                ),
+            ))->enforce($this->attempt(
+                $this->entryWithPassword(),
+                'a-fresh-password',
+                'wrong-password',
+            )),
+        );
+        self::assertTrue($this->strategy->recordedChanges->isEmpty());
+    }
+
+    public function test_a_locked_account_is_refused_before_its_old_password_is_checked(): void
+    {
+        $passwordStorage = new CountingPasswordStorageService(PasswordStorage::ssha());
+
+        $this->assertWrongPassword(fn(): mixed => $this->guard(
+            new PasswordPolicy(change: new PasswordChangeRules(safeModify: true)),
+            passwordStorage: $passwordStorage,
+        )->enforce($this->attempt(
+            $this->entryWithPassword([
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ]),
+            'a-fresh-password',
+            self::CURRENT_PASSWORD,
+        )));
+
+        self::assertSame(
+            [AccountState::Disabled->value],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyChangeRejected,
+                EventContext::REASON,
+            ),
+        );
+        self::assertSame(
+            0,
+            $passwordStorage->verifications(),
+        );
+    }
+
+    public function test_a_safe_modify_password_held_only_under_an_option_does_not_verify(): void
+    {
+        $this->assertWrongPassword(fn(): mixed => $this->guard(new PasswordPolicy(
+            change: new PasswordChangeRules(safeModify: true),
+        ))->enforce($this->attempt(
+            $this->entry([
+                'entryUUID' => self::UUID,
+                'userPassword;x-tag' => $this->fromContainer(PasswordStorageService::class)->encode(
+                    self::CURRENT_PASSWORD,
+                ),
+            ]),
+            'a-fresh-password',
+            self::CURRENT_PASSWORD,
+        )));
+    }
+
     protected function makeServerOptions(): ServerOptions
     {
         return TestServerOptions::cheaplyHashed();
@@ -308,8 +462,29 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         );
     }
 
-    private function guard(?PasswordPolicy $policy): PasswordPolicyChangeGuard
+    private function assertWrongPassword(callable $act): void
     {
+        try {
+            $act();
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+    }
+
+    private function guard(
+        ?PasswordPolicy $policy,
+        bool $reportAccountLock = false,
+        ?PasswordStorageService $passwordStorage = null,
+    ): PasswordPolicyChangeGuard {
+        $eventLogger = new EventLogger(
+            $this->logger,
+            EventLogPolicy::all(),
+        );
+
         return new PasswordPolicyChangeGuard(
             $this->fromContainer(
                 PasswordChangeConstraintChain::class,
@@ -325,12 +500,38 @@ final class PasswordPolicyChangeGuardTest extends TestCase
                 $policy,
             ),
             $this->context,
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::all(),
+            $eventLogger,
+            $passwordStorage ?? $this->fromContainer(PasswordStorageService::class),
+            new PasswordPolicyBindGuard(
+                $this->fromContainer(
+                    BindFailureRecorder::class,
+                    [ClockInterface::class => $this->clock],
+                ),
+                $this->fromContainer(
+                    BindSuccessRecorder::class,
+                    [ClockInterface::class => $this->clock],
+                ),
+                $this->strategy,
+                new BindOutcomeReporter(
+                    $this->context,
+                    $eventLogger,
+                    new AccountChangeReporter($eventLogger),
+                    $reportAccountLock,
+                ),
+                new RecordingSleeper(),
             ),
-            $this->fromContainer(PasswordStorageService::class),
         );
+    }
+
+    /**
+     * @param array<string, string|list<string>> $extra
+     */
+    private function entryWithPassword(array $extra = []): Entry
+    {
+        return $this->entry([
+            'entryUUID' => self::UUID,
+            'userPassword' => $this->fromContainer(PasswordStorageService::class)->encode(self::CURRENT_PASSWORD),
+        ] + $extra);
     }
 
     /**

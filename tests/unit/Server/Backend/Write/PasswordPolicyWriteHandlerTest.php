@@ -35,9 +35,11 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
@@ -48,6 +50,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -510,6 +513,10 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
             $this->context,
             new EventLogger(null, EventLogPolicy::all()),
             $container->get(PasswordStorageService::class),
+            $container->forConnection(
+                $this->createMock(Socket::class),
+                new ConnectionContext(),
+            )->get(PasswordPolicyBindGuard::class),
         );
 
         return new PasswordPolicyWriteHandler(

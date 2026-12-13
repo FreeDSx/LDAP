@@ -44,19 +44,29 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindOutcomeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\CountingPasswordStorageService;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\RecordingBindStrategy;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 use function str_repeat;
@@ -66,6 +76,8 @@ final class PasswordModifyServiceTest extends TestCase
     use ServerContainerTrait;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const USER_UUID = '11111111-1111-4111-8111-111111111111';
 
     private ReadBackendInterface&MockObject $backend;
 
@@ -81,6 +93,8 @@ final class PasswordModifyServiceTest extends TestCase
 
     private BindToken $userToken;
 
+    private RecordingBindStrategy $strategy;
+
     private PasswordModifyService $subject;
 
     protected function setUp(): void
@@ -90,10 +104,15 @@ final class PasswordModifyServiceTest extends TestCase
         $this->accessControl = $this->createMock(AccessControlInterface::class);
         $this->writeHandler = $this->createMock(WriteHandlerInterface::class);
         $this->context = new PasswordPolicyContext();
+        $this->strategy = new RecordingBindStrategy($this->fromContainer(AccountStateEvaluator::class));
 
         $this->userEntry = new Entry(
             new Dn(self::USER_DN),
             new Attribute('userPassword', '12345'),
+            new Attribute(
+                'entryUUID',
+                self::USER_UUID,
+            ),
         );
         $this->userToken = BindToken::fromDn(
             self::USER_DN,
@@ -351,6 +370,170 @@ final class PasswordModifyServiceTest extends TestCase
             ),
             $this->userToken,
             new ControlBag(),
+        );
+    }
+
+    public function test_an_old_password_held_only_under_an_option_does_not_verify(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(
+                new Dn(self::USER_DN),
+                new Attribute(
+                    'userPassword;x-tag',
+                    '12345',
+                ),
+            ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                null,
+                '12345',
+                'newpass',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+    }
+
+    public function test_a_wrong_old_password_is_counted_under_a_lockout_policy(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn($this->userEntry);
+
+        try {
+            $this->subjectUnderPolicy(new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+            )))->change(
+                new PasswordModifyRequest(
+                    null,
+                    'wrongpass',
+                    'newpass',
+                ),
+                $this->userToken,
+                new ControlBag(),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
+            self::attributeNames($this->strategy->recordedChanges->changes),
+        );
+    }
+
+    public function test_a_locked_account_is_refused_before_its_old_password_is_verified(): void
+    {
+        $passwordStorage = new CountingPasswordStorageService(PasswordStorage::ssha());
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(
+                new Dn(self::USER_DN),
+                new Attribute(
+                    'userPassword',
+                    '12345',
+                ),
+                new Attribute(
+                    'entryUUID',
+                    self::USER_UUID,
+                ),
+                new Attribute(
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                    PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ),
+            ));
+
+        try {
+            $this->subjectUnderPolicy(passwordStorage: $passwordStorage)->change(
+                new PasswordModifyRequest(
+                    null,
+                    '12345',
+                    'newpass',
+                ),
+                $this->userToken,
+                new ControlBag(),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            0,
+            $passwordStorage->verifications(),
+        );
+    }
+
+    public function test_a_disallowed_self_change_is_refused_before_its_old_password_is_verified(): void
+    {
+        $passwordStorage = new CountingPasswordStorageService(PasswordStorage::ssha());
+        $this->backend
+            ->method('get')
+            ->willReturn($this->userEntry);
+
+        try {
+            $this->subjectUnderPolicy(
+                new PasswordPolicy(change: new PasswordChangeRules(allowUserChange: false)),
+                $passwordStorage,
+            )->change(
+                new PasswordModifyRequest(
+                    null,
+                    'wrongpass',
+                    'newpass',
+                ),
+                $this->userToken,
+                new ControlBag(),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            0,
+            $passwordStorage->verifications(),
+        );
+    }
+
+    public function test_the_old_password_is_verified_once_under_safe_modify(): void
+    {
+        $passwordStorage = new CountingPasswordStorageService(PasswordStorage::ssha());
+        $this->backend
+            ->method('get')
+            ->willReturn($this->userEntry);
+
+        $this->subjectUnderPolicy(
+            new PasswordPolicy(change: new PasswordChangeRules(safeModify: true)),
+            $passwordStorage,
+        )->change(
+            new PasswordModifyRequest(
+                null,
+                '12345',
+                'a-fresh-password',
+            ),
+            $this->userToken,
+            new ControlBag(),
+        );
+
+        self::assertSame(
+            1,
+            $passwordStorage->verifications(),
         );
     }
 
@@ -955,11 +1138,17 @@ final class PasswordModifyServiceTest extends TestCase
         );
     }
 
-    private function subjectUnderPolicy(): PasswordModifyService
-    {
-        $passwordStorage = $this->fromContainer(
+    private function subjectUnderPolicy(
+        PasswordPolicy $policy = new PasswordPolicy(),
+        ?PasswordStorageService $passwordStorage = null,
+    ): PasswordModifyService {
+        $passwordStorage ??= $this->fromContainer(
             PasswordStorageService::class,
             options: TestServerOptions::cheaplyHashed(),
+        );
+        $eventLogger = new EventLogger(
+            null,
+            EventLogPolicy::all(),
         );
 
         return new PasswordModifyService(
@@ -978,14 +1167,22 @@ final class PasswordModifyServiceTest extends TestCase
                 new PasswordPolicyResolver(
                     $this->backend,
                     null,
-                    new PasswordPolicy(),
+                    $policy,
                 ),
                 $this->context,
-                new EventLogger(
-                    null,
-                    EventLogPolicy::all(),
-                ),
+                $eventLogger,
                 $passwordStorage,
+                new PasswordPolicyBindGuard(
+                    $this->fromContainer(BindFailureRecorder::class),
+                    $this->fromContainer(BindSuccessRecorder::class),
+                    $this->strategy,
+                    new BindOutcomeReporter(
+                        $this->context,
+                        $eventLogger,
+                        new AccountChangeReporter($eventLogger),
+                    ),
+                    new RecordingSleeper(),
+                ),
             ),
             passwordPolicyContext: $this->context,
         );

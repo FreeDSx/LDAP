@@ -34,7 +34,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
- * Applies the bind-time password-policy decisions against the state supplied by the configured bind strategy.
+ * Applies the password-policy decisions of a bind, or of an old-password check, against the bind strategy's state.
  */
 final readonly class PasswordPolicyBindGuard
 {
@@ -65,12 +65,35 @@ final readonly class PasswordPolicyBindGuard
             $outcome,
             $state,
         );
-        // Otherwise a refused account answers measurably faster than a name that does not exist.
-        $this->sleeper->sleep($this->failureRecorder->initialDelay($attempt->policy));
+        $this->refuseAfterDelay(
+            $attempt,
+            $outcome,
+        );
+    }
 
-        throw new OperationException(
-            $outcome->diagnostic,
-            $outcome->ldapResultCode,
+    /**
+     * Refuses an old-password check wherever a bind to the same account would be refused, before verifying it.
+     *
+     * @throws OperationException when the account is locked and may not yet attempt a bind.
+     */
+    public function preVerify(PasswordBindAttempt $attempt): void
+    {
+        $state = $this->strategy->accountState($attempt);
+
+        if ($state->allowsBind()) {
+            return;
+        }
+
+        $outcome = PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
+
+        $this->reporter->oldPasswordRefused(
+            $attempt,
+            $outcome,
+            $state,
+        );
+        $this->refuseAfterDelay(
+            $attempt,
+            $outcome,
         );
     }
 
@@ -113,7 +136,7 @@ final readonly class PasswordPolicyBindGuard
     }
 
     /**
-     * Records a failed bind, then applies the response delay, throwing only when the storage could not answer.
+     * Records a failed bind or old-password check, then applies the response delay, throwing only on a storage failure.
      *
      * @throws OperationException when the storage fails to record the bind.
      */
@@ -201,6 +224,22 @@ final readonly class PasswordPolicyBindGuard
         } catch (StorageIoException $lost) {
             self::refuse($lost);
         }
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function refuseAfterDelay(
+        PasswordBindAttempt $attempt,
+        PasswordPolicyOutcome $outcome,
+    ): never {
+        // Otherwise a refused account answers measurably faster than a name that does not exist.
+        $this->sleeper->sleep($this->failureRecorder->initialDelay($attempt->policy));
+
+        throw new OperationException(
+            $outcome->diagnostic,
+            $outcome->ldapResultCode,
+        );
     }
 
     /**

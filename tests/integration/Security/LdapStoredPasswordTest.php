@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -99,6 +100,30 @@ final class LdapStoredPasswordTest extends ServerTestCase
         self::assertSame(
             ResultCode::SUCCESS,
             $result->getResultCode(),
+        );
+    }
+
+    public function test_a_password_held_only_under_an_option_does_not_bind(): void
+    {
+        $dn = 'cn=tagged,dc=foo,dc=bar';
+        $this->authenticateAdmin();
+        $this->ldapClient()->create(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'person',
+                'cn' => 'tagged',
+                'sn' => 'tagged',
+                'userPassword;x-tag' => 'tagged-secret',
+            ],
+        ));
+        $client = $this->buildClient('tcp');
+
+        $this->expectException(BindException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $client->bind(
+            $dn,
+            'tagged-secret',
         );
     }
 

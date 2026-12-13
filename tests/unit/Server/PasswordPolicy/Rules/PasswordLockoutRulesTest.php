@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Rules;
 
 use DateTimeImmutable;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class PasswordLockoutRulesTest extends TestCase
@@ -51,5 +52,64 @@ final class PasswordLockoutRulesTest extends TestCase
             new DateTimeImmutable(self::LOCKED_AT),
             new DateTimeImmutable('2026-05-20T11:59:00Z'),
         ));
+    }
+
+    /**
+     * @return array<string, array{PasswordLockoutRules, bool}>
+     */
+    public static function actsOnFailuresProvider(): array
+    {
+        return [
+            'neither lockout nor delay' => [
+                new PasswordLockoutRules(),
+                false,
+            ],
+            'lockout with a failure limit' => [
+                new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 3,
+                ),
+                true,
+            ],
+            'lockout without a failure limit' => [
+                new PasswordLockoutRules(
+                    enabled: true,
+                    maxFailure: 0,
+                ),
+                false,
+            ],
+            'a failure limit with lockout off' => [
+                new PasswordLockoutRules(
+                    enabled: false,
+                    maxFailure: 3,
+                ),
+                false,
+            ],
+            'a delay without lockout' => [
+                new PasswordLockoutRules(
+                    minDelay: 2,
+                    maxDelay: 8,
+                ),
+                true,
+            ],
+            'a minimum delay without a maximum' => [
+                new PasswordLockoutRules(
+                    minDelay: 2,
+                    maxDelay: 0,
+                ),
+                false,
+            ],
+        ];
+    }
+
+    #[DataProvider('actsOnFailuresProvider')]
+    public function test_a_failure_acts_only_under_a_lockout_limit_or_a_delay(
+        PasswordLockoutRules $rules,
+        bool $acts,
+    ): void {
+        self::assertSame(
+            $acts,
+            $rules->actsOnFailures(),
+        );
     }
 }

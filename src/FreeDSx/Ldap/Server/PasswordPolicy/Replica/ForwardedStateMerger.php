@@ -493,13 +493,11 @@ readonly class ForwardedStateMerger
      */
     private static function lockoutThreshold(PasswordPolicy $policy): ?int
     {
-        $maxFailure = $policy->lockout->maxFailure;
-
-        if ($policy->lockout->enabled !== true || $maxFailure === null || $maxFailure < 1) {
+        if (!$policy->lockout->locksOut()) {
             return null;
         }
 
-        return $maxFailure;
+        return $policy->lockout->maxFailure;
     }
 
     private function latestOf(?DateTimeImmutable ...$instants): ?DateTimeImmutable

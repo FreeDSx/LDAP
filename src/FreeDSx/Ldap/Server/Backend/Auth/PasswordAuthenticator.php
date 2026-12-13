@@ -143,8 +143,12 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
      */
     private function storedCredentials(Entry $entry): array
     {
+        // A value under an option such as userPassword;x is a different attribute description, never a credential.
         return array_values(array_filter(
-            $entry->get('userPassword')?->getValues() ?? [],
+            $entry->get(
+                'userPassword',
+                true,
+            )?->getValues() ?? [],
             static fn(string $value): bool => $value !== '',
         ));
     }

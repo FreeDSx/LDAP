@@ -273,6 +273,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(PasswordPolicyContext::class),
             $container->get(EventLogger::class),
             $container->get(PasswordStorageService::class),
+            $container->get(PasswordPolicyBindGuard::class),
         );
     }
 

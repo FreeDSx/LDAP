@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\EntryBindStrategy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Backend\Storage\ReissuingTransaction;
@@ -285,6 +286,35 @@ final class EntryBindStrategyTest extends TestCase
                 $context[EventContext::SUBJECT] ?? null,
                 $context[EventContext::TARGET] ?? null,
             ],
+        );
+    }
+
+    public function test_a_refused_write_for_an_old_password_check_names_the_proxying_identity(): void
+    {
+        $this->refuseWritesAfterDeciding();
+
+        $this->subject->record(
+            new PasswordBindAttempt(
+                self::DN,
+                new Dn(self::DN),
+                self::UUID,
+                new UserPasswordState(),
+                new PasswordPolicy(),
+                BindToken::fromDn(
+                    self::DN,
+                    3,
+                    new Dn('cn=admin,dc=example,dc=com'),
+                ),
+            ),
+            fn(UserPasswordState $state): RecordedOutcome => $this->allowed(),
+        );
+
+        self::assertSame(
+            [[EventContext::DN => 'cn=admin,dc=example,dc=com']],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyStateNotRecorded,
+                EventContext::AUTHORIZED_BY,
+            ),
         );
     }
 

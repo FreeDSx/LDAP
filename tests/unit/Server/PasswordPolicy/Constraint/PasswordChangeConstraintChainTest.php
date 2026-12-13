@@ -28,11 +28,14 @@ final class PasswordChangeConstraintChainTest extends TestCase
 {
     public function test_empty_chain_returns_allow(): void
     {
-        $chain = new PasswordChangeConstraintChain([]);
+        $chain = new PasswordChangeConstraintChain(
+            [],
+            [],
+        );
 
         self::assertEquals(
             PasswordPolicyOutcome::allow(),
-            $chain->evaluate($this->attempt()),
+            $chain->evaluateBeforeVerification($this->attempt()),
         );
     }
 
@@ -40,15 +43,46 @@ final class PasswordChangeConstraintChainTest extends TestCase
     {
         $passing = $this->stubConstraint(null);
 
-        $chain = new PasswordChangeConstraintChain([
-            $passing,
-            $passing,
-            $passing,
-        ]);
+        $chain = new PasswordChangeConstraintChain(
+            [],
+            [
+                $passing,
+                $passing,
+                $passing,
+            ],
+        );
 
         self::assertEquals(
             PasswordPolicyOutcome::allow(),
-            $chain->evaluate($this->attempt()),
+            $chain->evaluateAfterVerification($this->attempt()),
+        );
+    }
+
+    public function test_each_stage_answers_only_for_its_own_constraints(): void
+    {
+        $before = new RecordingPasswordChangeConstraint();
+        $chain = new PasswordChangeConstraintChain(
+            [$before],
+            [
+                $this->stubConstraint(PasswordPolicyOutcome::deny(
+                    PwdPolicyError::PASSWORD_TOO_SHORT,
+                    ResultCode::CONSTRAINT_VIOLATION,
+                    'after',
+                )),
+            ],
+        );
+
+        self::assertEquals(
+            PasswordPolicyOutcome::allow(),
+            $chain->evaluateBeforeVerification($this->attempt()),
+        );
+        self::assertSame(
+            PwdPolicyError::PASSWORD_TOO_SHORT,
+            $chain->evaluateAfterVerification($this->attempt())->errorCode,
+        );
+        self::assertCount(
+            1,
+            $before->invocations,
         );
     }
 
@@ -69,12 +103,15 @@ final class PasswordChangeConstraintChainTest extends TestCase
             ),
         );
 
-        $chain = new PasswordChangeConstraintChain([
-            $firstDeny,
-            $secondDeny,
-        ]);
+        $chain = new PasswordChangeConstraintChain(
+            [],
+            [
+                $firstDeny,
+                $secondDeny,
+            ],
+        );
 
-        $outcome = $chain->evaluate($this->attempt());
+        $outcome = $chain->evaluateAfterVerification($this->attempt());
 
         self::assertSame(
             PwdPolicyError::PASSWORD_TOO_SHORT,
@@ -88,12 +125,15 @@ final class PasswordChangeConstraintChainTest extends TestCase
         $second = new RecordingPasswordChangeConstraint();
         $third = new RecordingPasswordChangeConstraint();
 
-        $chain = new PasswordChangeConstraintChain([
-            $first,
-            $second,
-            $third,
-        ]);
-        $chain->evaluate($this->attempt());
+        $chain = new PasswordChangeConstraintChain(
+            [],
+            [
+                $first,
+                $second,
+                $third,
+            ],
+        );
+        $chain->evaluateAfterVerification($this->attempt());
 
         self::assertCount(
             1,
@@ -122,8 +162,11 @@ final class PasswordChangeConstraintChainTest extends TestCase
             isSelf: false,
         );
 
-        $chain = new PasswordChangeConstraintChain([$constraint]);
-        $chain->evaluate($given);
+        $chain = new PasswordChangeConstraintChain(
+            [$constraint],
+            [],
+        );
+        $chain->evaluateBeforeVerification($given);
 
         self::assertSame(
             [$given],
