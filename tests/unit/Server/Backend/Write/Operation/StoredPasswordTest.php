@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPassword;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Ldap\ServerOptions;
@@ -31,9 +32,9 @@ final class StoredPasswordTest extends TestCase
 {
     use ServerContainerTrait;
 
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
-    private const MANAGER_DN = 'cn=manager,cn=config';
+    private const MANAGER_DN = ConfigDn::Manager->value;
 
     private const WEAK = '{SSHA}x4YEGdfI4i0qROaY3NTHCmwSJY5zYWx0';
 

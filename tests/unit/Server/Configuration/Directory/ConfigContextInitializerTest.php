@@ -81,11 +81,11 @@ final class ConfigContextInitializerTest extends TestCase
     public function test_an_entry_missing_from_the_directory_is_built_on_the_next_start(): void
     {
         $this->start();
-        $this->storage->remove(new Dn('cn=shared,cn=config'));
+        $this->storage->remove(new Dn(ConfigDn::Shared->value));
 
         $this->start();
 
-        self::assertNotNull($this->storage->find((new Dn('cn=shared,cn=config'))->normalize()));
+        self::assertNotNull($this->storage->find((new Dn(ConfigDn::Shared->value))->normalize()));
     }
 
     public function test_each_entry_keeps_the_uuid_it_was_first_given_across_starts(): void
@@ -153,7 +153,7 @@ final class ConfigContextInitializerTest extends TestCase
     {
         return array_map(
             fn(string $dn): ?string => $this->storage->find((new Dn($dn))->normalize())?->getUuid(),
-            ['cn=config', 'cn=shared,cn=config'],
+            [ConfigDn::Root->value, ConfigDn::Shared->value],
         );
     }
 }

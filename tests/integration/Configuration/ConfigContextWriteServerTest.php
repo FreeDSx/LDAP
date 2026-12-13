@@ -102,7 +102,7 @@ final class ConfigContextWriteServerTest extends ServerTestCase
         ];
         yield 'modify' => [
             Operations::modify(
-                'cn=shared,cn=config',
+                ConfigDn::Shared->value,
                 Change::replace(
                     'description',
                     'changed',
@@ -110,20 +110,20 @@ final class ConfigContextWriteServerTest extends ServerTestCase
             ),
         ];
         yield 'delete' => [
-            Operations::delete('cn=shared,cn=config'),
+            Operations::delete(ConfigDn::Shared->value),
         ];
         yield 'delete the search limits' => [
-            Operations::delete('cn=limits,cn=shared,cn=config'),
+            Operations::delete(ConfigDn::Limits->value),
         ];
         yield 'rename the search limits' => [
             Operations::rename(
-                'cn=limits,cn=shared,cn=config',
+                ConfigDn::Limits->value,
                 'cn=caps',
             ),
         ];
         yield 'add beneath the search limits' => [
             Operations::add(Entry::fromArray(
-                'cn=extra,cn=limits,cn=shared,cn=config',
+                'cn=extra,' . ConfigDn::Limits->value,
                 [
                     'objectClass' => ['applicationProcess'],
                     'cn' => ['extra'],

@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 
 /**
- * The sections of the options the directory owns, each one entry in cn=config whose change the server reloads.
+ * The sections of the options the directory owns, each one entry in cn=shared whose change the server reloads.
  *
  * @internal
  *

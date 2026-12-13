@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
@@ -455,7 +456,7 @@ final class InMemoryStorageTest extends TestCase
             ['objectClass' => ['domain'], 'dc' => ['example']],
         )));
         $storage->store(EntryFixture::withUuid(Entry::fromArray(
-            'cn=config',
+            ConfigDn::Root->value,
             ['objectClass' => ['top'], 'cn' => ['config']],
         )));
         $storage->store(EntryFixture::withUuid(Entry::fromArray(
@@ -467,7 +468,7 @@ final class InMemoryStorageTest extends TestCase
             scope: new ListScope(
                 baseDn: new Dn(''),
                 subtree: true,
-                excludedSuffixes: [new Dn('cn=config')],
+                excludedSuffixes: [new Dn(ConfigDn::Root->value)],
             ),
             filter: new AndFilter(),
         ))->entries());
@@ -481,7 +482,7 @@ final class InMemoryStorageTest extends TestCase
             $dns,
         );
         self::assertNotContains(
-            'cn=config',
+            ConfigDn::Root->value,
             $dns,
         );
         self::assertNotContains(

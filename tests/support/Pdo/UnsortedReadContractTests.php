@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -592,7 +593,7 @@ trait UnsortedReadContractTests
         string $statement,
     ): void {
         $dns = [
-            'cn=config',
+            ConfigDn::Root->value,
             'cn=schema,cn=config',
             ...self::unsortedRange(
                 0,
@@ -621,7 +622,7 @@ trait UnsortedReadContractTests
             new ListScope(
                 baseDn: new Dn(''),
                 subtree: true,
-                excludedSuffixes: [new Dn('cn=config')],
+                excludedSuffixes: [new Dn(ConfigDn::Root->value)],
             ),
             $filter,
             5,

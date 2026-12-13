@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -33,7 +34,7 @@ final class OwnNodeInitializerTest extends TestCase
 {
     private const UUID = 'f5ddc0f1-0000-4000-8000-000000000009';
 
-    private const OWN_DN = 'cn=provider,cn=nodes,cn=shared,cn=config';
+    private const OWN_DN = 'cn=provider,' . ConfigDn::Nodes->value;
 
     private InMemoryStorage $storage;
 

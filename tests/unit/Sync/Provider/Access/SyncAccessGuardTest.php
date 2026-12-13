@@ -195,7 +195,7 @@ final class SyncAccessGuardTest extends TestCase
     {
         yield 'the shared subtree' => [ConfigDn::Shared->value];
         yield 'a section within it' => [ConfigDn::Limits->value];
-        yield 'a differently cased subtree' => ['CN=Shared,CN=Config'];
+        yield 'a differently cased subtree' => ['CN=Shared'];
     }
 
     /**

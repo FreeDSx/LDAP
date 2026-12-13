@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Search\Result\EntryResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -1120,7 +1121,7 @@ trait VerbatimStorageApplierTests
     public function test_a_delete_set_naming_the_uuid_of_the_replicas_own_configuration_leaves_it(): void
     {
         $this->writer->store($this->entry(
-            'cn=config',
+            ConfigDn::Root->value,
             self::UUID_D,
         ));
         $this->writer->store($this->entry(
@@ -1142,7 +1143,7 @@ trait VerbatimStorageApplierTests
     public function test_an_entry_left_out_naming_the_uuid_of_the_replicas_own_configuration_leaves_it(): void
     {
         $this->writer->store($this->entry(
-            'cn=config',
+            ConfigDn::Root->value,
             self::UUID_D,
         ));
         $this->writer->store($this->entry(
@@ -1161,7 +1162,7 @@ trait VerbatimStorageApplierTests
     public function test_an_entry_naming_the_uuid_of_the_replicas_own_configuration_cannot_move_it_out(): void
     {
         $this->writer->store($this->entry(
-            'cn=config',
+            ConfigDn::Root->value,
             self::UUID_D,
         ));
         $this->writer->store($this->entry(
@@ -1598,7 +1599,7 @@ trait VerbatimStorageApplierTests
     public function test_a_full_refresh_keeps_the_servers_own_configuration_tree(): void
     {
         $this->writer->store($this->entry(
-            'cn=config',
+            ConfigDn::Root->value,
             self::UUID_D,
         ));
         $this->writer->store($this->entry(
@@ -1617,7 +1618,7 @@ trait VerbatimStorageApplierTests
                 true,
             ],
             [
-                $this->exists('cn=config'),
+                $this->exists(ConfigDn::Root->value),
                 $this->exists('cn=server,cn=config'),
             ],
         );

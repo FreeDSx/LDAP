@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -41,10 +42,10 @@ use function unlink;
  */
 final class NodeRegistrationSqliteTest extends TestCase
 {
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const NODE_LDIF = <<<LDIF
-        dn: cn=edge1,cn=nodes,cn=shared,cn=config
+        dn: cn=edge1,cn=nodes,cn=shared
         changetype: add
         objectClass: freeDSxNode
         freeDSxNodeRole: read-only
@@ -52,7 +53,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         LDIF;
 
     private const WEAKLY_HASHED_LDIF = <<<LDIF
-        dn: cn=edge1,cn=nodes,cn=shared,cn=config
+        dn: cn=edge1,cn=nodes,cn=shared
         changetype: add
         objectClass: freeDSxNode
         freeDSxNodeRole: read-only
@@ -60,7 +61,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         LDIF;
 
     private const CHEAPLY_HASHED_LDIF = <<<LDIF
-        dn: cn=edge1,cn=nodes,cn=shared,cn=config
+        dn: cn=edge1,cn=nodes,cn=shared
         changetype: add
         objectClass: freeDSxNode
         freeDSxNodeRole: read-only
@@ -68,7 +69,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         LDIF;
 
     private const NEW_DESCRIPTION_LDIF = <<<LDIF
-        dn: cn=edge1,cn=nodes,cn=shared,cn=config
+        dn: cn=edge1,cn=nodes,cn=shared
         changetype: modify
         replace: description
         description: the edge replica
@@ -76,7 +77,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         LDIF;
 
     private const NEW_PASSWORD_LDIF = <<<LDIF
-        dn: cn=edge1,cn=nodes,cn=shared,cn=config
+        dn: cn=edge1,cn=nodes,cn=shared
         changetype: modify
         replace: userPassword
         userPassword: another-node-secret
@@ -195,8 +196,8 @@ final class NodeRegistrationSqliteTest extends TestCase
         self::assertSame(
             [true, true],
             [
-                $this->stored('cn=dc1,cn=nodes,cn=shared,cn=config') !== null,
-                $this->stored('cn=dc2,cn=nodes,cn=shared,cn=config') !== null,
+                $this->stored('cn=dc1,' . ConfigDn::Nodes->value) !== null,
+                $this->stored('cn=dc2,' . ConfigDn::Nodes->value) !== null,
             ],
         );
     }

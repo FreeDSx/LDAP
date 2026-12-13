@@ -30,7 +30,7 @@ use function max;
 use function round;
 
 /**
- * Replication settings held in their own cn=config entry, each absent one taking its default.
+ * Replication settings held in their own cn=shared entry, each absent one taking its default.
  *
  * @internal
  *

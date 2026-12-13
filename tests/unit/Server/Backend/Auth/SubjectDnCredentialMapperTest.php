@@ -123,9 +123,39 @@ final class SubjectDnCredentialMapperTest extends TestCase
         -----END CERTIFICATE-----
         PEM;
 
+    /**
+     * Throwaway self-signed cert whose subject names a registered node (CN=shared, CN=nodes, CN=edge1).
+     */
+    private const NODE_PEM = <<<'PEM'
+        -----BEGIN CERTIFICATE-----
+        MIIDJDCCAgygAwIBAgIUQHkVBaAdMVa+W36qot/M+IlkKXkwDQYJKoZIhvcNAQEL
+        BQAwMTEPMA0GA1UEAwwGc2hhcmVkMQ4wDAYDVQQDDAVub2RlczEOMAwGA1UEAwwF
+        ZWRnZTEwIBcNMjYxMjEzMjExMTEyWhgPMjEyNjExMTkyMTExMTJaMDExDzANBgNV
+        BAMMBnNoYXJlZDEOMAwGA1UEAwwFbm9kZXMxDjAMBgNVBAMMBWVkZ2UxMIIBIjAN
+        BgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5Fo4kWqmRSpz76+w61qReOkvUOyB
+        QEppLk4Y7EFppj6ZX/AHTN1Bl8PNIWshSexWt0Djq+itgaHEVVty4WTBlKJIPdvl
+        13g7H8wIrbOhz1QDK0UaNuVLT9jLtW5yoVrtWCddDiDtxuWx4XBy1RoTVi5RdZRC
+        a+Xb/zaykCT6vDwQVVy6xu4QInvJuQDSUbnLSFqmKJwLyWW+13izhUpopuJl29RD
+        6J9g7YWPKg8FEbcz3B+NS0voyQWduSyZhIp4P+YuocxbLXkSbG4wLUzQYCCpOmuv
+        EBWpbhaYSvZ2BZvGzVlsczSHUK4MD6Qb5F5NFtLNQ9wHu+iPCJp8jxRF5wIDAQAB
+        ozIwMDAdBgNVHQ4EFgQUCIrr67A52t9yS9xOqTDmCvwAkNMwDwYDVR0TAQH/BAUw
+        AwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAw31GGrFJlnLzYGxSm+Pim+MDZJCNAbXP
+        CoyaxMfTv8PJ9MAj2e9Vk6W0q7q/nppT5nZLj9SS259BJ4RnDEAuKfOLoPfR0HUO
+        H75f9berLML5h+1KJaqFh2vhtoagKASjrBBd2pWjvEEq28eVRIlb2twi84aTfQah
+        PZrkdutI31kaxToWIYxik/47z9HjPGKcvEvg/p1NrZL0n9yTywPld5aly77ejCrP
+        mMg02eK8TdfBg95ovl0dmRAgdV4ZPXlBU/i4A45len+lB9sTnwth8b+KNNVVdegl
+        1NH9d2uJyTklUKLTbtZH4W80jRTHLVkGzrPIizNUE69hXvtc6TJXiA==
+        -----END CERTIFICATE-----
+        PEM;
+
     public function test_a_subject_naming_an_entry_in_the_configuration_tree_is_refused(): void
     {
         self::assertNull((new SubjectDnCredentialMapper())->map($this->certificate(self::MANAGER_PEM)));
+    }
+
+    public function test_a_subject_naming_a_registered_node_is_refused(): void
+    {
+        self::assertNull((new SubjectDnCredentialMapper())->map($this->certificate(self::NODE_PEM)));
     }
 
     public function test_it_reverses_the_subject_into_an_ldap_dn(): void

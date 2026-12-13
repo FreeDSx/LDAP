@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
@@ -37,9 +38,9 @@ use PHPUnit\Framework\TestCase;
 
 final class ConfigIdentityAuthenticatorTest extends TestCase
 {
-    private const MANAGER_DN = 'cn=manager,cn=config';
+    private const MANAGER_DN = ConfigDn::Manager->value;
 
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private PasswordAuthenticatableInterface&MockObject $custom;
 
@@ -87,7 +88,7 @@ final class ConfigIdentityAuthenticatorTest extends TestCase
         self::assertInstanceOf(
             NodeToken::class,
             $this->subject->authenticate(
-                'commonName=edge1,cn=nodes,cn=shared,cn=config',
+                'commonName=edge1,' . ConfigDn::Nodes->value,
                 'secret',
             ),
         );
@@ -112,7 +113,7 @@ final class ConfigIdentityAuthenticatorTest extends TestCase
     {
         $this->custom
             ->method('authenticate')
-            ->willReturn(BindToken::fromDn('commonName=edge1,commonName=nodes,cn=shared,cn=config'));
+            ->willReturn(BindToken::fromDn('commonName=edge1,commonName=nodes,cn=shared'));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);

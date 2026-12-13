@@ -39,12 +39,12 @@ final class ConfigSectionsTest extends TestCase
 
     public function test_a_section_entry_is_recognised_however_its_name_is_cased(): void
     {
-        self::assertTrue($this->subject->isSectionEntry(new Dn('CN=Limits,CN=Shared,CN=Config')));
+        self::assertTrue($this->subject->isSectionEntry(new Dn('CN=Limits,CN=Shared')));
     }
 
     public function test_an_entry_beneath_a_section_is_not_a_section_entry(): void
     {
-        self::assertFalse($this->subject->isSectionEntry(new Dn('cn=extra,cn=limits,cn=shared,cn=config')));
+        self::assertFalse($this->subject->isSectionEntry(new Dn('cn=extra,' . ConfigDn::Limits->value)));
     }
 
     public function test_every_section_the_server_serves_is_held_in_the_shared_subtree(): void

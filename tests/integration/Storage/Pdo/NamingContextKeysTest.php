@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -180,7 +181,8 @@ final class NamingContextKeysTest extends TestCase
 
         self::assertSame(
             [
-                'cn=config',
+                ConfigDn::Root->value,
+                ConfigDn::Shared->value,
                 'dc=example,dc=com',
             ],
             $this->recordedSuffixes(),
@@ -197,7 +199,7 @@ final class NamingContextKeysTest extends TestCase
         self::assertSame(
             [
                 $before,
-                2,
+                3,
             ],
             [
                 $container->get(NamingContextKeys::class)->keyOf(new Dn(self::EXAMPLE)),
@@ -259,7 +261,8 @@ final class NamingContextKeysTest extends TestCase
 
         self::assertSame(
             [
-                'cn=config',
+                ConfigDn::Root->value,
+                ConfigDn::Shared->value,
                 'dc=example,dc=com',
                 'o=other',
             ],
@@ -287,7 +290,8 @@ final class NamingContextKeysTest extends TestCase
 
         self::assertSame(
             [
-                'cn=config',
+                ConfigDn::Root->value,
+                ConfigDn::Shared->value,
                 'dc=example,dc=com',
                 'o=other',
             ],

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -26,7 +27,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 final class AuthSettingsWithoutTlsTest extends ServerTestCase
 {
-    private const AUTH_DN = 'cn=auth,cn=shared,cn=config';
+    private const AUTH_DN = ConfigDn::Auth->value;
 
     public function setUp(): void
     {

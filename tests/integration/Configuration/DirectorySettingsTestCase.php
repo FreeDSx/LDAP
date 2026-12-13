@@ -20,6 +20,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -29,7 +30,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 abstract class DirectorySettingsTestCase extends ServerTestCase
 {
-    private const LIMITS_DN = 'cn=limits,cn=shared,cn=config';
+    private const LIMITS_DN = ConfigDn::Limits->value;
 
     private const MAX_SEARCH_SIZE = 'freeDSxLimitSize';
 

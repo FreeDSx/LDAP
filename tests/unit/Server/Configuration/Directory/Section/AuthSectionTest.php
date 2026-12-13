@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -39,7 +40,7 @@ final class AuthSectionTest extends TestCase
     public function test_it_is_held_in_the_configuration_tree(): void
     {
         self::assertSame(
-            'cn=auth,cn=shared,cn=config',
+            ConfigDn::Auth->value,
             $this->subject->dn()->toString(),
         );
     }
@@ -261,7 +262,7 @@ final class AuthSectionTest extends TestCase
     private function authEntry(array $settings): Entry
     {
         return Entry::fromArray(
-            'cn=auth,cn=shared,cn=config',
+            ConfigDn::Auth->value,
             [
                 'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxAuth'],
                 'cn' => ['auth'],

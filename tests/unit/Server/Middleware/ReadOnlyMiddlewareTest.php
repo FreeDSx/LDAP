@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
@@ -83,7 +84,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
     public static function managerPasswordModifyProvider(): iterable
     {
         yield 'naming it by DN' => [new PasswordModifyRequest(
-            userIdentity: 'cn=manager,cn=config',
+            userIdentity: ConfigDn::Manager->value,
             newPassword: 'a-new-secret',
         )];
         yield 'naming it with an authorization ID prefix' => [new PasswordModifyRequest(
@@ -114,7 +115,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
     ): void {
         $context = $this->context(
             $request,
-            BindToken::fromDn('cn=manager,cn=config'),
+            BindToken::fromDn(ConfigDn::Manager->value),
         );
         $expected = ResponseStream::none(OperationOutcomeResult::succeeded());
 
@@ -147,11 +148,11 @@ final class ReadOnlyMiddlewareTest extends TestCase
                 userIdentity: 'cn=user,dc=foo,dc=bar',
                 newPassword: 'a-new-secret',
             ),
-            BindToken::fromDn('cn=manager,cn=config'),
+            BindToken::fromDn(ConfigDn::Manager->value),
         ];
         yield 'an unbound client naming the manager' => [
             new PasswordModifyRequest(
-                userIdentity: 'cn=manager,cn=config',
+                userIdentity: ConfigDn::Manager->value,
                 newPassword: 'a-new-secret',
             ),
             null,
@@ -161,7 +162,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
                 ExtendedRequest::OID_PWD_MODIFY,
                 "\x01\x02\x03",
             ),
-            BindToken::fromDn('cn=manager,cn=config'),
+            BindToken::fromDn(ConfigDn::Manager->value),
         ];
     }
 
@@ -204,7 +205,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
     public function test_the_replicas_manager_changing_its_own_password_passes_through_to_the_next_handler(): void
     {
         $context = $this->context(Operations::modify(
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
             Change::replace(
                 'userPassword',
                 'a-new-secret',
@@ -331,7 +332,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
     public function test_a_modify_of_the_replicas_own_configuration_passes_through_to_the_next_handler(): void
     {
         $context = $this->context(Operations::modify(
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
             Change::replace(
                 'freeDSxLimitSize',
                 '2',
@@ -363,7 +364,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
         self::assertSame(
             ResultCode::REFERRAL,
             $this->subject->process(
-                $this->context(Operations::delete('cn=limits,cn=shared,cn=config')),
+                $this->context(Operations::delete(ConfigDn::Limits->value)),
                 $this->next,
             )->outcome()->resultCode(),
         );
@@ -403,7 +404,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
     {
         $entries = [
             Entry::fromArray(
-                'cn=manager,cn=config',
+                ConfigDn::Manager->value,
                 ['cn' => ['manager']],
             ),
             Entry::fromArray(

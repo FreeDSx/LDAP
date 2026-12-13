@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -32,7 +33,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class NodeElevationTest extends TestCase
 {
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private ReadEntryInterface&Stub $entries;
 
@@ -128,11 +129,11 @@ final class NodeElevationTest extends TestCase
             true,
         ];
         yield 'a node spelled with another type name' => [
-            'commonName=edge1,commonName=nodes,cn=shared,cn=config',
+            'commonName=edge1,commonName=nodes,cn=shared',
             true,
         ];
         yield 'the container' => [
-            'cn=nodes,cn=shared,cn=config',
+            ConfigDn::Nodes->value,
             false,
         ];
         yield 'beneath a node' => [

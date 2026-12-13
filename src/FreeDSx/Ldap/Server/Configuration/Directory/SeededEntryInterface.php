@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * An entry the server stores in cn=config once from its configured options and leaves to the directory from then on.
+ * An entry the server stores once from its configured options and leaves to the directory from then on.
  *
  * @internal
  *

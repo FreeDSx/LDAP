@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredReplicationSettings;
 use PHPUnit\Framework\TestCase;
@@ -25,7 +26,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class StoredReplicationSettingsTest extends TestCase
 {
-    private const DN = 'cn=replication,cn=shared,cn=config';
+    private const DN = ConfigDn::Replication->value;
 
     private InMemoryStorage $storage;
 

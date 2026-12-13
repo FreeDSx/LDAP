@@ -736,8 +736,8 @@ $databaseConfig = DatabaseConfig::forSqlite(
 );
 ```
 
-Suffixes may not overlap each other, `cn=config`, `cn=Subschema`, `cn=monitor` or the root DSE. Changing them requires
-a restart; see [Changing the Naming Contexts](Database-Schema.md#changing-the-naming-contexts).
+Suffixes may not overlap each other, `cn=config`, `cn=shared`, `cn=Subschema`, `cn=monitor` or the root DSE. Changing
+them requires a restart; see [Changing the Naming Contexts](Database-Schema.md#changing-the-naming-contexts).
 
 | Write | Result |
 |---|---|
@@ -1250,25 +1250,25 @@ $options->getSearchLimitsConfig()->setSearchLimitRules($rules);
 
 ## Directory Stored Configuration
 
-Some settings are stored as entries beneath `cn=config`. The first start stores each with its configured value; after
+Some settings are stored as entries beneath `cn=shared`. The first start stores each with its configured value; after
 that the stored value wins, and a start configured differently logs `server.config.overridden`. The
 [manager](Access-Control.md#manager) changes a setting with a modify of its entry, which reloads the server as `SIGHUP`
 does. A stored value the server cannot read stops it from starting; repair it by replaying a modify with
 [setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs).
 
-The manager, the [registered nodes](#registered-nodes) and their password policies are stored here too. Only the
-manager can read or change `cn=config`, and only nodes can be added to or deleted from it. A provider sends
-`cn=shared,cn=config` to the registered nodes that [sync it](Replication.md#access-control); the rest of `cn=config`
-stays with each server. Nothing in it is [dumped](General-Usage.md#dumping-the-directory) without a base DN, and
-nothing in cn=config can currently be used within a linked attribute.
+The server owns two trees. `cn=shared` holds these settings and the [registered nodes](#registered-nodes), and a
+provider sends it to the nodes that [sync it](Replication.md#access-control). `cn=config` holds the manager and the
+system password policies, and stays with each server. Only the manager can read or change either tree, and only nodes
+can be added to or deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-the-directory)
+without a base DN, and nothing in them can currently be used within a linked attribute.
 
 ### Stored Search Limits
 
-The server-wide [search limits](#search-limits) are stored in `cn=limits,cn=shared,cn=config`, one attribute per cap.
+The server-wide [search limits](#search-limits) are stored in `cn=limits,cn=shared`, one attribute per cap.
 The per-identity rules from [setSearchLimitRules](#setsearchlimitrules) stay in PHP.
 
 ```ldif
-dn: cn=limits,cn=shared,cn=config
+dn: cn=limits,cn=shared
 changetype: modify
 replace: freeDSxLimitSize
 freeDSxLimitSize: 500
@@ -1291,10 +1291,10 @@ A value that is not an integer is refused with `invalidAttributeSyntax`, and a n
 
 ### Stored Auth Settings
 
-Who may bind, and over what connection, is stored in `cn=auth,cn=shared,cn=config`.
+Who may bind, and over what connection, is stored in `cn=auth,cn=shared`.
 
 ```ldif
-dn: cn=auth,cn=shared,cn=config
+dn: cn=auth,cn=shared
 changetype: modify
 replace: freeDSxAuthAllowAnonymous
 freeDSxAuthAllowAnonymous: TRUE
@@ -1315,11 +1315,11 @@ neither TLS nor a unix socket, since no connection could then satisfy it, the ma
 ### Stored Password Settings
 
 How `userPassword` values may be written, what a refused bind reports and how often a successful bind is recorded are
-stored in `cn=password,cn=shared,cn=config`. The password policy itself, its default DN, the quality checker and the
+stored in `cn=password,cn=shared`. The password policy itself, its default DN, the quality checker and the
 hashing settings stay in PHP.
 
 ```ldif
-dn: cn=password,cn=shared,cn=config
+dn: cn=password,cn=shared
 changetype: modify
 replace: freeDSxPasswordReportAccountLock
 freeDSxPasswordReportAccountLock: TRUE
@@ -1339,10 +1339,10 @@ refused with `invalidAttributeSyntax`, and a number out of its range with `const
 
 ### Stored Replication Settings
 
-How the servers of a topology replicate is stored in `cn=replication,cn=shared,cn=config`.
+How the servers of a topology replicate is stored in `cn=replication,cn=shared`.
 
 ```ldif
-dn: cn=replication,cn=shared,cn=config
+dn: cn=replication,cn=shared
 changetype: modify
 replace: freeDSxReplicationRetentionRecords
 freeDSxReplicationRetentionRecords: 1000000
@@ -1363,12 +1363,12 @@ next sweep.
 
 ### Registered Nodes
 
-The servers of a replication topology are stored beneath `cn=nodes,cn=shared,cn=config`, each named by its
+The servers of a replication topology are stored beneath `cn=nodes,cn=shared`, each named by its
 [id](Replication.md#origin-and-cookies). A provider registers itself when it starts. The manager adds and deletes the
 others on the provider:
 
 ```ldif
-dn: cn=edge1,cn=nodes,cn=shared,cn=config
+dn: cn=edge1,cn=nodes,cn=shared
 changetype: add
 objectClass: freeDSxNode
 freeDSxNodeRole: read-only
@@ -1645,7 +1645,8 @@ mapper returns an `AuthzId` (a `dn:`/`u:` identity) that is resolved through the
 reject the certificate.
 
 The default (`SubjectDnCredentialMapper`) reconstructs the certificate subject DN (X.509 order reversed to LDAP order)
-and resolves it as a DN. It never maps to an entry in `cn=config`, such as the [manager](Access-Control.md#manager).
+and resolves it as a DN. It never maps to an entry in `cn=config` or `cn=shared`, such as the
+[manager](Access-Control.md#manager) or a node.
 Provide a custom mapper to instead map a SAN/UPN, rewrite the DN, or gate on the issuer:
 
 ```php

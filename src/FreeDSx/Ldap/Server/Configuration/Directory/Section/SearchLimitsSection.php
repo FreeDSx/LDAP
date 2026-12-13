@@ -25,7 +25,7 @@ use FreeDSx\Ldap\ServerOptions;
 use function array_keys;
 
 /**
- * The search caps held in a cn=config entry; an absent cap takes its default and the per-identity rules stay in PHP.
+ * The search caps held in a cn=shared entry; an absent cap takes its default and the per-identity rules stay in PHP.
  *
  * @internal
  *

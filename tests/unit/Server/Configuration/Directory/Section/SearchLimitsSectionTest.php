@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
@@ -38,7 +39,7 @@ final class SearchLimitsSectionTest extends TestCase
     public function test_it_is_held_in_the_configuration_tree(): void
     {
         self::assertSame(
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
             $this->subject->dn()->toString(),
         );
     }
@@ -244,7 +245,7 @@ final class SearchLimitsSectionTest extends TestCase
     private function limitsEntry(array $caps): Entry
     {
         return Entry::fromArray(
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
             [
                 'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
                 'cn' => ['limits'],

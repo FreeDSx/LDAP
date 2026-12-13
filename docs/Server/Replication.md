@@ -120,8 +120,9 @@ you need rule-based access control. Add one control rule that grants the sync co
 [Quick Start](#quick-start); everything else about your policy, including which identities may search the base being
 synced, is your normal configuration. See [Access Control](Access-Control.md).
 
-Nothing under `cn=config` can be synced, with one exception: a registered node may sync `cn=shared,cn=config`, the
-settings and node registry every server shares, whatever the access rules grant. A node's bind state is not sent, and a sync filter cannot select on it.
+Nothing under `cn=config` or `cn=shared` can be synced, with one exception: a registered node may sync `cn=shared`, the
+settings and node registry every server shares, whatever the access rules grant. A node's bind state is not sent, and a
+sync filter cannot select on it.
 
 A sync consumer receives full entries, including attributes that are hidden from ordinary searches such as
 `userPassword`, because a replica has to be a faithful copy. The sync control is the privileged gate that decides this,
@@ -248,7 +249,7 @@ $consumerConfig = new ConsumerConfig(
 );
 
 // Bind as the node registered for this replica on the provider (a simple bind here; Operations::bindSasl() for SASL).
-$consumerConfig->setBind(Operations::bind('cn=edge1,cn=nodes,cn=shared,cn=config', 'a-node-secret'));
+$consumerConfig->setBind(Operations::bind('cn=edge1,cn=nodes,cn=shared', 'a-node-secret'));
 
 $options = new ServerOptions(
     databaseConfig: DatabaseConfig::forSqlite(
@@ -308,12 +309,12 @@ which counts.
 Any client write to a replica (add, modify, delete, rename, password modify) is refused. By default it is returned as a
 referral to the provider. Call `ConsumerConfig::setReferWrites(false)` to reject it with `unwillingToPerform` instead.
 The one exception is the replica's own configuration: its manager may change the
-[entries stored in its cn=config](Configuration.md#directory-stored-configuration), its own password included. They
-are not replicated. Reads, binds, compares, and StartTLS are served normally.
+[configuration entries it stores](Configuration.md#directory-stored-configuration), its own password included. Reads,
+binds, compares, and StartTLS are served normally.
 
 In-process writes are refused for the same reason, since the provider owns the content and the next refresh would sweep
 away anything written locally. `seed()` fails on a replica, and `applyChanges()` refuses every record but a change to
-the replica's own cn=config entries. Apply other changes to the provider and let them replicate.
+the replica's own configuration entries. Apply other changes to the provider and let them replicate.
 
 ### Storage Requirement
 

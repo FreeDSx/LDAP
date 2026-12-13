@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -63,7 +64,7 @@ final class ReplicaSyncBaseRequirementTest extends TestCase
         yield 'beneath a declared suffix' => ['ou=people,dc=example,dc=com'];
         yield 'beneath a declared suffix spelled with a type alias' => ['ou=people,domainComponent=example,dc=com'];
         yield 'outside every context' => ['o=nowhere'];
-        yield "the server's configuration tree" => ['cn=config'];
+        yield "the server's configuration tree" => [ConfigDn::Root->value];
     }
 
     private function requirementFor(?string $base): ReplicaSyncBaseRequirement

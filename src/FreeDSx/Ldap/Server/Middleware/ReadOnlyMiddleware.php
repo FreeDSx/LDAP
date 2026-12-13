@@ -87,7 +87,7 @@ readonly class ReadOnlyMiddleware implements MiddlewareInterface
             true,
         );
 
-        // The provider owns the replicated content but not the replica's cn=config, which is never replicated.
+        // The provider owns the replicated content but not the configuration entries the replica seeded for itself.
         if (!$isWrite || $this->isOwnConfigurationChange($operation, $context)) {
             return $next->handle($context);
         }

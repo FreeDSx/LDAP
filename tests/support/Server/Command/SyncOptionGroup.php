@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -36,7 +37,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
 
     public const REPLICA_ID = 'replica';
 
-    public const REPLICA_DN = 'cn=' . self::REPLICA_ID . ',cn=nodes,cn=shared,cn=config';
+    public const REPLICA_DN = 'cn=' . self::REPLICA_ID . ',' . ConfigDn::Nodes->value;
 
     public const REPLICA_PASSWORD = 'a-replica-secret';
 

@@ -1177,7 +1177,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The server-owned cn=config tree is built only when serving, as an offline seed or replay must not rewrite it.
+     * The server-owned trees are built only when serving, as an offline seed or replay must not rewrite them.
      */
     private function makeDirectoryPreparation(Container $container): DirectoryPreparation
     {
@@ -1188,6 +1188,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new NamingContextDeclarationRequirement(
                     $options->getDatabaseConfig()->getNamingContexts(),
                     $container->get(AttributeTypeSpelling::class),
+                    $container->get(NamingContextRegistry::class),
                 ),
             ],
             [new PasswordHashingRequirement($options->getPasswordConfig()->getStorage())],

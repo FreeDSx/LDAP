@@ -66,11 +66,11 @@ final class ConfigContextTest extends TestCase
 
     private const HASH = '{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ=';
 
-    private const CONFIG_DN = 'cn=config';
+    private const CONFIG_DN = ConfigDn::Root->value;
 
-    private const SHARED_DN = 'cn=shared,cn=config';
+    private const SHARED_DN = ConfigDn::Shared->value;
 
-    private const LIMITS_DN = 'cn=limits,cn=shared,cn=config';
+    private const LIMITS_DN = ConfigDn::Limits->value;
 
     private Container $graph;
 
@@ -255,6 +255,10 @@ final class ConfigContextTest extends TestCase
             'dn: ' . self::CONFIG_DN,
             $ldif,
         );
+        self::assertStringNotContainsString(
+            'dn: ' . self::SHARED_DN,
+            $ldif,
+        );
     }
 
     public function test_rebuilding_the_tree_keeps_each_entry_identity(): void
@@ -292,7 +296,7 @@ final class ConfigContextTest extends TestCase
             $subtree,
         );
 
-        // A one-level search at the root lists the naming-context roots, of which cn=config is the only one here.
+        // A one-level search at the root lists the naming-context roots, of which only the server's own are here.
         $oneLevel = $this->dnsFromRootSearch(
             Operations::search(Filters::present('objectClass'))
                 ->base('')
@@ -300,6 +304,10 @@ final class ConfigContextTest extends TestCase
         );
         self::assertNotContains(
             self::CONFIG_DN,
+            $oneLevel,
+        );
+        self::assertNotContains(
+            self::SHARED_DN,
             $oneLevel,
         );
     }
@@ -323,6 +331,17 @@ final class ConfigContextTest extends TestCase
             OperationType::Search,
             $this->bind(self::USER_DN),
             new Dn(self::CONFIG_DN),
+        );
+    }
+
+    public function test_an_ordinary_identity_is_denied_the_shared_configuration(): void
+    {
+        $this->expectException(OperationException::class);
+
+        $this->graph->get(AccessControlInterface::class)->authorizeOperation(
+            OperationType::Search,
+            $this->bind(self::USER_DN),
+            new Dn(self::SHARED_DN),
         );
     }
 

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -29,7 +30,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 abstract class AuthSettingsTestCase extends ServerTestCase
 {
-    private const AUTH_DN = 'cn=auth,cn=shared,cn=config';
+    private const AUTH_DN = ConfigDn::Auth->value;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 

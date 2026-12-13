@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
@@ -48,7 +49,7 @@ final class SeededEntriesTest extends TestCase
     public function test_a_change_to_a_setting_marks_it_as_seeded_once(): void
     {
         $entry = Entry::fromArray(
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
             [SeededEntryInitializer::SEEDED_SETTING => ['freeDSxLimitSize']],
         );
 
@@ -103,7 +104,7 @@ final class SeededEntriesTest extends TestCase
         $this->expectExceptionMessage('freeDSxLimitSize');
 
         $this->subject->assertValid(Entry::fromArray(
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
             ['freeDSxLimitSize' => ['-1']],
         ));
     }

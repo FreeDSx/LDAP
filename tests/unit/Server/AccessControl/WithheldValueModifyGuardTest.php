@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\AccessControl\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\WithheldValueModifyGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -108,8 +109,14 @@ final class WithheldValueModifyGuardTest extends TestCase
         ));
 
         $guard->assertAllowed(
-            Operations::modify(self::TARGET, Change::add('userPassword', '{SHA}guess')),
-            ManagerToken::of(BindToken::fromDn('cn=manager,cn=config')),
+            Operations::modify(
+                self::TARGET,
+                Change::add(
+                    'userPassword',
+                    '{SHA}guess',
+                ),
+            ),
+            ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)),
         );
     }
 }

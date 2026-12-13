@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -262,10 +263,10 @@ final class DirectoryDumperTest extends TestCase
 
         self::assertSame(
             [
-                'cn=config',
+                ConfigDn::Root->value,
                 'cn=server,cn=config',
             ],
-            $this->dnsIn($dumper->dump((new DumpOptions())->setBaseDn(new Dn('cn=config')))),
+            $this->dnsIn($dumper->dump((new DumpOptions())->setBaseDn(new Dn(ConfigDn::Root->value)))),
         );
     }
 
@@ -413,7 +414,7 @@ final class DirectoryDumperTest extends TestCase
     {
         return EntryFixture::inMemoryStorage(
             new Entry(
-                new Dn('cn=config'),
+                new Dn(ConfigDn::Root->value),
                 new Attribute(
                     'cn',
                     'config',

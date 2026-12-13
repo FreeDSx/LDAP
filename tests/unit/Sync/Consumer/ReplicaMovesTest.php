@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
@@ -49,7 +50,7 @@ final class ReplicaMovesTest extends TestCase
     public function test_relocating_an_entry_held_within_the_servers_own_configuration_is_refused(): void
     {
         $this->storage->store(Entry::fromArray(
-            'cn=config',
+            ConfigDn::Root->value,
             [
                 'cn' => ['config'],
                 'entryUUID' => ['dddddddd-dddd-4ddd-8ddd-dddddddddddd'],

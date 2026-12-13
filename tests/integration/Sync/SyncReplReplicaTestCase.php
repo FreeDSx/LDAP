@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
@@ -81,19 +82,19 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
 
         self::assertNotNull($this->asManager(
-            static fn(LdapClient $manager): ?Entry => $manager->read('cn=shared,cn=config'),
+            static fn(LdapClient $manager): ?Entry => $manager->read(ConfigDn::Shared->value),
         ));
     }
 
     public function test_the_manager_changes_the_replicas_own_search_limits_rather_than_being_referred(): void
     {
         $this->asManager(static function (LdapClient $manager): void {
-            $original = $manager->read('cn=limits,cn=shared,cn=config')?->get('freeDSxLimitSize')?->firstValue();
+            $original = $manager->read(ConfigDn::Limits->value)?->get('freeDSxLimitSize')?->firstValue();
             assert($original !== null);
 
             try {
                 $manager->sendAndReceive(Operations::modify(
-                    'cn=limits,cn=shared,cn=config',
+                    ConfigDn::Limits->value,
                     Change::replace(
                         'freeDSxLimitSize',
                         '4321',
@@ -102,11 +103,11 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 
                 self::assertSame(
                     '4321',
-                    $manager->read('cn=limits,cn=shared,cn=config')?->get('freeDSxLimitSize')?->firstValue(),
+                    $manager->read(ConfigDn::Limits->value)?->get('freeDSxLimitSize')?->firstValue(),
                 );
             } finally {
                 $manager->sendAndReceive(Operations::modify(
-                    'cn=limits,cn=shared,cn=config',
+                    ConfigDn::Limits->value,
                     Change::replace(
                         'freeDSxLimitSize',
                         $original,
@@ -131,7 +132,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
 
         try {
-            $server = $client->read('cn=shared,cn=config');
+            $server = $client->read(ConfigDn::Shared->value);
         } finally {
             $client->sendAndReceive(Operations::modify(
                 AuthOptionGroup::MANAGER_DN,

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -43,7 +44,7 @@ final class NodeExternalSaslTest extends ServerTestCase
             [
                 '--tls=ldaps',
                 '--external',
-                '--external-identity=cn=' . SyncOptionGroup::PROVIDER_ID . ',cn=nodes,cn=shared,cn=config',
+                '--external-identity=cn=' . SyncOptionGroup::PROVIDER_ID . ',' . ConfigDn::Nodes->value,
             ],
         );
     }

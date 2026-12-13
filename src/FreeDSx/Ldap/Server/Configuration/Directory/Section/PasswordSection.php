@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Password write and bind settings held in their own cn=config entry, each absent one taking its default.
+ * Password write and bind settings held in their own cn=shared entry, each absent one taking its default.
  *
  * @internal
  *

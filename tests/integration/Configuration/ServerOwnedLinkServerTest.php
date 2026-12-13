@@ -22,6 +22,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -103,17 +104,17 @@ final class ServerOwnedLinkServerTest extends ServerTestCase
      */
     public static function serverOwnedLinkProvider(): iterable
     {
-        yield 'an add naming the manager' => [self::personSeeing('cn=manager,cn=config')];
+        yield 'an add naming the manager' => [self::personSeeing(ConfigDn::Manager->value)];
         yield 'an add naming a configuration entry that does not exist' => [
             self::personSeeing('cn=nothing,cn=config'),
         ];
         yield 'a modify adding a link to the manager' => [self::modifyingRoot(Change::add(
             'seeAlso',
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
         ))];
         yield 'a modify replacing the links with one to the manager' => [self::modifyingRoot(Change::replace(
             'seeAlso',
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
         ))];
         yield 'a modify replacing the links with one to a configuration entry that does not exist' => [
             self::modifyingRoot(Change::replace(
@@ -129,7 +130,7 @@ final class ServerOwnedLinkServerTest extends ServerTestCase
             Change::reset('seeAlso'),
             Change::add(
                 'seeAlso',
-                'cn=manager,cn=config',
+                ConfigDn::Manager->value,
             ),
         )];
         yield 'a modify changing the object classes and adding a link to the manager' => [self::modifyingRoot(
@@ -139,13 +140,13 @@ final class ServerOwnedLinkServerTest extends ServerTestCase
             ),
             Change::add(
                 'seeAlso',
-                'cn=manager,cn=config',
+                ConfigDn::Manager->value,
             ),
         )];
         yield 'a modify asking for the entry it leaves while adding a link to the manager' => [
             self::modifyingRoot(Change::add(
                 'seeAlso',
-                'cn=manager,cn=config',
+                ConfigDn::Manager->value,
             )),
             [Controls::postRead('seeAlso')],
         ];

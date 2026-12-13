@@ -26,7 +26,7 @@ use function array_values;
 use function strcasecmp;
 
 /**
- * The entries the server seeds in cn=config, each one a modify may change and no write may add, delete or rename.
+ * The entries the server seeds, each one a modify may change and no write may add, delete or rename.
  *
  * @internal
  *

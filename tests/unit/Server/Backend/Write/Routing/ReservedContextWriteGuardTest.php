@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
@@ -51,7 +52,7 @@ final class ReservedContextWriteGuardTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $this->subject->assertWritable(new ModifyRequest(
-            'CN=Limits,CN=Shared,CN=Config',
+            'CN=Limits,CN=Shared',
             Change::replace(
                 'freeDSxLimitSize',
                 '2',
@@ -64,7 +65,7 @@ final class ReservedContextWriteGuardTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $this->subject->assertWritable(new ModifyRequest(
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
             Change::replace(
                 'userPassword',
                 'new-secret',
@@ -87,14 +88,14 @@ final class ReservedContextWriteGuardTest extends TestCase
     public static function reservedWriteProvider(): iterable
     {
         yield 'add the config root' => [
-            new AddRequest(Entry::create('cn=config')),
+            new AddRequest(Entry::create(ConfigDn::Root->value)),
         ];
         yield 'add beneath the config root' => [
             new AddRequest(Entry::create('cn=extra,cn=config')),
         ];
         yield 'modify the config root' => [
             new ModifyRequest(
-                'cn=config',
+                ConfigDn::Root->value,
                 Change::add(
                     'description',
                     'probe',
@@ -102,21 +103,21 @@ final class ReservedContextWriteGuardTest extends TestCase
             ),
         ];
         yield 'delete within the config tree' => [
-            new DeleteRequest('cn=shared,cn=config'),
+            new DeleteRequest(ConfigDn::Shared->value),
         ];
         // A respelling of the reserved suffix is the same suffix, which is what the normalizing compare is for.
         yield 'delete a respelled config entry' => [
             new DeleteRequest('CN = Config'),
         ];
         yield 'add beneath a section the directory owns' => [
-            new AddRequest(Entry::create('cn=extra,cn=limits,cn=shared,cn=config')),
+            new AddRequest(Entry::create('cn=extra,' . ConfigDn::Limits->value)),
         ];
         yield 'delete a section the directory owns' => [
-            new DeleteRequest('cn=limits,cn=shared,cn=config'),
+            new DeleteRequest(ConfigDn::Limits->value),
         ];
         yield 'rename a section the directory owns' => [
             new ModifyDnRequest(
-                'cn=limits,cn=shared,cn=config',
+                ConfigDn::Limits->value,
                 'cn=caps',
                 true,
             ),
@@ -126,7 +127,7 @@ final class ReservedContextWriteGuardTest extends TestCase
                 'cn=foo,dc=foo,dc=bar',
                 'cn=foo',
                 true,
-                'cn=config',
+                ConfigDn::Root->value,
             ),
         ];
     }
@@ -145,6 +146,6 @@ final class ReservedContextWriteGuardTest extends TestCase
         (new ReservedContextWriteGuard(
             new NamingContextRegistry([]),
             new SeededEntries(),
-        ))->assertWritable(new AddRequest(Entry::create('cn=config')));
+        ))->assertWritable(new AddRequest(Entry::create(ConfigDn::Root->value)));
     }
 }

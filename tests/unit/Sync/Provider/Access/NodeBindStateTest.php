@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Access;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
 use PHPUnit\Framework\TestCase;
 
@@ -36,7 +37,7 @@ final class NodeBindStateTest extends TestCase
                 'pwdChangedTime',
             ],
             $this->attributeNamesOf($this->subject->withheldFrom($this->entryWithBindState(
-                'cn=node-a,cn=nodes,cn=shared,cn=config',
+                'cn=node-a,' . ConfigDn::Nodes->value,
             ))),
         );
     }
@@ -49,7 +50,7 @@ final class NodeBindStateTest extends TestCase
                 'pwdChangedTime',
             ],
             $this->attributeNamesOf($this->subject->withheldFrom($this->entryWithBindState(
-                'CN=Node-A,CN=Nodes,CN=Shared,CN=Config',
+                'CN=Node-A,CN=Nodes,CN=Shared',
             ))),
         );
     }
@@ -59,7 +60,7 @@ final class NodeBindStateTest extends TestCase
         self::assertSame(
             ['cn'],
             $this->attributeNamesOf($this->subject->withheldFrom(Entry::create(
-                'cn=node-a,cn=nodes,cn=shared,cn=config',
+                'cn=node-a,' . ConfigDn::Nodes->value,
                 [
                     'cn' => 'node-a',
                     'pwdFailureTime;x-a' => '20261212000000Z',
@@ -101,7 +102,7 @@ final class NodeBindStateTest extends TestCase
     public function test_a_node_without_bind_state_is_returned_as_is(): void
     {
         $entry = Entry::create(
-            'cn=node-a,cn=nodes,cn=shared,cn=config',
+            'cn=node-a,' . ConfigDn::Nodes->value,
             ['cn' => 'node-a'],
         );
 

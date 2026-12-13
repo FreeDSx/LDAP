@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * A section of the server's options that the directory owns as one entry in its cn=config tree.
+ * A section of the server's options that the directory owns as one entry in its cn=shared tree.
  *
  * @internal
  *
