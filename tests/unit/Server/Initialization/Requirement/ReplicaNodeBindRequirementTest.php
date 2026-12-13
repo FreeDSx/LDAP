@@ -24,13 +24,14 @@ use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaNodeBindRequirement;
+use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ReplicaNodeBindRequirementTest extends TestCase
 {
     #[DataProvider('acceptedBindProvider')]
-    public function test_a_replica_binding_as_its_own_node_or_no_node_starts(BindRequest $bind): void
+    public function test_a_replica_binding_as_its_own_node_starts(BindRequest $bind): void
     {
         $this->expectNotToPerformAssertions();
 
@@ -50,6 +51,26 @@ final class ReplicaNodeBindRequirementTest extends TestCase
             'commonName=EDGE1,' . ConfigDn::Nodes->value,
             'secret',
         )];
+        yield 'a SASL bind the primary maps to a node' => [Operations::bindSasl(mechanism: MechanismName::EXTERNAL)];
+    }
+
+    #[DataProvider('refusedBindProvider')]
+    public function test_a_replica_not_binding_as_its_own_node_is_refused(BindRequest $bind): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        $this->requirementFor($bind)->assertMet();
+    }
+
+    /**
+     * @return iterable<string, array{BindRequest}>
+     */
+    public static function refusedBindProvider(): iterable
+    {
+        yield 'another node' => [Operations::bind(
+            'cn=edge2,' . ConfigDn::Nodes->value,
+            'secret',
+        )];
         yield 'an ordinary entry' => [Operations::bind(
             'cn=user,dc=foo,dc=bar',
             'secret',
@@ -58,24 +79,33 @@ final class ReplicaNodeBindRequirementTest extends TestCase
             'user',
             'secret',
         )];
+        yield 'its own node without a password' => [Operations::bind(
+            'cn=edge1,' . ConfigDn::Nodes->value,
+            '',
+        )];
+        yield 'an anonymous bind' => [Operations::bindAnonymously()];
+        yield 'an anonymous SASL bind' => [Operations::bindSasl(mechanism: MechanismName::ANONYMOUS)];
     }
 
-    public function test_a_replica_binding_as_another_node_is_refused(): void
+    public function test_a_replica_without_a_bind_is_refused(): void
     {
         $this->expectException(RuntimeException::class);
 
-        $this->requirementFor(Operations::bind(
-            'cn=edge2,' . ConfigDn::Nodes->value,
-            'secret',
-        ))->assertMet();
+        $this->requirementFor(null)->assertMet();
     }
 
-    private function requirementFor(BindRequest $bind): ReplicaNodeBindRequirement
+    private function requirementFor(?BindRequest $bind): ReplicaNodeBindRequirement
     {
+        $consumer = new ConsumerConfig(new ClientOptions());
+
+        if ($bind !== null) {
+            $consumer->setBind($bind);
+        }
+
         return new ReplicaNodeBindRequirement(
             ReplicationConfig::forReplica(
                 new NodeId('edge1'),
-                (new ConsumerConfig(new ClientOptions()))->setBind($bind),
+                $consumer,
             ),
             new AttributeTypeSpelling(SchemaResource::Core->load()),
         );

@@ -34,6 +34,8 @@ use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\OutsideSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationRefusedScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationResumeScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
@@ -181,6 +183,94 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 ),
             ],
         );
+    }
+
+    public function test_a_sync_of_the_shared_configuration_refused_to_a_non_node_halts_without_retrying(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . SharedConfigurationRefusedScenario::class,
+                '--log',
+            ],
+        );
+        $halted = ServerEvent::ReplicaSyncHalted->messageTemplate();
+
+        if (!str_contains($output, $halted)) {
+            $output .= $this->waitForServerOutput($halted);
+        }
+        $persisted = $this->waitForReplica(ResumedRefreshScenario::PERSISTED_DN);
+
+        $this->sendServerSignal(SIGTERM);
+        $output .= $this->waitForServerExit(10.0);
+
+        self::assertSame(
+            [
+                true,
+                1,
+                0,
+            ],
+            [
+                $persisted !== null,
+                substr_count(
+                    $output,
+                    $halted,
+                ),
+                substr_count(
+                    $output,
+                    ServerEvent::ReplicaSyncFailed->messageTemplate(),
+                ),
+            ],
+        );
+    }
+
+    public function test_a_restarted_replica_resumes_its_sync_of_the_shared_configuration_from_its_stored_cookie(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . SharedConfigurationResumeScenario::class,
+            ],
+        );
+        $stored = $this->waitForReplicaConfig(
+            ConfigDn::Sync->value,
+            attributes: ['freeDSxSyncCookie'],
+        )?->get('freeDSxSyncCookie')?->firstValue();
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . SharedConfigurationResumeScenario::class,
+                '--keep-db',
+            ],
+        );
+
+        self::assertSame(
+            [
+                SharedConfigurationResumeScenario::REFRESHED_COOKIE,
+                true,
+            ],
+            [
+                $stored,
+                $this->waitForReplicaConfig(ConfigDn::Auth->value) !== null,
+            ],
+        );
+    }
+
+    public function test_the_replicas_manager_is_referred_for_the_shared_configuration(): void
+    {
+        $this->expectException(ReferralException::class);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::Limits->value,
+            Change::replace(
+                'freeDSxLimitSize',
+                '4321',
+            ),
+        )));
     }
 
     public function test_the_replicas_manager_changes_its_own_password_rather_than_being_referred(): void

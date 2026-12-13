@@ -16,11 +16,14 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BackoffSleeper;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -154,9 +157,32 @@ final class LdapReplica
             $this->consumer->reloadNext();
         } catch (ConnectionException $e) {
             $this->afterConnectionLost($e);
+        } catch (OperationException $e) {
+            $this->afterRefusal($e);
         } catch (Throwable $e) {
             $this->waitAfterFailure($e);
         }
+    }
+
+    /**
+     * A primary serves the shared configuration only to a registered node, which no retry of this identity becomes.
+     */
+    private function afterRefusal(OperationException $e): void
+    {
+        $notANode = $e->getCode() === ResultCode::UNWILLING_TO_PERFORM
+            && $this->connectionFactory->syncsSharedConfiguration();
+
+        if (!$notANode) {
+            $this->waitAfterFailure($e);
+
+            return;
+        }
+
+        $this->halt(
+            'not_a_node',
+            ConfigDn::Shared->dn(),
+            $e,
+        );
     }
 
     /**

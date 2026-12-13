@@ -16,9 +16,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BackoffSleeper;
@@ -1279,6 +1281,90 @@ final class LdapReplicaTest extends TestCase
                 ),
             ],
         );
+    }
+
+    public function test_a_sync_of_the_shared_configuration_refused_as_not_a_node_halts_until_shutdown(): void
+    {
+        $this->connectionFactory->method('syncsSharedConfiguration')
+            ->willReturn(true);
+        $this->syncRepl->method('listen')
+            ->willThrowException(new OperationException(
+                'Content synchronization of the server configuration is not supported.',
+                ResultCode::UNWILLING_TO_PERFORM,
+            ));
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                [
+                    ServerEvent::ReplicaSyncStarted->value,
+                    ServerEvent::ReplicaSyncHalted->value,
+                    ServerEvent::ReplicaSyncStopped->value,
+                ],
+                ['not_a_node'],
+                ['cn=shared'],
+            ],
+            [
+                $this->eventLog->events(),
+                $this->eventLog->valuesOf(
+                    ServerEvent::ReplicaSyncHalted,
+                    EventContext::REASON,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::ReplicaSyncHalted,
+                    EventContext::DN,
+                ),
+            ],
+        );
+    }
+
+    #[DataProvider('retriedRefusalProvider')]
+    public function test_a_refused_sync_that_a_retry_may_get_is_retried(
+        bool $syncsSharedConfiguration,
+        int $resultCode,
+    ): void {
+        $this->connectionFactory->method('syncsSharedConfiguration')
+            ->willReturn($syncsSharedConfiguration);
+        $this->syncRepl->method('listen')
+            ->willThrowException(new OperationException(
+                'Refused.',
+                $resultCode,
+            ));
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                ServerEvent::ReplicaSyncStarted->value,
+                ServerEvent::ReplicaSyncFailed->value,
+                ServerEvent::ReplicaSyncStopped->value,
+            ],
+            $this->eventLog->events(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{bool, int}>
+     */
+    public static function retriedRefusalProvider(): iterable
+    {
+        yield 'the data sync refused' => [
+            false,
+            ResultCode::UNWILLING_TO_PERFORM,
+        ];
+        yield 'the shared configuration refused for another reason' => [
+            true,
+            ResultCode::BUSY,
+        ];
     }
 
     /**

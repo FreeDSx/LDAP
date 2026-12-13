@@ -16,8 +16,7 @@ namespace Tests\Support\FreeDSx\Ldap\Sync\Scripted;
 /**
  * Syncs the data as usual, but sends the shared configuration an entry outside it.
  */
-final class OutsideSharedConfigurationScenario extends ResumedRefreshScenario implements
-    ScriptedSharedConfigurationInterface
+final class OutsideSharedConfigurationScenario extends SharedConfigurationScenario
 {
     public const STRAY_DN = 'cn=stray,dc=foo,dc=bar';
 
@@ -40,15 +39,5 @@ final class OutsideSharedConfigurationScenario extends ResumedRefreshScenario im
                 null,
             ),
         );
-    }
-
-    protected function resumedRefresh(ScriptedSyncMessages $messages): array
-    {
-        return [
-            $messages->refreshDelete(
-                true,
-                self::UPDATED_COOKIE,
-            ),
-        ];
     }
 }
