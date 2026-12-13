@@ -16,13 +16,18 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Recorder;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\SwooleTableMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\UntrackedObservation;
 
 final class SwooleTableMetricsRecorderTest extends TestCase
 {
@@ -48,6 +53,16 @@ final class SwooleTableMetricsRecorderTest extends TestCase
         self::assertSame(
             0,
             $snapshot->connections->total,
+        );
+    }
+
+    public function test_it_ignores_an_observation_it_does_not_track(): void
+    {
+        $this->subject->record(new UntrackedObservation());
+
+        self::assertEquals(
+            new MetricsSnapshot(),
+            $this->subject->snapshot(),
         );
     }
 
@@ -141,8 +156,8 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_an_operation_in_flight_is_counted_until_it_completes(): void
     {
-        $this->subject->operationStarted(OperationType::Search);
-        $this->subject->operationStarted(OperationType::Search);
+        $this->subject->record(new OperationStartedObservation(OperationType::Search));
+        $this->subject->record(new OperationStartedObservation(OperationType::Search));
 
         self::assertSame(
             2,
@@ -170,7 +185,7 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_an_operation_that_is_no_longer_running_is_not_reported_as_in_flight(): void
     {
-        $this->subject->operationStarted(OperationType::Search);
+        $this->subject->record(new OperationStartedObservation(OperationType::Search));
         $this->observe(OperationType::Search);
 
         self::assertSame(
@@ -185,14 +200,14 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
         $one = new SwooleTableMetricsRecorder($table);
         $one->beginWorker(0);
-        $one->connectionObserved(ConnectionObservation::Opened);
-        $one->connectionObserved(ConnectionObservation::Opened);
-        $one->operationStarted(OperationType::Search);
+        $one->record(ConnectionObservation::Opened);
+        $one->record(ConnectionObservation::Opened);
+        $one->record(new OperationStartedObservation(OperationType::Search));
 
         $two = new SwooleTableMetricsRecorder($table);
         $two->beginWorker(1);
-        $two->connectionObserved(ConnectionObservation::Opened);
-        $two->operationStarted(OperationType::Search);
+        $two->record(ConnectionObservation::Opened);
+        $two->record(new OperationStartedObservation(OperationType::Search));
 
         $snapshot = $two->snapshot();
 
@@ -212,13 +227,13 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
         $killed = new SwooleTableMetricsRecorder($table);
         $killed->beginWorker(0);
-        $killed->connectionObserved(ConnectionObservation::Opened);
-        $killed->connectionObserved(ConnectionObservation::Opened);
-        $killed->operationStarted(OperationType::Search);
+        $killed->record(ConnectionObservation::Opened);
+        $killed->record(ConnectionObservation::Opened);
+        $killed->record(new OperationStartedObservation(OperationType::Search));
 
         $survivor = new SwooleTableMetricsRecorder($table);
         $survivor->beginWorker(1);
-        $survivor->connectionObserved(ConnectionObservation::Opened);
+        $survivor->record(ConnectionObservation::Opened);
 
         // The pool restarts the dead worker, which reuses its id and never ran its decrements.
         $restarted = new SwooleTableMetricsRecorder($table);
@@ -242,8 +257,8 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
         $killed = new SwooleTableMetricsRecorder($table);
         $killed->beginWorker(0);
-        $killed->connectionObserved(ConnectionObservation::Opened);
-        $killed->connectionObserved(ConnectionObservation::Rejected);
+        $killed->record(ConnectionObservation::Opened);
+        $killed->record(ConnectionObservation::Rejected);
 
         $restarted = new SwooleTableMetricsRecorder($table);
         $restarted->beginWorker(0);
@@ -267,7 +282,10 @@ final class SwooleTableMetricsRecorderTest extends TestCase
         foreach ([0, 1, 2, 3] as $workerId) {
             $worker = new SwooleTableMetricsRecorder($table);
             $worker->beginWorker($workerId);
-            $worker->serverReloaded(1_000);
+            $worker->record(new ServerObservation(
+                ServerTransition::Reloaded,
+                1_000,
+            ));
         }
 
         self::assertSame(
@@ -308,10 +326,10 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_it_tracks_connections_opening_and_closing(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::Opened);
-        $this->subject->connectionObserved(ConnectionObservation::Opened);
-        $this->subject->connectionObserved(ConnectionObservation::Closed);
-        $this->subject->connectionObserved(ConnectionObservation::Rejected);
+        $this->subject->record(ConnectionObservation::Opened);
+        $this->subject->record(ConnectionObservation::Opened);
+        $this->subject->record(ConnectionObservation::Closed);
+        $this->subject->record(ConnectionObservation::Rejected);
 
         $connections = $this->subject->snapshot()->connections;
 
@@ -331,8 +349,8 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_it_counts_connections_closed_because_a_request_took_too_long_to_arrive(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::ReadTimeout);
-        $this->subject->connectionObserved(ConnectionObservation::ReadTimeout);
+        $this->subject->record(ConnectionObservation::ReadTimeout);
+        $this->subject->record(ConnectionObservation::ReadTimeout);
 
         self::assertSame(
             2,
@@ -342,7 +360,7 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_closing_more_connections_than_were_opened_does_not_report_a_negative_gauge(): void
     {
-        $this->subject->connectionObserved(ConnectionObservation::Closed);
+        $this->subject->record(ConnectionObservation::Closed);
 
         self::assertSame(
             0,
@@ -352,12 +370,12 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_it_accumulates_traffic(): void
     {
-        $this->subject->trafficObserved(new TrafficObservation(
+        $this->subject->record(new TrafficObservation(
             bytesSent: 100,
             bytesReceived: 50,
             entriesReturned: 3,
         ));
-        $this->subject->trafficObserved(new TrafficObservation(
+        $this->subject->record(new TrafficObservation(
             bytesSent: 20,
             bytesReceived: 10,
             entriesReturned: 1,
@@ -381,8 +399,14 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_the_first_worker_to_report_the_start_time_wins(): void
     {
-        $this->subject->serverStarted(1000);
-        $this->subject->serverStarted(2000);
+        $this->subject->record(new ServerObservation(
+            ServerTransition::Started,
+            1000,
+        ));
+        $this->subject->record(new ServerObservation(
+            ServerTransition::Started,
+            2000,
+        ));
 
         self::assertSame(
             1000,
@@ -392,8 +416,14 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
     public function test_reloads_are_counted_and_the_latest_time_kept(): void
     {
-        $this->subject->serverReloaded(1000);
-        $this->subject->serverReloaded(2000);
+        $this->subject->record(new ServerObservation(
+            ServerTransition::Reloaded,
+            1000,
+        ));
+        $this->subject->record(new ServerObservation(
+            ServerTransition::Reloaded,
+            2000,
+        ));
 
         $lifecycle = $this->subject->snapshot()->lifecycle;
 
@@ -415,8 +445,8 @@ final class SwooleTableMetricsRecorderTest extends TestCase
     #[DataProvider('replicaStates')]
     public function test_it_reports_the_latest_replica_state(ReplicaState $state): void
     {
-        $this->subject->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
-        $this->subject->replicaObserved(new ReplicaMetrics(
+        $this->subject->record(new ReplicaMetrics(ReplicaState::Connecting));
+        $this->subject->record(new ReplicaMetrics(
             $state,
             1_000,
             2_000,
@@ -440,7 +470,7 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
         $killed = new SwooleTableMetricsRecorder($table);
         $killed->beginWorker(0);
-        $killed->replicaObserved(new ReplicaMetrics(
+        $killed->record(new ReplicaMetrics(
             ReplicaState::Retrying,
             1_000,
             2_000,
@@ -449,7 +479,7 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
         $restarted = new SwooleTableMetricsRecorder($table);
         $restarted->beginWorker(0);
-        $restarted->replicaObserved(new ReplicaMetrics(ReplicaState::Connecting));
+        $restarted->record(new ReplicaMetrics(ReplicaState::Connecting));
 
         self::assertEquals(
             new ReplicaMetrics(
@@ -468,7 +498,7 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
         $killed = new SwooleTableMetricsRecorder($table);
         $killed->beginWorker(0);
-        $killed->replicaObserved(new ReplicaMetrics(
+        $killed->record(new ReplicaMetrics(
             ReplicaState::Persisting,
             1_000,
         ));
@@ -491,7 +521,7 @@ final class SwooleTableMetricsRecorderTest extends TestCase
 
         $replicaWorker = new SwooleTableMetricsRecorder($table);
         $replicaWorker->beginWorker(1);
-        $replicaWorker->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $replicaWorker->record(new ReplicaMetrics(ReplicaState::Persisting));
 
         (new SwooleTableMetricsRecorder($table))->beginWorker(0);
 
@@ -518,15 +548,15 @@ final class SwooleTableMetricsRecorderTest extends TestCase
         $workerOne = new SwooleTableMetricsRecorder($table);
         $workerTwo = new SwooleTableMetricsRecorder($table);
 
-        $workerOne->connectionObserved(ConnectionObservation::Opened);
-        $workerTwo->connectionObserved(ConnectionObservation::Opened);
-        $workerOne->operationObserved(new OperationObservation(
+        $workerOne->record(ConnectionObservation::Opened);
+        $workerTwo->record(ConnectionObservation::Opened);
+        $workerOne->record(new OperationObservation(
             operation: OperationType::Search,
             succeeded: true,
             durationSeconds: 0.1,
             resultCode: 0,
         ));
-        $workerTwo->operationObserved(new OperationObservation(
+        $workerTwo->record(new OperationObservation(
             operation: OperationType::Search,
             succeeded: true,
             durationSeconds: 0.1,
@@ -553,7 +583,7 @@ final class SwooleTableMetricsRecorderTest extends TestCase
         ?string $bindMethod = null,
         ?string $searchScope = null,
     ): void {
-        $this->subject->operationObserved(new OperationObservation(
+        $this->subject->record(new OperationObservation(
             operation: $operation,
             succeeded: $succeeded,
             durationSeconds: $durationSeconds,

@@ -13,13 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Recorder;
 
-use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
-use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
-use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
-use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
-use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
 use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
 
 use function array_values;
@@ -52,59 +47,10 @@ final readonly class MetricsRecorderChain implements MetricsRecorderInterface, W
         }
     }
 
-    public function operationObserved(OperationObservation $observation): void
+    public function record(MetricObservationInterface $observation): void
     {
         foreach ($this->recorders as $recorder) {
-            $recorder->operationObserved($observation);
-        }
-    }
-
-    public function operationStarted(OperationType $operation): void
-    {
-        foreach ($this->recorders as $recorder) {
-            $recorder->operationStarted($operation);
-        }
-    }
-
-    public function trafficObserved(TrafficObservation $observation): void
-    {
-        foreach ($this->recorders as $recorder) {
-            $recorder->trafficObserved($observation);
-        }
-    }
-
-    public function connectionObserved(ConnectionObservation $observation): void
-    {
-        foreach ($this->recorders as $recorder) {
-            $recorder->connectionObserved($observation);
-        }
-    }
-
-    public function journalObserved(JournalObservation $observation): void
-    {
-        foreach ($this->recorders as $recorder) {
-            $recorder->journalObserved($observation);
-        }
-    }
-
-    public function replicaObserved(ReplicaMetrics $replica): void
-    {
-        foreach ($this->recorders as $recorder) {
-            $recorder->replicaObserved($replica);
-        }
-    }
-
-    public function serverStarted(int $startedAt): void
-    {
-        foreach ($this->recorders as $recorder) {
-            $recorder->serverStarted($startedAt);
-        }
-    }
-
-    public function serverReloaded(int $reloadedAt): void
-    {
-        foreach ($this->recorders as $recorder) {
-            $recorder->serverReloaded($reloadedAt);
+            $recorder->record($observation);
         }
     }
 }

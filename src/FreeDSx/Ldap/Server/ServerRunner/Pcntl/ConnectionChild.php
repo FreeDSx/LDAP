@@ -81,7 +81,7 @@ class ConnectionChild
             );
         } finally {
             if ($closeReason !== null) {
-                $this->metricsRecorder->connectionObserved($closeReason);
+                $this->metricsRecorder->record($closeReason);
             }
             $reporter?->finish();
         }

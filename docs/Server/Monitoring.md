@@ -109,10 +109,37 @@ Provide any `MetricsRecorderInterface` to receive events out-of-band:
 $options->setMetricsRecorder($myRecorder);
 ```
 
-It is notified of each operation start (`operationStarted`) and completion (`operationObserved`), transport traffic
-(`trafficObserved`), connection lifecycle event (`connectionObserved`), journal prune (`journalObserved`), change in a
-replica's sync state (`replicaObserved`), server start, and config reload. The recorder and `cn=monitor` are
-independent, so the two options compose:
+Its one method, `record()`, receives each observation. Match on the type to pick out the ones you track and ignore the
+rest, as new kinds may be added. All are in `FreeDSx\Ldap\Server\Metrics\Observation` except `ReplicaMetrics`, which is
+in `FreeDSx\Ldap\Server\Metrics\Snapshot`:
+
+| Observation | Received for |
+| --- | --- |
+| `OperationStartedObservation` | An operation entering its handler. |
+| `OperationObservation` | An operation completing, with its result code and duration. |
+| `TrafficObservation` | Protocol bytes sent and received, and search entries returned. |
+| `ConnectionObservation` | An enum case for a connection opening, closing, being rejected, or closed by a limit or error. |
+| `JournalObservation` | An enum case for a change-journal retention sweep succeeding or failing. |
+| `ReplicaMetrics` | A change in a replica's sync state. |
+| `ServerObservation` | The server starting or reloading its configuration. |
+
+```php
+use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
+use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+
+final class StatsdRecorder implements MetricsRecorderInterface
+{
+    public function record(MetricObservationInterface $observation): void
+    {
+        if ($observation instanceof OperationObservation) {
+            // Send $observation->operation, $observation->durationSeconds, ... to your client.
+        }
+    }
+}
+```
+
+The recorder and `cn=monitor` are independent, so the two options compose:
 
 | `setMonitorEnabled` | `setMetricsRecorder` | Result |
 | --- | --- | --- |

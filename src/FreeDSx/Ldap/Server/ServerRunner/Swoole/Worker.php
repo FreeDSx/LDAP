@@ -19,6 +19,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ReloadNotAdoptedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
@@ -251,7 +253,10 @@ class Worker
     private function followReload(array $context): void
     {
         if ($this->configuration->catchUp($context)) {
-            $this->metricsRecorder->serverReloaded(time());
+            $this->metricsRecorder->record(new ServerObservation(
+                ServerTransition::Reloaded,
+                time(),
+            ));
             $this->acceptor?->useConfiguration(
                 $this->configuration->options(),
                 $this->configuration->protocolFactory(),

@@ -54,7 +54,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         $channel = $this->child->openChannel();
         $this->child->enterChild($channel);
 
-        $this->childRecorder->operationObserved(new OperationObservation(
+        $this->childRecorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.5,
@@ -84,7 +84,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
 
         // FLUSH_OPS = 256; the 256th flush crosses the batch and sends the accumulated delta.
         for ($i = 0; $i < 256; $i++) {
-            $this->childRecorder->operationObserved(new OperationObservation(
+            $this->childRecorder->record(new OperationObservation(
                 OperationType::Search,
                 true,
                 0.1,
@@ -105,7 +105,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         $channel = $this->child->openChannel();
         $this->child->enterChild($channel);
 
-        $this->childRecorder->operationObserved(new OperationObservation(
+        $this->childRecorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
@@ -116,7 +116,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         // Past FLUSH_INTERVAL_SECONDS (0.1s), the next flush sends even though the op count is far below the batch.
         usleep(120000);
 
-        $this->childRecorder->operationObserved(new OperationObservation(
+        $this->childRecorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
@@ -135,7 +135,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
     {
         $channel = $this->child->openChannel();
 
-        $this->childRecorder->operationObserved(new OperationObservation(
+        $this->childRecorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.5,
@@ -158,7 +158,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         $this->fill($channel);
 
         for ($i = 0; $i < 3; $i++) {
-            $this->childRecorder->operationObserved(new OperationObservation(
+            $this->childRecorder->record(new OperationObservation(
                 OperationType::Search,
                 true,
                 0.1,
@@ -197,7 +197,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         $channel = $this->child->openChannel();
         $this->child->enterChild($channel);
 
-        $this->childRecorder->operationObserved(new OperationObservation(
+        $this->childRecorder->record(new OperationObservation(
             OperationType::Bind,
             true,
             0.1,
@@ -221,7 +221,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         $channel = $this->child->openChannel();
         $this->child->enterChild($channel);
 
-        $this->childRecorder->journalObserved(JournalObservation::PruneSucceeded);
+        $this->childRecorder->record(JournalObservation::PruneSucceeded);
         $this->child->finish();
         $this->parent->collect($channel);
 
@@ -236,7 +236,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         $channel = $this->child->openChannel();
         $this->child->enterChild($channel);
 
-        $this->childRecorder->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->childRecorder->record(new ReplicaMetrics(ReplicaState::Persisting));
         $this->child->flushNow();
         $this->parent->collect($channel);
 
@@ -251,7 +251,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
         $channel = $this->child->openChannel();
         $this->child->enterChild($channel);
 
-        $this->childRecorder->replicaObserved(new ReplicaMetrics(
+        $this->childRecorder->record(new ReplicaMetrics(
             ReplicaState::Retrying,
             1_000,
             2_000,
@@ -275,7 +275,7 @@ final class MetricsRollupCoordinatorTest extends TestCase
     {
         $replicaChannel = $this->child->openChannel();
         $this->child->enterChild($replicaChannel);
-        $this->childRecorder->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->childRecorder->record(new ReplicaMetrics(ReplicaState::Persisting));
         $this->child->flushNow();
         $this->parent->collect($replicaChannel);
 

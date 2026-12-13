@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
@@ -56,7 +57,7 @@ final readonly class MetricsMiddleware implements MiddlewareInterface
     ): ResponseStream {
         $request = $context->message->getRequest();
         $operation = OperationType::classify($request);
-        $this->recorder->operationStarted($operation);
+        $this->recorder->record(new OperationStartedObservation($operation));
         $startedAt = microtime(true);
 
         try {
@@ -104,7 +105,7 @@ final readonly class MetricsMiddleware implements MiddlewareInterface
         float $durationSeconds,
         int $resultCode,
     ): void {
-        $this->recorder->operationObserved(new OperationObservation(
+        $this->recorder->record(new OperationObservation(
             $operation,
             $succeeded,
             $durationSeconds,

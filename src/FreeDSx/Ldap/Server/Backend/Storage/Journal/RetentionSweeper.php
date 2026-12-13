@@ -70,7 +70,7 @@ final readonly class RetentionSweeper
 
             $removed = $this->journal->prune($policy);
         } catch (Throwable $e) {
-            $this->metricsRecorder->journalObserved(JournalObservation::PruneFailed);
+            $this->metricsRecorder->record(JournalObservation::PruneFailed);
             $this->eventLogger->record(
                 ServerEvent::JournalPruneFailed,
                 $this->eventLogger->exceptionContextFor($e),
@@ -79,7 +79,7 @@ final readonly class RetentionSweeper
             return 0;
         }
 
-        $this->metricsRecorder->journalObserved(JournalObservation::PruneSucceeded);
+        $this->metricsRecorder->record(JournalObservation::PruneSucceeded);
 
         if ($removed > 0) {
             $this->eventLogger->record(

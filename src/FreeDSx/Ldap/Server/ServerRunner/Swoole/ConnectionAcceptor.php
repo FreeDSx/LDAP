@@ -21,6 +21,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
@@ -91,7 +93,10 @@ class ConnectionAcceptor
     {
         $this->server = $server;
         $this->events->record(ServerEvent::ServerStarted);
-        $this->metricsRecorder->serverStarted(time());
+        $this->metricsRecorder->record(new ServerObservation(
+            ServerTransition::Started,
+            time(),
+        ));
         $this->options->getOnServerReady()?->__invoke();
 
         do {
@@ -133,7 +138,7 @@ class ConnectionAcceptor
             }
 
             if (!$this->acquireConnectionSlot($socket)) {
-                $this->metricsRecorder->connectionObserved(ConnectionObservation::Rejected);
+                $this->metricsRecorder->record(ConnectionObservation::Rejected);
                 $this->server->removeClient($socket);
                 $socket->close();
 
@@ -221,7 +226,7 @@ class ConnectionAcceptor
         Coroutine::create(function () use ($socket): void {
             $socketId = spl_object_id($socket);
             $this->activeSockets[$socketId] = $socket;
-            $this->metricsRecorder->connectionObserved(ConnectionObservation::Opened);
+            $this->metricsRecorder->record(ConnectionObservation::Opened);
 
             try {
                 $this->handleClient($socket, $socketId);
@@ -232,7 +237,7 @@ class ConnectionAcceptor
                 unset($this->activeHandlers[$socketId]);
 
                 $this->connectionSlots->release();
-                $this->metricsRecorder->connectionObserved(ConnectionObservation::Closed);
+                $this->metricsRecorder->record(ConnectionObservation::Closed);
                 $this->waitGroup->done();
             }
         });
@@ -265,7 +270,7 @@ class ConnectionAcceptor
             $closeReason = $handler->handle();
 
             if ($closeReason !== null) {
-                $this->metricsRecorder->connectionObserved($closeReason);
+                $this->metricsRecorder->record($closeReason);
             }
         } catch (Throwable $e) {
             $this->events->record(

@@ -18,7 +18,7 @@ namespace FreeDSx\Ldap\Server\Metrics\Observation;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-enum JournalObservation: string
+enum JournalObservation: string implements MetricObservationInterface
 {
     case PruneSucceeded = 'prune_succeeded';
 

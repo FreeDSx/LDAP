@@ -13,16 +13,17 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Snapshot;
 
+use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 
 use function is_string;
 
 /**
- * The state of a replica's sync with its primary.
+ * The state of a replica's sync with its primary, which as an observation replaces the one recorded before it.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ReplicaMetrics
+final readonly class ReplicaMetrics implements MetricObservationInterface
 {
     /**
      * @param int $lastSuccessAt Last time the sync made progress (Unix timestamp), or 0 when it never has.

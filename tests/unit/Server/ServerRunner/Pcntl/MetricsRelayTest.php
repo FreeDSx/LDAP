@@ -163,14 +163,14 @@ final class MetricsRelayTest extends TestCase
     {
         $channel = $this->rollup->openChannel();
         $childRecorder = new InMemoryMetricsRecorder();
-        $childRecorder->operationObserved(new OperationObservation(
+        $childRecorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
         if ($closedBy !== null) {
-            $childRecorder->connectionObserved($closedBy);
+            $childRecorder->record($closedBy);
         }
         $channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
 

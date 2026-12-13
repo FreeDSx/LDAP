@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use PHPUnit\Framework\TestCase;
@@ -29,15 +31,21 @@ final class NullMetricsRecorderTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $subject = new NullMetricsRecorder();
-        $subject->serverStarted(1_000);
-        $subject->serverReloaded(2_000);
-        $subject->connectionObserved(ConnectionObservation::Opened);
-        $subject->operationObserved(new OperationObservation(
+        $subject->record(new ServerObservation(
+            ServerTransition::Started,
+            1_000,
+        ));
+        $subject->record(new ServerObservation(
+            ServerTransition::Reloaded,
+            2_000,
+        ));
+        $subject->record(ConnectionObservation::Opened);
+        $subject->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
-        $subject->replicaObserved(new ReplicaMetrics(ReplicaState::Persisting));
+        $subject->record(new ReplicaMetrics(ReplicaState::Persisting));
     }
 }

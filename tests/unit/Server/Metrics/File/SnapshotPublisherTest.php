@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotWriter;
 use FreeDSx\Ldap\Server\Metrics\File\SnapshotFile;
 use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use PHPUnit\Framework\TestCase;
 
@@ -48,9 +50,12 @@ final class SnapshotPublisherTest extends TestCase
 
     public function test_publish_writes_the_source_snapshot_to_the_file(): void
     {
-        $this->source->serverStarted(1_000);
-        $this->source->connectionObserved(ConnectionObservation::Opened);
-        $this->source->connectionObserved(ConnectionObservation::Opened);
+        $this->source->record(new ServerObservation(
+            ServerTransition::Started,
+            1_000,
+        ));
+        $this->source->record(ConnectionObservation::Opened);
+        $this->source->record(ConnectionObservation::Opened);
 
         $this->subject->publish();
 
@@ -63,7 +68,7 @@ final class SnapshotPublisherTest extends TestCase
     public function test_publish_overwrites_with_the_latest_snapshot(): void
     {
         $this->subject->publish();
-        $this->source->connectionObserved(ConnectionObservation::Opened);
+        $this->source->record(ConnectionObservation::Opened);
         $this->subject->publish();
 
         self::assertSame(

@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Operation\OperationType;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class OperationObservation
+final readonly class OperationObservation implements MetricObservationInterface
 {
     /**
      * @param int|null $resultCode The LDAP result code, or null for an operation the client is never answered on.
