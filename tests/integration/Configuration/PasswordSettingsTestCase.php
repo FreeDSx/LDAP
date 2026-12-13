@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -26,7 +27,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 abstract class PasswordSettingsTestCase extends ServerTestCase
 {
-    private const PASSWORD_DN = 'cn=password,cn=shared,cn=config';
+    private const PASSWORD_DN = ConfigDn::Password->value;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 

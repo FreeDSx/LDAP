@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -43,12 +44,12 @@ final class ServerOwnedLinkTargetsTest extends TestCase
     {
         yield 'the configuration root' => [
             'member',
-            'cn=config',
+            ConfigDn::Root->value,
             true,
         ];
         yield 'an entry beneath it' => [
             'member',
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
             true,
         ];
         yield 'an entry spelled in another case' => [
@@ -81,6 +82,36 @@ final class ServerOwnedLinkTargetsTest extends TestCase
             "cn=manager,cn=con\x01fig",
             true,
         ];
+        yield 'the shared root' => [
+            'member',
+            ConfigDn::Shared->value,
+            true,
+        ];
+        yield 'a node beneath the shared root' => [
+            'member',
+            'cn=edge1,' . ConfigDn::Nodes->value,
+            true,
+        ];
+        yield 'a shared entry spelled with a type alias' => [
+            'member',
+            'commonName=limits,commonName=shared',
+            true,
+        ];
+        yield 'a shared entry spelled with a type OID' => [
+            'member',
+            '2.5.4.3=limits,2.5.4.3=shared',
+            true,
+        ];
+        yield 'a shared entry spelled with a hex escape' => [
+            'member',
+            'cn=limits,cn=\73hared',
+            true,
+        ];
+        yield 'a shared entry spelled in full-width letters' => [
+            'member',
+            "cn=limits,cn=\u{FF53}\u{FF48}\u{FF41}\u{FF52}\u{FF45}\u{FF44}",
+            true,
+        ];
         yield 'a value carrying a uid' => [
             'uniqueMember',
             "cn=manager,cn=config#'0101'B",
@@ -99,6 +130,16 @@ final class ServerOwnedLinkTargetsTest extends TestCase
         yield 'an entry naming it below the directory' => [
             'member',
             'cn=x,cn=config,dc=example,dc=com',
+            false,
+        ];
+        yield 'a root that only starts like the shared root' => [
+            'member',
+            'cn=sharedx',
+            false,
+        ];
+        yield 'a group whose name merely mentions it' => [
+            'member',
+            'cn=Shared Mailboxes,dc=example,dc=com',
             false,
         ];
         yield 'a value that is no DN' => [

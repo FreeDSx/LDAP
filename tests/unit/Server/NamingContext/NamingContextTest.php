@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\NamingContext;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContext;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextKind;
 use PHPUnit\Framework\TestCase;
@@ -25,7 +26,7 @@ final class NamingContextTest extends TestCase
     protected function setUp(): void
     {
         $this->subject = new NamingContext(
-            new Dn('cn=config'),
+            new Dn(ConfigDn::Root->value),
             NamingContextKind::ServerConfig,
         );
     }
@@ -33,7 +34,7 @@ final class NamingContextTest extends TestCase
     public function test_it_exposes_its_suffix_and_kind(): void
     {
         self::assertSame(
-            'cn=config',
+            ConfigDn::Root->value,
             $this->subject->suffix()->toString(),
         );
         self::assertSame(
@@ -50,7 +51,7 @@ final class NamingContextTest extends TestCase
 
     public function test_an_entry_within_the_context_is_contained(): void
     {
-        self::assertTrue($this->subject->contains(new Dn('cn=config')));
+        self::assertTrue($this->subject->contains(new Dn(ConfigDn::Root->value)));
         self::assertTrue($this->subject->contains(new Dn('cn=server,cn=config')));
         self::assertFalse($this->subject->contains(new Dn('dc=foo,dc=bar')));
     }

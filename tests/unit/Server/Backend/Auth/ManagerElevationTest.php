@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
@@ -44,7 +45,7 @@ final class ManagerElevationTest extends TestCase
 
     public function test_the_manager_is_still_held_to_a_password_change_its_policy_requires(): void
     {
-        $token = BindToken::fromDn('cn=manager,cn=config');
+        $token = BindToken::fromDn(ConfigDn::Manager->value);
         $token->markMustChangePassword();
 
         self::assertTrue($this->subject->elevate($token)->mustChangePassword());
@@ -63,7 +64,7 @@ final class ManagerElevationTest extends TestCase
     public function test_an_identity_acting_for_another_as_the_manager_is_not_the_manager(): void
     {
         $token = BindToken::fromDn(
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
             authorizingDn: new Dn('cn=user,dc=foo,dc=bar'),
         );
 

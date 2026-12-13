@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Token;
 
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentity;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\NodeToken;
@@ -23,11 +24,11 @@ final class NodeTokenTest extends TestCase
 {
     public function test_it_is_the_identity_the_token_authenticated(): void
     {
-        $node = $this->nodeToken(BindToken::fromDn('cn=edge1,cn=nodes,cn=shared,cn=config'));
+        $node = $this->nodeToken(BindToken::fromDn('cn=edge1,' . ConfigDn::Nodes->value));
 
         self::assertSame(
             [
-                'cn=edge1,cn=nodes,cn=shared,cn=config',
+                'cn=edge1,' . ConfigDn::Nodes->value,
                 'edge1',
             ],
             [
@@ -39,7 +40,7 @@ final class NodeTokenTest extends TestCase
 
     public function test_it_keeps_a_password_change_the_policy_requires(): void
     {
-        $token = BindToken::fromDn('cn=edge1,cn=nodes,cn=shared,cn=config');
+        $token = BindToken::fromDn('cn=edge1,' . ConfigDn::Nodes->value);
         $token->markMustChangePassword();
 
         self::assertTrue($this->nodeToken($token)->mustChangePassword());

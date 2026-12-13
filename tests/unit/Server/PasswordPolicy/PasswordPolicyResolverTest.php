@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
@@ -46,9 +47,9 @@ final class PasswordPolicyResolverTest extends TestCase
 
     private const DEFAULT_DN = 'cn=default,ou=policies,dc=example,dc=com';
 
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
-    private const NODE_POLICY_DN = 'cn=nodes,cn=system policies,cn=config';
+    private const NODE_POLICY_DN = ConfigDn::NodePolicy->value;
 
     /**
      * @var array<string, int> DN string → number of get() calls

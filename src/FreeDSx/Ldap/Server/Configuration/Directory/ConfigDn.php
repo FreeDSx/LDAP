@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory;
 use FreeDSx\Ldap\Entry\Dn;
 
 /**
- * Every entry the server keeps in cn=config at a fixed name.
+ * Every entry the server keeps at a fixed name, in its own cn=config or in the cn=shared every node holds.
  *
  * @internal
  *
@@ -34,17 +34,17 @@ enum ConfigDn: string
 
     case NodePolicy = 'cn=nodes,cn=system policies,cn=config';
 
-    case Shared = 'cn=shared,cn=config';
+    case Shared = 'cn=shared';
 
-    case Limits = 'cn=limits,cn=shared,cn=config';
+    case Limits = 'cn=limits,cn=shared';
 
-    case Auth = 'cn=auth,cn=shared,cn=config';
+    case Auth = 'cn=auth,cn=shared';
 
-    case Password = 'cn=password,cn=shared,cn=config';
+    case Password = 'cn=password,cn=shared';
 
-    case Replication = 'cn=replication,cn=shared,cn=config';
+    case Replication = 'cn=replication,cn=shared';
 
-    case Nodes = 'cn=nodes,cn=shared,cn=config';
+    case Nodes = 'cn=nodes,cn=shared';
 
     public function dn(): Dn
     {

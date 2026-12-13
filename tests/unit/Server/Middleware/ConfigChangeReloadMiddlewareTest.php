@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Middleware\ConfigChangeReloadMiddleware;
@@ -113,7 +114,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
             OperationOutcomeResult::succeeded(),
         ];
         yield 'a read of a stored setting' => [
-            Operations::read('cn=limits,cn=shared,cn=config'),
+            Operations::read(ConfigDn::Limits->value),
             OperationOutcomeResult::succeeded(),
         ];
     }
@@ -139,7 +140,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
     private static function limitsModify(): RequestInterface
     {
         return Operations::modify(
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
             Change::replace(
                 'freeDSxLimitSize',
                 '2',

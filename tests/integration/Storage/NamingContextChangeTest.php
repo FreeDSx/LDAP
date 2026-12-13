@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -105,7 +106,8 @@ final class NamingContextChangeTest extends TestCase
                     'ou=people,dc=example,dc=com',
                 ],
                 [
-                    'cn=config',
+                    ConfigDn::Root->value,
+                    ConfigDn::Shared->value,
                     'dc=com',
                 ],
             ],
@@ -137,7 +139,8 @@ final class NamingContextChangeTest extends TestCase
                     'ou=people,dc=example,dc=com',
                 ],
                 [
-                    'cn=config',
+                    ConfigDn::Root->value,
+                    ConfigDn::Shared->value,
                     'dc=com',
                 ],
             ],

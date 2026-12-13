@@ -142,7 +142,7 @@ delayed. The manager can tune it with a modify, though not to store with `ssha` 
 
 With no password configured, the manager cannot simple bind. To let it bind only by certificate, map a client
 certificate to `dn:cn=manager,cn=config` with an `ExternalCredentialMapperInterface` for SASL EXTERNAL. The default
-mapper never maps a certificate to an entry in cn=config. SASL EXTERNAL needs the PCNTL runner.
+mapper never maps a certificate to an entry in cn=config or cn=shared. SASL EXTERNAL needs the PCNTL runner.
 
 To recover a lost password, replay a modify of the manager's `userPassword` offline. The replay is recorded as a reset,
 which also lifts any lockout or expiry the old password carried. A manager policy tuned to `pwdMustChange` makes the
@@ -161,8 +161,9 @@ $server->applyChanges(new FileLdifLoader('/etc/myapp/reset-manager.ldif'));
 ```
 
 Each server has its own manager, since cn=config is not replicated. On a read-only replica it bypasses access control
-for reads and may change the replica's own cn=config entries, its password included. Other writes are referred to the
-provider. A replica's offline replay may change its cn=config entries too, which recovers its manager the same way.
+for reads and may change the replica's own configuration entries, its password included. Other writes are referred to
+the provider. A replica's offline replay may change its configuration entries too, which recovers its manager the same
+way.
 
 ## Rule-Based Access Control
 

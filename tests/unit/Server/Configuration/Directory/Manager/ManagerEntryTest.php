@@ -95,7 +95,7 @@ final class ManagerEntryTest extends TestCase
     public static function otherPolicyPointerProvider(): iterable
     {
         yield 'another policy' => [['cn=weak,dc=foo,dc=bar']];
-        yield 'an entry that is no policy' => [['cn=config']];
+        yield 'an entry that is no policy' => [[ConfigDn::Root->value]];
         yield 'its own policy and another' => [[
             ConfigDn::ManagerPolicy->value,
             'cn=weak,dc=foo,dc=bar',

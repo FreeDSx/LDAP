@@ -64,7 +64,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
 
     private const IDSET_CONTAINER = 'ou=idset,dc=foo,dc=bar';
 
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const NODE_PASSWORD = 'a-node-secret';
 

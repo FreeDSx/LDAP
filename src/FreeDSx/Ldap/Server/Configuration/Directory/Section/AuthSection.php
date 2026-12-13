@@ -28,7 +28,7 @@ use function array_keys;
 use function sprintf;
 
 /**
- * Who may bind and over what connection, held in its own cn=config entry; an absent setting takes its default.
+ * Who may bind and over what connection, held in its own cn=shared entry; an absent setting takes its default.
  *
  * @internal
  *

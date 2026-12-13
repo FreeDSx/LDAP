@@ -24,6 +24,8 @@ enum NamingContextKind
 
     case ServerConfig;
 
+    case ServerShared;
+
     /**
      * Whether the server owns the context and reserves it against ordinary client writes.
      */
@@ -31,7 +33,8 @@ enum NamingContextKind
     {
         return match ($this) {
             self::UserData => false,
-            self::ServerConfig => true,
+            self::ServerConfig,
+            self::ServerShared => true,
         };
     }
 }

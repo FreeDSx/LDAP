@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -104,7 +105,7 @@ final class StoredPasswordGuardTest extends TestCase
             $this->userWith(self::PRE_HASHED),
             [],
             new WriteContext(
-                ManagerToken::of(BindToken::fromDn('cn=manager,cn=config')),
+                ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)),
                 new ControlBag(),
             ),
         );

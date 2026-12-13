@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\TestCase;
 
@@ -124,7 +125,7 @@ final class EntryLocatorTest extends TestCase
     {
         $checked = [];
         $subject = $this->subjectWith(
-            ['cn=config'],
+            [ConfigDn::Root->value],
             $checked,
         );
 

@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Socket\Tls\Certificate;
 
 use function array_map;
@@ -53,8 +53,8 @@ final class SubjectDnCredentialMapper implements ExternalCredentialMapperInterfa
             array_reverse($components),
         ));
 
-        // A trusted CA naming an entry in cn=config, such as the manager, must not make it reachable by certificate.
-        return $subject->isDescendantOf(ConfigDn::Root->dn())
+        // A trusted CA naming an entry the server owns, such as the manager or a node, must not reach it.
+        return NamingContextRegistry::forServer()->isWithinServerInternal($subject)
             ? null
             : AuthzId::fromDn($subject);
     }

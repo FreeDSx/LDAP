@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -48,7 +49,7 @@ final class SyncResultProjectorTest extends TestCase
 
     private const HIDDEN = 'ou=hidden,dc=example,dc=com';
 
-    private const NODE = 'cn=node-a,cn=nodes,cn=shared,cn=config';
+    private const NODE = 'cn=node-a,' . ConfigDn::Nodes->value;
 
     private AccessControlInterface&MockObject $accessControl;
 

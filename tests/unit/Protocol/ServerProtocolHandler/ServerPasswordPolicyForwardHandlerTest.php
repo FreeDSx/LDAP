@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -688,7 +689,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
     public static function nonReplicaProvider(): iterable
     {
         yield 'an ordinary identity' => [BindToken::fromDn('cn=replica,dc=foo,dc=bar')];
-        yield 'the manager' => [ManagerToken::of(BindToken::fromDn('cn=manager,cn=config'))];
+        yield 'the manager' => [ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value))];
         yield 'a read-write node' => [NodeFixture::token(NodeFixture::entry(
             'main1',
             NodeRole::ReadWrite,

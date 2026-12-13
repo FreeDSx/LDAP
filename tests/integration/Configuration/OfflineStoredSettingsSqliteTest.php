@@ -63,7 +63,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
         LDIF;
 
     private const REPAIR_LDIF = <<<LDIF
-        dn: cn=password,cn=shared,cn=config
+        dn: cn=password,cn=shared
         changetype: modify
         replace: freeDSxPasswordMaxValues
         freeDSxPasswordMaxValues: 2

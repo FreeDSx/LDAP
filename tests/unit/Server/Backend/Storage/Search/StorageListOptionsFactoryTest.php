@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\TestCase;
@@ -43,7 +44,7 @@ final class StorageListOptionsFactoryTest extends TestCase
         $this->request = new SearchRequest(Filters::present('objectClass'));
     }
 
-    public function test_a_root_scoped_list_excludes_the_reserved_configuration_context(): void
+    public function test_a_root_scoped_list_excludes_the_reserved_configuration_contexts(): void
     {
         $options = $this->subject->make(
             $this->request,
@@ -52,13 +53,15 @@ final class StorageListOptionsFactoryTest extends TestCase
             SubentryVisibility::All,
         );
 
-        self::assertCount(
-            1,
-            $options->scope->excludedSuffixes,
-        );
         self::assertSame(
-            'cn=config',
-            $options->scope->excludedSuffixes[0]->toString(),
+            [
+                ConfigDn::Root->value,
+                ConfigDn::Shared->value,
+            ],
+            array_map(
+                static fn(Dn $suffix): string => $suffix->toString(),
+                $options->scope->excludedSuffixes,
+            ),
         );
     }
 

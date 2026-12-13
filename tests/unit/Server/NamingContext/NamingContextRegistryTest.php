@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\NamingContext;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\NamingContext\NamingContext;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextKind;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\TestCase;
@@ -31,19 +32,28 @@ final class NamingContextRegistryTest extends TestCase
         ]);
     }
 
-    public function test_the_server_reserves_its_configuration_context_beside_the_declared_ones(): void
+    public function test_the_server_reserves_its_own_and_its_shared_configuration_beside_the_declared_ones(): void
     {
         self::assertSame(
             [
-                [ConfigDn::Root->value],
-                NamingContextKind::ServerConfig,
+                [
+                    ConfigDn::Root->value,
+                    ConfigDn::Shared->value,
+                ],
+                [
+                    NamingContextKind::ServerConfig,
+                    NamingContextKind::ServerShared,
+                ],
             ],
             [
                 array_map(
                     static fn(Dn $dn): string => $dn->toString(),
                     $this->subject->serverInternalSuffixes(),
                 ),
-                $this->subject->serverInternal()[0]->kind(),
+                array_map(
+                    static fn(NamingContext $context): NamingContextKind => $context->kind(),
+                    $this->subject->serverInternal(),
+                ),
             ],
         );
     }
@@ -107,7 +117,7 @@ final class NamingContextRegistryTest extends TestCase
                 false,
             ],
             [
-                $this->subject->isWithinServerInternal(new Dn('cn=config')),
+                $this->subject->isWithinServerInternal(new Dn(ConfigDn::Root->value)),
                 $this->subject->isWithinServerInternal(new Dn('cn=server,cn=config')),
                 $this->subject->isWithinServerInternal(new Dn('dc=example,dc=com')),
             ],
@@ -118,7 +128,10 @@ final class NamingContextRegistryTest extends TestCase
     {
         self::assertSame(
             [
-                [ConfigDn::Root->value],
+                [
+                    ConfigDn::Root->value,
+                    ConfigDn::Shared->value,
+                ],
                 [],
                 [],
                 [],
@@ -152,7 +165,7 @@ final class NamingContextRegistryTest extends TestCase
             [
                 $registry->serverInternalSuffixes(),
                 $registry->userSuffixes(),
-                $registry->contextOf(new Dn('cn=config')),
+                $registry->contextOf(new Dn(ConfigDn::Root->value)),
                 $registry->isWithinServerInternal(new Dn('cn=server,cn=config')),
             ],
         );

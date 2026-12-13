@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Subject;
 
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -58,7 +59,7 @@ final class ReplicaNodeSubjectMatcherTest extends TestCase
             false,
         ];
         yield 'a user named like a node' => [
-            BindToken::fromDn('cn=edge1,cn=nodes,cn=shared,cn=config'),
+            BindToken::fromDn('cn=edge1,' . ConfigDn::Nodes->value),
             false,
         ];
         yield 'anonymous' => [

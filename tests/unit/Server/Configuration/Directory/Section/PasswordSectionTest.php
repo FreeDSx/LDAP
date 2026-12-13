@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -33,7 +34,7 @@ final class PasswordSectionTest extends TestCase
     public function test_it_is_held_in_the_configuration_tree(): void
     {
         self::assertSame(
-            'cn=password,cn=shared,cn=config',
+            ConfigDn::Password->value,
             $this->subject->dn()->toString(),
         );
     }
@@ -216,7 +217,7 @@ final class PasswordSectionTest extends TestCase
     private function passwordEntry(array $settings): Entry
     {
         return Entry::fromArray(
-            'cn=password,cn=shared,cn=config',
+            ConfigDn::Password->value,
             [
                 'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxPassword'],
                 'cn' => ['password'],

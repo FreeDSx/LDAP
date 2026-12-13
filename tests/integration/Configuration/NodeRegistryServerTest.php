@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Sasl\Mechanism\MechanismName;
@@ -40,7 +41,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
  */
 final class NodeRegistryServerTest extends ServerTestCase
 {
-    private const NODES_DN = 'cn=nodes,cn=shared,cn=config';
+    private const NODES_DN = ConfigDn::Nodes->value;
 
     private const NODE_DN = 'cn=edge1,' . self::NODES_DN;
 
@@ -174,7 +175,7 @@ final class NodeRegistryServerTest extends ServerTestCase
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            'cn=nodes,cn=system policies,cn=config',
+            ConfigDn::NodePolicy->value,
             Change::replace(
                 'pwdLockout',
                 'TRUE',

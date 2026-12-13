@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -1029,7 +1030,7 @@ class ContainerTest extends TestCase
         try {
             $container->get(ServerInitialization::class)->start();
 
-            self::assertTrue($container->get(ReadEntryInterface::class)->exists(new Dn('cn=config')));
+            self::assertTrue($container->get(ReadEntryInterface::class)->exists(ConfigDn::Root->dn()));
         } finally {
             self::removeSqliteFiles($path);
         }

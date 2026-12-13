@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Subject;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -59,7 +60,7 @@ final class NodeSubjectMatcherTest extends TestCase
             false,
         ];
         yield 'a user named like the node' => [
-            BindToken::fromDn('cn=edge1,cn=nodes,cn=shared,cn=config'),
+            BindToken::fromDn('cn=edge1,' . ConfigDn::Nodes->value),
             false,
         ];
     }

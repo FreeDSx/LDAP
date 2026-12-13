@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -34,7 +35,7 @@ final class ReplicationSectionTest extends TestCase
     public function test_it_is_held_in_the_shared_configuration(): void
     {
         self::assertSame(
-            'cn=replication,cn=shared,cn=config',
+            ConfigDn::Replication->value,
             $this->subject->dn()->toString(),
         );
     }
@@ -260,7 +261,7 @@ final class ReplicationSectionTest extends TestCase
     private function replicationEntry(array $settings): Entry
     {
         return Entry::fromArray(
-            'cn=replication,cn=shared,cn=config',
+            ConfigDn::Replication->value,
             [
                 'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxReplication'],
                 'cn' => ['replication'],

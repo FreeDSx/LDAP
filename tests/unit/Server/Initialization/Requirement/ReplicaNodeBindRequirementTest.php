@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaNodeBindRequirement;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -42,11 +43,11 @@ final class ReplicaNodeBindRequirementTest extends TestCase
     public static function acceptedBindProvider(): iterable
     {
         yield 'its own node' => [Operations::bind(
-            'cn=edge1,cn=nodes,cn=shared,cn=config',
+            'cn=edge1,' . ConfigDn::Nodes->value,
             'secret',
         )];
         yield 'its own node in another case and spelling' => [Operations::bind(
-            'commonName=EDGE1,cn=nodes,cn=shared,cn=config',
+            'commonName=EDGE1,' . ConfigDn::Nodes->value,
             'secret',
         )];
         yield 'an ordinary entry' => [Operations::bind(
@@ -64,7 +65,7 @@ final class ReplicaNodeBindRequirementTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         $this->requirementFor(Operations::bind(
-            'cn=edge2,cn=nodes,cn=shared,cn=config',
+            'cn=edge2,' . ConfigDn::Nodes->value,
             'secret',
         ))->assertMet();
     }

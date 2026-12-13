@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
 /**
- * Rewrites the cn=config entries projected from the server's configuration, one way, each time the server starts.
+ * Rewrites the container entries projected from the server's configuration, one way, each time the server starts.
  *
  * @internal
  *

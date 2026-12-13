@@ -20,14 +20,22 @@ use PHPUnit\Framework\TestCase;
 use function array_filter;
 use function array_map;
 use function array_values;
+use function in_array;
 
 final class ConfigDnTest extends TestCase
 {
-    public function test_every_entry_below_the_root_hangs_from_another_fixed_entry(): void
+    public function test_every_entry_below_a_context_root_hangs_from_another_fixed_entry(): void
     {
         $orphans = array_filter(
             ConfigDn::cases(),
-            static fn(ConfigDn $dn): bool => $dn !== ConfigDn::Root && !self::hasFixedParent($dn),
+            static fn(ConfigDn $dn): bool => !in_array(
+                $dn,
+                [
+                    ConfigDn::Root,
+                    ConfigDn::Shared,
+                ],
+                true,
+            ) && !self::hasFixedParent($dn),
         );
 
         self::assertSame(
@@ -52,7 +60,7 @@ final class ConfigDnTest extends TestCase
             [
                 ConfigDn::Shared->contains(ConfigDn::Shared->dn()),
                 ConfigDn::Shared->contains(ConfigDn::Limits->dn()),
-                ConfigDn::Shared->contains(new Dn('CN=Edge1,CN=Nodes,CN=Shared,CN=Config')),
+                ConfigDn::Shared->contains(new Dn('CN=Edge1,CN=Nodes,CN=Shared')),
                 ConfigDn::Shared->contains(ConfigDn::Manager->dn()),
                 ConfigDn::Shared->contains(ConfigDn::Root->dn()),
             ],

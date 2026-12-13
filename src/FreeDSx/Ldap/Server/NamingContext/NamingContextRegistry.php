@@ -35,7 +35,7 @@ readonly class NamingContextRegistry
     public function __construct(private array $contexts) {}
 
     /**
-     * The server's own configuration tree beside the user data contexts it declares.
+     * The server's own configuration and the one every node shares, beside the user data contexts it declares.
      *
      * @param list<Dn> $userSuffixes
      */
@@ -45,6 +45,10 @@ readonly class NamingContextRegistry
             new NamingContext(
                 ConfigDn::Root->dn(),
                 NamingContextKind::ServerConfig,
+            ),
+            new NamingContext(
+                ConfigDn::Shared->dn(),
+                NamingContextKind::ServerShared,
             ),
             ...array_map(
                 static fn(Dn $suffix): NamingContext => new NamingContext(

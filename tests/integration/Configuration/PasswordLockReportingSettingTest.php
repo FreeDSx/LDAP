@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
@@ -55,7 +56,7 @@ final class PasswordLockReportingSettingTest extends ServerTestCase
         );
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            'cn=password,cn=shared,cn=config',
+            ConfigDn::Password->value,
             Change::replace(
                 'freeDSxPasswordReportAccountLock',
                 'TRUE',

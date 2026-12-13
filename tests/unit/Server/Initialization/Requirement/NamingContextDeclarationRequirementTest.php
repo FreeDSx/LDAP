@@ -17,7 +17,9 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequirement;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -58,20 +60,28 @@ final class NamingContextDeclarationRequirementTest extends TestCase
     public static function reservedNameProvider(): iterable
     {
         yield 'the configuration tree' => [
-            'cn=config',
-            'cn=config',
+            ConfigDn::Root->value,
+            ConfigDn::Root->value,
         ];
         yield 'beneath the configuration tree' => [
             'ou=x,cn=config',
-            'cn=config',
+            ConfigDn::Root->value,
         ];
         yield 'the configuration tree spelled with a type alias' => [
             'commonName=config',
-            'cn=config',
+            ConfigDn::Root->value,
         ];
         yield 'the configuration tree spelled with an OID' => [
             '2.5.4.3=config',
-            'cn=config',
+            ConfigDn::Root->value,
+        ];
+        yield 'the shared configuration' => [
+            ConfigDn::Shared->value,
+            ConfigDn::Shared->value,
+        ];
+        yield 'beneath the shared configuration' => [
+            'ou=x,cn=shared',
+            ConfigDn::Shared->value,
         ];
         yield 'the subschema entry' => [
             'cn=Subschema',
@@ -132,6 +142,7 @@ final class NamingContextDeclarationRequirementTest extends TestCase
                 $suffixes,
             )),
             new AttributeTypeSpelling(SchemaResource::Core->load()),
+            NamingContextRegistry::forServer(),
         );
     }
 }

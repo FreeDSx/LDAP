@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use PHPUnit\Framework\TestCase;
@@ -86,7 +87,7 @@ final class LinkedValueFilterTest extends TestCase
     {
         $stored = $this->subject->storable($this->group(
             self::aliceWithUidOf(LinkTarget::MAX_UID_BITS + 1),
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
             self::BOB,
         ));
 

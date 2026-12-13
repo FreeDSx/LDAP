@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use function array_map;
 
 /**
- * Builds the cn=config entries that hold the others, which the server rewrites on every start.
+ * Builds the cn=config and cn=shared entries that hold the others, which the server rewrites on every start.
  *
  * @internal
  *

@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\TestCase;
 
 final class ConfigContextBuilderTest extends TestCase
@@ -32,10 +33,10 @@ final class ConfigContextBuilderTest extends TestCase
 
         self::assertSame(
             [
-                'cn=config',
-                'cn=system policies,cn=config',
-                'cn=shared,cn=config',
-                'cn=nodes,cn=shared,cn=config',
+                ConfigDn::Root->value,
+                ConfigDn::SystemPolicies->value,
+                ConfigDn::Shared->value,
+                ConfigDn::Nodes->value,
             ],
             array_map(
                 static fn(Entry $entry): string => $entry->getDn()->toString(),

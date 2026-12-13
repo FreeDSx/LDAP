@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
@@ -75,7 +76,7 @@ final class RequestLimitsTest extends TestCase
 
     public function testItHoldsASessionBoundAsTheManagerToTheFullSize(): void
     {
-        $this->authorization->setToken(ManagerToken::of(BindToken::fromDn('cn=manager,cn=config')));
+        $this->authorization->setToken(ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)));
 
         self::assertSame(
             1_024,

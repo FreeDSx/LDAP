@@ -20,15 +20,16 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class NodeRegistrationsTest extends TestCase
 {
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
-    private const OWN_DN = 'cn=dc1,cn=nodes,cn=shared,cn=config';
+    private const OWN_DN = 'cn=dc1,' . ConfigDn::Nodes->value;
 
     private const SALTED = '{SSHA}MTIzNDU2Nzg5MDEyMzQ1Njc4OTBzYWx0';
 
@@ -96,10 +97,10 @@ final class NodeRegistrationsTest extends TestCase
             Operations::add(Entry::create('cn=extra,' . self::NODE_DN)),
         ];
         yield 'removing the container' => [
-            Operations::delete('cn=nodes,cn=shared,cn=config'),
+            Operations::delete(ConfigDn::Nodes->value),
         ];
         yield 'adding beside the container' => [
-            Operations::add(Entry::create('cn=extra,cn=shared,cn=config')),
+            Operations::add(Entry::create('cn=extra,cn=shared')),
         ];
         yield 'renaming a node' => [
             Operations::rename(
@@ -192,7 +193,7 @@ final class NodeRegistrationsTest extends TestCase
         yield 'a role in another case' => [['freeDSxNodeRole' => ['Read-Only']]];
         yield 'the reserved name local' => [
             ['cn' => ['LOCAL']],
-            'cn=LOCAL,cn=nodes,cn=shared,cn=config',
+            'cn=LOCAL,' . ConfigDn::Nodes->value,
         ];
         yield 'no role' => [['freeDSxNodeRole' => []]];
         yield 'a second role under an attribute option' => [['freeDSxNodeRole;x-a' => ['read-write']]];
@@ -200,15 +201,15 @@ final class NodeRegistrationsTest extends TestCase
         yield 'another object class' => [['objectClass' => ['top', 'person']]];
         yield 'a name that is no node id' => [
             [],
-            'cn=edge 1,cn=nodes,cn=shared,cn=config',
+            'cn=edge 1,' . ConfigDn::Nodes->value,
         ];
         yield 'a name of two values' => [
             [],
-            'cn=edge1+description=x,cn=nodes,cn=shared,cn=config',
+            'cn=edge1+description=x,' . ConfigDn::Nodes->value,
         ];
         yield 'a name under another attribute' => [
             [],
-            'description=edge1,cn=nodes,cn=shared,cn=config',
+            'description=edge1,' . ConfigDn::Nodes->value,
         ];
     }
 

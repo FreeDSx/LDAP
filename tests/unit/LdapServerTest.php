@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -886,7 +887,7 @@ class LdapServerTest extends TestCase
             );
         }
 
-        self::assertNull($this->storage()->find(new Dn('cn=config')));
+        self::assertNull($this->storage()->find(ConfigDn::Root->dn()));
     }
 
     /**
@@ -910,7 +911,7 @@ class LdapServerTest extends TestCase
     {
         $this->subject->seed(new StringLdifLoader(self::SEED_LDIF));
 
-        self::assertNull($this->storage()->find(new Dn('cn=config')));
+        self::assertNull($this->storage()->find(ConfigDn::Root->dn()));
     }
 
     /**

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -32,27 +33,13 @@ use function tempnam;
 use function unlink;
 
 /**
- * Restarts a server on one database, as each start rewrites or reconciles the cn=config entries it holds.
+ * Restarts a server on one database, as each start rewrites or reconciles the configuration entries it holds.
  */
 final class ConfigEntryUuidSqliteTest extends TestCase
 {
-    private const CONFIG_DNS = [
-        'cn=config',
-        'cn=shared,cn=config',
-        'cn=limits,cn=shared,cn=config',
-        'cn=auth,cn=shared,cn=config',
-        'cn=password,cn=shared,cn=config',
-        'cn=replication,cn=shared,cn=config',
-        'cn=nodes,cn=shared,cn=config',
-        'cn=system policies,cn=config',
-        'cn=manager,cn=system policies,cn=config',
-        'cn=nodes,cn=system policies,cn=config',
-        'cn=manager,cn=config',
-    ];
-
     private const LEGACY_UUIDS = [
-        'cn=shared,cn=config' => 'f5ddc0f1-0000-4000-8000-000000000002',
-        'cn=limits,cn=shared,cn=config' => 'f5ddc0f1-0000-4000-8000-000000000003',
+        ConfigDn::Shared->value => 'f5ddc0f1-0000-4000-8000-000000000002',
+        ConfigDn::Limits->value => 'f5ddc0f1-0000-4000-8000-000000000003',
     ];
 
     private string $path;
@@ -109,8 +96,8 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         self::assertSame(
             self::LEGACY_UUIDS,
             [
-                'cn=shared,cn=config' => $this->stored('cn=shared,cn=config')->getUuid(),
-                'cn=limits,cn=shared,cn=config' => $this->stored('cn=limits,cn=shared,cn=config')->getUuid(),
+                ConfigDn::Shared->value => $this->stored(ConfigDn::Shared->value)->getUuid(),
+                ConfigDn::Limits->value => $this->stored(ConfigDn::Limits->value)->getUuid(),
             ],
         );
     }
@@ -120,8 +107,8 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         $this->start();
 
         self::assertSame(
-            ['cn=manager,cn=system policies,cn=config'],
-            $this->stored('cn=manager,cn=config')->get('pwdPolicySubentry')?->getValues(),
+            [ConfigDn::ManagerPolicy->value],
+            $this->stored(ConfigDn::Manager->value)->get('pwdPolicySubentry')?->getValues(),
         );
     }
 
@@ -138,8 +125,8 @@ final class ConfigEntryUuidSqliteTest extends TestCase
     private function storedUuids(): array
     {
         return array_map(
-            fn(string $dn): ?string => $this->stored($dn)->getUuid(),
-            self::CONFIG_DNS,
+            fn(ConfigDn $dn): ?string => $this->stored($dn->value)->getUuid(),
+            ConfigDn::cases(),
         );
     }
 

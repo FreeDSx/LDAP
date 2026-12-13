@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -50,7 +51,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
 
     private const USER_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-    private const REPLICA_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const REPLICA_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private FrozenClock $clock;
 

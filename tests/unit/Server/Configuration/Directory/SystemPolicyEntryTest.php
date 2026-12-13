@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -37,8 +38,8 @@ final class SystemPolicyEntryTest extends TestCase
 
         self::assertSame(
             [
-                ['cn=manager,cn=system policies,cn=config', ['manager']],
-                ['cn=nodes,cn=system policies,cn=config', ['nodes']],
+                [ConfigDn::ManagerPolicy->value, ['manager']],
+                [ConfigDn::NodePolicy->value, ['nodes']],
             ],
             [
                 [$manager->getDn()->toString(), $manager->get('cn')?->getValues()],

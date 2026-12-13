@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Journal\Read;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\TestCase;
 
 final class ChangeScopeTest extends TestCase
@@ -62,10 +63,10 @@ final class ChangeScopeTest extends TestCase
 
     public function test_a_scope_without_a_suffix_leaves_out_the_suffix_and_everything_below_it(): void
     {
-        $scope = ChangeScope::wholeSubtree(new Dn(''))->without(new Dn('cn=config'));
+        $scope = ChangeScope::wholeSubtree(new Dn(''))->without(new Dn(ConfigDn::Root->value));
 
         self::assertTrue($scope->contains(new Dn('cn=a,dc=example,dc=com')));
-        self::assertFalse($scope->contains(new Dn('cn=config')));
-        self::assertFalse($scope->contains(new Dn('CN=Limits,CN=Shared,CN=Config')));
+        self::assertFalse($scope->contains(new Dn(ConfigDn::Root->value)));
+        self::assertFalse($scope->contains(new Dn('CN=Manager,CN=Config')));
     }
 }

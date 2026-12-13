@@ -49,7 +49,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const LOCKED_AT = '20261210000000Z';
 

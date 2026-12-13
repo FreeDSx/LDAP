@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\ServerOwnedLinkGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -58,7 +59,7 @@ final class ServerOwnedLinkGuardTest extends TestCase
     {
         yield 'a member naming an entry beneath the configuration root' => [
             'member',
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
         ];
         yield 'a member naming an entry that does not exist' => [
             'member',
@@ -66,7 +67,7 @@ final class ServerOwnedLinkGuardTest extends TestCase
         ];
         yield 'a see also' => [
             'seeAlso',
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
         ];
         yield 'a unique member carrying a uid' => [
             'uniqueMember',
@@ -108,7 +109,7 @@ final class ServerOwnedLinkGuardTest extends TestCase
 
         $this->subject->assertLinkable(
             $this->group(['seeAlso' => [self::MEMBER]]),
-            $this->group(['seeAlso' => ['cn=manager,cn=config']]),
+            $this->group(['seeAlso' => [ConfigDn::Manager->value]]),
             new LinkDelta(),
         );
     }
@@ -118,9 +119,9 @@ final class ServerOwnedLinkGuardTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $this->subject->assertLinkable(
-            $this->group(['seeAlso' => ['cn=manager,cn=config']]),
+            $this->group(['seeAlso' => [ConfigDn::Manager->value]]),
             $this->group([
-                'seeAlso' => ['cn=manager,cn=config'],
+                'seeAlso' => [ConfigDn::Manager->value],
                 'description' => ['changed'],
             ]),
             new LinkDelta(),
@@ -133,7 +134,7 @@ final class ServerOwnedLinkGuardTest extends TestCase
 
         $this->subject->assertLinkable(
             $this->group(),
-            $this->group(['seeAlso' => ['cn=manager,cn=config']]),
+            $this->group(['seeAlso' => [ConfigDn::Manager->value]]),
             LinkDelta::untouched(),
         );
     }
@@ -143,11 +144,11 @@ final class ServerOwnedLinkGuardTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $this->subject->assertLinkable(
-            $this->group(['member' => ['cn=manager,cn=config']]),
+            $this->group(['member' => [ConfigDn::Manager->value]]),
             $this->group(),
             new LinkDelta(
                 [],
-                ['member' => ['cn=manager,cn=config']],
+                ['member' => [ConfigDn::Manager->value]],
             ),
         );
     }
@@ -164,10 +165,10 @@ final class ServerOwnedLinkGuardTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $this->subject->assertAddable(Entry::fromArray(
-            'cn=manager,cn=config',
+            ConfigDn::Manager->value,
             [
                 'cn' => ['manager'],
-                'seeAlso' => ['cn=limits,cn=shared,cn=config'],
+                'seeAlso' => [ConfigDn::Limits->value],
             ],
         ));
     }

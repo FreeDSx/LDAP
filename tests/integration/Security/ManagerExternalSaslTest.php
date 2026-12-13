@@ -17,6 +17,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -58,10 +59,10 @@ final class ManagerExternalSaslTest extends ServerTestCase
 
         try {
             self::assertSame(
-                ['dn:' . AuthOptionGroup::MANAGER_DN, 'cn=password,cn=shared,cn=config'],
+                ['dn:' . AuthOptionGroup::MANAGER_DN, ConfigDn::Password->value],
                 [
                     $client->whoami(),
-                    $client->read('cn=password,cn=shared,cn=config')?->getDn()->toString(),
+                    $client->read(ConfigDn::Password->value)?->getDn()->toString(),
                 ],
             );
         } finally {

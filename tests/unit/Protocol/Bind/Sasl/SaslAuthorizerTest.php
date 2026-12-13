@@ -46,7 +46,7 @@ final class SaslAuthorizerTest extends TestCase
 
     private const ALICE_DN = 'cn=alice,dc=foo,dc=bar';
 
-    private const NODE_DN = 'cn=edge1,cn=nodes,cn=shared,cn=config';
+    private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private AccessControlInterface&MockObject $accessControl;
 

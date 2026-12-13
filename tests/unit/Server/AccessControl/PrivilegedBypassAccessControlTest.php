@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -39,7 +40,7 @@ final class PrivilegedBypassAccessControlTest extends TestCase
     {
         $this->inner = $this->createMock(AccessControlInterface::class);
         $this->subject = new PrivilegedBypassAccessControl($this->inner);
-        $this->manager = ManagerToken::of(BindToken::fromDn('cn=manager,cn=config'));
+        $this->manager = ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value));
         $this->user = BindToken::fromDn('cn=user,dc=foo,dc=bar');
     }
 

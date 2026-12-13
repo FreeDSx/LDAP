@@ -133,10 +133,10 @@ final class AuthzIdResolverTest extends TestCase
     {
         $this->backend
             ->method('get')
-            ->willReturn(new Entry(new Dn('cn=edge1,cn=nodes,cn=shared,cn=config')));
+            ->willReturn(new Entry(new Dn('cn=edge1,' . ConfigDn::Nodes->value)));
 
         self::assertNull($this->subject->resolve(
-            AuthzId::fromString('dn:cn=edge1,cn=nodes,cn=shared,cn=config'),
+            AuthzId::fromString('dn:cn=edge1,' . ConfigDn::Nodes->value),
         ));
     }
 
@@ -398,7 +398,7 @@ final class AuthzIdResolverTest extends TestCase
             $node,
             $this->subject->assume(
                 $node,
-                AuthzId::fromString('dn:cn=edge1,cn=nodes,cn=shared,cn=config'),
+                AuthzId::fromString('dn:cn=edge1,' . ConfigDn::Nodes->value),
             ),
         );
     }

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
@@ -62,7 +63,7 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
         $refusedCode = $this->bindFailure('user');
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            'cn=limits,cn=shared,cn=config',
+            ConfigDn::Limits->value,
             Change::replace(
                 'freeDSxLimitLookthrough',
                 '0',
