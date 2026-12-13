@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Sync\SyncRepl;
 
 use function array_map;
@@ -28,7 +30,24 @@ use function implode;
  */
 readonly class PrimaryConnectionFactory
 {
-    public function __construct(private ConsumerConfig $config) {}
+    /**
+     * @param ?Dn $base The base a sync reads whole, or null for the data sync the consumer configures.
+     */
+    public function __construct(
+        private ConsumerConfig $config,
+        private ?Dn $base = null,
+    ) {}
+
+    /**
+     * Syncs the whole of cn=shared, whatever filter the data sync uses, as each node holds all of it.
+     */
+    public static function forSharedConfiguration(ConsumerConfig $config): self
+    {
+        return new self(
+            $config,
+            ConfigDn::Shared->dn(),
+        );
+    }
 
     public function connectLdapClient(): LdapClient
     {
@@ -48,8 +67,18 @@ readonly class PrimaryConnectionFactory
 
     public function connectSyncRepl(): SyncRepl
     {
-        return $this->connectLdapClient()
-            ->syncRepl($this->config->getFilter());
+        $client = $this->connectLdapClient();
+
+        if ($this->base === null) {
+            return $client->syncRepl($this->config->getFilter());
+        }
+
+        $sync = $client->syncRepl();
+        $sync->request()
+            ->base($this->base->toString())
+            ->useSubtreeScope();
+
+        return $sync;
     }
 
     /**

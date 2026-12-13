@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Decoder\RequestMessageDecoder;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use RuntimeException;
@@ -38,6 +39,8 @@ use RuntimeException;
 final class ScriptedSyncProvider
 {
     public const CANCELED_COOKIE = 'canceled';
+
+    private const SHARED_COOKIE = 'shared';
 
     /**
      * @var array<int, resource>
@@ -205,15 +208,41 @@ final class ScriptedSyncProvider
         }
 
         $sync = $message->controls()->getByClass(SyncRequestControl::class);
-        if ($request instanceof SearchRequest && $sync !== null) {
-            $this->play(
-                $socket,
-                $this->scenario->reply(
+
+        if (!$request instanceof SearchRequest || $sync === null) {
+            return;
+        }
+
+        $base = $request->getBaseDn();
+        $this->play(
+            $socket,
+            $base !== null && ConfigDn::Shared->contains($base)
+                ? $this->sharedReply(
+                    $message->getMessageId(),
+                    $sync->getCookie(),
+                )
+                : $this->scenario->reply(
                     $message->getMessageId(),
                     $sync->getCookie(),
                 ),
+        );
+    }
+
+    private function sharedReply(
+        int $messageId,
+        ?string $cookie,
+    ): ScriptedSyncReply {
+        if ($this->scenario instanceof ScriptedSharedConfigurationInterface) {
+            return $this->scenario->replyShared(
+                $messageId,
+                $cookie,
             );
         }
+
+        return ScriptedSyncReply::thenHold((new ScriptedSyncMessages($messageId))->refreshPresent(
+            true,
+            self::SHARED_COOKIE,
+        ));
     }
 
     /**

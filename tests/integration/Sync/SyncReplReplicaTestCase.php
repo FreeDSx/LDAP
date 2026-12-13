@@ -29,7 +29,9 @@ use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\OutsideSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
@@ -54,6 +56,14 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 
     private const REFRESH_MARKER_CHANGES = __DIR__ . '/../../resources/changes/replica-refresh-marker.ldif';
 
+    private const SHARED_SECTIONS = [
+        ConfigDn::Limits,
+        ConfigDn::Auth,
+        ConfigDn::Password,
+        ConfigDn::Replication,
+        ConfigDn::Nodes,
+    ];
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-replica');
@@ -77,44 +87,100 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         self::assertNotNull($monitor->get('replicaLastSuccessTime'));
     }
 
-    public function test_a_full_refresh_keeps_the_replicas_own_configuration_tree(): void
+    public function test_the_providers_shared_configuration_reaches_the_replica(): void
     {
-        $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
+        $provided = $this->asProviderManager(
+            static fn(LdapClient $manager): array => array_map(
+                static fn(ConfigDn $dn): ?string => $manager->read(
+                    $dn->value,
+                    ['entryUUID'],
+                )?->get('entryUUID')?->firstValue(),
+                self::SHARED_SECTIONS,
+            ),
+        );
 
-        self::assertNotNull($this->asManager(
-            static fn(LdapClient $manager): ?Entry => $manager->read(ConfigDn::Shared->value),
-        ));
+        self::assertSame(
+            $provided,
+            array_map(
+                fn(ConfigDn $dn): ?string => $this->waitForReplicaConfig($dn->value)
+                    ?->get('entryUUID')?->firstValue(),
+                self::SHARED_SECTIONS,
+            ),
+        );
     }
 
-    public function test_the_manager_changes_the_replicas_own_search_limits_rather_than_being_referred(): void
+    public function test_a_node_registered_on_the_provider_binds_to_the_replica_until_its_removal_reaches_it(): void
     {
-        $this->asManager(static function (LdapClient $manager): void {
-            $original = $manager->read(ConfigDn::Limits->value)?->get('freeDSxLimitSize')?->firstValue();
-            assert($original !== null);
+        $node = 'cn=edge-late,' . ConfigDn::Nodes->value;
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            $node,
+            'an-edge-secret',
+        )));
 
-            try {
-                $manager->sendAndReceive(Operations::modify(
-                    ConfigDn::Limits->value,
-                    Change::replace(
-                        'freeDSxLimitSize',
-                        '4321',
-                    ),
-                ));
+        self::assertNotNull($this->waitForReplicaConfig($node));
+        $this->assertBind(
+            $node,
+            'an-edge-secret',
+            true,
+        );
 
-                self::assertSame(
-                    '4321',
-                    $manager->read(ConfigDn::Limits->value)?->get('freeDSxLimitSize')?->firstValue(),
-                );
-            } finally {
-                $manager->sendAndReceive(Operations::modify(
-                    ConfigDn::Limits->value,
-                    Change::replace(
-                        'freeDSxLimitSize',
-                        $original,
-                    ),
-                ));
-            }
-        });
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->delete($node));
+
+        self::assertNull($this->waitForReplicaConfig(
+            $node,
+            gone: true,
+        ));
+        $this->assertBind(
+            $node,
+            'an-edge-secret',
+            false,
+        );
+    }
+
+    public function test_the_replica_stores_where_its_sync_of_the_shared_configuration_stands(): void
+    {
+        self::assertNotNull($this->waitForReplicaConfig(
+            ConfigDn::Sync->value,
+            attributes: ['freeDSxSyncCookie'],
+        )?->get('freeDSxSyncCookie')?->firstValue());
+    }
+
+    public function test_a_halted_sync_of_the_shared_configuration_leaves_the_data_sync_running(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . OutsideSharedConfigurationScenario::class,
+                '--log',
+            ],
+        );
+        $halted = ServerEvent::ReplicaSyncHalted->messageTemplate();
+
+        if (!str_contains($output, $halted)) {
+            $output .= $this->waitForServerOutput($halted);
+        }
+        $persisted = $this->waitForReplica(ResumedRefreshScenario::PERSISTED_DN);
+        $stray = $this->tryReadFromReplica(OutsideSharedConfigurationScenario::STRAY_DN);
+
+        $this->sendServerSignal(SIGTERM);
+        $output .= $this->waitForServerExit(10.0);
+
+        self::assertSame(
+            [
+                true,
+                true,
+                1,
+            ],
+            [
+                $persisted !== null,
+                $stray === null,
+                substr_count(
+                    $output,
+                    $halted,
+                ),
+            ],
+        );
     }
 
     public function test_the_replicas_manager_changes_its_own_password_rather_than_being_referred(): void
@@ -132,7 +198,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
 
         try {
-            $server = $client->read(ConfigDn::Shared->value);
+            $server = $client->read(ConfigDn::Root->value);
         } finally {
             $client->sendAndReceive(Operations::modify(
                 AuthOptionGroup::MANAGER_DN,
@@ -1290,6 +1356,54 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 $shouldSucceed ? 'succeed' : 'fail',
             ),
         );
+    }
+
+    /**
+     * Reads as the replica's manager, the one identity there that may read configuration.
+     *
+     * @param list<string> $attributes
+     */
+    private function waitForReplicaConfig(
+        string $dn,
+        bool $gone = false,
+        array $attributes = ['*', '+'],
+        float $timeoutSeconds = 15.0,
+    ): ?Entry {
+        $deadline = microtime(true) + $timeoutSeconds;
+
+        do {
+            $entry = $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read(
+                $dn,
+                $attributes,
+            ));
+
+            if (($entry === null) === $gone) {
+                return $entry;
+            }
+
+            usleep(100_000);
+        } while (microtime(true) < $deadline);
+
+        return $entry;
+    }
+
+    private function asProviderManager(callable $work): mixed
+    {
+        $manager = $this->getClient(
+            (new ClientOptions())
+                ->setPort(TestWorker::port(TestWorker::OFFSET_PROVIDER))
+                ->setServers(['127.0.0.1']),
+        );
+        $manager->bind(
+            AuthOptionGroup::MANAGER_DN,
+            AuthOptionGroup::MANAGER_PASSWORD,
+        );
+
+        try {
+            return $work($manager);
+        } finally {
+            $manager->unbind();
+        }
     }
 
     private function waitForReplica(

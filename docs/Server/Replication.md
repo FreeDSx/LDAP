@@ -292,6 +292,17 @@ its shortest delay once a refresh completes. Changes are applied as a leaf; the 
 When restoring a provider from a backup, keep its entryUUIDs, as `dump()` and `seed()` do. Replicas match entries by
 entryUUID: a provider with new ones looks like a new directory to them, and their next full refresh replaces every entry.
 
+### Shared Configuration
+
+A replica also syncs the whole of `cn=shared` from its provider (the stored settings and the registered nodes), whatever
+base its data sync uses. This sync runs on its own connection, as the same node, and keeps its cookie in
+`cn=sync,cn=config` in the replica's storage. A replica does not create `cn=shared` itself.
+
+A node registered on the provider can bind to the replica once its entry arrives.
+
+If the provider sends this sync an entry outside `cn=shared`, the sync stops until a restart, logged as
+`server.replica.sync_halted`. The data sync keeps running.
+
 ### Monitoring a Replica
 
 With [cn=monitor](Monitoring.md) enabled, a replica reports where its sync stands in `replicaState`, alongside

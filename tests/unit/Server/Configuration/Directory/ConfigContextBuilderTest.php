@@ -45,6 +45,22 @@ final class ConfigContextBuilderTest extends TestCase
         );
     }
 
+    public function test_a_server_that_receives_the_shared_configuration_builds_only_its_own_entries(): void
+    {
+        $entries = (new ConfigContextBuilder(holdsShared: false))->build();
+
+        self::assertSame(
+            [
+                ConfigDn::Root->value,
+                ConfigDn::SystemPolicies->value,
+            ],
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->toString(),
+                $entries,
+            ),
+        );
+    }
+
     public function test_every_entry_is_typed_and_left_for_the_server_to_give_a_uuid(): void
     {
         foreach ($this->subject->build() as $entry) {

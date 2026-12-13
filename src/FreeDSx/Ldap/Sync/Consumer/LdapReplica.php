@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
@@ -43,6 +44,8 @@ use Throwable;
 final class LdapReplica
 {
     public const TASK_NAME = 'replica-sync';
+
+    public const SHARED_CONFIG_TASK_NAME = 'replica-shared-config-sync';
 
     /**
      * How long a halted daemon sleeps between checks for shutdown, whatever the reconnect backoff.
@@ -132,6 +135,12 @@ final class LdapReplica
         } catch (CrossContextMoveException $e) {
             $this->halt(
                 'cross_context_move',
+                $e->dn,
+                $e,
+            );
+        } catch (OutsideSharedConfigurationException $e) {
+            $this->halt(
+                'outside_shared_configuration',
                 $e->dn,
                 $e,
             );

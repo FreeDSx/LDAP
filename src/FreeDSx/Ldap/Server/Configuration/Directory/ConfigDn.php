@@ -34,6 +34,8 @@ enum ConfigDn: string
 
     case NodePolicy = 'cn=nodes,cn=system policies,cn=config';
 
+    case Sync = 'cn=sync,cn=config';
+
     case Shared = 'cn=shared';
 
     case Limits = 'cn=limits,cn=shared';
