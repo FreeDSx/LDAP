@@ -19,11 +19,12 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\RunningWorkers;
 
-use function array_filter;
+use function abs;
+use function array_flip;
+use function array_intersect_key;
 use function array_values;
 use function getmypid;
 
-use const ARRAY_FILTER_USE_BOTH;
 use const SIGKILL;
 use const SIGTERM;
 
@@ -44,7 +45,7 @@ class WorkerProcesses implements WorkerStartRecorderInterface
     private const GRACE_SECONDS = 3.0;
 
     /**
-     * The pid of each worker the master told to stop, by worker id.
+     * The pid each slot last held for the workers the master waits on, by worker id.
      *
      * @var array<int, int>
      */
@@ -86,8 +87,6 @@ class WorkerProcesses implements WorkerStartRecorderInterface
 
     /**
      * Signals each worker to stop, then kills those still running once the shutdown timeout has passed.
-     *
-     * The pool reaps nothing while this runs, so no pid it signals can have been reused.
      */
     public function stop(): void
     {
@@ -127,22 +126,21 @@ class WorkerProcesses implements WorkerStartRecorderInterface
     }
 
     /**
-     * Signals each worker found running in one read of the slots, returning those found yet to start.
+     * Signals each worker found running in one read of the slots, returning every worker yet to finish.
      *
      * @return list<int>
      */
     private function signalRunningWorkers(): array
     {
         $this->stopped = [];
-        $late = [];
+        $waiting = [];
 
         foreach ($this->runningWorkers->slots() as $workerId => $pid) {
-            if ($pid === 0) {
-                $late[] = $workerId;
-
+            if ($pid < 0) {
                 continue;
             }
-            if ($pid < 0) {
+            $waiting[] = $workerId;
+            if ($pid === 0) {
                 continue;
             }
             $this->stopped[$workerId] = $pid;
@@ -152,74 +150,58 @@ class WorkerProcesses implements WorkerStartRecorderInterface
             );
         }
 
-        return $late;
+        return $waiting;
     }
 
     /**
-     * Waits for the stopped workers and any starting late to finish, returning those still running at the deadline.
+     * Waits for each worker's slot to record a finish, returning the pid of each still running at the deadline.
      *
-     * @param list<int> $late Workers that had not recorded a pid when the pool began stopping.
+     * @param list<int> $waiting
      * @return array<int, int>
      */
     private function awaitFinish(
-        array $late,
+        array $waiting,
         float $deadline,
     ): array {
-        $running = $this->stillRunning($this->stopped);
+        $waiting = $this->followUnfinished($waiting);
 
-        while (($running !== [] || $late !== []) && $this->now() < $deadline) {
+        while ($waiting !== [] && $this->now() < $deadline) {
             $this->sleeper->sleep(self::POLL_SECONDS);
-            $late = $this->joinLateStarters($late);
-            $running = $this->stillRunning($this->stopped);
+            $waiting = $this->followUnfinished($waiting);
         }
 
-        return $running;
+        return array_intersect_key(
+            $this->stopped,
+            array_flip($waiting),
+        );
     }
 
     /**
-     * Counts each late worker that has since recorded its pid among those stopped, returning the ones yet to start.
+     * Returns the workers yet to finish, tracking each slot's current pid to follow an abrupt end to its replacement.
      *
-     * @param list<int> $late
+     * @param list<int> $workerIds
      * @return list<int>
      */
-    private function joinLateStarters(array $late): array
+    private function followUnfinished(array $workerIds): array
     {
-        $yetToStart = [];
-        foreach ($late as $workerId) {
-            $pid = $this->runningWorkers->startedPid($workerId);
+        $slots = $this->runningWorkers->slots();
+        $unfinished = [];
 
-            if ($pid === null) {
-                $yetToStart[] = $workerId;
-
-                continue;
+        foreach ($workerIds as $workerId) {
+            $pid = $slots[$workerId];
+            if ($pid !== 0) {
+                $this->stopped[$workerId] = abs($pid);
             }
-            $this->stopped[$workerId] = $pid;
+            if ($pid >= 0) {
+                $unfinished[] = $workerId;
+            }
         }
 
-        return $yetToStart;
+        return $unfinished;
     }
 
     private function now(): float
     {
         return (float) $this->clock->now()->format('U.u');
-    }
-
-    /**
-     * @param array<int, int> $pids
-     * @return array<int, int>
-     */
-    private function stillRunning(array $pids): array
-    {
-        return array_filter(
-            $pids,
-            fn(
-                int $pid,
-                int $workerId,
-            ): bool => !$this->runningWorkers->hasFinished(
-                $workerId,
-                $pid,
-            ),
-            ARRAY_FILTER_USE_BOTH,
-        );
     }
 }

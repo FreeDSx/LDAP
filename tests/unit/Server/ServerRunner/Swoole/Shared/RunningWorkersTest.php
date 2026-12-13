@@ -67,23 +67,6 @@ final class RunningWorkersTest extends TestCase
             [0, -101],
             $this->subject->slots(),
         );
-        self::assertTrue($this->subject->hasFinished(
-            1,
-            101,
-        ));
-    }
-
-    public function test_a_running_worker_has_not_finished(): void
-    {
-        $this->subject->started(
-            1,
-            101,
-        );
-
-        self::assertFalse($this->subject->hasFinished(
-            1,
-            101,
-        ));
     }
 
     public function test_a_predecessor_finishing_late_leaves_its_replacement_running(): void
@@ -107,23 +90,6 @@ final class RunningWorkersTest extends TestCase
         );
     }
 
-    public function test_a_predecessor_that_finished_does_not_count_for_its_replacement(): void
-    {
-        $this->subject->started(
-            1,
-            101,
-        );
-        $this->subject->finished(
-            1,
-            101,
-        );
-
-        self::assertFalse($this->subject->hasFinished(
-            1,
-            102,
-        ));
-    }
-
     public function test_an_unknown_worker_is_refused(): void
     {
         $this->expectException(RuntimeException::class);
@@ -143,25 +109,6 @@ final class RunningWorkersTest extends TestCase
         self::assertSame(
             [false, true],
             [$before, $this->subject->isStopping()],
-        );
-    }
-
-    public function test_a_started_pid_is_kept_after_the_worker_finishes(): void
-    {
-        $notYet = $this->subject->startedPid(1);
-        $this->subject->started(
-            1,
-            101,
-        );
-        $running = $this->subject->startedPid(1);
-        $this->subject->finished(
-            1,
-            101,
-        );
-
-        self::assertSame(
-            [null, 101, 101],
-            [$notYet, $running, $this->subject->startedPid(1)],
         );
     }
 }
