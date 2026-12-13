@@ -136,7 +136,10 @@ readonly class ReplayedPasswordResetHandler implements WriteHandlerInterface
         PasswordPolicy $policy,
     ): array {
         return $this->recorder->record(
-            array_values($entry->get($policy->pwdAttribute)?->getValues() ?? []),
+            array_values($entry->get(
+                $policy->pwdAttribute,
+                true,
+            )?->getValues() ?? []),
             UserPasswordState::fromEntry($entry),
             $policy,
             isSelf: false,

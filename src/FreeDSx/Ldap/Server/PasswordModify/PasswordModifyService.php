@@ -125,6 +125,7 @@ final readonly class PasswordModifyService
             $entry,
             $isSelf,
             $service,
+            $token,
         );
 
         $newPassword = $request->getNewPassword();
@@ -146,6 +147,8 @@ final readonly class PasswordModifyService
             oldPassword: $request->getOldPassword(),
             isSelf: $isSelf,
             passwordIsCleartext: true,
+            actor: $token,
+            oldPasswordVerified: $request->getOldPassword() !== null,
         )) ?? PasswordChangeDecision::none();
 
         $this->applyPasswordChange(
@@ -233,6 +236,7 @@ final readonly class PasswordModifyService
         Entry $entry,
         bool $isSelf,
         PasswordStorageService $service,
+        AuthenticatedTokenInterface $token,
     ): void {
         $oldPassword = $request->getOldPassword();
 
@@ -247,16 +251,54 @@ final readonly class PasswordModifyService
             );
         }
 
-        foreach ($entry->get('userPassword')?->getValues() ?? [] as $stored) {
-            if ($service->verify($oldPassword, $stored, $entry->getDn())) {
-                return;
-            }
+        if ($this->changeGuard !== null) {
+            $this->changeGuard->verifyOldPassword(
+                $entry,
+                $oldPassword,
+                $token,
+                $service,
+            );
+
+            return;
+        }
+
+        $matches = $this->matchesStoredPassword(
+            $entry,
+            $oldPassword,
+            $service,
+        );
+
+        if ($matches) {
+            return;
         }
 
         throw new OperationException(
             PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
             ResultCode::INVALID_CREDENTIALS,
         );
+    }
+
+    /**
+     * Whether the old password verifies against a value a bind would read.
+     */
+    private function matchesStoredPassword(
+        Entry $entry,
+        #[SensitiveParameter]
+        string $oldPassword,
+        PasswordStorageService $service,
+    ): bool {
+        $stored = $entry->get(
+            'userPassword',
+            true,
+        )?->getValues() ?? [];
+
+        foreach ($stored as $value) {
+            if ($service->verify($oldPassword, $value, $entry->getDn())) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

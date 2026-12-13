@@ -1487,6 +1487,115 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testAWrongOldPasswordToPasswordModifyLocksTheAccountThenRefusesTheRightOne(): void
+    {
+        $this->restartWithLockout();
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        $answers = [
+            $this->passwordModifyCode(
+                $client,
+                self::WRONG_PASSWORD,
+            ),
+            $this->passwordModifyCode(
+                $client,
+                self::WRONG_PASSWORD,
+            ),
+            $this->passwordModifyCode(
+                $client,
+                self::PASSWORD,
+            ),
+        ];
+
+        self::assertSame(
+            [
+                ResultCode::INVALID_CREDENTIALS,
+                ResultCode::INVALID_CREDENTIALS,
+                ResultCode::INVALID_CREDENTIALS,
+            ],
+            $answers,
+        );
+        self::assertNotNull($this->asAdministrator()->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME));
+    }
+
+    public function testAWrongSafeModifyPasswordIsRefusedBeforeHistoryAndCountsTowardLockout(): void
+    {
+        $this->asAdministrator()->send(Operations::modify(
+            'cn=history-policy,dc=foo,dc=bar',
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_SAFE_MODIFY,
+                'TRUE',
+            ),
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_LOCKOUT,
+                'TRUE',
+            ),
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_MAX_FAILURE,
+                (string) self::LOCKING_FAILURES,
+            ),
+        ));
+        $client = $this->ldapClient();
+        $client->bind(
+            self::HISTORY_DN,
+            self::PASSWORD,
+        );
+
+        $answers = [
+            $this->passwordChangeCode(
+                $client,
+                self::WRONG_PASSWORD,
+                self::HISTORY_DN,
+                self::PASSWORD,
+            ),
+            $this->passwordChangeCode(
+                $client,
+                self::WRONG_PASSWORD,
+                self::HISTORY_DN,
+            ),
+        ];
+
+        self::assertSame(
+            [
+                ResultCode::INVALID_CREDENTIALS,
+                ResultCode::INVALID_CREDENTIALS,
+            ],
+            $answers,
+        );
+        self::assertNotNull($this->asAdministrator()->readOrFail(
+            self::HISTORY_DN,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME));
+    }
+
+    public function testAWrongOldPasswordRecordsNoFailureWithoutLockoutOrDelay(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->passwordModifyCode(
+                $client,
+                self::WRONG_PASSWORD,
+            ),
+        );
+        self::assertNull($this->asAdministrator()->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_FAILURE_TIME));
+    }
+
     private function restartWithLockout(): void
     {
         $this->stopServer();
@@ -1506,17 +1615,19 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
     }
 
     /**
-     * The result of changing cn=user's password, naming the old one by a delete unless it is null.
+     * The result of changing an entry's password, naming the old one by a delete unless it is null.
      */
     private function passwordChangeCode(
         LdapClient $client,
         ?string $oldPassword,
+        string $dn = self::USER_DN,
+        string $newPassword = self::NEW_PASSWORD,
     ): int {
         $changes = $oldPassword === null
             ? [
                 Change::replace(
                     'userPassword',
-                    self::NEW_PASSWORD,
+                    $newPassword,
                 ),
             ]
             : [
@@ -1526,14 +1637,34 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 ),
                 Change::add(
                     'userPassword',
-                    self::NEW_PASSWORD,
+                    $newPassword,
                 ),
             ];
 
         try {
             $client->send(Operations::modify(
-                self::USER_DN,
+                $dn,
                 ...$changes,
+            ));
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return ResultCode::SUCCESS;
+    }
+
+    /**
+     * The result of a Password Modify of the bound identity's own password.
+     */
+    private function passwordModifyCode(
+        LdapClient $client,
+        string $oldPassword,
+    ): int {
+        try {
+            $client->send(new PasswordModifyRequest(
+                null,
+                $oldPassword,
+                self::NEW_PASSWORD,
             ));
         } catch (OperationException $e) {
             return $e->getCode();

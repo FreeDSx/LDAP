@@ -14,14 +14,18 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
@@ -32,6 +36,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
+use SensitiveParameter;
 
 /**
  * Enforces password policy on a password change, returning deltas to persist alongside it.
@@ -45,6 +51,7 @@ final readonly class PasswordPolicyChangeGuard
         private PasswordPolicyContext $context,
         private EventLogger $eventLogger,
         private PasswordStorageService $passwordStorage,
+        private PasswordPolicyBindGuard $bindGuard,
     ) {}
 
     /**
@@ -74,30 +81,39 @@ final readonly class PasswordPolicyChangeGuard
         // An entry created by this same operation holds the new values, not superseded ones.
         $replaced = $primary->isNewEntry
             ? []
-            : array_values($primary->target->get($policy->pwdAttribute)?->getValues() ?? []);
+            : self::untaggedValues(
+                $primary->target,
+                $policy->pwdAttribute,
+            );
 
-        foreach ($attempts as $attempt) {
-            $outcome = $this->changeConstraints->evaluate(new PasswordChangeAttempt(
-                newPassword: $attempt->newPassword,
-                oldPassword: $attempt->oldPassword,
-                state: $state,
-                policy: $policy,
-                isSelf: $attempt->isSelf,
-                passwordIsCleartext: $attempt->passwordIsCleartext,
-                currentPasswords: $replaced,
-            ));
-            if ($outcome->denied) {
-                $this->reject(
-                    $outcome,
-                    $attempt,
-                );
-            }
-        }
-
+        $this->assertAllowed(
+            $this->changeConstraints->evaluateBeforeVerification($this->changeAttemptFor(
+                $primary,
+                $state,
+                $policy,
+                $replaced,
+            )),
+            $primary->target,
+            $primary->actor,
+        );
         $this->assertSafeModifyCredential(
             $policy,
             $primary,
+            $replaced,
         );
+
+        foreach ($attempts as $attempt) {
+            $this->assertAllowed(
+                $this->changeConstraints->evaluateAfterVerification($this->changeAttemptFor(
+                    $attempt,
+                    $state,
+                    $policy,
+                    $replaced,
+                )),
+                $attempt->target,
+                $attempt->actor,
+            );
+        }
 
         return new PasswordChangeDecision(
             $this->changeRecorder->record(
@@ -131,46 +147,252 @@ final readonly class PasswordPolicyChangeGuard
     }
 
     /**
-     * Verifies the supplied existing password under pwdSafeModify; presence is already enforced by the constraint chain.
+     * Verifies the old password an identity supplies for its own entry, under the policy governing it when there is one.
      *
-     * @throws OperationException when an existing password is supplied but does not match the stored value.
+     * @throws OperationException
+     */
+    public function verifyOldPassword(
+        Entry $target,
+        #[SensitiveParameter]
+        string $oldPassword,
+        TokenInterface $actor,
+        PasswordStorageService $service,
+    ): void {
+        $policy = $this->resolver->resolveFor($target);
+
+        if ($policy === null) {
+            $this->assertMatches(
+                $oldPassword,
+                self::untaggedValues(
+                    $target,
+                    AttributeTypeOid::NAME_USER_PASSWORD,
+                ),
+                $target->getDn(),
+                $service,
+            );
+
+            return;
+        }
+
+        $this->assertAllowed(
+            $this->changeConstraints->evaluateBeforeVerification(new PasswordChangeAttempt(
+                newPassword: '',
+                oldPassword: $oldPassword,
+                state: UserPasswordState::fromEntry($target),
+                policy: $policy,
+                isSelf: true,
+            )),
+            $target,
+            $actor,
+        );
+        $this->checkOldPassword(
+            $target,
+            $policy,
+            $oldPassword,
+            self::untaggedValues(
+                $target,
+                $policy->pwdAttribute,
+            ),
+            $actor,
+            $service,
+        );
+    }
+
+    /**
+     * Verifies the existing password a self change supplies under pwdSafeModify.
+     *
+     * @param list<string> $current
+     *
+     * @throws OperationException
      */
     private function assertSafeModifyCredential(
         PasswordPolicy $policy,
         PasswordModifyAttempt $attempt,
+        array $current,
     ): void {
         $oldPassword = $attempt->oldPassword;
-        if (!$attempt->isSelf || $policy->change->safeModify !== true || $oldPassword === null || $oldPassword === '') {
+
+        if (!$attempt->isSelf || $attempt->oldPasswordVerified || $policy->change->safeModify !== true) {
             return;
         }
 
-        foreach ($attempt->target->get($policy->pwdAttribute)?->getValues() ?? [] as $stored) {
-            if ($this->passwordStorage->verify($oldPassword, $stored, $attempt->target->getDn())) {
-                return;
+        // Its absence is refused by the constraints before this.
+        if ($oldPassword === null || $oldPassword === '') {
+            return;
+        }
+
+        $this->checkOldPassword(
+            $attempt->target,
+            $policy,
+            $oldPassword,
+            $current,
+            $attempt->actor,
+            $this->passwordStorage,
+        );
+    }
+
+    /**
+     * Refuses an account that cannot bind, then a wrong old password, counting it as a failed authentication.
+     *
+     * @param list<string> $current
+     *
+     * @throws OperationException
+     */
+    private function checkOldPassword(
+        Entry $target,
+        PasswordPolicy $policy,
+        #[SensitiveParameter]
+        string $oldPassword,
+        array $current,
+        ?TokenInterface $actor,
+        PasswordStorageService $service,
+    ): void {
+        $attempt = $this->oldPasswordAttempt(
+            $target,
+            $policy,
+            $actor,
+        );
+        // Refused ahead of verifying, which leaves a locked account no guesses to test.
+        $this->bindGuard->preVerify($attempt);
+
+        if ($this->matchesAny($oldPassword, $current, $target->getDn(), $service)) {
+            return;
+        }
+
+        // Set first, letting a lockout the failure trips replace it in the response control.
+        $this->context->setOutcome(new PasswordPolicyOutcome(
+            denied: true,
+            ldapResultCode: ResultCode::INVALID_CREDENTIALS,
+            diagnostic: PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+        ));
+        $this->eventLogger->record(
+            ServerEvent::PasswordPolicyChangeRejected,
+            [EventContext::TARGET => [EventContext::DN => $target->getDn()->toString()]],
+            subject: $actor,
+        );
+
+        // A wrong old password is a guess at the account's password, counted as a failed bind is.
+        if ($policy->lockout->actsOnFailures()) {
+            $this->bindGuard->recordFailure($attempt);
+        }
+
+        self::refuseOldPassword();
+    }
+
+    /**
+     * @param list<string> $current
+     *
+     * @throws OperationException
+     */
+    private function assertMatches(
+        #[SensitiveParameter]
+        string $oldPassword,
+        array $current,
+        Dn $owner,
+        PasswordStorageService $service,
+    ): void {
+        if (!$this->matchesAny($oldPassword, $current, $owner, $service)) {
+            self::refuseOldPassword();
+        }
+    }
+
+    /**
+     * @param list<string> $current
+     */
+    private function matchesAny(
+        #[SensitiveParameter]
+        string $oldPassword,
+        array $current,
+        Dn $owner,
+        PasswordStorageService $service,
+    ): bool {
+        foreach ($current as $stored) {
+            if ($service->verify($oldPassword, $stored, $owner)) {
+                return true;
             }
         }
 
-        $this->reject(
-            new PasswordPolicyOutcome(
-                denied: true,
-                ldapResultCode: ResultCode::INVALID_CREDENTIALS,
-                diagnostic: 'The supplied existing password is incorrect.',
-            ),
-            $attempt,
+        return false;
+    }
+
+    /**
+     * The values a bind reads, which never include those under an attribute option.
+     *
+     * @return list<string>
+     */
+    private static function untaggedValues(
+        Entry $entry,
+        string $attribute,
+    ): array {
+        return array_values($entry->get(
+            $attribute,
+            true,
+        )?->getValues() ?? []);
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private static function refuseOldPassword(): never
+    {
+        throw new OperationException(
+            PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+            ResultCode::INVALID_CREDENTIALS,
+        );
+    }
+
+    /**
+     * @param list<string> $current
+     */
+    private function changeAttemptFor(
+        PasswordModifyAttempt $attempt,
+        UserPasswordState $state,
+        PasswordPolicy $policy,
+        array $current,
+    ): PasswordChangeAttempt {
+        return new PasswordChangeAttempt(
+            newPassword: $attempt->newPassword,
+            oldPassword: $attempt->oldPassword,
+            state: $state,
+            policy: $policy,
+            isSelf: $attempt->isSelf,
+            passwordIsCleartext: $attempt->passwordIsCleartext,
+            currentPasswords: $current,
+        );
+    }
+
+    private function oldPasswordAttempt(
+        Entry $target,
+        PasswordPolicy $policy,
+        ?TokenInterface $actor,
+    ): PasswordBindAttempt {
+        return new PasswordBindAttempt(
+            name: $target->getDn()->toString(),
+            dn: $target->getDn(),
+            uuid: $target->getUuidOrFail(),
+            state: UserPasswordState::fromEntry($target),
+            policy: $policy,
+            actor: $actor,
         );
     }
 
     /**
      * @throws OperationException
      */
-    private function reject(
+    private function assertAllowed(
         PasswordPolicyOutcome $outcome,
-        PasswordModifyAttempt $attempt,
-    ): never {
+        Entry $target,
+        ?TokenInterface $actor,
+    ): void {
+        if (!$outcome->denied) {
+            return;
+        }
+
         $this->context->setOutcome($outcome);
         $this->eventLogger->record(
             ServerEvent::PasswordPolicyChangeRejected,
-            [EventContext::TARGET => [EventContext::DN => $attempt->target->getDn()->toString()]],
+            [EventContext::TARGET => [EventContext::DN => $target->getDn()->toString()]],
+            subject: $actor,
         );
 
         throw new OperationException(

@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
  * Enforces password policy on a plain ldapmodify of userPassword, delegating the write to a decorated handler.
@@ -93,6 +94,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             $newPasswords,
             null,
             $this->isSelf($context, $request->entry->getDn()),
+            $context->getToken(),
             isNewEntry: true,
         ));
 
@@ -139,6 +141,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             $newPasswords,
             $this->userPasswordValues($request, [Change::TYPE_DELETE])[0] ?? null,
             $isSelf,
+            $context->getToken(),
         ));
 
         // One command puts the new password and the state governing it in a single transaction.
@@ -174,6 +177,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         array $newPasswords,
         ?string $oldPassword,
         bool $isSelf,
+        TokenInterface $actor,
         bool $isNewEntry = false,
     ): array {
         return array_map(
@@ -184,6 +188,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
                 isSelf: $isSelf,
                 passwordIsCleartext: !$this->passwordStorage->hasScheme($newPassword),
                 isNewEntry: $isNewEntry,
+                actor: $actor,
             ),
             $newPasswords,
         );

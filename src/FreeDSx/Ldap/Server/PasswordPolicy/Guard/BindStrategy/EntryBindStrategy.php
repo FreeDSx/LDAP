@@ -139,7 +139,7 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
     }
 
     /**
-     * Logs a bind whose state the write refused, naming the bind's name and its entry.
+     * Logs an attempt whose state the write refused, naming who made it and its entry.
      */
     private function logUnrecorded(
         PasswordBindAttempt $attempt,
@@ -149,7 +149,7 @@ final readonly class EntryBindStrategy implements PasswordPolicyBindStrategyInte
             ServerEvent::PasswordPolicyStateNotRecorded,
             $refusal,
             [EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()]],
-            subject: [EventContext::USERNAME => $attempt->name],
+            subject: $attempt->subject(),
         );
     }
 }

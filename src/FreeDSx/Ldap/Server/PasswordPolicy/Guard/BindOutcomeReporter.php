@@ -28,7 +28,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 
 /**
- * Reports a bind's password-policy outcome to the response control and the event log.
+ * Reports the password-policy outcome of a bind or an old-password check to the response control and the event log.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -50,11 +50,27 @@ readonly class BindOutcomeReporter
         PasswordPolicyOutcome $outcome,
         AccountState $state,
     ): void {
-        $this->context->setOutcome($this->lockAsReported($outcome));
-        $this->recordFor(
+        $this->refusedWith(
             $attempt,
+            $outcome,
+            $state,
             ServerEvent::PasswordPolicyBindRefused,
-            [EventContext::REASON => $state->value],
+        );
+    }
+
+    /**
+     * Reports an old-password check its account's state refused, naming that state.
+     */
+    public function oldPasswordRefused(
+        PasswordBindAttempt $attempt,
+        PasswordPolicyOutcome $outcome,
+        AccountState $state,
+    ): void {
+        $this->refusedWith(
+            $attempt,
+            $outcome,
+            $state,
+            ServerEvent::PasswordPolicyChangeRejected,
         );
     }
 
@@ -72,7 +88,7 @@ readonly class BindOutcomeReporter
                 EventContext::RESULT_CODE => $failure->getCode(),
                 EventContext::REASON => $failure->getDiagnostic(),
             ],
-            subject: [EventContext::USERNAME => $attempt->name],
+            subject: $attempt->subject(),
             cause: $failure,
         );
     }
@@ -86,7 +102,7 @@ readonly class BindOutcomeReporter
     }
 
     /**
-     * Reports the lockout or unlock a bind stored, naming the bind's name as its subject.
+     * Reports the lockout or unlock a bind or old-password check stored, naming who made it.
      */
     public function changed(
         PasswordBindAttempt $attempt,
@@ -99,7 +115,7 @@ readonly class BindOutcomeReporter
         $this->accountChanges->report(
             $recorded->accountChange,
             $attempt->dn,
-            [EventContext::USERNAME => $attempt->name],
+            $attempt->subject(),
         );
     }
 
@@ -184,8 +200,22 @@ readonly class BindOutcomeReporter
             : $outcome->withoutError();
     }
 
+    private function refusedWith(
+        PasswordBindAttempt $attempt,
+        PasswordPolicyOutcome $outcome,
+        AccountState $state,
+        ServerEvent $event,
+    ): void {
+        $this->context->setOutcome($this->lockAsReported($outcome));
+        $this->recordFor(
+            $attempt,
+            $event,
+            [EventContext::REASON => $state->value],
+        );
+    }
+
     /**
-     * Records an event naming the bind's name as its subject and the bind's entry as its target.
+     * Records an event naming who made the attempt as its subject and the attempt's entry as its target.
      *
      * @param array<string, mixed> $context
      */
@@ -197,7 +227,7 @@ readonly class BindOutcomeReporter
         $this->eventLogger->record(
             $event,
             [EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()]] + $context,
-            subject: [EventContext::USERNAME => $attempt->name],
+            subject: $attempt->subject(),
         );
     }
 }

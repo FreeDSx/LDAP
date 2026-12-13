@@ -53,4 +53,36 @@ final readonly class PasswordLockoutRules
 
         return ($at->getTimestamp() - $lockedAt->getTimestamp()) < $this->duration;
     }
+
+    /**
+     * Whether enough failures lock the account, which takes pwdLockout and a positive pwdMaxFailure.
+     *
+     * @phpstan-assert-if-true positive-int $this->maxFailure
+     */
+    public function locksOut(): bool
+    {
+        return $this->enabled === true
+            && ($this->maxFailure ?? 0) > 0;
+    }
+
+    /**
+     * Whether a failure delays the response, which takes both a positive pwdMinDelay and pwdMaxDelay.
+     *
+     * @phpstan-assert-if-true positive-int $this->minDelay
+     * @phpstan-assert-if-true positive-int $this->maxDelay
+     */
+    public function delays(): bool
+    {
+        return ($this->minDelay ?? 0) > 0
+            && ($this->maxDelay ?? 0) > 0;
+    }
+
+    /**
+     * Whether a failure has any effect, either counting toward a lockout or delaying the response.
+     */
+    public function actsOnFailures(): bool
+    {
+        return $this->locksOut()
+            || $this->delays();
+    }
 }
