@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider;
+namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Result;
 
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Attribute;
@@ -32,8 +32,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use FreeDSx\Ldap\Sync\Provider\SyncResult;
-use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;

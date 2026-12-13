@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Sync\Provider;
+namespace FreeDSx\Ldap\Sync\Provider\Result;
 
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Attribute;
@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Utility\Uuid;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
 use WeakMap;
 
 /**

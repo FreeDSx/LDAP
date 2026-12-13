@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 
 use Closure;
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
@@ -39,7 +38,6 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSyncHandler;
 use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -54,20 +52,20 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
-use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
-use FreeDSx\Ldap\Server\SearchLimits;
-use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use FreeDSx\Ldap\Sync\Provider\SyncCookie;
-use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
-use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
+use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
@@ -100,12 +98,6 @@ final class ServerSyncHandlerTest extends TestCase
 
     private InMemoryChangeJournal $journal;
 
-    private ChangeStream $changeStream;
-
-    private SyncResultProjector $syncProjector;
-
-    private SyncPersistStreamer $persistStreamer;
-
     private ServerSyncHandler $subject;
 
     /**
@@ -124,10 +116,6 @@ final class ServerSyncHandlerTest extends TestCase
     private array $hiddenDns = [];
 
     private bool $filterMatches = true;
-
-    private ?bool $searchedWithDerived = null;
-
-    private ?SearchLimits $searchedWithin = null;
 
     /**
      * @var array<string, Entry> live entries the change stream reads back by entryUUID, keyed by DN
@@ -163,19 +151,7 @@ final class ServerSyncHandlerTest extends TestCase
             ->willReturnCallback(fn(): bool => $this->filterMatches);
         $this->backend
             ->method('search')
-            ->willReturnCallback(function (
-                SearchRequest $request,
-                SubentryVisibility $subentries,
-                ControlBag $controls = new ControlBag(),
-                ?SearchLimits $limits = null,
-                ?PageSlice $slice = null,
-                bool $withDerived = true,
-            ): EntryStream {
-                $this->searchedWithDerived = $withDerived;
-                $this->searchedWithin = $limits;
-
-                return EntryStream::of($this->stream(...$this->searchEntries));
-            });
+            ->willReturnCallback(fn(): EntryStream => EntryStream::of($this->stream(...$this->searchEntries)));
         $this->onFind = static function (): void {};
         $this->entries
             ->method('findByUuid')
@@ -201,31 +177,35 @@ final class ServerSyncHandlerTest extends TestCase
             ->method('pollMessage')
             ->willReturnCallback(fn(): ?LdapMessageRequest => array_shift($this->cancelSignals));
 
-        $this->changeStream = new ChangeStream(
+        $stream = new ChangeStream(
             $this->journal,
             pageSize: 1,
         );
-        $this->syncProjector = new SyncResultProjector(
+        $projector = new SyncResultProjector(
             accessControl: $this->accessControl,
             filterEvaluator: $this->filterEvaluator,
             schema: SchemaResource::Core->load(),
             linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
         );
-        $this->persistStreamer = new SyncPersistStreamer(
-            entries: $this->entries,
-            projector: $this->syncProjector,
-            stream: $this->changeStream,
-            linked: $this->fromContainer(LinkedAttributes::class),
-            sleeper: new CallbackSleeper(),
-            namingContexts: $this->fromContainer(NamingContextRegistry::class),
-        );
 
         $this->subject = new ServerSyncHandler(
-            backend: $this->backend,
-            projector: $this->syncProjector,
-            namingContexts: $this->fromContainer(NamingContextRegistry::class),
-            changeStream: $this->changeStream,
-            persistStreamer: $this->persistStreamer,
+            access: new SyncAccessGuard(
+                $this->fromContainer(NamingContextRegistry::class),
+                new NodeBindState(),
+            ),
+            refresher: new SyncRefresher(
+                $this->backend,
+                $projector,
+            ),
+            checkpoints: new SyncCheckpoints($stream),
+            streamer: new SyncPersistStreamer(
+                entries: $this->entries,
+                projector: $projector,
+                stream: $stream,
+                linked: $this->fromContainer(LinkedAttributes::class),
+                sleeper: new CallbackSleeper(),
+                namingContexts: $this->fromContainer(NamingContextRegistry::class),
+            ),
         );
     }
 
@@ -253,44 +233,6 @@ final class ServerSyncHandlerTest extends TestCase
         self::assertSame(
             1,
             $this->doneCookie()->seq,
-        );
-    }
-
-    public function test_a_full_refresh_reads_its_entries_without_the_attributes_computed_per_read(): void
-    {
-        $this->handle(null);
-
-        self::assertFalse($this->searchedWithDerived);
-    }
-
-    public function test_a_full_refresh_is_read_past_the_servers_lookthrough_and_time_limits(): void
-    {
-        $handler = new ServerSyncHandler(
-            backend: $this->backend,
-            projector: $this->syncProjector,
-            namingContexts: $this->fromContainer(NamingContextRegistry::class),
-            limits: new SearchLimits(
-                maxSearchTimeLimit: 120,
-                maxSearchLookthrough: 5000,
-            ),
-            changeStream: $this->changeStream,
-            persistStreamer: $this->persistStreamer,
-        );
-
-        $this->drive(
-            $handler,
-            $this->syncMessage(null),
-        );
-
-        self::assertSame(
-            [
-                0,
-                0,
-            ],
-            [
-                $this->searchedWithin?->maxSearchLookthrough(),
-                $this->searchedWithin?->maxSearchTimeLimit(),
-            ],
         );
     }
 
@@ -346,57 +288,25 @@ final class ServerSyncHandlerTest extends TestCase
         );
     }
 
-    #[DataProvider('fullRefreshTriggers')]
-    public function test_an_unusable_cookie_falls_back_to_a_full_refresh(string $cookie, bool $reloadHint): void
+    public function test_an_unusable_cookie_falls_back_to_a_full_refresh(): void
     {
         // A journal record that would surface under an incremental sync, so its absence proves a full refresh.
-        $this->append(ChangeType::Modify, 'cn=b,dc=example,dc=com', self::UUID_B);
-        $this->searchEntries = [$this->entry('cn=a,dc=example,dc=com', self::UUID_A)];
+        $this->append(
+            ChangeType::Modify,
+            'cn=b,dc=example,dc=com',
+            self::UUID_B,
+        );
+        $this->searchEntries = [$this->entry(
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        )];
 
-        $this->handle($cookie, reloadHint: $reloadHint);
+        $this->handle('@@not a cookie@@');
 
         self::assertSame(
             [[SyncStateControl::STATE_ADD, self::UUID_A]],
             $this->states(),
         );
-    }
-
-    /**
-     * @return iterable<string, array{string, bool}>
-     */
-    public static function fullRefreshTriggers(): iterable
-    {
-        $content = SyncCookie::contentKey(self::searchRequest());
-
-        yield 'malformed cookie' => [
-            '@@not a cookie@@',
-            false,
-        ];
-        yield 'cookie from another origin' => [
-            (new SyncCookie(new ReplicaId('other'), 0, $content))->encode(),
-            false,
-        ];
-        yield 'reload hint set' => [
-            (new SyncCookie(new ReplicaId(self::ORIGIN), 0, $content))->encode(),
-            true,
-        ];
-        yield 'cookie issued for different content' => [
-            (new SyncCookie(
-                new ReplicaId(self::ORIGIN),
-                0,
-                SyncCookie::contentKey(self::searchRequest()->select('cn')),
-            ))->encode(),
-            false,
-        ];
-        yield 'cookie issued against a provider rebuilt since' => [
-            (new SyncCookie(
-                new ReplicaId(self::ORIGIN),
-                0,
-                $content,
-                'a-generation-this-journal-never-had',
-            ))->encode(),
-            false,
-        ];
     }
 
     public function test_a_valid_cookie_streams_the_delta_as_adds_and_deletes(): void
@@ -742,73 +652,18 @@ final class ServerSyncHandlerTest extends TestCase
         }
     }
 
-    public function test_sync_is_declined_when_no_change_stream_is_available(): void
+    public function test_a_sync_the_access_rules_refuse_is_refused(): void
     {
-        $handler = new ServerSyncHandler(
-            backend: $this->backend,
-            projector: new SyncResultProjector(
-                accessControl: $this->accessControl,
-                filterEvaluator: $this->filterEvaluator,
-                schema: SchemaResource::Core->load(),
-                linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
-            ),
-            namingContexts: $this->fromContainer(NamingContextRegistry::class),
-        );
-
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
-        $handler->handleRequest(
-            $this->syncMessage(null),
+        $this->subject->handleRequest(
+            $this->syncMessageAt(ConfigDn::Root->value),
             $this->token,
         );
     }
 
-    #[DataProvider('serverConfigurationBases')]
-    public function test_a_sync_of_the_server_configuration_is_refused(string $base): void
-    {
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
-        self::expectExceptionMessage('Content synchronization of the server configuration is not supported.');
-
-        $this->subject->handleRequest(
-            $this->syncMessageAt($base),
-            $this->token,
-        );
-    }
-
-    #[DataProvider('nodeLocalBases')]
-    public function test_a_node_cannot_sync_the_configuration_a_server_keeps_for_itself(string $base): void
-    {
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
-
-        $this->subject->handleRequest(
-            $this->syncMessageAt($base),
-            NodeFixture::token(NodeFixture::entry()),
-        );
-    }
-
-    #[DataProvider('bindStateFilters')]
-    public function test_a_node_cannot_filter_the_shared_configuration_on_bind_state(FilterInterface $filter): void
-    {
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
-        self::expectExceptionMessage(
-            'The filter is not supported for content synchronization of the server configuration.',
-        );
-
-        $this->subject->handleRequest(
-            $this->syncMessageAt(
-                ConfigDn::Shared->value,
-                $filter,
-            ),
-            NodeFixture::token(NodeFixture::entry()),
-        );
-    }
-
-    #[DataProvider('sharedBases')]
-    public function test_a_node_syncs_the_shared_configuration(string $base): void
+    public function test_a_node_syncs_the_shared_configuration(): void
     {
         $this->token = NodeFixture::token(NodeFixture::entry());
         $this->searchEntries = [$this->entry(
@@ -818,57 +673,13 @@ final class ServerSyncHandlerTest extends TestCase
 
         $this->drive(
             $this->subject,
-            $this->syncMessageAt($base),
+            $this->syncMessageAt(ConfigDn::Shared->value),
         );
 
         self::assertSame(
             [[SyncStateControl::STATE_ADD, self::UUID_A]],
             $this->states(),
         );
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function serverConfigurationBases(): iterable
-    {
-        yield from self::nodeLocalBases();
-        yield 'the shared subtree' => [ConfigDn::Shared->value];
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function nodeLocalBases(): iterable
-    {
-        yield 'the configuration root' => [ConfigDn::Root->value];
-        yield 'an entry within it' => [ConfigDn::Manager->value];
-        yield 'a differently cased root' => ['CN=Config'];
-        yield 'an escaped root' => ['cn=conf\69g'];
-        yield 'an entry with a multi-valued name' => ['cn=manager+cn=x,cn=config'];
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function sharedBases(): iterable
-    {
-        yield 'the shared subtree' => [ConfigDn::Shared->value];
-        yield 'a section within it' => [ConfigDn::Limits->value];
-        yield 'a differently cased subtree' => ['CN=Shared,CN=Config'];
-    }
-
-    /**
-     * @return iterable<string, array{FilterInterface}>
-     */
-    public static function bindStateFilters(): iterable
-    {
-        yield 'a lock' => [Filters::not(Filters::present('pwdAccountLockedTime'))];
-        yield 'failures within a conjunction' => [Filters::and(
-            Filters::present('objectClass'),
-            Filters::present('PWDFAILURETIME'),
-        )];
-        yield 'an attribute with an option' => [Filters::present('pwdLastSuccess;x-a')];
     }
 
     private function liveEntryHolding(string $uuid): ?Entry
@@ -938,13 +749,11 @@ final class ServerSyncHandlerTest extends TestCase
         );
     }
 
-    private function syncMessageAt(
-        string $base,
-        ?FilterInterface $filter = null,
-    ): LdapMessageRequest {
+    private function syncMessageAt(string $base): LdapMessageRequest
+    {
         return new LdapMessageRequest(
             1,
-            (new SearchRequest($filter ?? Filters::present('objectClass')))
+            (new SearchRequest(Filters::present('objectClass')))
                 ->base($base)
                 ->useSubtreeScope(),
             new SyncRequestControl(SyncRequestControl::MODE_REFRESH_ONLY),

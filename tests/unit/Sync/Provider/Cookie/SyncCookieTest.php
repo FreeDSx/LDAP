@@ -11,14 +11,14 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider;
+namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Cookie;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Exception\MalformedSyncCookieException;
-use FreeDSx\Ldap\Sync\Provider\SyncCookie;
+use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use PHPUnit\Framework\TestCase;
 
 final class SyncCookieTest extends TestCase

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -44,6 +45,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerRootDseHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerStartTlsHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSubschemaHandler;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSyncHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnbindHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnsupportedExtendedHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerWhoAmIHandler;
@@ -256,7 +258,31 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         return array_map(
             static fn(HandlerId $handlerId): array => [$handlerId],
-            HandlerId::cases(),
+            array_values(array_filter(
+                HandlerId::cases(),
+                static fn(HandlerId $handlerId): bool => $handlerId !== HandlerId::Sync,
+            )),
+        );
+    }
+
+    public function test_the_sync_route_is_built_on_a_provider(): void
+    {
+        self::assertInstanceOf(
+            ServerSyncHandler::class,
+            Container::forServer(TestServerOptions::provider())->get(ProtocolHandlerFactoryMap::class)->make(
+                HandlerId::Sync,
+                $this->handlerContext(),
+            ),
+        );
+    }
+
+    public function test_the_sync_route_is_built_only_on_a_provider(): void
+    {
+        self::expectException(RuntimeException::class);
+
+        Container::forServer(TestServerOptions::defaults())->get(ProtocolHandlerFactoryMap::class)->make(
+            HandlerId::Sync,
+            $this->handlerContext(),
         );
     }
 
