@@ -30,6 +30,11 @@ readonly class ConfigContextBuilder
     public const OBJECT_CLASS = 'freeDSxServerConfig';
 
     /**
+     * @param bool $holdsShared Whether the server builds cn=shared, which a replica receives instead.
+     */
+    public function __construct(private bool $holdsShared = true) {}
+
+    /**
      * The configuration entries, ordered parent-first so each exists before the entries beneath it.
      *
      * @return list<Entry>
@@ -38,12 +43,17 @@ readonly class ConfigContextBuilder
     {
         return array_map(
             self::container(...),
-            [
-                ConfigDn::Root,
-                ConfigDn::SystemPolicies,
-                ConfigDn::Shared,
-                ConfigDn::Nodes,
-            ],
+            $this->holdsShared
+                ? [
+                    ConfigDn::Root,
+                    ConfigDn::SystemPolicies,
+                    ConfigDn::Shared,
+                    ConfigDn::Nodes,
+                ]
+                : [
+                    ConfigDn::Root,
+                    ConfigDn::SystemPolicies,
+                ],
         );
     }
 

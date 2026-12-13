@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
@@ -1302,6 +1303,11 @@ final class LdapReplicaTest extends TestCase
             ),
             'cross_context_move',
             'ou=x,dc=b,dc=com',
+        ];
+        yield 'outside the shared configuration' => [
+            new OutsideSharedConfigurationException(new Dn('cn=x,dc=a,dc=com')),
+            'outside_shared_configuration',
+            'cn=x,dc=a,dc=com',
         ];
     }
 

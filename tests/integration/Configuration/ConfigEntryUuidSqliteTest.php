@@ -26,7 +26,9 @@ use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
+use function array_filter;
 use function array_map;
+use function array_values;
 use function file_exists;
 use function sys_get_temp_dir;
 use function tempnam;
@@ -124,9 +126,13 @@ final class ConfigEntryUuidSqliteTest extends TestCase
      */
     private function storedUuids(): array
     {
+        // Only a replica's sync creates its checkpoint entry.
         return array_map(
             fn(ConfigDn $dn): ?string => $this->stored($dn->value)->getUuid(),
-            ConfigDn::cases(),
+            array_values(array_filter(
+                ConfigDn::cases(),
+                static fn(ConfigDn $dn): bool => $dn !== ConfigDn::Sync,
+            )),
         );
     }
 

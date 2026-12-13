@@ -186,6 +186,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
@@ -212,7 +213,9 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextKeyInitializer;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
+use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
+use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
@@ -244,6 +247,7 @@ use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\StoredReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\LdapReplica;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
@@ -251,6 +255,7 @@ use FreeDSx\Ldap\Sync\Consumer\ReconcilingChangeApplier;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaStatusTracker;
+use FreeDSx\Ldap\Sync\Consumer\SharedConfigApplier;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 use Psr\Log\NullLogger;
 
@@ -319,13 +324,20 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: $c->get(ReservedContextWriteGuard::class),
             ),
-            ConfigContextBuilder::class => static fn(): ConfigContextBuilder => new ConfigContextBuilder(),
-            ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections([
-                new SearchLimitsSection(),
-                new AuthSection($c->get(ListenerProtection::class)),
-                new PasswordSection(),
-                $c->get(ReplicationSection::class),
-            ]),
+            ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
+                !$c->get(ServerOptions::class)->getReplicationConfig()->isConsumer(),
+            ),
+            // A replica seeds and reads no sections, as it stores the ones its provider sends without serving them.
+            ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections(
+                $c->get(ServerOptions::class)->getReplicationConfig()->isConsumer()
+                    ? []
+                    : [
+                        new SearchLimitsSection(),
+                        new AuthSection($c->get(ListenerProtection::class)),
+                        new PasswordSection(),
+                        $c->get(ReplicationSection::class),
+                    ],
+            ),
             ReplicationSection::class => static fn(): ReplicationSection => new ReplicationSection(),
             ReplicationSettingsSourceInterface::class => static fn(Container $c): StoredReplicationSettings
                 => new StoredReplicationSettings(
@@ -1310,6 +1322,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $daemon->stop(...),
             );
         }
+        $sharedConfigDaemon = $this->makeSharedConfigDaemon(
+            $container,
+            hostManagedShutdown: true,
+        );
+        if ($sharedConfigDaemon !== null) {
+            $longLivedTasks[] = new LongLivedTask(
+                LdapReplica::SHARED_CONFIG_TASK_NAME,
+                $sharedConfigDaemon->run(...),
+                $sharedConfigDaemon->stop(...),
+            );
+        }
         $forwardWorker = $this->makeForwardWorker(
             $container,
             hostManagedShutdown: true,
@@ -1356,6 +1379,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 LdapReplica::TASK_NAME,
                 function () use ($container): void {
                     $this->makeReplicaDaemon($container, hostManagedShutdown: false)?->run();
+                },
+            );
+            $longLivedTasks[] = new LongLivedTask(
+                LdapReplica::SHARED_CONFIG_TASK_NAME,
+                function () use ($container): void {
+                    $this->makeSharedConfigDaemon(
+                        $container,
+                        hostManagedShutdown: false,
+                    )?->run();
                 },
             );
         }
@@ -1449,11 +1481,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         if ($config === null) {
             return null;
         }
-
-        // A listen blocks in its read, which the idle timeout bounds so a primary that goes silent is noticed.
-        $idleTimeout = $config->getIdleTimeout();
-        $config->getPrimary()
-            ->setTimeoutRead($idleTimeout > 0 ? $idleTimeout : -1);
+        self::boundReadsByIdleTimeout($config);
 
         $applier = new VerbatimStorageApplier(
             $container->get(ListEntryInterface::class),
@@ -1512,6 +1540,70 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $primary,
             ),
         );
+    }
+
+    /**
+     * The replica's sync of cn=shared, apart from its data sync so neither one's failure holds up the other.
+     *
+     * @param bool $hostManagedShutdown true under Swoole, false under PCNTL (as for the data sync)
+     */
+    private function makeSharedConfigDaemon(
+        Container $container,
+        bool $hostManagedShutdown,
+    ): ?LdapReplica {
+        $options = $container->get(ServerOptions::class);
+        $config = $options->getConsumerConfig();
+
+        if ($config === null) {
+            return null;
+        }
+        self::boundReadsByIdleTimeout($config);
+
+        $primary = PrimaryConnectionFactory::forSharedConfiguration($config);
+
+        return new LdapReplica(
+            connectionFactory: $primary,
+            consumer: new ReplicaConsumer(
+                new SharedConfigApplier(
+                    $container->get(ListEntryInterface::class),
+                    $container->get(WriteEntryInterface::class),
+                    $container->get(ReadEntryInterface::class),
+                    $container->get(TransactionalWriteInterface::class),
+                ),
+                new StoredReplicationCheckpoint(
+                    $container->get(ReadEntryInterface::class),
+                    $container->get(WriteEntryInterface::class),
+                ),
+                $options->getLogger(),
+            ),
+            backoff: $this->makeBackoffSleeper(
+                $config,
+                $this->makeTaskSleeper($options),
+            ),
+            // The data sync reports the replica's sync metrics.
+            status: new ReplicaStatusTracker(
+                new NullMetricsRecorder(),
+                new NoMetricsFlush(),
+                $container->get(ClockInterface::class),
+            ),
+            signals: $hostManagedShutdown
+                ? null
+                : new PcntlShutdownSignals(),
+            events: $this->makeReplicaEventLogger(
+                $options,
+                $primary,
+            )->withContext([EventContext::BASE_DN => ConfigDn::Shared->value]),
+        );
+    }
+
+    /**
+     * A listen blocks in its read, which the idle timeout bounds so a primary that goes silent is noticed.
+     */
+    private static function boundReadsByIdleTimeout(ConsumerConfig $config): void
+    {
+        $idleTimeout = $config->getIdleTimeout();
+        $config->getPrimary()
+            ->setTimeoutRead($idleTimeout > 0 ? $idleTimeout : -1);
     }
 
     /**

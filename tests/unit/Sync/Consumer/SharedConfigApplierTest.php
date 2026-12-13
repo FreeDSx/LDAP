@@ -1,0 +1,373 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
+
+use FreeDSx\Ldap\Control\Sync\SyncStateControl;
+use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
+use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
+use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
+use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Search\Result\EntryResult;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Utility\Uuid;
+use FreeDSx\Ldap\Sync\Consumer\SharedConfigApplier;
+use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
+use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
+use FreeDSx\Ldap\Sync\Session;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+
+final class SharedConfigApplierTest extends TestCase
+{
+    use ServerContainerTrait;
+
+    private const UUID_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    private const UUID_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+    private const UUID_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+    private const USER_DN = 'cn=user,dc=example,dc=com';
+
+    private ReadEntryInterface $reader;
+
+    private WriteEntryInterface $writer;
+
+    private SharedConfigApplier $subject;
+
+    protected function setUp(): void
+    {
+        $this->reader = $this->fromContainer(ReadEntryInterface::class);
+        $this->writer = $this->fromContainer(WriteEntryInterface::class);
+        $this->subject = new SharedConfigApplier(
+            $this->fromContainer(ListEntryInterface::class),
+            $this->writer,
+            $this->reader,
+            $this->fromContainer(TransactionalWriteInterface::class),
+        );
+    }
+
+    public function test_an_added_entry_is_stored_under_the_uuid_the_provider_sent(): void
+    {
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_ADD,
+                ConfigDn::Limits->value,
+                self::UUID_A,
+            ),
+            $this->persistSession(),
+        );
+
+        self::assertSame(
+            self::UUID_A,
+            $this->uuidAt(ConfigDn::Limits->value),
+        );
+    }
+
+    public function test_an_entry_outside_the_shared_configuration_halts_the_sync_without_storing_it(): void
+    {
+        $this->expectException(OutsideSharedConfigurationException::class);
+
+        try {
+            $this->subject->apply(
+                $this->syncResult(
+                    SyncStateControl::STATE_ADD,
+                    self::USER_DN,
+                    self::UUID_A,
+                ),
+                $this->persistSession(),
+            );
+        } finally {
+            self::assertNull($this->uuidAt(self::USER_DN));
+        }
+    }
+
+    public function test_an_entry_the_replica_holds_under_another_uuid_is_replaced_by_the_providers(): void
+    {
+        $this->writer->store($this->entry(
+            ConfigDn::Limits->value,
+            self::UUID_B,
+        ));
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_MODIFY,
+                ConfigDn::Limits->value,
+                self::UUID_A,
+            ),
+            $this->persistSession(),
+        );
+
+        self::assertSame(
+            self::UUID_A,
+            $this->uuidAt(ConfigDn::Limits->value),
+        );
+    }
+
+    public function test_a_copy_held_at_another_dn_in_the_shared_configuration_is_moved_to_the_providers_dn(): void
+    {
+        $this->writer->store($this->entry(
+            ConfigDn::Auth->value,
+            self::UUID_A,
+        ));
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_MODIFY,
+                ConfigDn::Limits->value,
+                self::UUID_A,
+            ),
+            $this->persistSession(),
+        );
+
+        self::assertSame(
+            [
+                self::UUID_A,
+                null,
+            ],
+            [
+                $this->uuidAt(ConfigDn::Limits->value),
+                $this->uuidAt(ConfigDn::Auth->value),
+            ],
+        );
+    }
+
+    public function test_an_entry_outside_the_shared_configuration_holding_the_uuid_halts_the_sync_and_is_kept(): void
+    {
+        $this->writer->store($this->entry(
+            self::USER_DN,
+            self::UUID_A,
+        ));
+
+        try {
+            $this->subject->apply(
+                $this->syncResult(
+                    SyncStateControl::STATE_ADD,
+                    ConfigDn::Limits->value,
+                    self::UUID_A,
+                ),
+                $this->persistSession(),
+            );
+            self::fail('The sync was expected to halt.');
+        } catch (OutsideSharedConfigurationException $e) {
+            self::assertSame(
+                [
+                    self::USER_DN,
+                    self::UUID_A,
+                    null,
+                ],
+                [
+                    $e->dn->toString(),
+                    $this->uuidAt(self::USER_DN),
+                    $this->uuidAt(ConfigDn::Limits->value),
+                ],
+            );
+        }
+    }
+
+    public function test_a_delete_removes_the_entry_held_under_its_uuid(): void
+    {
+        $this->writer->store($this->entry(
+            ConfigDn::Limits->value,
+            self::UUID_A,
+        ));
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_DELETE,
+                ConfigDn::Limits->value,
+                self::UUID_A,
+            ),
+            $this->persistSession(),
+        );
+
+        self::assertNull($this->uuidAt(ConfigDn::Limits->value));
+    }
+
+    public function test_a_delete_leaves_an_entry_outside_the_shared_configuration(): void
+    {
+        $this->writer->store($this->entry(
+            self::USER_DN,
+            self::UUID_A,
+        ));
+
+        $this->subject->applyIdSet(
+            $this->idSet(
+                [self::UUID_A],
+                deleted: true,
+            ),
+            $this->persistSession(),
+        );
+
+        self::assertSame(
+            self::UUID_A,
+            $this->uuidAt(self::USER_DN),
+        );
+    }
+
+    public function test_a_refresh_removes_what_it_did_not_announce_and_keeps_the_rest(): void
+    {
+        $this->writer->store($this->entry(
+            ConfigDn::Limits->value,
+            self::UUID_A,
+        ));
+        $this->writer->store($this->entry(
+            ConfigDn::Auth->value,
+            self::UUID_B,
+        ));
+        $this->writer->store($this->entry(
+            ConfigDn::Password->value,
+            self::UUID_C,
+        ));
+        $this->writer->store($this->entry(
+            self::USER_DN,
+            'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        ));
+
+        $this->subject->beginRefresh();
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_PRESENT,
+                ConfigDn::Limits->value,
+                self::UUID_A,
+            ),
+            $this->refreshSession(),
+        );
+        $this->subject->applyIdSet(
+            $this->idSet([self::UUID_B]),
+            $this->refreshSession(),
+        );
+        $this->subject->reconcile();
+
+        self::assertSame(
+            [
+                self::UUID_A,
+                self::UUID_B,
+                null,
+                'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+            ],
+            [
+                $this->uuidAt(ConfigDn::Limits->value),
+                $this->uuidAt(ConfigDn::Auth->value),
+                $this->uuidAt(ConfigDn::Password->value),
+                $this->uuidAt(self::USER_DN),
+            ],
+        );
+    }
+
+    public function test_an_entry_announced_once_the_refresh_is_complete_does_not_survive_the_next_sweep(): void
+    {
+        $this->writer->store($this->entry(
+            ConfigDn::Limits->value,
+            self::UUID_A,
+        ));
+
+        $this->subject->applyIdSet(
+            $this->idSet([self::UUID_A]),
+            $this->persistSession(),
+        );
+        $this->subject->reconcile();
+
+        self::assertNull($this->uuidAt(ConfigDn::Limits->value));
+    }
+
+    private function uuidAt(string $dn): ?string
+    {
+        return $this->reader
+            ->find((new Dn($dn))->normalize())
+            ?->getUuid();
+    }
+
+    private function entry(
+        string $dn,
+        string $uuid,
+    ): Entry {
+        return new Entry(
+            $dn,
+            new Attribute(
+                'objectClass',
+                'top',
+                'freeDSxServerConfig',
+            ),
+            new Attribute(
+                'cn',
+                (new Dn($dn))->getRdn()->getValue(),
+            ),
+            new Attribute(
+                'entryUUID',
+                $uuid,
+            ),
+        );
+    }
+
+    private function syncResult(
+        int $state,
+        string $dn,
+        string $uuid,
+    ): SyncEntryResult {
+        return new SyncEntryResult(new EntryResult(new LdapMessageResponse(
+            1,
+            new SearchResultEntry($state === SyncStateControl::STATE_ADD || $state === SyncStateControl::STATE_MODIFY
+                ? $this->entry(
+                    $dn,
+                    $uuid,
+                )
+                : new Entry($dn)),
+            new SyncStateControl(
+                $state,
+                Uuid::toBinary($uuid),
+            ),
+        )));
+    }
+
+    /**
+     * @param list<string> $uuids
+     */
+    private function idSet(
+        array $uuids,
+        bool $deleted = false,
+    ): SyncIdSetResult {
+        return new SyncIdSetResult(new LdapMessageResponse(
+            1,
+            new SyncIdSet(
+                array_map(
+                    Uuid::toBinary(...),
+                    $uuids,
+                ),
+                $deleted,
+            ),
+        ));
+    }
+
+    private function refreshSession(): Session
+    {
+        return new Session(
+            Session::MODE_LISTEN,
+            null,
+        );
+    }
+
+    private function persistSession(): Session
+    {
+        return $this->refreshSession()
+            ->markRefreshComplete();
+    }
+}
