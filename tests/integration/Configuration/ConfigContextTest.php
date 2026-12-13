@@ -36,6 +36,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
@@ -203,7 +205,7 @@ final class ConfigContextTest extends TestCase
         $this->replayMaxSearchSize('-1');
     }
 
-    public function test_a_change_to_the_search_limits_is_left_out_of_the_change_journal(): void
+    public function test_a_change_to_the_search_limits_is_journaled_for_the_nodes(): void
     {
         $this->options = TestServerOptions::provider();
         $this->graph = $this->containerFor(
@@ -212,18 +214,26 @@ final class ConfigContextTest extends TestCase
         );
         $this->graph->get(ConfigContextInitializer::class)->initialize();
         $this->graph->get(SeededEntryInitializer::class)->initialize();
+        $journal = $this->graph->get(ChangeJournalInterface::class);
+        $seeded = $journal->latestSeq();
 
         $this->replayMaxSearchSize('3');
 
         self::assertSame(
-            ['3', 0],
-            [
-                $this->graph->get(ReadEntryInterface::class)
-                    ->find(new Dn(self::LIMITS_DN))
-                    ?->get('freeDSxLimitSize')
-                    ?->firstValue(),
-                $this->graph->get(ChangeJournalInterface::class)->latestSeq(),
-            ],
+            [[
+                ChangeType::Modify,
+                self::LIMITS_DN,
+            ]],
+            array_map(
+                static fn(ChangeRecord $record): array => [
+                    $record->change->changeType,
+                    $record->change->dn->toString(),
+                ],
+                iterator_to_array(
+                    $journal->read($seeded),
+                    false,
+                ),
+            ),
         );
     }
 

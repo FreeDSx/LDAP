@@ -552,6 +552,52 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         }
     }
 
+    public function testListenOnTheSharedConfigurationAsANodeReceivesANodeRegisteredMeanwhile(): void
+    {
+        $other = 'cn=edge2,' . ConfigDn::Nodes->value;
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            self::NODE_DN,
+            self::NODE_PASSWORD,
+        )));
+        $client = $this->listenClient();
+        $client->bind(
+            self::NODE_DN,
+            self::NODE_PASSWORD,
+        );
+        $syncRepl = $client->syncRepl();
+        $syncRepl->request()
+            ->base(ConfigDn::Shared->value)
+            ->useSubtreeScope();
+        $seen = null;
+        $wrote = false;
+
+        $this->armListenDeadline();
+        try {
+            $syncRepl->listen(function (SyncEntryResult $entry) use (&$seen, &$wrote, $other): void {
+                if (!$wrote) {
+                    $wrote = true;
+                    $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+                        $other,
+                        self::NODE_PASSWORD,
+                    )));
+                }
+
+                if (strtolower($entry->getEntry()->getDn()->toString()) === $other) {
+                    $seen = $entry;
+
+                    throw new CancelRequestException();
+                }
+            });
+        } finally {
+            $this->asManager(static function (LdapClient $manager) use ($other): void {
+                $manager->delete($other);
+                $manager->delete(self::NODE_DN);
+            });
+        }
+
+        self::assertTrue($seen?->getEntry()->has('userPassword'));
+    }
+
     public function testListenFromTheRootAsANodeReceivesNoServerConfiguration(): void
     {
         $other = 'cn=edge2,' . ConfigDn::Nodes->value;

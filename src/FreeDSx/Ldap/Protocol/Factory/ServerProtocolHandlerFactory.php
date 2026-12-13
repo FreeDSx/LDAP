@@ -47,7 +47,7 @@ readonly class ServerProtocolHandlerFactory implements HandlerRouteResolverInter
             $request instanceof ExtendedRequest && $request->getName() === ExtendedRequest::OID_CANCEL => HandlerId::Cancel,
             $request instanceof ExtendedRequest && $request->getName() === ExtendedRequest::OID_WHOAMI => HandlerId::WhoAmI,
             $request instanceof ExtendedRequest && $request->getName() === ExtendedRequest::OID_PWD_MODIFY => HandlerId::PasswordModify,
-            $request instanceof ExtendedRequest && $request->getName() === ExtendedRequest::OID_PPOLICY_STATE_FORWARD => HandlerId::PasswordPolicyForward,
+            $this->isServedForward($request) => HandlerId::PasswordPolicyForward,
             $request instanceof ExtendedRequest && $request->getName() === ExtendedRequest::OID_START_TLS => HandlerId::StartTls,
             $request instanceof ExtendedRequest => HandlerId::UnsupportedExtended,
             $this->isSyncSearch($request, $controls) => HandlerId::Sync,
@@ -104,6 +104,16 @@ readonly class ServerProtocolHandlerFactory implements HandlerRouteResolverInter
     ): bool {
         return $request instanceof SearchRequest
             && $controls->has(Control::OID_PAGING);
+    }
+
+    /**
+     * Only a provider takes a replica's forwarded password policy state, leaving one elsewhere unsupported.
+     */
+    private function isServedForward(RequestInterface $request): bool
+    {
+        return $request instanceof ExtendedRequest
+            && $request->getName() === ExtendedRequest::OID_PPOLICY_STATE_FORWARD
+            && $this->options->getReplicationConfig()->isProvider();
     }
 
     /**

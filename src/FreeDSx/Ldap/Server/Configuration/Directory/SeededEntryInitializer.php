@@ -16,9 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -48,7 +46,7 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
      * @param list<SeededEntryInterface> $entries
      */
     public function __construct(
-        private WriteEntryInterface $writes,
+        private ConfigEntryWriter $writes,
         private ReadEntryInterface $storage,
         private array $entries,
         private ServerOptions $options,
@@ -60,12 +58,8 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
      */
     public function initialize(): void
     {
-        try {
-            foreach ($this->entries as $entry) {
-                $this->seed($entry);
-            }
-        } finally {
-            $this->drainWrites();
+        foreach ($this->entries as $entry) {
+            $this->seed($entry);
         }
     }
 
@@ -212,12 +206,5 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
             ServerEvent::ConfigOverridden,
             [EventContext::DN => $entry->dn()->toString()],
         );
-    }
-
-    private function drainWrites(): void
-    {
-        if ($this->writes instanceof DrainableWritesInterface) {
-            $this->writes->drainWrites();
-        }
     }
 }

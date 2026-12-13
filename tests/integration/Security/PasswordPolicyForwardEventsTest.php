@@ -185,7 +185,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
         Entry $user,
         ForwardPasswordPolicyStateRequest $request,
     ): void {
-        $options = TestServerOptions::defaults()
+        $options = TestServerOptions::provider()
             ->setLogger($this->logger)
             ->setAclRules(AclRules::secureDefault())
             ->setPasswordConfig((new PasswordConfig())->setPolicy(new PasswordPolicy(lockout: new PasswordLockoutRules(

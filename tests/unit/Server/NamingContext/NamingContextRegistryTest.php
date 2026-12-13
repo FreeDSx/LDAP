@@ -114,6 +114,30 @@ final class NamingContextRegistryTest extends TestCase
         );
     }
 
+    public function test_only_the_reserved_contexts_strictly_below_a_base_are_below_it(): void
+    {
+        self::assertSame(
+            [
+                [ConfigDn::Root->value],
+                [],
+                [],
+                [],
+            ],
+            array_map(
+                fn(string $base): array => array_map(
+                    static fn(Dn $dn): string => $dn->toString(),
+                    $this->subject->serverInternalBelow(new Dn($base)),
+                ),
+                [
+                    '',
+                    ConfigDn::Root->value,
+                    ConfigDn::Shared->value,
+                    'dc=example,dc=com',
+                ],
+            ),
+        );
+    }
+
     public function test_an_empty_registry_holds_nothing(): void
     {
         $registry = new NamingContextRegistry([]);

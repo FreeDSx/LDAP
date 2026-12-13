@@ -85,7 +85,7 @@ final readonly class StorageListOptionsFactory
                 baseDn: $baseDn,
                 subtree: $request->getScope() === SearchRequest::SCOPE_WHOLE_SUBTREE,
                 subentries: $subentries,
-                excludedSuffixes: $this->reservedContextsBelow($baseDn),
+                excludedSuffixes: $this->reservedContexts->serverInternalBelow($baseDn),
             ),
             filter: $request->getFilter(),
             projection: $this->projectionFor(
@@ -131,23 +131,6 @@ final readonly class StorageListOptionsFactory
                 ->backlinks()
                 ->selectedBy([...$request->getAttributes(), ...$typedownKeys]),
         );
-    }
-
-    /**
-     * Reserved contexts that sit strictly below the base, so a list spanning them (e.g. from the root) skips them.
-     *
-     * @return list<Dn>
-     */
-    private function reservedContextsBelow(Dn $baseDn): array
-    {
-        $excluded = [];
-        foreach ($this->reservedContexts->serverInternalSuffixes() as $suffix) {
-            if ($suffix->isDescendantOf($baseDn) && !$suffix->equals($baseDn)) {
-                $excluded[] = $suffix;
-            }
-        }
-
-        return $excluded;
     }
 
     /**

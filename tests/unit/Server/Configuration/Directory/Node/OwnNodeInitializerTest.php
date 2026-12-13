@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -126,7 +127,11 @@ final class OwnNodeInitializerTest extends TestCase
     private function start(ReplicationConfig $replication): void
     {
         (new OwnNodeInitializer(
-            $this->storage,
+            new ConfigEntryWriter(
+                $this->storage,
+                $this->storage,
+                $this->storage,
+            ),
             $this->storage,
             $replication,
             new EventLogger(

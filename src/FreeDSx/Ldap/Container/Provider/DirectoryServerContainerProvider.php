@@ -186,6 +186,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
@@ -340,6 +341,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReadEntryInterface::class),
                 $c->get(ConfigSections::class),
             ),
+            ConfigEntryWriter::class => $this->makeConfigEntryWriter(...),
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
             SeededEntryInitializer::class => $this->makeSeededEntryInitializer(...),
             OwnNodeInitializer::class => $this->makeOwnNodeInitializer(...),
@@ -830,7 +832,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         return new ConfigContextInitializer(
             $container->get(ConfigContextBuilder::class),
-            $this->startupWrites($container),
+            $container->get(ConfigEntryWriter::class),
             $container->get(ReadEntryInterface::class),
         );
     }
@@ -840,7 +842,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
 
         return new SeededEntryInitializer(
-            $this->startupWrites($container),
+            $container->get(ConfigEntryWriter::class),
             $container->get(ReadEntryInterface::class),
             $container->get(SeededEntries::class)->all(),
             $options,
@@ -856,7 +858,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
 
         return new OwnNodeInitializer(
-            $this->startupWrites($container),
+            $container->get(ConfigEntryWriter::class),
             $container->get(ReadEntryInterface::class),
             $options->getReplicationConfig(),
             new EventLogger(
@@ -885,14 +887,22 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     /**
      * The writer the server builds its own entries with at startup, before any worker's coroutine exists.
      */
-    private function startupWrites(Container $container): WriteEntryInterface
+    private function makeConfigEntryWriter(Container $container): ConfigEntryWriter
     {
         $writes = $container->get(WriteEntryInterface::class);
+        $transaction = $container->get(TransactionalWriteInterface::class);
 
         // Startup has no concurrent writes to serialise, so skip the serializer, which a worker's coroutine drives.
-        return $writes instanceof SerializedEntryWriter
-            ? $container->get(EntryWriter::class)
-            : $writes;
+        return new ConfigEntryWriter(
+            $writes instanceof SerializedEntryWriter
+                ? $container->get(EntryWriter::class)
+                : $writes,
+            $container->get(ReadEntryInterface::class),
+            $transaction instanceof SerializedEntryWriter
+                ? $container->get(PdoConnection::class)
+                : $transaction,
+            $this->changeRecorderFor($container),
+        );
     }
 
     private function makeOfflineWrites(Container $container): OfflineWrites

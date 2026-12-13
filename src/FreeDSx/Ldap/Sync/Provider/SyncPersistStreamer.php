@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -61,6 +62,7 @@ final readonly class SyncPersistStreamer
         private ChangeStream $stream,
         private LinkedAttributes $linked,
         private SleeperInterface $sleeper,
+        private NamingContextRegistry $namingContexts,
         private float $pollInterval = self::DEFAULT_POLL_INTERVAL,
         private SyncResultBatcher $batcher = new SyncResultBatcher(),
         private TokenRevocationInterface $revocation = new NoTokenRevocation(),
@@ -464,15 +466,20 @@ final readonly class SyncPersistStreamer
         );
     }
 
+    /**
+     * Spans what a refresh of the same search would read, which skips the contexts the server owns below its base.
+     */
     private function scopeFor(SearchRequest $request): ChangeScope
     {
         $baseDn = $request->getBaseDn() ?? new Dn('');
 
-        return match ($request->getScope()) {
+        $scope = match ($request->getScope()) {
             SearchRequest::SCOPE_BASE_OBJECT => ChangeScope::baseObject($baseDn),
             SearchRequest::SCOPE_SINGLE_LEVEL => ChangeScope::oneLevel($baseDn),
             default => ChangeScope::wholeSubtree($baseDn),
         };
+
+        return $scope->without(...$this->namingContexts->serverInternalBelow($baseDn));
     }
 
     /**

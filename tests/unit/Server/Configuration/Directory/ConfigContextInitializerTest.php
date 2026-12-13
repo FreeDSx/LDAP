@@ -15,8 +15,14 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -24,9 +30,52 @@ final class ConfigContextInitializerTest extends TestCase
 {
     private InMemoryStorage $storage;
 
+    private InMemoryChangeJournal $journal;
+
     protected function setUp(): void
     {
         $this->storage = EntryFixture::inMemoryStorage();
+        $this->journal = new InMemoryChangeJournal();
+    }
+
+    public function test_the_first_start_journals_the_shared_entries_but_not_the_node_local_ones(): void
+    {
+        $this->start();
+
+        self::assertSame(
+            [
+                ConfigDn::Shared->value,
+                ConfigDn::Nodes->value,
+            ],
+            $this->journaledDns(),
+        );
+    }
+
+    public function test_a_start_that_changes_nothing_journals_nothing(): void
+    {
+        $this->start();
+        $latest = $this->journal->latestSeq();
+
+        $this->start();
+
+        self::assertSame(
+            $latest,
+            $this->journal->latestSeq(),
+        );
+    }
+
+    public function test_a_start_that_rebuilds_a_shared_entry_journals_it(): void
+    {
+        $this->start();
+        $this->storage->remove(ConfigDn::Nodes->dn());
+        $latest = $this->journal->latestSeq();
+
+        $this->start();
+
+        self::assertSame(
+            [ConfigDn::Nodes->value],
+            $this->journaledDns($latest),
+        );
     }
 
     public function test_an_entry_missing_from_the_directory_is_built_on_the_next_start(): void
@@ -73,9 +122,28 @@ final class ConfigContextInitializerTest extends TestCase
     {
         (new ConfigContextInitializer(
             new ConfigContextBuilder(),
-            $this->storage,
+            new ConfigEntryWriter(
+                $this->storage,
+                $this->storage,
+                $this->storage,
+                new ChangeRecorder(
+                    $this->journal,
+                    NamingContextRegistry::forServer(),
+                ),
+            ),
             $this->storage,
         ))->initialize();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function journaledDns(int $afterSeq = 0): array
+    {
+        return array_map(
+            static fn(ChangeRecord $record): string => $record->change->dn->toString(),
+            [...$this->journal->read($afterSeq)],
+        );
     }
 
     /**

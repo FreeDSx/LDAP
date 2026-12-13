@@ -15,9 +15,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
@@ -32,21 +30,17 @@ readonly class ConfigContextInitializer implements DirectoryInitializerInterface
 {
     public function __construct(
         private ConfigContextBuilder $builder,
-        private WriteEntryInterface $writes,
+        private ConfigEntryWriter $writes,
         private ReadEntryInterface $storage,
     ) {}
 
     public function initialize(): void
     {
-        try {
-            foreach ($this->builder->build() as $entry) {
-                $this->writes->store(
-                    $this->withServerUuid($entry),
-                    rebuildIndexes: true,
-                );
-            }
-        } finally {
-            $this->drainWrites();
+        foreach ($this->builder->build() as $entry) {
+            $this->writes->store(
+                $this->withServerUuid($entry),
+                rebuildIndexes: true,
+            );
         }
     }
 
@@ -59,12 +53,5 @@ readonly class ConfigContextInitializer implements DirectoryInitializerInterface
             AttributeTypeOid::NAME_ENTRY_UUID,
             $this->storage->find($entry->getDn()->normalize())?->getUuid() ?? Uuid::v4(),
         );
-    }
-
-    private function drainWrites(): void
-    {
-        if ($this->writes instanceof DrainableWritesInterface) {
-            $this->writes->drainWrites();
-        }
     }
 }

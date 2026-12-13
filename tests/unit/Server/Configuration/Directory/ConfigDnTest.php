@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\TestCase;
 
@@ -35,6 +36,26 @@ final class ConfigDnTest extends TestCase
                 static fn(ConfigDn $dn): string => $dn->value,
                 $orphans,
             )),
+        );
+    }
+
+    public function test_an_entry_contains_itself_and_what_lies_beneath_it_whatever_the_spelling(): void
+    {
+        self::assertSame(
+            [
+                true,
+                true,
+                true,
+                false,
+                false,
+            ],
+            [
+                ConfigDn::Shared->contains(ConfigDn::Shared->dn()),
+                ConfigDn::Shared->contains(ConfigDn::Limits->dn()),
+                ConfigDn::Shared->contains(new Dn('CN=Edge1,CN=Nodes,CN=Shared,CN=Config')),
+                ConfigDn::Shared->contains(ConfigDn::Manager->dn()),
+                ConfigDn::Shared->contains(ConfigDn::Root->dn()),
+            ],
         );
     }
 

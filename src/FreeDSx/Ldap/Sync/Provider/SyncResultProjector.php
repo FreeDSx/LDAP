@@ -72,6 +72,7 @@ final readonly class SyncResultProjector
         private LinkedLeafWitness $linkedLeaves,
         private EventLogger $eventLogger = new EventLogger(null),
         private LinkedAttributes $linked = new LinkedAttributes(new Schema()),
+        private NodeBindState $nodeBindState = new NodeBindState(),
     ) {
         $this->projections = new WeakMap();
         $this->derivedSelections = new WeakMap();
@@ -273,7 +274,7 @@ final readonly class SyncResultProjector
         Entry $entry,
         SearchRequest $request,
     ): Entry {
-        $projected = $this->projectionFor($request)->project($entry);
+        $projected = $this->nodeBindState->withheldFrom($this->projectionFor($request)->project($entry));
 
         if (!$this->selectsDerived($request)) {
             return $projected;
