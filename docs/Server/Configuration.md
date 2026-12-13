@@ -244,6 +244,28 @@ them all.
 
 **Default**: `1`
 
+### Choosing a runner
+
+|                                     | PCNTL                                              | Swoole                                                               |
+|-------------------------------------|----------------------------------------------------|----------------------------------------------------------------------|
+| Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                |
+| A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       |
+| Memory for each open connection     | About 2.5 MiB, a process each                      | About 0.35 MiB                                                       |
+| CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         |
+| In-memory directory                 | Refused at startup                                 | Supported                                                            |
+| Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 |
+
+A CPU-heavy request is one that runs without waiting on the network or disk, such as a bind that verifies an argon2id
+or bcrypt password (10 to 20 ms of CPU for argon2id, the default scheme) or a search returning hundreds of entries.
+
+Prefer PCNTL when binds are frequent and passwords are hashed with argon2id or bcrypt, or when a steady response time
+for small reads matters most. Prefer Swoole for many concurrent or mostly idle connections, clients that connect often,
+binds against cheaper password schemes, or an in-memory directory.
+
+The figures were measured on Linux over plain LDAP with SQLite storage and a simple bind.
+
+**Note**: These numbers may vary slightly based on your environment and setup.
+
 ### Which backends can use more than one worker
 
 Workers are separate processes, so a directory can only be served by several of them when its entries live outside the
