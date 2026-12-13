@@ -213,16 +213,10 @@ save it and resume with it. Neither side should read or build it by hand; treat 
 
 ## Read-Only Replica
 
-A FreeDSx server can run as a read-only replica of a provider. It serves reads from a local copy of the directory and
-runs a background daemon that keeps that copy in step with the provider over RFC 4533. Client writes to a replica are not
-accepted; by default they are referred to the provider.
-
-First register the replica on the provider as a `read-only` [node](Configuration.md#registered-nodes) named by the
-replica's id. The replica binds to the provider as that node, which the secure default allows to sync and forward
-password policy state.
-
-A `ConsumerConfig` describes how to reach and authenticate to the provider. Pass it as the replication role on the
-server options. The replica's own listener and storage are configured as usual.
+A FreeDSx server can run as a read-only replica of a FreeDSx provider. It serves reads from a local copy of the
+directory and keeps that copy in step with the provider over RFC 4533. Register the replica on the provider as a
+`read-only` [node](Configuration.md#registered-nodes) named by its id, then give it a `ConsumerConfig` saying how to
+reach the provider. Its own listener and storage are configured as usual.
 
 ```php
 use FreeDSx\Ldap\ClientOptions;
@@ -236,7 +230,7 @@ use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
 use FreeDSx\Ldap\ServerOptions;
 
-// Persist the sync cookie so the replica resumes across restarts (the default is in-memory).
+// A file checkpoint lets the replica resume across restarts (the default is in-memory).
 $checkpoint = new FileReplicationCheckpoint(AtomicFile::fromPath('/var/lib/freedsx/replica.cookie'));
 
 $consumerConfig = new ConsumerConfig(
@@ -248,7 +242,7 @@ $consumerConfig = new ConsumerConfig(
     $checkpoint,
 );
 
-// Bind as the node registered for this replica on the provider (a simple bind here; Operations::bindSasl() for SASL).
+// Bind as the replica's registered node (Operations::bindSasl() for SASL).
 $consumerConfig->setBind(Operations::bind('cn=edge1,cn=nodes,cn=shared', 'a-node-secret'));
 
 $options = new ServerOptions(
@@ -265,88 +259,74 @@ $options = new ServerOptions(
 (new LdapServer($options))->run();
 ```
 
-The base DN on the primary `ClientOptions` is the subtree the replica mirrors. It must fall within the provider's sync
-grant for the replica's bind identity, and be the root (an empty base) or exactly one of the replica's declared naming
-context suffixes. The replica refuses to start otherwise.
+The base DN on the primary `ClientOptions` is the subtree the replica mirrors, and must fall within what the provider
+lets the node sync.
 
-**Note**: A file checkpoint's directory must exist and be writable by the server, and an existing checkpoint file must
-be readable. The replica refuses to start otherwise, since it could neither resume from nor record its progress.
+### Requirements
 
-A replica syncing from the root must also declare each of the provider's naming contexts. Its sync stops until a
-restart, logged as `server.replica.sync_halted` with the entry's DN, when the provider sends:
+A replica refuses to start unless:
 
-* an entry outside every naming context the replica declares;
-* an entry within a context the server owns, such as `cn=config` (only a foreign provider sends one);
-* a move of an entry from one of the replica's naming contexts into another.
+* it binds as its own node, by DN and password or by SASL ([setBind](Configuration.md#setbind));
+* its connection is encrypted and verifies the provider's certificate
+  ([setUseStartTls](Configuration.md#setusestarttls), [setSslCaCert](../Client/Configuration.md#setsslcacert));
+* its base DN is the root or one of its naming contexts;
+* it uses PDO [storage](Configuration.md#storage) (SQLite or MySQL);
+* its checkpoint file, if any, can be read and written.
 
-A halted replica keeps serving what it already holds.
+`ConsumerConfig::setRequireUpstreamConfidentiality(false)` lifts the connection check, for a trusted link only.
 
 ### How It Works
 
-The replica serves client reads and runs the sync daemon as a managed background task. The daemon connects to the
-provider, performs an initial refresh, then listens for changes and applies them verbatim to the replica's storage,
-preserving the provider's UUIDs and timestamps. It checkpoints its cookie so it resumes where it left off, reconciles
-deletions on a full refresh, and reconnects with bounded backoff if the connection drops. The backoff starts over from
-its shortest delay once a refresh completes. Changes are applied as a leaf; the replica does not re-journal them.
+The replica performs an initial refresh, then listens for changes and applies them verbatim, keeping the provider's
+UUIDs and timestamps. It checkpoints its cookie to resume where it left off, removes what a full refresh no longer
+sends, and reconnects with a bounded backoff that resets once a refresh completes. A provider silent for the
+[idle timeout](Configuration.md#setidletimeout-1) is reconnected to without counting a failure.
 
 When restoring a provider from a backup, keep its entryUUIDs, as `dump()` and `seed()` do. Replicas match entries by
-entryUUID: a provider with new ones looks like a new directory to them, and their next full refresh replaces every entry.
+entryUUID, and replace every entry on their next full refresh from a provider with new ones.
 
 ### Shared Configuration
 
-A replica also syncs the whole of `cn=shared` from its provider (the stored settings and the registered nodes), whatever
-base its data sync uses. This sync runs on its own connection, as the same node, and keeps its cookie in
-`cn=sync,cn=config` in the replica's storage. A replica does not create `cn=shared` itself.
+A second sync, on its own connection, mirrors the whole of `cn=shared` (the stored settings and the registered nodes)
+whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A node registered on the provider can bind
+to the replica once its entry arrives.
 
-A node registered on the provider can bind to the replica once its entry arrives.
+### When a Sync Halts
 
-If the provider sends this sync an entry outside `cn=shared`, the sync stops until a restart, logged as
-`server.replica.sync_halted`. The data sync keeps running.
+A sync stops until a restart, logged as `server.replica.sync_halted`, when the provider sends what the replica cannot
+hold:
+
+* an entry outside every naming context the replica declares;
+* an entry within a context the server owns, such as `cn=config`;
+* a move of an entry from one of its naming contexts into another;
+* to the shared configuration sync, an entry outside `cn=shared`, or a refusal of an identity it lets sync but that is
+  not a registered node.
+
+The other sync keeps running, and the replica keeps serving what it holds.
 
 ### Monitoring a Replica
 
-With [cn=monitor](Monitoring.md) enabled, a replica reports where its sync stands in `replicaState`, alongside
-`replicaLastSuccessTime`, `replicaLastFailureTime` and `replicaConsecutiveFailures`. A healthy replica reads `persisting`
-with 0 consecutive failures. The success time moves when a refresh completes or a change arrives. A replica whose sync
-halted (`server.replica.sync_halted`) reads `stopped` until it is restarted.
-
-A replica that hears nothing from its provider for the [idle timeout](Configuration.md#setidletimeout-1) reconnects,
-which catches a connection that went silent without being closed. A provider that sends nothing while idle is
-reconnected to once per timeout without counting a failure. A provider that cannot be reached fails the reconnect,
-which counts.
+With [cn=monitor](Monitoring.md) enabled, a replica reports the state of its data sync in `replicaState`, with
+`replicaLastSuccessTime`, `replicaLastFailureTime` and `replicaConsecutiveFailures`. A healthy replica reads
+`persisting` with 0 consecutive failures, and a halted one reads `stopped` until it is restarted.
 
 ### Writes Are Refused
 
-Any client write to a replica (add, modify, delete, rename, password modify) is refused. By default it is returned as a
-referral to the provider. Call `ConsumerConfig::setReferWrites(false)` to reject it with `unwillingToPerform` instead.
-The one exception is the replica's own configuration: its manager may change the
-[configuration entries it stores](Configuration.md#directory-stored-configuration), its own password included. Reads,
-binds, compares, and StartTLS are served normally.
-
-In-process writes are refused for the same reason, since the provider owns the content and the next refresh would sweep
-away anything written locally. `seed()` fails on a replica, and `applyChanges()` refuses every record but a change to
-the replica's own configuration entries. Apply other changes to the provider and let them replicate.
-
-### Storage Requirement
-
-A replica requires PDO storage (SQLite or MySQL) on either runner. Any other storage fails at startup. The reasons:
-
-* The sync daemon writes continuously, and only PDO storage updates a single entry without rewriting the rest.
-* Password-policy state is written and read by different processes, so it needs storage they share.
-* A replica is expected to keep its copy across restarts rather than refresh from scratch.
+Client writes (add, modify, delete, rename, password modify) are referred to the provider, or refused with
+`unwillingToPerform` after `ConsumerConfig::setReferWrites(false)`. The one exception is the manager changing the
+replica's own [entries in `cn=config`](Configuration.md#directory-stored-configuration), its password included. In
+process, `seed()` fails and `applyChanges()` refuses all but those changes, as the next refresh would sweep away
+anything written locally.
 
 ### Security: Two Gates, and ACLs Do Not Replicate
 
-Access control is enforced independently on each side, and FreeDSx ACL is server configuration that does not replicate:
+Access control is enforced on each side, and FreeDSx ACL is server configuration that does not replicate:
 
-* On the provider, the read access granted to the replica's bind identity bounds what data reaches the replica. An
-  entry moved where that identity cannot search is removed from the replica.
-* On the replica, its own access control bounds what clients reading from it may see. A replica with a more permissive
-  policy than the provider can expose data the provider would not.
+* On the provider, what the node may search bounds what reaches the replica. An entry moved out of it is removed there.
+* On the replica, its own rules bound what its clients see. A looser policy there can expose what the provider
+  would not.
 
-Because the two are separate, configure and review both. A replica does not inherit the provider's policy.
-
-To keep part of the directory from one replica, deny that node the search on the provider:
+Configure and review both. To keep part of the directory from one replica, deny that node the search on the provider:
 
 ```php
 use FreeDSx\Ldap\Operation\OperationType;
@@ -363,18 +343,10 @@ $aclRules = $myAclRules->prependOperationRules(OperationRule::deny(
 
 ### Password Policy
 
-With a password policy enabled, a replica applies the provider's lockout, expiry, and grace state. Bind failures and
-grace logins against the replica count toward the account's lockout and grace limit across the whole cluster. A
-brute-force attempt spread over several replicas is caught the same as one against a single server.
+With a password policy enabled on both the provider and the replica (`PasswordConfig::setPolicy(...)`), a replica
+applies the provider's lockout, expiry and grace state, and its bind failures and grace logins count across the whole
+cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
 
-To turn this on:
-
-- Enable a password policy on both the provider and the replica with `PasswordConfig::setPolicy(...)`.
-- Bind the replica as its registered node, as shown above. Only a registered node may forward.
-- Give the replica PDO storage (SQLite or MySQL), as every replica requires.
-
-The secure default grants registered replicas what forwarding needs. Access rules built with `AclRules::fromEmpty()`
-must add it with `withReplicaGrants()`, after `withCredentialProtection()`.
-
-Cluster-wide lockout is not instantaneous, so keep replicas behind connection rate limiting. If the provider is not a
-FreeDSx server, the replica still enforces the lockout state it receives but does not contribute its own.
+The secure default grants registered nodes what this needs. Access rules built with `AclRules::fromEmpty()` must add it
+with `withReplicaGrants()`, after `withCredentialProtection()`. Keep replicas behind connection rate limiting, as
+cluster-wide lockout is not instantaneous.

@@ -35,6 +35,22 @@ final class PrimaryConnectionFactoryTest extends TestCase
         );
     }
 
+    public function test_only_the_factory_for_the_shared_configuration_syncs_it(): void
+    {
+        $config = new ConsumerConfig(new ClientOptions());
+
+        self::assertSame(
+            [
+                true,
+                false,
+            ],
+            [
+                PrimaryConnectionFactory::forSharedConfiguration($config)->syncsSharedConfiguration(),
+                (new PrimaryConnectionFactory($config))->syncsSharedConfiguration(),
+            ],
+        );
+    }
+
     public function test_the_address_of_a_unix_socket_is_its_path(): void
     {
         $subject = new PrimaryConnectionFactory(new ConsumerConfig((new ClientOptions())

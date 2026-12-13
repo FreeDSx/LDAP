@@ -49,6 +49,11 @@ readonly class PrimaryConnectionFactory
         );
     }
 
+    public function syncsSharedConfiguration(): bool
+    {
+        return $this->base !== null && ConfigDn::Shared->dn()->equals($this->base);
+    }
+
     public function connectLdapClient(): LdapClient
     {
         $client = new LdapClient($this->config->getPrimary());

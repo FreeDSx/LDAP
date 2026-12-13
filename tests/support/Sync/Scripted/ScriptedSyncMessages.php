@@ -151,6 +151,14 @@ final class ScriptedSyncMessages
         );
     }
 
+    public function failed(int $resultCode): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            $this->messageId,
+            new SearchResultDone($resultCode),
+        );
+    }
+
     public function refreshRequired(?string $cookie): LdapMessageResponse
     {
         return new LdapMessageResponse(

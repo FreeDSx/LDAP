@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 
 /**
- * A replica that requires a confidential upstream must encrypt its connection to the primary.
+ * A replica that requires a confidential upstream encrypts its connection to the primary and verifies its certificate.
  *
  * @internal
  *
@@ -33,13 +33,19 @@ readonly class ReplicaUpstreamConfidentialityRequirement implements RequirementI
         if (!$this->config->getRequireUpstreamConfidentiality()) {
             return;
         }
-        if ($this->config->getPrimary()->isUseSsl() || $this->config->getUseStartTls()) {
-            return;
-        }
+        $primary = $this->config->getPrimary();
 
-        throw new RuntimeException(
-            'The primary connection is not encrypted. Set useSsl on the primary options or useStartTls on the '
-            . 'consumer, or unset requireUpstreamConfidentiality.',
-        );
+        if (!$primary->isUseSsl() && !$this->config->getUseStartTls()) {
+            throw new RuntimeException(
+                'The primary connection is not encrypted. Set useSsl on the primary options or useStartTls on the '
+                . 'consumer, or unset requireUpstreamConfidentiality.',
+            );
+        }
+        if (!$primary->isSslValidateCert() || $primary->isSslAllowSelfSigned()) {
+            throw new RuntimeException(
+                'The primary certificate is not verified. Validate it, setting sslCaCert on the primary options for a '
+                . 'self-signed primary, or unset requireUpstreamConfidentiality.',
+            );
+        }
     }
 }

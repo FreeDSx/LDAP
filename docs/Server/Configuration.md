@@ -1260,7 +1260,8 @@ The server owns two trees. `cn=shared` holds these settings and the [registered 
 provider sends it to the nodes that [sync it](Replication.md#access-control). `cn=config` holds the manager and the
 system password policies, and stays with each server. Only the manager can read or change either tree, and only nodes
 can be added to or deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-the-directory)
-without a base DN, and nothing in them can currently be used within a linked attribute.
+without a base DN, and nothing in them can currently be used within a linked attribute. A
+[replica](Replication.md#shared-configuration) receives `cn=shared` from its provider and refers a change to it there.
 
 ### Stored Search Limits
 
@@ -1477,7 +1478,7 @@ across restarts. The setters below configure the rest.
 
 Pass it as the replication role, which puts the server into read-only replica mode. Client writes are refused and a
 background daemon keeps the local storage in step with the provider. A replica requires PDO storage. See
-[Storage Requirement](Replication.md#storage-requirement).
+[Requirements](Replication.md#requirements).
 
 ```php
 $options = new ServerOptions(
@@ -1496,9 +1497,11 @@ $options = new ServerOptions(
 #### setBind
 
 A `ConsumerConfig` setter for how the replica authenticates to the provider, as a `BindRequest` from `Operations::bind()`
-(simple) or `Operations::bindSasl()` (SASL, including EXTERNAL for client-certificate auth).
+(simple) or `Operations::bindSasl()` (SASL, including EXTERNAL for client-certificate auth). It must bind as the node
+its id names: a simple bind of that node's DN, or a SASL bind the provider maps to it. The replica refuses to start
+otherwise.
 
-**Default**: none
+**Default**: none (required)
 
 ------------------
 #### setUseStartTls
