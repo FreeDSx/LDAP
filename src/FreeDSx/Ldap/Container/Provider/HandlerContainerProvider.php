@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Factory\HandlerContext;
 use FreeDSx\Ldap\Protocol\Factory\HandlerId;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerFactoryMap;
@@ -81,9 +82,12 @@ use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
 use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\Sync\Provider\NodeBindState;
-use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
-use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 
 /**
  * Registers the per-route handler factories and the services they share across routes.
@@ -105,6 +109,10 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             WithheldSortKeyFilter::class => $this->makeWithheldSortKeyFilter(...),
             ValueTargetValidator::class => $this->makeValueTargetValidator(...),
             NodeBindState::class => static fn(): NodeBindState => new NodeBindState(),
+            SyncAccessGuard::class => static fn(Container $c): SyncAccessGuard => new SyncAccessGuard(
+                $c->get(NamingContextRegistry::class),
+                $c->get(NodeBindState::class),
+            ),
         ];
     }
 
@@ -252,8 +260,15 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerSyncHandler {
         $options = $container->get(ServerOptions::class);
-        $backend = $container->get(ReadBackendInterface::class);
+        $provider = $options->getReplicationConfig()->getProvider();
         $journal = $this->syncJournalFor($container);
+
+        // Only a provider is routed a sync, and a provider always keeps a journal.
+        if ($provider === null || $journal === null) {
+            throw new RuntimeException('Content synchronization is served only by a provider.');
+        }
+
+        $stream = new ChangeStream($journal);
         $projector = new SyncResultProjector(
             accessControl: $container->get(AccessControlInterface::class),
             filterEvaluator: $container->get(FilterEvaluatorInterface::class),
@@ -264,15 +279,16 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             nodeBindState: $container->get(NodeBindState::class),
         );
 
-        $stream = null;
-        $streamer = null;
-
-        $provider = $options->getReplicationConfig()->getProvider();
-
-        // A persist sees every write, since a journal that is not shared belongs to a storage held to one process.
-        if ($journal !== null && $provider !== null) {
-            $stream = new ChangeStream($journal);
-            $streamer = new SyncPersistStreamer(
+        return new ServerSyncHandler(
+            access: $container->get(SyncAccessGuard::class),
+            refresher: new SyncRefresher(
+                backend: $container->get(ReadBackendInterface::class),
+                projector: $projector,
+                limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
+            ),
+            checkpoints: new SyncCheckpoints($stream),
+            // A persist sees every write, since a journal that is not shared belongs to a storage held to one process.
+            streamer: new SyncPersistStreamer(
                 entries: $container->get(ReadEntryInterface::class),
                 projector: $projector,
                 stream: $stream,
@@ -284,17 +300,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     $container->get(NodeIdentities::class),
                     $context->eventLogger,
                 ),
-            );
-        }
-
-        return new ServerSyncHandler(
-            backend: $backend,
-            projector: $projector,
-            namingContexts: $container->get(NamingContextRegistry::class),
-            limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
-            changeStream: $stream,
-            persistStreamer: $streamer,
-            nodeBindState: $container->get(NodeBindState::class),
+            ),
         );
     }
 

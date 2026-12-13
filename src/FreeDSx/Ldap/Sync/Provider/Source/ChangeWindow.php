@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Sync\Provider;
+namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use Closure;
 use FreeDSx\Ldap\Entry\Dn;

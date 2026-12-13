@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Sync\Provider;
+namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Entry\Dn;
@@ -38,6 +38,10 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
+use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use Generator;
 
 use function array_pop;
@@ -115,6 +119,31 @@ final readonly class SyncPersistStreamer
     }
 
     /**
+     * The refresh phase of a sync resuming from a cookie: the changes since its seq, batched as they are sent.
+     *
+     * @param int $throughSeq The seq the refresh's cookie claims, which is also where a persist phase resumes.
+     * @return Generator<LdapMessageResponse>
+     *
+     * @throws JournalLapsedException
+     */
+    public function refreshSince(
+        int $sinceSeq,
+        int $throughSeq,
+        SearchRequest $request,
+        TokenInterface $token,
+        int $messageId,
+    ): Generator {
+        yield from $this->batched(
+            $sinceSeq,
+            $throughSeq,
+            $request,
+            $token,
+            $messageId,
+            refresh: true,
+        );
+    }
+
+    /**
      * The persist phase: yields each change as it lands, advancing the cookie, until cancel or disconnect.
      *
      * The writer polls the queue and offers any abandon/cancel into the shared token, which this loop reads.
@@ -153,12 +182,13 @@ final readonly class SyncPersistStreamer
 
             if ($latestSeq > $lastSeq) {
                 try {
-                    yield from $this->pushChanges(
+                    yield from $this->batched(
                         $lastSeq,
                         $latestSeq,
                         $request,
                         $token,
                         $messageId,
+                        refresh: false,
                     );
                 } catch (JournalLapsedException) {
                     yield $this->refreshRequired($messageId);
@@ -222,12 +252,13 @@ final readonly class SyncPersistStreamer
     /**
      * @return Generator<LdapMessageResponse>
      */
-    private function pushChanges(
+    private function batched(
         int $sinceSeq,
         int $throughSeq,
         SearchRequest $request,
         TokenInterface $token,
         int $messageId,
+        bool $refresh,
     ): Generator {
         yield from $this->batcher->batch(
             $this->projectSince(
@@ -235,7 +266,7 @@ final readonly class SyncPersistStreamer
                 $throughSeq,
                 $request,
                 $token,
-                refresh: false,
+                $refresh,
             ),
             $messageId,
         );

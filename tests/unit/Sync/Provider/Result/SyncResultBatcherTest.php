@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider;
+namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Result;
 
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Entry;
@@ -19,8 +19,8 @@ use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Server\Utility\Uuid;
-use FreeDSx\Ldap\Sync\Provider\SyncResult;
-use FreeDSx\Ldap\Sync\Provider\SyncResultBatcher;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
 use PHPUnit\Framework\TestCase;
 
 final class SyncResultBatcherTest extends TestCase

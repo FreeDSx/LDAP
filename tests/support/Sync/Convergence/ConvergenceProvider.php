@@ -50,8 +50,11 @@ use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
-use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
@@ -301,12 +304,14 @@ final class ConvergenceProvider
         $projector = self::projector($container);
 
         return new ServerSyncHandler(
-            backend: $container->get(ReadBackendInterface::class),
-            projector: $projector,
-            namingContexts: $container->get(NamingContextRegistry::class),
-            limits: $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits(),
-            changeStream: $journal,
-            persistStreamer: new SyncPersistStreamer(
+            access: $container->get(SyncAccessGuard::class),
+            refresher: new SyncRefresher(
+                backend: $container->get(ReadBackendInterface::class),
+                projector: $projector,
+                limits: $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits(),
+            ),
+            checkpoints: new SyncCheckpoints($journal),
+            streamer: new SyncPersistStreamer(
                 entries: $reader,
                 projector: $projector,
                 stream: $journal,

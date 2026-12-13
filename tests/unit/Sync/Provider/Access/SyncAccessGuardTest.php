@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Access;
+
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
+use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
+
+final class SyncAccessGuardTest extends TestCase
+{
+    private SyncAccessGuard $subject;
+
+    protected function setUp(): void
+    {
+        $this->subject = new SyncAccessGuard(
+            NamingContextRegistry::forServer(),
+            new NodeBindState(),
+        );
+    }
+
+    #[DataProvider('serverConfigurationBases')]
+    public function test_a_sync_of_the_server_configuration_is_refused(string $base): void
+    {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+        self::expectExceptionMessage('Content synchronization of the server configuration is not supported.');
+
+        $this->assertServedTo(
+            $base,
+            $this->createStub(TokenInterface::class),
+        );
+    }
+
+    #[DataProvider('nodeLocalBases')]
+    public function test_a_node_cannot_sync_the_configuration_a_server_keeps_for_itself(string $base): void
+    {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+        self::expectExceptionMessage('Content synchronization of the server configuration is not supported.');
+
+        $this->assertServedTo(
+            $base,
+            NodeFixture::token(NodeFixture::entry()),
+        );
+    }
+
+    #[DataProvider('bindStateFilters')]
+    public function test_a_node_cannot_filter_the_shared_configuration_on_bind_state(FilterInterface $filter): void
+    {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+        self::expectExceptionMessage(
+            'The filter is not supported for content synchronization of the server configuration.',
+        );
+
+        $this->assertServedTo(
+            ConfigDn::Shared->value,
+            NodeFixture::token(NodeFixture::entry()),
+            $filter,
+        );
+    }
+
+    #[DataProvider('sharedBases')]
+    public function test_a_node_may_sync_the_shared_configuration(string $base): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->assertServedTo(
+            $base,
+            NodeFixture::token(NodeFixture::entry()),
+        );
+    }
+
+    public function test_any_identity_may_sync_the_directory_on_its_bind_state(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->assertServedTo(
+            'dc=example,dc=com',
+            $this->createStub(TokenInterface::class),
+            Filters::present('pwdFailureTime'),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function serverConfigurationBases(): iterable
+    {
+        yield from self::nodeLocalBases();
+        yield 'the shared subtree' => [ConfigDn::Shared->value];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function nodeLocalBases(): iterable
+    {
+        yield 'the configuration root' => [ConfigDn::Root->value];
+        yield 'an entry within it' => [ConfigDn::Manager->value];
+        yield 'a differently cased root' => ['CN=Config'];
+        yield 'an escaped root' => ['cn=conf\69g'];
+        yield 'an entry with a multi-valued name' => ['cn=manager+cn=x,cn=config'];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sharedBases(): iterable
+    {
+        yield 'the shared subtree' => [ConfigDn::Shared->value];
+        yield 'a section within it' => [ConfigDn::Limits->value];
+        yield 'a differently cased subtree' => ['CN=Shared,CN=Config'];
+    }
+
+    /**
+     * @return iterable<string, array{FilterInterface}>
+     */
+    public static function bindStateFilters(): iterable
+    {
+        yield 'a lock' => [Filters::not(Filters::present('pwdAccountLockedTime'))];
+        yield 'failures within a conjunction' => [Filters::and(
+            Filters::present('objectClass'),
+            Filters::present('PWDFAILURETIME'),
+        )];
+        yield 'an attribute with an option' => [Filters::present('pwdLastSuccess;x-a')];
+    }
+
+    private function assertServedTo(
+        string $base,
+        TokenInterface $token,
+        ?FilterInterface $filter = null,
+    ): void {
+        $this->subject->assertServedTo(
+            (new SearchRequest($filter ?? Filters::present('objectClass')))->base($base),
+            new Dn($base),
+            $token,
+        );
+    }
+}

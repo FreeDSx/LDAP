@@ -11,9 +11,10 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider;
+namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Source;
 
 use Closure;
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
@@ -58,9 +59,9 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
-use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
-use FreeDSx\Ldap\Sync\Provider\SyncResult;
-use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use Generator;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -1217,6 +1218,34 @@ final class SyncPersistStreamerTest extends TestCase
         self::assertSame(
             SyncStateControl::STATE_ADD,
             $results[0]->control->getState(),
+        );
+    }
+
+    public function test_a_refresh_since_a_cookie_sends_its_changes_as_responses_to_the_search(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entry();
+        $this->append(ChangeType::Modify);
+
+        $responses = iterator_to_array($this->subject->refreshSince(
+            0,
+            1,
+            $this->request(),
+            $this->token,
+            7,
+        ));
+        $control = $responses[0]->controls()->get(Control::OID_SYNC_STATE);
+
+        self::assertSame(
+            [
+                1,
+                7,
+                SyncStateControl::STATE_ADD,
+            ],
+            [
+                count($responses),
+                $responses[0]->getMessageId(),
+                $control instanceof SyncStateControl ? $control->getState() : null,
+            ],
         );
     }
 

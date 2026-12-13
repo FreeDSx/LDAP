@@ -11,12 +11,12 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider;
+namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Access;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Sync\Provider\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
 use PHPUnit\Framework\TestCase;
 
 final class NodeBindStateTest extends TestCase
