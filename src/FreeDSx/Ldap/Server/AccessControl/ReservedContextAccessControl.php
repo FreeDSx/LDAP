@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -22,11 +23,13 @@ use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
- * Keeps an identity that does not bypass the rules out of a naming context the server owns for its own state.
+ * Keeps an identity that does not bypass the rules out of the contexts the server owns, but lets a node sync cn=shared.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -98,6 +101,11 @@ final readonly class ReservedContextAccessControl implements AccessControlInterf
         Dn $dn,
         string $oid,
     ): void {
+        // The rules govern user data and can neither grant nor withhold the configuration a node syncs.
+        if ($oid === Control::OID_SYNC_REQUEST && $this->isSharedWithNode($token, $dn)) {
+            return;
+        }
+
         $this->inner->authorizeControl(
             $token,
             $dn,
@@ -154,6 +162,29 @@ final readonly class ReservedContextAccessControl implements AccessControlInterf
         TokenInterface $token,
         Entry $entry,
     ): bool {
-        return $this->inner->isEntryVisible($token, $entry);
+        $dn = $entry->getDn();
+
+        if (!$this->registry->isWithinServerInternal($dn)) {
+            return $this->inner->isEntryVisible(
+                $token,
+                $entry,
+            );
+        }
+
+        return $this->isSharedWithNode(
+            $token,
+            $dn,
+        );
+    }
+
+    /**
+     * Whether a registered node is reading the configuration every node of the topology shares.
+     */
+    private function isSharedWithNode(
+        TokenInterface $token,
+        Dn $dn,
+    ): bool {
+        return $token instanceof NodeToken
+            && ConfigDn::Shared->contains($dn);
     }
 }

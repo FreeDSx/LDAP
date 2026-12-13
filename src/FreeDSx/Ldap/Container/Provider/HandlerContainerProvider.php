@@ -81,6 +81,7 @@ use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
 use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Provider\NodeBindState;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\SyncResultProjector;
 
@@ -103,6 +104,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             WithheldAttributePolicy::class => $this->makeWithheldAttributePolicy(...),
             WithheldSortKeyFilter::class => $this->makeWithheldSortKeyFilter(...),
             ValueTargetValidator::class => $this->makeValueTargetValidator(...),
+            NodeBindState::class => static fn(): NodeBindState => new NodeBindState(),
         ];
     }
 
@@ -259,6 +261,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             linkedLeaves: $container->get(LinkedLeafWitness::class),
             eventLogger: $context->eventLogger,
             linked: $container->get(LinkedAttributes::class),
+            nodeBindState: $container->get(NodeBindState::class),
         );
 
         $stream = null;
@@ -275,6 +278,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 stream: $stream,
                 linked: $container->get(LinkedAttributes::class),
                 sleeper: $container->get(SleeperInterface::class),
+                namingContexts: $container->get(NamingContextRegistry::class),
                 pollInterval: $provider->getPollInterval(),
                 revocation: new NodeTokenRevocation(
                     $container->get(NodeIdentities::class),
@@ -290,6 +294,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
             changeStream: $stream,
             persistStreamer: $streamer,
+            nodeBindState: $container->get(NodeBindState::class),
         );
     }
 

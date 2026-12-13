@@ -22,9 +22,13 @@ use FreeDSx\Ldap\Entry\Dn;
  */
 final readonly class ChangeScope
 {
+    /**
+     * @param list<Dn> $excluded Suffixes whose entries fall outside the scope wherever it extends.
+     */
     private function __construct(
         private Dn $baseDn,
         private ScopeType $type,
+        private array $excluded = [],
     ) {}
 
     public static function baseObject(Dn $baseDn): self
@@ -51,12 +55,37 @@ final readonly class ChangeScope
         );
     }
 
+    /**
+     * The same scope without the entries at or below any of the suffixes.
+     */
+    public function without(Dn ...$suffixes): self
+    {
+        return new self(
+            $this->baseDn,
+            $this->type,
+            [...$this->excluded, ...array_values($suffixes)],
+        );
+    }
+
     public function contains(Dn $dn): bool
     {
-        return match ($this->type) {
+        $extends = match ($this->type) {
             ScopeType::BaseObject => $dn->normalizedString() === $this->baseDn->normalizedString(),
             ScopeType::OneLevel => $dn->isChildOf($this->baseDn),
             ScopeType::WholeSubtree => $dn->isDescendantOf($this->baseDn),
         };
+
+        return $extends && !$this->isExcluded($dn);
+    }
+
+    private function isExcluded(Dn $dn): bool
+    {
+        foreach ($this->excluded as $suffix) {
+            if ($dn->isDescendantOf($suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

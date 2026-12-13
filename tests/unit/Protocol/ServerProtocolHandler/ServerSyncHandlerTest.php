@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSyncHandler;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -69,6 +70,7 @@ use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -94,7 +96,7 @@ final class ServerSyncHandlerTest extends TestCase
 
     private AccessControlInterface&MockObject $accessControl;
 
-    private TokenInterface&MockObject $token;
+    private TokenInterface $token;
 
     private InMemoryChangeJournal $journal;
 
@@ -215,6 +217,7 @@ final class ServerSyncHandlerTest extends TestCase
             stream: $this->changeStream,
             linked: $this->fromContainer(LinkedAttributes::class),
             sleeper: new CallbackSleeper(),
+            namingContexts: $this->fromContainer(NamingContextRegistry::class),
         );
 
         $this->subject = new ServerSyncHandler(
@@ -769,14 +772,58 @@ final class ServerSyncHandlerTest extends TestCase
         self::expectExceptionMessage('Content synchronization of the server configuration is not supported.');
 
         $this->subject->handleRequest(
-            new LdapMessageRequest(
-                1,
-                (new SearchRequest(Filters::present('objectClass')))
-                    ->base($base)
-                    ->useSubtreeScope(),
-                new SyncRequestControl(SyncRequestControl::MODE_REFRESH_ONLY),
-            ),
+            $this->syncMessageAt($base),
             $this->token,
+        );
+    }
+
+    #[DataProvider('nodeLocalBases')]
+    public function test_a_node_cannot_sync_the_configuration_a_server_keeps_for_itself(string $base): void
+    {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->subject->handleRequest(
+            $this->syncMessageAt($base),
+            NodeFixture::token(NodeFixture::entry()),
+        );
+    }
+
+    #[DataProvider('bindStateFilters')]
+    public function test_a_node_cannot_filter_the_shared_configuration_on_bind_state(FilterInterface $filter): void
+    {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+        self::expectExceptionMessage(
+            'The filter is not supported for content synchronization of the server configuration.',
+        );
+
+        $this->subject->handleRequest(
+            $this->syncMessageAt(
+                ConfigDn::Shared->value,
+                $filter,
+            ),
+            NodeFixture::token(NodeFixture::entry()),
+        );
+    }
+
+    #[DataProvider('sharedBases')]
+    public function test_a_node_syncs_the_shared_configuration(string $base): void
+    {
+        $this->token = NodeFixture::token(NodeFixture::entry());
+        $this->searchEntries = [$this->entry(
+            ConfigDn::Limits->value,
+            self::UUID_A,
+        )];
+
+        $this->drive(
+            $this->subject,
+            $this->syncMessageAt($base),
+        );
+
+        self::assertSame(
+            [[SyncStateControl::STATE_ADD, self::UUID_A]],
+            $this->states(),
         );
     }
 
@@ -785,12 +832,43 @@ final class ServerSyncHandlerTest extends TestCase
      */
     public static function serverConfigurationBases(): iterable
     {
+        yield from self::nodeLocalBases();
+        yield 'the shared subtree' => [ConfigDn::Shared->value];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function nodeLocalBases(): iterable
+    {
         yield 'the configuration root' => [ConfigDn::Root->value];
         yield 'an entry within it' => [ConfigDn::Manager->value];
-        yield 'the shared subtree' => [ConfigDn::Shared->value];
         yield 'a differently cased root' => ['CN=Config'];
         yield 'an escaped root' => ['cn=conf\69g'];
         yield 'an entry with a multi-valued name' => ['cn=manager+cn=x,cn=config'];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sharedBases(): iterable
+    {
+        yield 'the shared subtree' => [ConfigDn::Shared->value];
+        yield 'a section within it' => [ConfigDn::Limits->value];
+        yield 'a differently cased subtree' => ['CN=Shared,CN=Config'];
+    }
+
+    /**
+     * @return iterable<string, array{FilterInterface}>
+     */
+    public static function bindStateFilters(): iterable
+    {
+        yield 'a lock' => [Filters::not(Filters::present('pwdAccountLockedTime'))];
+        yield 'failures within a conjunction' => [Filters::and(
+            Filters::present('objectClass'),
+            Filters::present('PWDFAILURETIME'),
+        )];
+        yield 'an attribute with an option' => [Filters::present('pwdLastSuccess;x-a')];
     }
 
     private function liveEntryHolding(string $uuid): ?Entry
@@ -857,6 +935,19 @@ final class ServerSyncHandlerTest extends TestCase
             1,
             self::searchRequest(),
             new SyncRequestControl($mode, $cookie, $reloadHint),
+        );
+    }
+
+    private function syncMessageAt(
+        string $base,
+        ?FilterInterface $filter = null,
+    ): LdapMessageRequest {
+        return new LdapMessageRequest(
+            1,
+            (new SearchRequest($filter ?? Filters::present('objectClass')))
+                ->base($base)
+                ->useSubtreeScope(),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_ONLY),
         );
     }
 

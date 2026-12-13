@@ -68,6 +68,19 @@ final class ServerProtocolHandlerFactoryTest extends TestCase
         );
     }
 
+    public function test_a_forward_routes_to_its_handler_on_a_provider(): void
+    {
+        $factory = new ServerProtocolHandlerFactory(TestServerOptions::provider());
+
+        self::assertSame(
+            HandlerId::PasswordPolicyForward,
+            $factory->routeIdFor(
+                Operations::extended(ExtendedRequest::OID_PPOLICY_STATE_FORWARD),
+                new ControlBag(),
+            ),
+        );
+    }
+
     #[DataProvider('syncControlsProvider')]
     public function test_a_sync_search_routes_to_sync_on_a_provider(ControlBag $controls): void
     {
@@ -250,6 +263,11 @@ final class ServerProtocolHandlerFactoryTest extends TestCase
             Operations::extended(ExtendedRequest::OID_START_TLS),
             new ControlBag(),
             HandlerId::StartTls,
+        ];
+        yield 'a forward on a server that is not a provider' => [
+            Operations::extended(ExtendedRequest::OID_PPOLICY_STATE_FORWARD),
+            new ControlBag(),
+            HandlerId::UnsupportedExtended,
         ];
         yield 'unsupported extended' => [
             Operations::extended('1.2.3.4.5.6.7.8.9'),

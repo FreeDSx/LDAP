@@ -50,4 +50,12 @@ enum ConfigDn: string
     {
         return new Dn($this->value);
     }
+
+    /**
+     * Whether the DN names this entry or one beneath it.
+     */
+    public function contains(Dn $dn): bool
+    {
+        return $dn->isDescendantOf($this->dn());
+    }
 }

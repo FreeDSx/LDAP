@@ -47,6 +47,16 @@ final readonly class UserPasswordState
     ];
 
     /**
+     * The operational attributes a bind records.
+     */
+    public const RECORDED_BY_BIND = [
+        PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+        PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+    ];
+
+    /**
      * @param list<DateTimeImmutable> $failureTimes
      * @param list<HistoryEntry> $history
      * @param list<DateTimeImmutable> $graceUseTimes

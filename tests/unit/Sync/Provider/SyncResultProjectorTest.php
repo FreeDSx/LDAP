@@ -48,6 +48,8 @@ final class SyncResultProjectorTest extends TestCase
 
     private const HIDDEN = 'ou=hidden,dc=example,dc=com';
 
+    private const NODE = 'cn=node-a,cn=nodes,cn=shared,cn=config';
+
     private AccessControlInterface&MockObject $accessControl;
 
     private FilterEvaluatorInterface&MockObject $filterEvaluator;
@@ -237,6 +239,53 @@ final class SyncResultProjectorTest extends TestCase
             $this->request(),
             $this->token,
         ));
+    }
+
+    public function test_a_searched_node_is_sent_without_the_state_its_binds_recorded(): void
+    {
+        $result = $this->subject->projectSearched(
+            $this->nodeWithBindState(),
+            $this->request(
+                '*',
+                '+',
+            ),
+            $this->token,
+        );
+
+        self::assertSame(
+            [
+                'cn',
+                'entryUUID',
+                'userPassword',
+                'pwdChangedTime',
+            ],
+            $this->attributeNamesOf($result),
+        );
+    }
+
+    public function test_a_fetched_node_is_sent_without_the_state_its_binds_recorded(): void
+    {
+        $result = $this->subject->projectFetched(
+            $this->nodeWithBindState(),
+            self::UUID,
+            false,
+            new Dn(self::NODE),
+            $this->request(
+                '*',
+                '+',
+            ),
+            $this->token,
+        );
+
+        self::assertSame(
+            [
+                'cn',
+                'entryUUID',
+                'userPassword',
+                'pwdChangedTime',
+            ],
+            $this->attributeNamesOf($result),
+        );
     }
 
     public function test_a_fetched_entry_that_leaves_the_filter_becomes_a_delete(): void
@@ -618,6 +667,36 @@ final class SyncResultProjectorTest extends TestCase
                 'entryUUID' => $uuid,
             ],
         );
+    }
+
+    private function nodeWithBindState(): Entry
+    {
+        return Entry::create(
+            self::NODE,
+            [
+                'cn' => 'node-a',
+                'entryUUID' => self::UUID,
+                'userPassword' => '{BCRYPT}$2y$10$abcdefghijklmnopqrstuv',
+                'pwdChangedTime' => '20261201000000Z',
+                'pwdFailureTime' => '20261212000000Z',
+                'pwdAccountLockedTime' => '20261212000000Z',
+                'pwdGraceUseTime' => '20261212000000Z',
+                'pwdLastSuccess' => '20261212000000Z',
+            ],
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function attributeNamesOf(?SyncResult $result): array
+    {
+        self::assertNotNull($result);
+
+        return array_values(array_map(
+            static fn(Attribute $attribute): string => $attribute->getName(),
+            $result->entry->getEntry()->getAttributes(),
+        ));
     }
 
     private function deleteChange(?Entry $preImage): PendingChange

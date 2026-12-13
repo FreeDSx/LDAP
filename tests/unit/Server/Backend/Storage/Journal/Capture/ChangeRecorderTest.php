@@ -24,8 +24,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\SystemToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -213,10 +216,25 @@ final class ChangeRecorderTest extends TestCase
         );
     }
 
-    public function test_a_write_within_a_context_the_server_owns_is_left_out_of_the_journal(): void
+    #[DataProvider('sharedConfigurationDns')]
+    public function test_a_write_within_the_shared_configuration_is_journaled(string $dn): void
     {
         $this->subject->recordModify(
-            $this->entry('cn=limits,cn=shared,cn=config'),
+            $this->entry($dn),
+            $this->context,
+        );
+
+        self::assertSame(
+            $dn,
+            $this->onlyRecord()->change->dn->toString(),
+        );
+    }
+
+    #[DataProvider('nodeLocalDns')]
+    public function test_a_write_to_node_local_configuration_is_left_out_of_the_journal(string $dn): void
+    {
+        $this->subject->recordModify(
+            $this->entry($dn),
             $this->context,
         );
 
@@ -224,6 +242,52 @@ final class ChangeRecorderTest extends TestCase
             0,
             $this->journal->latestSeq(),
         );
+    }
+
+    public function test_the_bind_state_of_a_node_is_left_out_of_the_journal(): void
+    {
+        $this->subject->recordModify(
+            $this->entry('cn=edge1,' . ConfigDn::Nodes->value),
+            $this->bookkeeping(),
+        );
+
+        self::assertSame(
+            0,
+            $this->journal->latestSeq(),
+        );
+    }
+
+    public function test_the_bind_state_of_an_entry_holding_user_data_is_journaled(): void
+    {
+        $this->subject->recordModify(
+            $this->entry('cn=a,dc=example,dc=com'),
+            $this->bookkeeping(),
+        );
+
+        self::assertSame(
+            'cn=a,dc=example,dc=com',
+            $this->onlyRecord()->change->dn->toString(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sharedConfigurationDns(): iterable
+    {
+        yield 'the shared subtree' => [ConfigDn::Shared->value];
+        yield 'a section' => [ConfigDn::Limits->value];
+        yield 'a registered node' => ['cn=edge1,' . ConfigDn::Nodes->value];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function nodeLocalDns(): iterable
+    {
+        yield 'the configuration root' => [ConfigDn::Root->value];
+        yield 'the manager' => [ConfigDn::Manager->value];
+        yield 'a system policy' => [ConfigDn::NodePolicy->value];
     }
 
     public function test_it_skips_and_warns_when_the_entry_has_no_uuid(): void
@@ -260,6 +324,14 @@ final class ChangeRecorderTest extends TestCase
                 AttributeTypeOid::NAME_ENTRY_UUID,
                 '11111111-1111-4111-8111-111111111111',
             ),
+        );
+    }
+
+    private function bookkeeping(): WriteContext
+    {
+        return WriteContext::bookkeeping(
+            new SystemToken(),
+            new ControlBag(),
         );
     }
 

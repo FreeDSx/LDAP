@@ -34,12 +34,15 @@ use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Exception\MalformedSyncCookieException;
+use FreeDSx\Ldap\Sync\Provider\NodeBindState;
 use FreeDSx\Ldap\Sync\Provider\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\SyncResult;
@@ -72,6 +75,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         private readonly ?ChangeStream $changeStream = null,
         private readonly ?SyncPersistStreamer $persistStreamer = null,
         private readonly SyncResultBatcher $batcher = new SyncResultBatcher(),
+        private readonly NodeBindState $nodeBindState = new NodeBindState(),
     ) {}
 
     /**
@@ -97,7 +101,11 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         $this->assertModeSupported($mode);
         $this->assertDereferenceAliasesSupported($request);
 
-        $this->assertBaseOutsideServerInternal($this->assertBaseDnProvided($request));
+        $this->assertServedTo(
+            $request,
+            $this->assertBaseDnProvided($request),
+            $token,
+        );
         $messageId = $message->getMessageId();
         $latestSeq = $stream->latestSeq();
         $contentKey = SyncCookie::contentKey($request);
@@ -215,20 +223,33 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
     }
 
     /**
-     * Refuses a sync of the contexts the server owns, which sync results would otherwise carry with their credentials.
+     * Refuses a sync of the contexts the server owns, which carry credentials, but for a node syncing cn=shared.
      *
      * @throws OperationException
      */
-    private function assertBaseOutsideServerInternal(Dn $baseDn): void
-    {
+    private function assertServedTo(
+        SearchRequest $request,
+        Dn $baseDn,
+        TokenInterface $token,
+    ): void {
         if (!$this->namingContexts->isWithinServerInternal($baseDn)) {
             return;
         }
 
-        throw new OperationException(
-            'Content synchronization of the server configuration is not supported.',
-            ResultCode::UNWILLING_TO_PERFORM,
-        );
+        if (!$token instanceof NodeToken || !ConfigDn::Shared->contains($baseDn)) {
+            throw new OperationException(
+                'Content synchronization of the server configuration is not supported.',
+                ResultCode::UNWILLING_TO_PERFORM,
+            );
+        }
+
+        // Each server keeps its own, which a filter would read even where results leave it out.
+        if ($this->nodeBindState->isNamedBy($request->getFilter())) {
+            throw new OperationException(
+                'The filter is not supported for content synchronization of the server configuration.',
+                ResultCode::UNWILLING_TO_PERFORM,
+            );
+        }
     }
 
     /**

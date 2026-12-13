@@ -17,11 +17,10 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -38,7 +37,7 @@ use FreeDSx\Ldap\Server\Utility\Uuid;
 readonly class OwnNodeInitializer implements DirectoryInitializerInterface
 {
     public function __construct(
-        private WriteEntryInterface $writes,
+        private ConfigEntryWriter $writes,
         private ReadEntryInterface $storage,
         private ReplicationConfig $replication,
         private EventLogger $events,
@@ -53,14 +52,10 @@ readonly class OwnNodeInitializer implements DirectoryInitializerInterface
             return;
         }
 
-        try {
-            $this->register(NodeEntry::build(
-                $id,
-                NodeRole::ReadWrite,
-            ));
-        } finally {
-            $this->drainWrites();
-        }
+        $this->register(NodeEntry::build(
+            $id,
+            NodeRole::ReadWrite,
+        ));
     }
 
     private function register(Entry $own): void
@@ -111,12 +106,5 @@ readonly class OwnNodeInitializer implements DirectoryInitializerInterface
         }
 
         return $entry;
-    }
-
-    private function drainWrites(): void
-    {
-        if ($this->writes instanceof DrainableWritesInterface) {
-            $this->writes->drainWrites();
-        }
     }
 }

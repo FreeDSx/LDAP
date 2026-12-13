@@ -1235,9 +1235,10 @@ does. A stored value the server cannot read stops it from starting; repair it by
 [setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs).
 
 The manager, the [registered nodes](#registered-nodes) and their password policies are stored here too. Only the
-manager can read or change `cn=config`, and only nodes can be added to or deleted from it. Nothing in it is replicated
-or [dumped](General-Usage.md#dumping-the-directory) without a base DN, and nothing in cn=config can currently be used
-within a linked attribute.
+manager can read or change `cn=config`, and only nodes can be added to or deleted from it. A provider sends
+`cn=shared,cn=config` to the registered nodes that [sync it](Replication.md#access-control); the rest of `cn=config`
+stays with each server. Nothing in it is [dumped](General-Usage.md#dumping-the-directory) without a base DN, and
+nothing in cn=config can currently be used within a linked attribute.
 
 ### Stored Search Limits
 

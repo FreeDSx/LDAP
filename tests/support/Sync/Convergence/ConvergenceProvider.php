@@ -312,6 +312,7 @@ final class ConvergenceProvider
                 stream: $journal,
                 linked: $container->get(LinkedAttributes::class),
                 sleeper: new CallbackSleeper(maxTicks: PHP_INT_MAX),
+                namingContexts: $container->get(NamingContextRegistry::class),
             ),
         );
     }

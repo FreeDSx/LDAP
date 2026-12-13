@@ -87,6 +87,19 @@ readonly class NamingContextRegistry
     }
 
     /**
+     * The server-internal suffixes strictly below the base, which a read spanning them (e.g. from the root) skips.
+     *
+     * @return list<Dn>
+     */
+    public function serverInternalBelow(Dn $baseDn): array
+    {
+        return array_values(array_filter(
+            $this->serverInternalSuffixes(),
+            static fn(Dn $suffix): bool => $suffix->isDescendantOf($baseDn) && !$suffix->equals($baseDn),
+        ));
+    }
+
+    /**
      * The suffixes of the contexts holding user data.
      *
      * @return list<Dn>

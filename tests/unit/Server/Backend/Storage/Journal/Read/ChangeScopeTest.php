@@ -59,4 +59,13 @@ final class ChangeScopeTest extends TestCase
 
         self::assertTrue($scope->contains(new Dn('DC=Example,DC=Com')));
     }
+
+    public function test_a_scope_without_a_suffix_leaves_out_the_suffix_and_everything_below_it(): void
+    {
+        $scope = ChangeScope::wholeSubtree(new Dn(''))->without(new Dn('cn=config'));
+
+        self::assertTrue($scope->contains(new Dn('cn=a,dc=example,dc=com')));
+        self::assertFalse($scope->contains(new Dn('cn=config')));
+        self::assertFalse($scope->contains(new Dn('CN=Limits,CN=Shared,CN=Config')));
+    }
 }

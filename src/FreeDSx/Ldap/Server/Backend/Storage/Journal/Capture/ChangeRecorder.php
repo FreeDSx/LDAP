@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -113,6 +114,21 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
     }
 
     /**
+     * Of the contexts the server owns, only the shared configuration replicates, and never a node's bind state.
+     */
+    private function isReplicated(
+        Dn $dn,
+        WriteContext $context,
+    ): bool {
+        if (!$this->namingContexts->isWithinServerInternal($dn)) {
+            return true;
+        }
+
+        return ConfigDn::Shared->contains($dn)
+            && !$context->isBookkeeping();
+    }
+
+    /**
      * @param list<?PendingChange> $changes those skipped are null
      */
     private function appendAll(array $changes): void
@@ -121,7 +137,7 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
     }
 
     /**
-     * The record to journal, or null for an entry within a context the server owns or with nothing to identify it by.
+     * The record to journal, or null for state that is not replicated or an entry with nothing to identify it by.
      */
     private function changeFor(
         ChangeType $type,
@@ -130,8 +146,7 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
         ?Dn $previousDn = null,
         ?Entry $preImage = null,
     ): ?PendingChange {
-        // The contexts the server owns are not replicated, and a sync serves what the journal records.
-        if ($this->namingContexts->isWithinServerInternal($entry->getDn())) {
+        if (!$this->isReplicated($entry->getDn(), $context)) {
             return null;
         }
 

@@ -53,6 +53,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
@@ -192,6 +194,7 @@ final class SyncPersistStreamerTest extends TestCase
             ),
             linked: $linked,
             sleeper: new CallbackSleeper(fn() => ($this->onSleep)()),
+            namingContexts: NamingContextRegistry::forServer(),
             pollInterval: 0.0,
             revocation: $revocation,
         );
@@ -245,6 +248,26 @@ final class SyncPersistStreamerTest extends TestCase
                 static fn(SyncResult $result): string => $result->entry->getEntry()->getDn()->toString(),
                 $results,
             ),
+        );
+    }
+
+    public function test_a_sync_from_the_root_leaves_out_the_changes_to_the_server_configuration(): void
+    {
+        $this->journalSectionAndUserChanges();
+
+        self::assertSame(
+            ['cn=a,dc=example,dc=com'],
+            $this->projectedDnsAt(''),
+        );
+    }
+
+    public function test_a_sync_of_the_shared_configuration_sees_its_changes(): void
+    {
+        $this->journalSectionAndUserChanges();
+
+        self::assertSame(
+            [ConfigDn::Limits->value],
+            $this->projectedDnsAt(ConfigDn::Shared->value),
         );
     }
 
@@ -1157,6 +1180,7 @@ final class SyncPersistStreamerTest extends TestCase
             stream: new ChangeStream($journal),
             linked: $this->fromContainer(LinkedAttributes::class),
             sleeper: new CallbackSleeper(),
+            namingContexts: NamingContextRegistry::forServer(),
             pollInterval: 0.0,
         );
 
@@ -1293,6 +1317,46 @@ final class SyncPersistStreamerTest extends TestCase
         return (new SearchRequest(Filters::present('objectClass')))
             ->base('dc=example,dc=com')
             ->useSubtreeScope();
+    }
+
+    private function journalSectionAndUserChanges(): void
+    {
+        foreach ([ConfigDn::Limits->value, 'cn=a,dc=example,dc=com'] as $index => $dn) {
+            $uuid = 'aaaaaaaa-aaaa-4aaa-8aaa-00000000000' . ($index + 1);
+            $this->liveEntries[$dn] = $this->entryAt(
+                $dn,
+                $uuid,
+            );
+            $this->appendFor(
+                ChangeType::Modify,
+                $dn,
+                $uuid,
+            );
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function projectedDnsAt(string $base): array
+    {
+        $results = $this->subject->projectSince(
+            0,
+            $this->journal->latestSeq(),
+            (new SearchRequest(Filters::present('objectClass')))
+                ->base($base)
+                ->useSubtreeScope(),
+            $this->token,
+            refresh: false,
+        );
+
+        return array_map(
+            static fn(SyncResult $result): string => $result->entry->getEntry()->getDn()->toString(),
+            iterator_to_array(
+                $results,
+                false,
+            ),
+        );
     }
 
     private function firstSent(callable $predicate): ?LdapMessageResponse

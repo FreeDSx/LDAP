@@ -120,6 +120,9 @@ you need rule-based access control. Add one control rule that grants the sync co
 [Quick Start](#quick-start); everything else about your policy, including which identities may search the base being
 synced, is your normal configuration. See [Access Control](Access-Control.md).
 
+Nothing under `cn=config` can be synced, with one exception: a registered node may sync `cn=shared,cn=config`, the
+settings and node registry every server shares, whatever the access rules grant. A node's bind state is not sent, and a sync filter cannot select on it.
+
 A sync consumer receives full entries, including attributes that are hidden from ordinary searches such as
 `userPassword`, because a replica has to be a faithful copy. The sync control is the privileged gate that decides this,
 so grant it only to identities you trust with the whole directory. Attribute read rules like the secure default's

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
@@ -248,7 +249,11 @@ final class SeededEntryInitializerTest extends TestCase
     private function start(ServerOptions $options): void
     {
         (new SeededEntryInitializer(
-            $this->storage,
+            new ConfigEntryWriter(
+                $this->storage,
+                $this->storage,
+                $this->storage,
+            ),
             $this->storage,
             [new SectionSeededEntry(new SearchLimitsSection())],
             $options,
