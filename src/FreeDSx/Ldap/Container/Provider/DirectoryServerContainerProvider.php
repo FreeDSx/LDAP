@@ -232,11 +232,12 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PcntlBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PcntlBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\System\Process\Signals\PcntlShutdownSignals;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
@@ -1370,16 +1371,22 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             );
         }
 
+        $processes = $container->get(TaskProcesses::class);
+
         return new PcntlBackgroundTasks(
-            childForker: $container->get(ChildForker::class),
-            periodicTasks: $periodicTasks,
-            longLivedTasks: $longLivedTasks,
-            eventLogger: new EventLogger(
-                $options->getLogger(),
-                $options->getEventLogPolicy(),
+            $processes,
+            new PeriodicTaskRunner(
+                $processes,
+                $periodicTasks,
             ),
-            gracefulStopSeconds: $options->getNetworkConfig()->getShutdownTimeout(),
-            reporters: $container->get(ChildReporterFactoryInterface::class),
+            new LongLivedTaskRunner(
+                $processes,
+                $longLivedTasks,
+                new EventLogger(
+                    $options->getLogger(),
+                    $options->getEventLogPolicy(),
+                ),
+            ),
         );
     }
 

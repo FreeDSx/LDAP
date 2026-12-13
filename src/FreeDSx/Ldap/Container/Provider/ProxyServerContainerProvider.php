@@ -26,9 +26,11 @@ use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\Requirement\UpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PcntlBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PcntlBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -81,12 +83,19 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             );
         }
 
+        $processes = $container->get(TaskProcesses::class);
+
         return new PcntlBackgroundTasks(
-            childForker: $container->get(ChildForker::class),
-            periodicTasks: [],
-            longLivedTasks: [],
-            eventLogger: $eventLogger,
-            gracefulStopSeconds: $options->getNetworkConfig()->getShutdownTimeout(),
+            $processes,
+            new PeriodicTaskRunner(
+                $processes,
+                [],
+            ),
+            new LongLivedTaskRunner(
+                $processes,
+                [],
+                $eventLogger,
+            ),
         );
     }
 }
