@@ -53,6 +53,26 @@ final class SyncCheckpointsTest extends TestCase
         );
     }
 
+    public function test_a_seq_is_retained_until_the_journal_is_trimmed_past_it(): void
+    {
+        $before = $this->subject->retainsSince(0);
+        $this->append();
+        $this->journal->prune(new RetentionPolicy(maxRecords: 1));
+
+        self::assertSame(
+            [
+                true,
+                false,
+                true,
+            ],
+            [
+                $before,
+                $this->subject->retainsSince(0),
+                $this->subject->retainsSince(2),
+            ],
+        );
+    }
+
     public function test_a_cookie_it_issued_resumes_after_its_seq(): void
     {
         self::assertSame(

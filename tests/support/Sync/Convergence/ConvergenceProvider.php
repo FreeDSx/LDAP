@@ -47,12 +47,13 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
-use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
@@ -302,22 +303,27 @@ final class ConvergenceProvider
         ReadEntryInterface $reader,
     ): ServerSyncHandler {
         $projector = self::projector($container);
+        $changes = new SyncChanges(
+            entries: $reader,
+            projector: $projector,
+            stream: $journal,
+            linked: $container->get(LinkedAttributes::class),
+        );
+        $checkpoints = new SyncCheckpoints($journal);
 
         return new ServerSyncHandler(
             access: $container->get(SyncAccessGuard::class),
             refresher: new SyncRefresher(
                 backend: $container->get(ReadBackendInterface::class),
                 projector: $projector,
+                changes: $changes,
                 limits: $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits(),
             ),
-            checkpoints: new SyncCheckpoints($journal),
+            checkpoints: $checkpoints,
             streamer: new SyncPersistStreamer(
-                entries: $reader,
-                projector: $projector,
-                stream: $journal,
-                linked: $container->get(LinkedAttributes::class),
-                sleeper: new CallbackSleeper(maxTicks: PHP_INT_MAX),
-                namingContexts: $container->get(NamingContextRegistry::class),
+                changes: $changes,
+                checkpoints: $checkpoints,
+                poll: new PollInterval(new CallbackSleeper(maxTicks: PHP_INT_MAX)),
             ),
         );
     }

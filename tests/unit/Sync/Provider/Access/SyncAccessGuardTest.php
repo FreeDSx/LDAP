@@ -104,6 +104,69 @@ final class SyncAccessGuardTest extends TestCase
         );
     }
 
+    public function test_a_sync_from_the_root_spans_the_directory_but_not_the_server_configuration(): void
+    {
+        $scope = $this->subject->scopeFor((new SearchRequest(Filters::present('objectClass')))
+            ->base('')
+            ->useSubtreeScope());
+
+        self::assertSame(
+            [
+                true,
+                false,
+                false,
+            ],
+            [
+                $scope->contains(new Dn('cn=a,dc=example,dc=com')),
+                $scope->contains(new Dn(ConfigDn::Root->value)),
+                $scope->contains(new Dn(ConfigDn::Limits->value)),
+            ],
+        );
+    }
+
+    public function test_a_sync_of_the_shared_configuration_spans_it(): void
+    {
+        $scope = $this->subject->scopeFor((new SearchRequest(Filters::present('objectClass')))
+            ->base(ConfigDn::Shared->value)
+            ->useSubtreeScope());
+
+        self::assertSame(
+            [
+                true,
+                false,
+            ],
+            [
+                $scope->contains(new Dn(ConfigDn::Limits->value)),
+                $scope->contains(new Dn(ConfigDn::Manager->value)),
+            ],
+        );
+    }
+
+    public function test_a_sync_spans_only_the_scope_its_search_asks_for(): void
+    {
+        $oneLevel = $this->subject->scopeFor((new SearchRequest(Filters::present('objectClass')))
+            ->base('dc=example,dc=com')
+            ->useSingleLevelScope());
+        $base = $this->subject->scopeFor((new SearchRequest(Filters::present('objectClass')))
+            ->base('dc=example,dc=com')
+            ->useBaseScope());
+
+        self::assertSame(
+            [
+                true,
+                false,
+                true,
+                false,
+            ],
+            [
+                $oneLevel->contains(new Dn('cn=a,dc=example,dc=com')),
+                $oneLevel->contains(new Dn('cn=b,cn=a,dc=example,dc=com')),
+                $base->contains(new Dn('dc=example,dc=com')),
+                $base->contains(new Dn('cn=a,dc=example,dc=com')),
+            ],
+        );
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

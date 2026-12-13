@@ -14,23 +14,34 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 use PHPUnit\Framework\TestCase;
@@ -49,6 +60,10 @@ final class SyncRefresherTest extends TestCase
     private ReadBackendInterface $backend;
 
     private SyncResultProjector $projector;
+
+    private InMemoryChangeJournal $journal;
+
+    private SyncChanges $changes;
 
     /**
      * @var list<Entry>
@@ -89,11 +104,68 @@ final class SyncRefresherTest extends TestCase
                 TokenInterface $token,
                 Entry $entry,
             ): bool => $entry->getDn()->toString() !== self::HIDDEN);
+        $filterEvaluator = $this->createStub(FilterEvaluatorInterface::class);
+        $filterEvaluator
+            ->method('evaluate')
+            ->willReturn(true);
         $this->projector = new SyncResultProjector(
             accessControl: $accessControl,
-            filterEvaluator: $this->createStub(FilterEvaluatorInterface::class),
+            filterEvaluator: $filterEvaluator,
             schema: SchemaResource::Core->load(),
             linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
+        );
+
+        $entries = $this->createStub(ReadEntryInterface::class);
+        $entries
+            ->method('findByUuid')
+            ->willReturnCallback(fn(string $uuid): ?Entry => $uuid === self::UUID_A
+                ? $this->entry(
+                    'cn=a,dc=example,dc=com',
+                    self::UUID_A,
+                )
+                : null);
+        $this->journal = new InMemoryChangeJournal();
+        $this->changes = new SyncChanges(
+            entries: $entries,
+            projector: $this->projector,
+            stream: new ChangeStream($this->journal),
+            linked: $this->fromContainer(LinkedAttributes::class),
+        );
+    }
+
+    public function test_a_refresh_since_a_cookie_sends_its_changes_as_responses_to_the_search(): void
+    {
+        $this->journal->append(new PendingChange(
+            changeType: ChangeType::Modify,
+            dn: new Dn('cn=a,dc=example,dc=com'),
+            entryUuid: self::UUID_A,
+            authzId: AuthzId::anonymous(),
+        ));
+        $request = (new SearchRequest(Filters::present('objectClass')))->base('dc=example,dc=com');
+
+        $responses = iterator_to_array(
+            $this->subject()->refreshSince(
+                0,
+                1,
+                ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
+                $request,
+                $this->createStub(TokenInterface::class),
+                7,
+            ),
+            false,
+        );
+
+        self::assertSame(
+            [
+                1,
+                7,
+                SyncStateControl::STATE_ADD,
+            ],
+            [
+                count($responses),
+                $responses[0]->getMessageId(),
+                $responses[0]->controls()->getByClass(SyncStateControl::class)?->getState(),
+            ],
         );
     }
 
@@ -182,14 +254,8 @@ final class SyncRefresherTest extends TestCase
         SearchLimits $limits = new SearchLimits(),
         string ...$attributes,
     ): array {
-        $subject = new SyncRefresher(
-            $this->backend,
-            $this->projector,
-            $limits,
-        );
-
         return iterator_to_array(
-            $subject->refresh(
+            $this->subject($limits)->refresh(
                 (new SearchRequest(
                     Filters::present('objectClass'),
                     ...$attributes,
@@ -198,6 +264,16 @@ final class SyncRefresherTest extends TestCase
                 $this->createStub(TokenInterface::class),
             ),
             false,
+        );
+    }
+
+    private function subject(SearchLimits $limits = new SearchLimits()): SyncRefresher
+    {
+        return new SyncRefresher(
+            $this->backend,
+            $this->projector,
+            $this->changes,
+            $limits,
         );
     }
 

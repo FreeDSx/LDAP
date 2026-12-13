@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
+use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
@@ -80,6 +81,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $this->assertBaseDnProvided($request),
             $token,
         );
+        $scope = $this->access->scopeFor($request);
         $messageId = $message->getMessageId();
         $latestSeq = $this->checkpoints->latestSeq();
         $contentKey = SyncCookie::contentKey($request);
@@ -97,9 +99,10 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                     $request,
                     $token,
                 )
-                : $this->streamer->refreshSince(
+                : $this->refresher->refreshSince(
                     $sinceSeq,
                     $latestSeq,
+                    $scope,
                     $request,
                     $token,
                     $messageId,
@@ -128,7 +131,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 );
 
             return ResponseStream::streaming(
-                $this->streamer->endOnLapse(
+                SyncEnding::endOnLapse(
                     $this->concat(
                         $this->withRefreshDone(
                             $entries,
@@ -137,6 +140,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                         ),
                         $this->streamer->stream(
                             $latestSeq,
+                            $scope,
                             $request,
                             $token,
                             $messageId,
@@ -159,7 +163,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         // refreshDeletes: a delete phase (true) only for an incremental sync that sent explicit
         // deletes; a full refresh is a present phase (false) the consumer reconciles by absence.
         return ResponseStream::streaming(
-            $this->streamer->endOnLapse(
+            SyncEnding::endOnLapse(
                 $this->withSyncDone(
                     $entries,
                     $messageId,
