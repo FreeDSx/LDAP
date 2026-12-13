@@ -43,6 +43,8 @@ final class WorkerProcessesTest extends TestCase
 
     private const LATE_PID = 102;
 
+    private const REPLACEMENT_PID = 103;
+
     private RunningWorkers $runningWorkers;
 
     private RecordingProcessControl $processes;
@@ -267,6 +269,59 @@ final class WorkerProcessesTest extends TestCase
         self::assertSame(
             [60, [[100, SIGTERM], [101, SIGTERM]]],
             [$this->sleeps, $this->processes->signals],
+        );
+    }
+
+    public function test_stopping_follows_a_worker_that_ended_abruptly_to_its_replacement(): void
+    {
+        $this->subject(
+            function (): void {
+                $this->finishWorker(1);
+                $this->runningWorkers->started(
+                    0,
+                    self::REPLACEMENT_PID,
+                );
+            },
+            onSecondSleep: function (): void {
+                $this->runningWorkers->finished(
+                    0,
+                    self::REPLACEMENT_PID,
+                );
+            },
+        )->stop();
+
+        self::assertSame(
+            [2, [[100, SIGTERM], [101, SIGTERM]], []],
+            [
+                $this->sleeps,
+                $this->processes->signals,
+                $this->eventLog->valuesOf(
+                    ServerEvent::ShutdownForced,
+                    'worker_id',
+                ),
+            ],
+        );
+    }
+
+    public function test_a_replacement_outlasting_the_deadline_is_killed_and_reaped_in_place_of_its_predecessor(): void
+    {
+        $subject = $this->subject(function (): void {
+            $this->finishWorker(1);
+            $this->runningWorkers->started(
+                0,
+                self::REPLACEMENT_PID,
+            );
+        });
+
+        $subject->stop();
+        $subject->reap();
+
+        self::assertSame(
+            [
+                [[100, SIGTERM], [101, SIGTERM], [self::REPLACEMENT_PID, SIGKILL]],
+                [[[self::REPLACEMENT_PID, 101], 3.0]],
+            ],
+            [$this->processes->signals, $this->processes->reaps],
         );
     }
 

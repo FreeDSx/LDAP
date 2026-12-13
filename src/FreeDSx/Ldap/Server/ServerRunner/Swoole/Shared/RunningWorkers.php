@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use Swoole\Atomic;
 use Swoole\Atomic\Long;
 
-use function abs;
 use function sprintf;
 
 /**
@@ -85,18 +84,6 @@ class RunningWorkers
         return $slots;
     }
 
-    /**
-     * The pid the worker recorded, whether or not it has finished since, or null when it has not started.
-     */
-    public function startedPid(int $workerId): ?int
-    {
-        $pid = $this->pidOf($workerId)->get();
-
-        return $pid === 0
-            ? null
-            : abs($pid);
-    }
-
     public function started(
         int $workerId,
         int $pid,
@@ -115,13 +102,6 @@ class RunningWorkers
             $pid,
             -$pid,
         );
-    }
-
-    public function hasFinished(
-        int $workerId,
-        int $pid,
-    ): bool {
-        return $this->pidOf($workerId)->get() === -$pid;
     }
 
     private function pidOf(int $workerId): Long
