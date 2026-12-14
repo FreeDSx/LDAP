@@ -108,6 +108,12 @@ final class EventContext
 
     public const DNS = 'dns';
 
+    public const TASK = 'task';
+
+    public const EXIT_CODE = 'exit_code';
+
+    public const SIGNAL = 'signal';
+
     // Set when an event was triggered by a Throwable
     public const EXCEPTION_CLASS = 'exception_class';
 

@@ -15,9 +15,9 @@ namespace FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl;
 
 use Closure;
 use FreeDSx\Ldap\Exception\ForkFailedException;
-use FreeDSx\Ldap\Server\Logging\EventContext;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\System\Process\Child\NoChildReporters;
 use Throwable;
 
 use function array_map;
+use function is_int;
 use function microtime;
 use function pcntl_waitpid;
 use function posix_kill;
@@ -36,18 +37,23 @@ use const SIGTERM;
 use const WNOHANG;
 
 /**
- * Runs each background task in a process of its own, and tells when those processes end.
+ * Runs each background task in a process of its own, and tells when and how those processes end.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 class TaskProcesses
 {
+    /**
+     * A task that logged its own failure exits with this, which tells the parent not to log it again.
+     */
+    public const REPORTED_FAILURE_EXIT_CODE = 70;
+
     private Closure $childStart;
 
     public function __construct(
         private readonly ChildForker $childForker,
-        private readonly EventLogger $eventLogger = new EventLogger(null),
+        private readonly TaskLifecycle $lifecycle = new TaskLifecycle(),
         private readonly int $gracefulStopSeconds = 0,
         private readonly ChildReporterFactoryInterface $reporters = new NoChildReporters(),
     ) {
@@ -67,6 +73,7 @@ class TaskProcesses
      *
      * @param Closure(): void $run
      * @param Closure(ChildProcess): void $onStarted
+     * @throws ForkFailedException
      */
     public function start(
         string $name,
@@ -94,18 +101,15 @@ class TaskProcesses
             );
         } catch (ForkFailedException $e) {
             $reporter?->close();
-            $this->recordTaskFailed(
-                $name,
-                'not_started',
-                $e,
-            );
+
+            throw $e;
         }
     }
 
     /**
-     * A child no wait can find any longer was already reaped elsewhere, which counts as exited.
+     * How the child ended, or null while it runs.
      */
-    public function hasExited(ChildProcess $child): bool
+    public function exitOf(ChildProcess $child): ?ChildExit
     {
         $status = 0;
         $result = pcntl_waitpid(
@@ -114,7 +118,32 @@ class TaskProcesses
             WNOHANG,
         );
 
-        return $result === -1 || $result > 0;
+        if ($result === 0) {
+            return null;
+        }
+
+        // A child no wait can find any longer was already reaped elsewhere, which leaves how it ended unknown.
+        return $result === -1 || !is_int($status)
+            ? new ChildExit()
+            : ChildExit::fromStatus($status);
+    }
+
+    /**
+     * Runs the work with the handled signals held until it returns.
+     *
+     * @template T
+     * @param Closure(): T $work
+     * @return T
+     */
+    public function withSignalsHeld(Closure $work): mixed
+    {
+        $this->childForker->blockSignals();
+
+        try {
+            return $work();
+        } finally {
+            $this->childForker->unblockSignals();
+        }
     }
 
     /**
@@ -158,21 +187,6 @@ class TaskProcesses
         }
     }
 
-    private function recordTaskFailed(
-        string $name,
-        string $reason,
-        ?Throwable $cause = null,
-    ): void {
-        $this->eventLogger->record(
-            ServerEvent::TaskFailed,
-            [
-                'task' => $name,
-                EventContext::REASON => $reason,
-            ],
-            cause: $cause,
-        );
-    }
-
     /**
      * @param list<int> $pids
      * @return list<int> those not yet reaped
@@ -208,12 +222,12 @@ class TaskProcesses
             $this->childForker->unblockSignals();
             $run();
         } catch (Throwable $e) {
-            $this->recordTaskFailed(
+            $this->lifecycle->logFailure(
                 $name,
-                'error',
-                $e,
+                TaskFailedReason::Error,
+                cause: $e,
             );
-            $exitCode = 1;
+            $exitCode = self::REPORTED_FAILURE_EXIT_CODE;
         }
 
         $reporter?->finish();

@@ -119,6 +119,8 @@ final readonly class EventLogPolicy
             ServerEvent::ReplicaIdleReconnect,
             ServerEvent::ReplicaForwardFailed,
             ServerEvent::TaskFailed,
+            ServerEvent::TaskStarted,
+            ServerEvent::TaskStopped,
             ServerEvent::SocketUnusable,
             ServerEvent::ConcurrencyLimited,
             ServerEvent::ConfigOverridden,

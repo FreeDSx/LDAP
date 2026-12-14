@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 
 use function array_search;
 use function str_starts_with;
@@ -59,6 +60,20 @@ class MetricKey
      */
     public const REPLICA_WORKER = self::REPLICA . 'worker';
 
+    /**
+     * Each long-lived task's state, as its position among the cases plus one.
+     */
+    public const TASK_STATES = self::TASK . 'state.';
+
+    /**
+     * The worker that recorded each long-lived task's state.
+     */
+    public const TASK_WORKERS = self::TASK . 'worker.';
+
+    public const TASK_LAST_FAILURES = self::TASK . 'lastFailureAt.';
+
+    public const TASK_FAILURES = 'task.failures.';
+
     public const WORKERS = self::GAUGE . 'worker.';
 
     public const ACTIVE_CONNECTIONS = self::GAUGE . 'conn.';
@@ -92,6 +107,8 @@ class MetricKey
      * Values a single worker owns, which a snapshot sums across the workers.
      */
     private const GAUGE = 'gauge.';
+
+    private const TASK = self::STATE . 'task.';
 
     private const CONNECTIONS = 'conn.';
 
@@ -162,6 +179,26 @@ class MetricKey
         return self::IN_PROGRESS . $workerId . '.' . $operation->value;
     }
 
+    public static function taskState(string $task): string
+    {
+        return self::TASK_STATES . $task;
+    }
+
+    public static function taskWorker(string $task): string
+    {
+        return self::TASK_WORKERS . $task;
+    }
+
+    public static function taskLastFailure(string $task): string
+    {
+        return self::TASK_LAST_FAILURES . $task;
+    }
+
+    public static function taskFailures(string $task): string
+    {
+        return self::TASK_FAILURES . $task;
+    }
+
     /**
      * Whether a value only ever grows, which is what a child sends on to the parent.
      */
@@ -201,11 +238,11 @@ class MetricKey
         );
     }
 
-    public static function replicaStateCode(ReplicaState $state): int
+    public static function stateCode(ReplicaState|TaskState $state): int
     {
         $position = array_search(
             $state,
-            ReplicaState::cases(),
+            $state::cases(),
             true,
         );
 
@@ -217,5 +254,10 @@ class MetricKey
     public static function replicaStateOf(int $code): ?ReplicaState
     {
         return ReplicaState::cases()[$code - 1] ?? null;
+    }
+
+    public static function taskStateOf(int $code): ?TaskState
+    {
+        return TaskState::cases()[$code - 1] ?? null;
     }
 }

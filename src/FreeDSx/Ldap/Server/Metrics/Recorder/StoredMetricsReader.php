@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\LifecycleMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\TaskMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 
@@ -61,6 +62,7 @@ class StoredMetricsReader
                 pruneFailures: $rows[MetricKey::journal(JournalObservation::PruneFailed)] ?? 0,
             ),
             replica: $this->replica($rows),
+            tasks: $this->tasks($rows),
         );
     }
 
@@ -81,6 +83,34 @@ class StoredMetricsReader
             lastFailureAt: $rows[MetricKey::REPLICA_LAST_FAILURE] ?? 0,
             consecutiveFailures: $rows[MetricKey::REPLICA_FAILURES] ?? 0,
         );
+    }
+
+    /**
+     * @param array<string, int> $rows
+     * @return array<string, TaskMetrics>
+     */
+    private function tasks(array $rows): array
+    {
+        $tasks = [];
+        $states = $this->group(
+            $rows,
+            MetricKey::TASK_STATES,
+        );
+
+        foreach ($states as $task => $code) {
+            $state = MetricKey::taskStateOf($code);
+            if ($state === null) {
+                continue;
+            }
+
+            $tasks[$task] = new TaskMetrics(
+                state: $state,
+                failures: $rows[MetricKey::taskFailures($task)] ?? 0,
+                lastFailureAt: $rows[MetricKey::taskLastFailure($task)] ?? 0,
+            );
+        }
+
+        return $tasks;
     }
 
     /**

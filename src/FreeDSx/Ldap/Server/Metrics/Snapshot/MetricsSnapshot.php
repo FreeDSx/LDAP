@@ -22,6 +22,7 @@ final readonly class MetricsSnapshot
 {
     /**
      * @param array<string, int> $operationsInProgress In-flight count per operation type (a live gauge, not a counter).
+     * @param array<string, TaskMetrics> $tasks Each long-lived background task by name.
      */
     public function __construct(
         public LifecycleMetrics $lifecycle = new LifecycleMetrics(),
@@ -31,6 +32,7 @@ final readonly class MetricsSnapshot
         public TrafficMetrics $traffic = new TrafficMetrics(),
         public JournalMetrics $journal = new JournalMetrics(),
         public ?ReplicaMetrics $replica = null,
+        public array $tasks = [],
     ) {}
 
     /**
@@ -46,6 +48,10 @@ final readonly class MetricsSnapshot
             'traffic' => $this->traffic->toArray(),
             'journal' => $this->journal->toArray(),
             'replica' => $this->replica?->toArray(),
+            'tasks' => array_map(
+                static fn(TaskMetrics $task): array => $task->toArray(),
+                $this->tasks,
+            ),
         ];
     }
 
@@ -80,7 +86,32 @@ final readonly class MetricsSnapshot
                 $data,
                 'replica',
             )),
+            tasks: self::tasks(self::section(
+                $data,
+                'tasks',
+            )),
         );
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     * @return array<string, TaskMetrics>
+     */
+    private static function tasks(array $data): array
+    {
+        $tasks = [];
+
+        foreach ($data as $name => $task) {
+            $metrics = is_array($task)
+                ? TaskMetrics::fromArray($task)
+                : null;
+
+            if ($metrics !== null) {
+                $tasks[(string) $name] = $metrics;
+            }
+        }
+
+        return $tasks;
     }
 
     /**

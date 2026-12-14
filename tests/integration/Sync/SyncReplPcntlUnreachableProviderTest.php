@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\Group;
 
 use function array_map;
 use function exec;
+use function in_array;
 use function posix_kill;
 use function sprintf;
 
@@ -49,13 +52,13 @@ final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProv
         static::tearDownSharedServer();
     }
 
-    public function test_a_replica_whose_process_dies_is_shown_as_stopped(): void
+    public function test_a_replica_whose_process_dies_is_shown_as_stopped_and_its_task_as_failed(): void
     {
         $this->createServerProcess(
             'tcp',
             static::serverArgs(),
         );
-        $this->waitForReplicaMonitor(self::replicaStateIs('retrying'));
+        $running = $this->waitForReplicaMonitor(self::replicaStateIs('retrying'));
 
         foreach ($this->serverChildPids() as $pid) {
             posix_kill(
@@ -63,9 +66,29 @@ final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProv
                 SIGKILL,
             );
         }
-        $this->waitForServerOutput('A background task failed.');
-        $monitor = $this->waitForReplicaMonitor(self::replicaStateIs('stopped'));
+        $this->waitForServerOutput(ServerEvent::TaskFailed->messageTemplate());
+        $monitor = $this->waitForReplicaMonitor(static fn(Entry $monitor): bool => in_array(
+            'replica-sync=failed',
+            $monitor->get('taskStateByName')?->getValues() ?? [],
+            true,
+        ));
 
+        self::assertSame(
+            [true, true, 'stopped'],
+            [
+                in_array(
+                    'replica-sync=running',
+                    $running->get('taskStateByName')?->getValues() ?? [],
+                    true,
+                ),
+                in_array(
+                    'replica-sync=1',
+                    $monitor->get('taskFailuresByName')?->getValues() ?? [],
+                    true,
+                ),
+                $this->waitForReplicaMonitor(self::replicaStateIs('stopped'))->get('replicaState')?->firstValue(),
+            ],
+        );
         self::assertNotNull($monitor->get('replicaLastFailureTime'));
     }
 

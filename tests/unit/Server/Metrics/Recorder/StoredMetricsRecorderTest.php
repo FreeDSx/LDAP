@@ -22,11 +22,14 @@ use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\TaskMetrics;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
@@ -576,6 +579,108 @@ final class StoredMetricsRecorderTest extends TestCase
         self::assertSame(
             ReplicaState::Persisting,
             $replicaWorker->snapshot()->replica?->state,
+        );
+    }
+
+    public function test_a_tasks_state_is_the_latest_it_recorded(): void
+    {
+        $this->subject->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Running,
+            100,
+        ));
+        $this->subject->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Stopped,
+            200,
+        ));
+
+        self::assertEquals(
+            ['replica-sync' => new TaskMetrics(TaskState::Stopped)],
+            $this->subject->snapshot()->tasks,
+        );
+    }
+
+    public function test_a_tasks_failures_are_counted_with_the_latest_failure_time_kept(): void
+    {
+        $this->subject->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Failed,
+            300,
+        ));
+        $this->subject->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Failed,
+            200,
+        ));
+
+        self::assertEquals(
+            ['replica-sync' => new TaskMetrics(
+                TaskState::Failed,
+                failures: 2,
+                lastFailureAt: 300,
+            )],
+            $this->subject->snapshot()->tasks,
+        );
+    }
+
+    #[DataProvider('stores')]
+    public function test_a_restarted_worker_shows_the_tasks_its_predecessor_ran_as_stopped_and_keeps_their_counts(
+        string $storeKind,
+    ): void {
+        $store = $this->storeOf($storeKind);
+        $predecessor = $this->workerOn(
+            $store,
+            0,
+        );
+        $predecessor->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Failed,
+            500,
+        ));
+        $predecessor->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Running,
+            600,
+        ));
+
+        $successor = $this->workerOn(
+            $store,
+            0,
+        );
+
+        self::assertEquals(
+            ['replica-sync' => new TaskMetrics(
+                TaskState::Stopped,
+                failures: 1,
+                lastFailureAt: 500,
+            )],
+            $successor->snapshot()->tasks,
+        );
+    }
+
+    #[DataProvider('stores')]
+    public function test_another_worker_starting_leaves_the_task_state_alone(string $storeKind): void
+    {
+        $store = $this->storeOf($storeKind);
+        $taskWorker = $this->workerOn(
+            $store,
+            1,
+        );
+        $taskWorker->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Running,
+            100,
+        ));
+
+        $this->workerOn(
+            $store,
+            0,
+        );
+
+        self::assertSame(
+            TaskState::Running,
+            $taskWorker->snapshot()->tasks['replica-sync']->state ?? null,
         );
     }
 

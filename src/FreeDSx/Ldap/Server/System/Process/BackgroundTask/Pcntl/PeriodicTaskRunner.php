@@ -13,7 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl;
 
+use FreeDSx\Ldap\Exception\ForkFailedException;
+use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 
 use function microtime;
@@ -37,6 +40,7 @@ class PeriodicTaskRunner
     public function __construct(
         private readonly TaskProcesses $processes,
         private readonly array $tasks,
+        private readonly TaskLifecycle $lifecycle,
     ) {}
 
     public function tick(): void
@@ -48,7 +52,7 @@ class PeriodicTaskRunner
 
             // A shutdown signal handled mid-check can clear the state's child.
             $child = $state->child;
-            if ($child !== null && $this->processes->hasExited($child)) {
+            if ($child !== null && $this->processes->exitOf($child) !== null) {
                 $state->child = null;
                 $child->getReporter()?->release();
             }
@@ -57,12 +61,9 @@ class PeriodicTaskRunner
             }
 
             $state->lastRunAt = $now;
-            $this->processes->start(
-                $task->name,
-                $task->run,
-                static function (ChildProcess $child) use ($state): void {
-                    $state->child = $child;
-                },
+            $this->runOnce(
+                $task,
+                $state,
             );
         }
     }
@@ -95,6 +96,30 @@ class PeriodicTaskRunner
         foreach ($this->states as $state) {
             $state->child?->getReporter()?->close();
             $state->child = null;
+        }
+    }
+
+    /**
+     * A run that cannot be started is left to the next interval.
+     */
+    private function runOnce(
+        PeriodicTask $task,
+        PeriodicTaskState $state,
+    ): void {
+        try {
+            $this->processes->start(
+                $task->name,
+                $task->run,
+                static function (ChildProcess $child) use ($state): void {
+                    $state->child = $child;
+                },
+            );
+        } catch (ForkFailedException $e) {
+            $this->lifecycle->logFailure(
+                $task->name,
+                TaskFailedReason::NotStarted,
+                cause: $e,
+            );
         }
     }
 

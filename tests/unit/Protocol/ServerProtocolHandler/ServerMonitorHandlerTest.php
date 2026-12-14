@@ -34,6 +34,8 @@ use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
@@ -412,6 +414,50 @@ final class ServerMonitorHandlerTest extends TestCase
 
         self::assertNull($entry->get('replicaState'));
         self::assertNull($entry->get('replicaConsecutiveFailures'));
+    }
+
+    public function test_it_reports_each_long_lived_tasks_state_and_failures_by_name(): void
+    {
+        $this->metrics->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Failed,
+            1_700_000_000,
+        ));
+        $this->metrics->record(new TaskObservation(
+            'password-policy-forward',
+            TaskState::Running,
+            1_700_000_000,
+        ));
+
+        $entry = $this->handleAndCaptureEntry();
+
+        self::assertEqualsCanonicalizing(
+            [
+                'replica-sync=failed',
+                'password-policy-forward=running',
+            ],
+            $entry->get('taskStateByName')?->getValues(),
+        );
+        self::assertEqualsCanonicalizing(
+            [
+                'replica-sync=1',
+                'password-policy-forward=0',
+            ],
+            $entry->get('taskFailuresByName')?->getValues(),
+        );
+        self::assertSame(
+            ['replica-sync=20231114221320Z'],
+            $entry->get('taskLastFailureTimeByName')?->getValues(),
+        );
+    }
+
+    public function test_it_omits_the_task_attributes_when_no_long_lived_task_runs(): void
+    {
+        $entry = $this->handleAndCaptureEntry();
+
+        self::assertNull($entry->get('taskStateByName'));
+        self::assertNull($entry->get('taskFailuresByName'));
+        self::assertNull($entry->get('taskLastFailureTimeByName'));
     }
 
     public function test_it_reports_connections_closed_by_a_lost_dependency(): void
