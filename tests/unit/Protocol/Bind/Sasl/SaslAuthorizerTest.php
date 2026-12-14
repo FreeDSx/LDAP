@@ -22,10 +22,12 @@ use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
@@ -80,7 +82,10 @@ final class SaslAuthorizerTest extends TestCase
                 new EventLogger(null),
             ),
             new NodeElevation(
-                new NodeIdentities($entries),
+                new NodeIdentities(
+                    $entries,
+                    new CredentialHashFloor(new PasswordHashLimits()),
+                ),
                 $spelling,
             ),
         );

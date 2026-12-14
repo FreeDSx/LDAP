@@ -111,7 +111,7 @@ enum ServerEvent: string
     case ConcurrencyLimited             = 'server.concurrency_limited';
     case ConfigOverridden               = 'server.config.overridden';
     case NodeTakenOver                  = 'server.config.node_taken_over';
-    case NodeRevoked                    = 'server.config.node_revoked';
+    case NodeRefused                    = 'server.config.node_refused';
 
     public function level(): string
     {
@@ -168,7 +168,8 @@ enum ServerEvent: string
             self::PasswordPolicyBindRefused,
             self::PasswordPolicyAccountDisabled,
             self::PasswordPolicyExpired,
-            self::PasswordPolicyChangeRejected => LogLevel::NOTICE,
+            self::PasswordPolicyChangeRejected,
+            self::NodeRefused => LogLevel::NOTICE,
             default => LogLevel::INFO,
         };
     }
@@ -266,7 +267,7 @@ enum ServerEvent: string
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
             self::ConfigOverridden => 'Settings stored in the directory replace configured options that differ.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
-            self::NodeRevoked => 'A node\'s session ended because its registration or password changed.',
+            self::NodeRefused => 'A node\'s bind or session was refused.',
         };
     }
 

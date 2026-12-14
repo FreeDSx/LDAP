@@ -139,6 +139,56 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_node_hashed_below_the_replica_minimum_cost_binds_to_the_provider_but_not_the_replica(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--provider-min-bcrypt-cost=4',
+                '--log',
+            ],
+        );
+        $node = 'cn=edge-weak,' . ConfigDn::Nodes->value;
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            $node,
+            NodeFixture::BELOW_FLOOR_PASSWORD_HASH,
+        )));
+
+        self::assertNotNull($this->waitForReplicaConfig($node));
+        $binds = [
+            $this->binds(
+                $this->providerClient(),
+                $node,
+                NodeFixture::BELOW_FLOOR_PASSWORD,
+            ),
+            $this->replicaBinds(
+                $node,
+                NodeFixture::BELOW_FLOOR_PASSWORD,
+            ),
+        ];
+        $refused = ServerEvent::NodeRefused->messageTemplate();
+
+        if (!str_contains($output, $refused)) {
+            $output .= $this->waitForServerOutput($refused);
+        }
+
+        self::assertSame(
+            [
+                true,
+                false,
+                true,
+            ],
+            [
+                ...$binds,
+                str_contains(
+                    $output,
+                    $refused,
+                ),
+            ],
+        );
+    }
+
     public function test_the_replica_stores_where_its_sync_of_the_shared_configuration_stands(): void
     {
         self::assertNotNull($this->waitForReplicaConfig(
@@ -1409,8 +1459,18 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         string $dn,
         string $password,
     ): bool {
-        $client = $this->buildClient('tcp');
+        return $this->binds(
+            $this->buildClient('tcp'),
+            $dn,
+            $password,
+        );
+    }
 
+    private function binds(
+        LdapClient $client,
+        string $dn,
+        string $password,
+    ): bool {
         try {
             $client->bind(
                 $dn,
@@ -1477,13 +1537,18 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         return $entry;
     }
 
-    private function asProviderManager(callable $work): mixed
+    private function providerClient(): LdapClient
     {
-        $manager = $this->getClient(
+        return $this->getClient(
             (new ClientOptions())
                 ->setPort(TestWorker::port(TestWorker::OFFSET_PROVIDER))
                 ->setServers(['127.0.0.1']),
         );
+    }
+
+    private function asProviderManager(callable $work): mixed
+    {
+        $manager = $this->providerClient();
         $manager->bind(
             AuthOptionGroup::MANAGER_DN,
             AuthOptionGroup::MANAGER_PASSWORD,

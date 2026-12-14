@@ -152,6 +152,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             NodeElevation::class => static fn(Container $container): NodeElevation => new NodeElevation(
                 $container->get(NodeIdentities::class),
                 $container->get(AttributeTypeSpelling::class),
+                $container->get(EventLogger::class),
             ),
             TokenRevocationInterface::class => $this->makeTokenRevocation(...),
             ConfigIdentityAuthenticator::class => $this->makeConfigIdentityAuthenticator(...),
