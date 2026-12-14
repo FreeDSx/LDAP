@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\LdapServer;
@@ -18,6 +19,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use RuntimeException;
 use Symfony\Component\Console\Command\Command;
@@ -52,6 +54,8 @@ final class LdapReplicaCommand extends Command
      * Tests assert on forwarded bind state, so they should not wait a production drain for it.
      */
     private const FORWARD_INTERVAL = 0.05;
+
+    private const FORWARD_INTERVAL_SETTING = 'freeDSxReplicationForwardInterval';
 
     private const DOWN_PROVIDER_BACKOFF = 0.5;
 
@@ -121,7 +125,7 @@ final class LdapReplicaCommand extends Command
                 'forward-interval',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'The seconds between ppolicy-state forwarding polls.',
+                'The seconds between ppolicy-state forwarding polls, set on the provider\'s shared settings when one runs.',
                 (string) self::FORWARD_INTERVAL,
             )
             ->addOption(
@@ -212,7 +216,13 @@ final class LdapReplicaCommand extends Command
             register_shutdown_function(static fn() => $provider->stop());
         }
         if (!$providerDown && $this->getStringOption($input, 'scripted-provider') === '') {
-            $this->registerReplica($providerPort);
+            $this->registerReplica(
+                $providerPort,
+                (float) $this->getStringOption(
+                    $input,
+                    'forward-interval',
+                ),
+            );
         }
 
         $options->setReplicationConfig(ReplicationConfig::forReplica(
@@ -387,12 +397,14 @@ final class LdapReplicaCommand extends Command
     }
 
     /**
-     * Registers this replica as a read-only node, which a provider kept from an earlier run already has.
+     * Registers this replica as a read-only node and gives the provider the forward interval the replica will adopt.
      *
      * @throws OperationException
      */
-    private function registerReplica(int $providerPort): void
-    {
+    private function registerReplica(
+        int $providerPort,
+        float $forwardInterval,
+    ): void {
         $manager = new LdapClient((new ClientOptions())
             ->setServers(['127.0.0.1'])
             ->setPort($providerPort));
@@ -411,6 +423,30 @@ final class LdapReplicaCommand extends Command
         }
 
         try {
+            $this->createRegistration($manager);
+            $manager->sendAndReceive(Operations::modify(
+                ConfigDn::Replication->value,
+                Change::replace(
+                    self::FORWARD_INTERVAL_SETTING,
+                    (string) max(
+                        1,
+                        (int) round($forwardInterval * 1000),
+                    ),
+                ),
+            ));
+        } finally {
+            $manager->unbind();
+        }
+    }
+
+    /**
+     * Creates the replica's node entry, which a provider kept from an earlier run already has.
+     *
+     * @throws OperationException
+     */
+    private function createRegistration(LdapClient $manager): void
+    {
+        try {
             $manager->create(NodeFixture::registration(
                 SyncOptionGroup::REPLICA_DN,
                 SyncOptionGroup::REPLICA_PASSWORD,
@@ -419,8 +455,6 @@ final class LdapReplicaCommand extends Command
             if ($e->getCode() !== ResultCode::ENTRY_ALREADY_EXISTS) {
                 throw $e;
             }
-        } finally {
-            $manager->unbind();
         }
     }
 
