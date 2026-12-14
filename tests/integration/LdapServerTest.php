@@ -1895,7 +1895,10 @@ final class LdapServerTest extends ServerTestCase
 
         $this->assertSame(
             ['1'],
-            $this->monitorValues('configReloadCount'),
+            $this->waitForMonitorValues(
+                'configReloadCount',
+                ['1'],
+            ),
         );
         $this->assertNotNull($this->monitorEntry()->get('configReloadTime'));
     }
@@ -1917,7 +1920,10 @@ final class LdapServerTest extends ServerTestCase
 
             $this->assertSame(
                 ['1'],
-                $this->monitorValues('configReloadCount'),
+                $this->waitForMonitorValues(
+                    'configReloadCount',
+                    ['1'],
+                ),
             );
             $this->assertNotNull($this->monitorEntry()->get('configReloadTime'));
         } finally {
@@ -2053,6 +2059,27 @@ final class LdapServerTest extends ServerTestCase
                 ->get($attribute)
                 ?->getValues() ?? [],
         );
+    }
+
+    /**
+     * Re-reads cn=monitor until the attribute holds the values, as the server publishes them after it logs the change.
+     *
+     * @param list<string> $expected
+     * @return list<string> the values last read
+     */
+    private function waitForMonitorValues(
+        string $attribute,
+        array $expected,
+    ): array {
+        $deadline = microtime(true) + 5.0;
+        $values = $this->monitorValues($attribute);
+
+        while ($values !== $expected && microtime(true) < $deadline) {
+            usleep(100_000);
+            $values = $this->monitorValues($attribute);
+        }
+
+        return $values;
     }
 
     private static function addedRoot(): Entry
