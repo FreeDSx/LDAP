@@ -48,6 +48,8 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
 {
     use RequiresExtensionsTrait;
 
+    private const WORKERS = 2;
+
     public function testThePoolMasterWaitsForEveryWorkerToDrainAndStop(): void
     {
         $this->createServerProcess(
@@ -323,7 +325,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     {
         $this->requirePosix();
         $faultFile = $this->bindFaultFile();
-        $this->createServerProcess(
+        $startupOutput = $this->createServerProcess(
             'tcp',
             [
                 '--log',
@@ -332,7 +334,10 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         );
 
         try {
-            $this->keepAWorkerFromStarting($faultFile);
+            $this->keepAWorkerFromStarting(
+                $faultFile,
+                $startupOutput,
+            );
             $this->waitForServerOutput(ServerEvent::ProcessRestartDelayed->messageTemplate());
 
             // Waits of 0.5, 1 and 2 s leave room for a few starts in 3 s, where no wait allowed hundreds.
@@ -350,7 +355,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     {
         $this->requirePosix();
         $faultFile = $this->bindFaultFile();
-        $this->createServerProcess(
+        $startupOutput = $this->createServerProcess(
             'tcp',
             [
                 '--log',
@@ -360,7 +365,10 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         );
 
         try {
-            $this->keepAWorkerFromStarting($faultFile);
+            $this->keepAWorkerFromStarting(
+                $faultFile,
+                $startupOutput,
+            );
             $this->waitForServerOutputCount(
                 ServerEvent::ProcessRestartDelayed->messageTemplate(),
                 2,
@@ -408,7 +416,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     {
         return [
             '--runner=swoole',
-            '--workers=2',
+            '--workers=' . self::WORKERS,
         ];
     }
 
@@ -515,8 +523,22 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     /**
      * Creates the fault file and kills a worker, leaving each of its replacements to end abruptly as it binds.
      */
-    private function keepAWorkerFromStarting(string $faultFile): void
-    {
+    private function keepAWorkerFromStarting(
+        string $faultFile,
+        string $startupOutput,
+    ): void {
+        // The startup wait ends once any worker serves, and a worker still binding when the fault file appears ends too.
+        $unready = self::WORKERS - substr_count(
+            $startupOutput,
+            ServerLauncher::READY_MARKER,
+        );
+
+        if ($unready > 0) {
+            $this->waitForServerOutputCount(
+                ServerLauncher::READY_MARKER,
+                $unready,
+            );
+        }
         file_put_contents(
             $faultFile,
             '',
