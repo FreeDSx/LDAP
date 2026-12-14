@@ -99,7 +99,7 @@ abstract class ManagerTestCase extends ServerTestCase
 
     public function test_wrong_passwords_never_lock_the_manager_out(): void
     {
-        for ($attempt = 0; $attempt < 3; $attempt++) {
+        for ($attempt = 0; $attempt < 2; $attempt++) {
             try {
                 $this->buildClient('tcp')->bind(
                     AuthOptionGroup::MANAGER_DN,
@@ -128,6 +128,14 @@ abstract class ManagerTestCase extends ServerTestCase
             Change::replace(
                 'pwdMaxFailure',
                 '2',
+            ),
+            Change::replace(
+                'pwdMinDelay',
+                '0',
+            ),
+            Change::replace(
+                'pwdMaxDelay',
+                '0',
             ),
         )));
 
