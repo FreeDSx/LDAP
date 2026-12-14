@@ -239,10 +239,17 @@ final class ScriptedSyncProvider
             );
         }
 
-        return ScriptedSyncReply::thenHold((new ScriptedSyncMessages($messageId))->refreshPresent(
-            true,
-            self::SHARED_COOKIE,
-        ));
+        $messages = new ScriptedSyncMessages($messageId);
+
+        return ScriptedSyncReply::thenHold(
+            ...ScriptedSharedSections::adds($messages),
+            ...[
+                $messages->refreshPresent(
+                    true,
+                    self::SHARED_COOKIE,
+                ),
+            ],
+        );
     }
 
     /**

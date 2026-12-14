@@ -17,8 +17,10 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -26,6 +28,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
@@ -37,6 +40,7 @@ use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationRefusedScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationResumeScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnadoptableSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -47,6 +51,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 {
     use ProviderPasswordPolicyTrait;
     use ReplicaMonitorTrait;
+    use ReplicaServingTrait;
 
     private const CARRIED_ENTRY_CHANGES = __DIR__ . '/../../resources/changes/replica-carried-entry.ldif';
 
@@ -71,6 +76,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         $this->setServerMode('ldap-replica');
 
         parent::setUp();
+        $this->waitForReplicaServing();
     }
 
     public function test_seeded_entries_replicate_to_the_replica(): void
@@ -149,6 +155,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 '--log',
             ],
         );
+        $this->waitForReplicaServing();
         $node = 'cn=edge-weak,' . ConfigDn::Nodes->value;
         $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             $node,
@@ -242,6 +249,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
             [
                 ...static::runnerArgs(),
                 '--scripted-provider=' . SharedConfigurationRefusedScenario::class,
+                '--monitor',
                 '--log',
             ],
         );
@@ -250,19 +258,19 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         if (!str_contains($output, $halted)) {
             $output .= $this->waitForServerOutput($halted);
         }
-        $persisted = $this->waitForReplica(ResumedRefreshScenario::PERSISTED_DN);
+        $monitor = $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
 
         $this->sendServerSignal(SIGTERM);
         $output .= $this->waitForServerExit(10.0);
 
         self::assertSame(
             [
-                true,
+                'persisting',
                 1,
                 0,
             ],
             [
-                $persisted !== null,
+                $monitor->get('replicaState')?->firstValue(),
                 substr_count(
                     $output,
                     $halted,
@@ -284,6 +292,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 '--scripted-provider=' . SharedConfigurationResumeScenario::class,
             ],
         );
+        $this->waitForReplicaServing();
         $stored = $this->waitForReplicaConfig(
             ConfigDn::Sync->value,
             attributes: ['freeDSxSyncCookie'],
@@ -301,11 +310,106 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         self::assertSame(
             [
                 SharedConfigurationResumeScenario::REFRESHED_COOKIE,
-                true,
+                SharedConfigurationResumeScenario::RESUMED,
             ],
             [
                 $stored,
-                $this->waitForReplicaConfig(ConfigDn::Auth->value) !== null,
+                $this->waitForReplicaConfigValue(
+                    ConfigDn::Limits->value,
+                    'description',
+                    SharedConfigurationResumeScenario::RESUMED,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_replica_serves_only_a_shared_configuration_it_adopted_live_or_stored(): void
+    {
+        $refused = $this->anonymousBindResult();
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::Auth->value,
+            Change::replace(
+                'freeDSxAuthAllowAnonymous',
+                'TRUE',
+            ),
+        )));
+        $adoptedLive = $this->pollUntil(fn(): bool => $this->anonymousBindResult() === ResultCode::SUCCESS);
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--keep-db',
+                '--provider-down',
+            ],
+        );
+        $servedStored = $this->anonymousBindResult();
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--provider-down',
+            ],
+        );
+
+        self::assertSame(
+            [
+                ResultCode::INAPPROPRIATE_AUTHENTICATION,
+                true,
+                ResultCode::SUCCESS,
+                ResultCode::UNAVAILABLE,
+                ResultCode::UNAVAILABLE,
+                true,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $refused,
+                $adoptedLive,
+                $servedStored,
+                $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+                    'cn=user,dc=foo,dc=bar',
+                    '12345',
+                )),
+                $this->anonymousBindResult(),
+                $this->buildClient('tcp')->read() !== null,
+                $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+                    AuthOptionGroup::MANAGER_DN,
+                    AuthOptionGroup::MANAGER_PASSWORD,
+                )),
+            ],
+        );
+    }
+
+    public function test_a_serving_replica_sent_a_section_it_cannot_adopt_becomes_unavailable_and_logs_why(): void
+    {
+        $this->storeSharedConfiguration();
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . UnadoptableSharedConfigurationScenario::class,
+                '--keep-db',
+                '--log',
+            ],
+        );
+        $notAdopted = ServerEvent::SharedConfigNotAdopted->messageTemplate();
+
+        if (!str_contains($output, $notAdopted)) {
+            $output .= $this->waitForServerOutput($notAdopted);
+        }
+
+        self::assertSame(
+            [
+                true,
+                true,
+            ],
+            [
+                str_contains(
+                    $output,
+                    $notAdopted,
+                ),
+                $this->pollUntil(fn(): bool => !$this->replicaServes()),
             ],
         );
     }
@@ -1435,6 +1539,79 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 '--provider-changes=' . $changes,
             ],
         );
+    }
+
+    /**
+     * The result code the replica answers the work with on a connection of its own, success when it throws nothing.
+     *
+     * @param callable(LdapClient): mixed $work
+     */
+    private function resultCodeOf(callable $work): int
+    {
+        $client = $this->buildClient('tcp');
+
+        try {
+            $work($client);
+
+            return ResultCode::SUCCESS;
+        } catch (BindException|OperationException $e) {
+            return $e->getCode();
+        } finally {
+            try {
+                $client->unbind();
+            } catch (Throwable) {
+                // The connection may already be gone after a refused request.
+            }
+        }
+    }
+
+    private function anonymousBindResult(): int
+    {
+        return $this->resultCodeOf(static fn(LdapClient $client) => $client->sendAndReceive(
+            Operations::bindAnonymously(),
+        ));
+    }
+
+    /**
+     * Stores an adoptable copy of the shared configuration, which a restart on the kept database serves from at once.
+     */
+    private function storeSharedConfiguration(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . SilentAfterRefreshScenario::class,
+            ],
+        );
+        $this->waitForReplicaServing();
+    }
+
+    /**
+     * Polls as the replica's manager until the entry holds the value, returning what it last held.
+     */
+    private function waitForReplicaConfigValue(
+        string $dn,
+        string $attribute,
+        string $value,
+        float $timeoutSeconds = 15.0,
+    ): ?string {
+        $deadline = microtime(true) + $timeoutSeconds;
+
+        do {
+            $held = $this->waitForReplicaConfig(
+                $dn,
+                attributes: [$attribute],
+            )?->get($attribute)?->firstValue();
+
+            if ($held === $value) {
+                return $held;
+            }
+
+            usleep(100_000);
+        } while (microtime(true) < $deadline);
+
+        return $held;
     }
 
     /**
