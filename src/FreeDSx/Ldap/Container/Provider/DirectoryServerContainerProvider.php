@@ -320,6 +320,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             NodeIdentities::class => static fn(Container $c): NodeIdentities => new NodeIdentities(
                 $c->get(ReadEntryInterface::class),
+                $c->get(CredentialHashFloor::class),
             ),
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: $c->get(ReservedContextWriteGuard::class),

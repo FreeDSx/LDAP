@@ -137,6 +137,13 @@ final class LdapReplicaCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'The pwdLastSuccess precision of the provider, which the replica keeps at the default.',
                 '',
+            )
+            ->addOption(
+                'provider-min-bcrypt-cost',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The least bcrypt cost the provider accepts for a node, which the replica keeps at the default.',
+                '',
             );
 
         foreach ($this->optionGroups() as $group) {
@@ -345,6 +352,14 @@ final class LdapReplicaCommand extends Command
         );
         if ($precision !== '') {
             $args[] = '--last-success-precision=' . $precision;
+        }
+
+        $minBcryptCost = $this->getStringOption(
+            $input,
+            'provider-min-bcrypt-cost',
+        );
+        if ($minBcryptCost !== '') {
+            $args[] = '--min-bcrypt-cost=' . $minBcryptCost;
         }
 
         return $args;

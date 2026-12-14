@@ -19,16 +19,24 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class NodeElevationTest extends TestCase
@@ -37,14 +45,52 @@ final class NodeElevationTest extends TestCase
 
     private ReadEntryInterface&Stub $entries;
 
+    private RecordingLogger $logger;
+
     private NodeElevation $subject;
 
     protected function setUp(): void
     {
         $this->entries = $this->createStub(ReadEntryInterface::class);
+        $this->logger = new RecordingLogger();
         $this->subject = new NodeElevation(
-            new NodeIdentities($this->entries),
+            new NodeIdentities(
+                $this->entries,
+                new CredentialHashFloor(new PasswordHashLimits()),
+            ),
             new AttributeTypeSpelling(SchemaResource::Core->load()),
+            new EventLogger(
+                $this->logger,
+                EventLogPolicy::default(),
+            ),
+        );
+    }
+
+    public function test_a_node_with_a_password_hashed_below_the_minimum_cost_is_refused_and_logged(): void
+    {
+        $this->storing(NodeFixture::entry(
+            'edge1',
+            NodeRole::ReadOnly,
+            NodeFixture::UUID,
+            NodeFixture::PASSWORD_HASH,
+            NodeFixture::BELOW_FLOOR_PASSWORD_HASH,
+        ));
+
+        try {
+            $this->subject->elevate(BindToken::fromDn(self::NODE_DN));
+            self::fail('The node was not refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+        self::assertSame(
+            [NodeRefusedReason::BelowFloor->value],
+            $this->logger->valuesOf(
+                ServerEvent::NodeRefused,
+                EventContext::REASON,
+            ),
         );
     }
 

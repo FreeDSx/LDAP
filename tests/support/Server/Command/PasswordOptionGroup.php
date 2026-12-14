@@ -81,6 +81,12 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'How many seconds a stored pwdLastSuccess may trail a successful bind before the bind writes it again',
                 (string) PasswordConfig::DEFAULT_LAST_SUCCESS_PRECISION,
+            )
+            ->addOption(
+                'min-bcrypt-cost',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The least cost a bcrypt hash of the manager or a node may name, instead of the default',
             );
     }
 
@@ -101,6 +107,10 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                 'last-success-precision',
             ));
         $this->applyPolicy(
+            $input,
+            $password,
+        );
+        $this->applyMinBcryptCost(
             $input,
             $password,
         );
@@ -139,6 +149,23 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
         }
 
         $password->setPolicy(self::lockoutPolicy(self::RECORDING_MAX_FAILURE));
+    }
+
+    private function applyMinBcryptCost(
+        InputInterface $input,
+        PasswordConfig $password,
+    ): void {
+        if ($this->getStringOption($input, 'min-bcrypt-cost') === '') {
+            return;
+        }
+
+        $password->getHashLimits()->setMinBcryptCost(max(
+            1,
+            $this->getIntOption(
+                $input,
+                'min-bcrypt-cost',
+            ),
+        ));
     }
 
     /**

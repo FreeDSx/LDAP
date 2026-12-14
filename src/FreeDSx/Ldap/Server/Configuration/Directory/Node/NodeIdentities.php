@@ -13,8 +13,14 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Node;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\NodeRefusedException;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 
 /**
  * Reads the identity of a registered node from its stored entry.
@@ -25,20 +31,56 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
  */
 readonly class NodeIdentities
 {
-    public function __construct(private ReadEntryInterface $entries) {}
+    public function __construct(
+        private ReadEntryInterface $entries,
+        private CredentialHashFloor $floor,
+    ) {}
 
     /**
-     * The node registered at the DN, or null when none is.
+     * The node registered at the DN.
+     *
+     * @throws NodeRefusedException when no node is registered there, or a password stored for it is below the floor
      */
-    public function find(Dn $dn): ?NodeIdentity
+    public function find(Dn $dn): NodeIdentity
     {
-        if (!NodeEntry::isNode($dn)) {
-            return null;
-        }
-        $entry = $this->entries->find($dn->normalize());
+        $entry = $this->registeredEntry($dn);
+        $identity = NodeIdentity::fromEntry($entry) ?? throw new NodeRefusedException(NodeRefusedReason::Removed);
 
-        return $entry === null
-            ? null
-            : NodeIdentity::fromEntry($entry);
+        // A node entry replicated from a provider never passed this server's own hash checks.
+        if (!$this->meetsFloor($entry)) {
+            throw new NodeRefusedException(NodeRefusedReason::BelowFloor);
+        }
+
+        return $identity;
+    }
+
+    /**
+     * @throws NodeRefusedException when no entry is stored at the DN of a node
+     */
+    private function registeredEntry(Dn $dn): Entry
+    {
+        $entry = NodeEntry::isNode($dn)
+            ? $this->entries->find($dn->normalize())
+            : null;
+
+        return $entry ?? throw new NodeRefusedException(NodeRefusedReason::Removed);
+    }
+
+    private function meetsFloor(Entry $entry): bool
+    {
+        $password = new Attribute(AttributeTypeOid::NAME_USER_PASSWORD);
+
+        foreach ($entry->getAttributes() as $attribute) {
+            if (!$attribute->equals($password)) {
+                continue;
+            }
+            foreach ($attribute->getValues() as $value) {
+                if (!$this->floor->meets($value)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 }

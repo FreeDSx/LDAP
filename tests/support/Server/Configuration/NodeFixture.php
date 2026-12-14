@@ -32,6 +32,16 @@ final class NodeFixture
     public const PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$d3lBQTQ2TS9KV3lvNzRPUg'
         . '$DFq7FW/Cl1hkmIUILHM1Rens4u6n+iE2fxWzRQbwrKI';
 
+    public const OTHER_PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$UzZ4ejFTdGtYY0xCb2RNOQ'
+        . '$4z/Vvxzp8mOEGgepeFkO00TUiXbKVXB5Kv27a75nE/o';
+
+    public const BELOW_FLOOR_PASSWORD = 'a-weak-edge-secret';
+
+    /**
+     * The password above hashed with bcrypt at cost 4, below the default minimum cost of 10.
+     */
+    public const BELOW_FLOOR_PASSWORD_HASH = '{BCRYPT}$2y$04$EGUIFPm0twiqGKv1A362eOsfVtFHwdMchOkEuubbe86JZ5wsTzFRa';
+
     private function __construct() {}
 
     public static function entry(
@@ -60,7 +70,7 @@ final class NodeFixture
     }
 
     /**
-     * The entry a manager adds to register a node, its password given in the clear.
+     * The entry a manager adds to register a node, its password given in the clear or already hashed.
      */
     public static function registration(
         string $dn,

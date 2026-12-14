@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Node;
 
+use FreeDSx\Ldap\Exception\NodeRefusedException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -39,17 +41,37 @@ readonly class NodeTokenRevocation implements TokenRevocationInterface
         if (!$token instanceof NodeToken) {
             return false;
         }
-        $current = $this->identities->find($token->getResolvedDn());
-        if ($current !== null && $current->isSameAs($token->getNode())) {
+        $reason = $this->refusalOf($token);
+
+        if ($reason === null) {
             return false;
         }
 
         $this->events->record(
-            ServerEvent::NodeRevoked,
-            [EventContext::DN => $token->getResolvedDn()->toString()],
+            ServerEvent::NodeRefused,
+            [
+                EventContext::DN => $token->getResolvedDn()->toString(),
+                EventContext::REASON => $reason->value,
+            ],
             $token,
         );
 
         return true;
+    }
+
+    /**
+     * Why the node's session can no longer stand, or null while it can.
+     */
+    private function refusalOf(NodeToken $token): ?NodeRefusedReason
+    {
+        try {
+            $current = $this->identities->find($token->getResolvedDn());
+        } catch (NodeRefusedException $e) {
+            return $e->reason;
+        }
+
+        return $current->isSameAs($token->getNode())
+            ? null
+            : NodeRefusedReason::Changed;
     }
 }

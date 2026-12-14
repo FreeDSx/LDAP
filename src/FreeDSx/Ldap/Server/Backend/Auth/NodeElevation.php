@@ -14,11 +14,15 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\NodeRefusedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use Throwable;
@@ -37,6 +41,7 @@ readonly class NodeElevation
     public function __construct(
         private NodeIdentities $identities,
         private AttributeTypeSpelling $spelling,
+        private EventLogger $events = new EventLogger(null),
     ) {}
 
     /**
@@ -53,11 +58,12 @@ readonly class NodeElevation
         if ($token->getAuthorizingDn() !== null || !$this->isNode($token->getResolvedDn())) {
             return $token;
         }
-        $node = $this->identities->find($this->spelling->dn($token->getResolvedDn()));
-        if ($node === null) {
-            throw new OperationException(
-                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
-                ResultCode::INVALID_CREDENTIALS,
+        try {
+            $node = $this->identities->find($this->spelling->dn($token->getResolvedDn()));
+        } catch (NodeRefusedException $e) {
+            $this->refuse(
+                $token,
+                $e,
             );
         }
 
@@ -89,5 +95,30 @@ readonly class NodeElevation
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Answers as a wrong password would, logging why the node was refused.
+     *
+     * @throws OperationException
+     */
+    private function refuse(
+        AuthenticatedTokenInterface $token,
+        NodeRefusedException $refusal,
+    ): never {
+        $this->events->record(
+            ServerEvent::NodeRefused,
+            [
+                EventContext::DN => $token->getResolvedDn()->toString(),
+                EventContext::REASON => $refusal->reason->value,
+            ],
+            $token,
+        );
+
+        throw new OperationException(
+            PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+            ResultCode::INVALID_CREDENTIALS,
+            $refusal,
+        );
     }
 }

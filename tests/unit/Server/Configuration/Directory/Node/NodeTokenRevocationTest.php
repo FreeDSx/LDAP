@@ -14,12 +14,16 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Node;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -40,7 +44,10 @@ final class NodeTokenRevocationTest extends TestCase
         $this->entries = $this->createMock(ReadEntryInterface::class);
         $this->logger = new RecordingLogger();
         $this->subject = new NodeTokenRevocation(
-            new NodeIdentities($this->entries),
+            new NodeIdentities(
+                $this->entries,
+                new CredentialHashFloor(new PasswordHashLimits()),
+            ),
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
@@ -55,27 +62,57 @@ final class NodeTokenRevocationTest extends TestCase
         self::assertFalse($this->subject->isRevoked(NodeFixture::token(NodeFixture::entry())));
     }
 
-    public function test_a_node_whose_entry_is_gone_is_revoked_and_logged(): void
+    public function test_a_node_whose_entry_is_gone_is_revoked_and_logged_as_removed(): void
     {
         $this->storing(null);
 
         self::assertTrue($this->subject->isRevoked(NodeFixture::token(NodeFixture::entry())));
         self::assertSame(
-            [ServerEvent::NodeRevoked->value],
-            $this->logger->events(),
+            [NodeRefusedReason::Removed->value],
+            $this->logger->valuesOf(
+                ServerEvent::NodeRefused,
+                EventContext::REASON,
+            ),
         );
     }
 
-    public function test_a_node_whose_password_changed_is_revoked(): void
+    public function test_a_node_whose_password_changed_is_revoked_and_logged_as_changed(): void
     {
         $this->storing(NodeFixture::entry(
             'edge1',
             NodeRole::ReadOnly,
             NodeFixture::UUID,
-            '{SSHA}another',
+            NodeFixture::OTHER_PASSWORD_HASH,
         ));
 
         self::assertTrue($this->subject->isRevoked(NodeFixture::token(NodeFixture::entry())));
+        self::assertSame(
+            [NodeRefusedReason::Changed->value],
+            $this->logger->valuesOf(
+                ServerEvent::NodeRefused,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_node_whose_entry_now_holds_a_password_below_the_minimum_cost_is_revoked(): void
+    {
+        $entry = NodeFixture::entry(
+            'edge1',
+            NodeRole::ReadOnly,
+            NodeFixture::UUID,
+            NodeFixture::BELOW_FLOOR_PASSWORD_HASH,
+        );
+        $this->storing($entry);
+
+        self::assertTrue($this->subject->isRevoked(NodeFixture::token($entry)));
+        self::assertSame(
+            [NodeRefusedReason::BelowFloor->value],
+            $this->logger->valuesOf(
+                ServerEvent::NodeRefused,
+                EventContext::REASON,
+            ),
+        );
     }
 
     public function test_any_other_identity_is_never_revoked_or_looked_up(): void
