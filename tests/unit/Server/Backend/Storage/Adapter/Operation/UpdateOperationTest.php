@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Operation\UpdateOperation;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\ChangeRefusedException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -217,6 +218,43 @@ final class UpdateOperationTest extends TestCase
             new Dn('cn=alice,dc=example,dc=com'),
             [new Change(Change::TYPE_DELETE, 'mail', 'nobody@example.com')],
         ));
+    }
+
+    public function test_a_refused_change_names_its_place_in_the_modify_and_keeps_its_answer(): void
+    {
+        try {
+            $this->subject->execute(
+                $this->entry,
+                new UpdateCommand(
+                    new Dn('cn=alice,dc=example,dc=com'),
+                    [
+                        Change::replace(
+                            'cn',
+                            'alice',
+                        ),
+                        Change::delete(
+                            'mail',
+                            'nobody@example.com',
+                        ),
+                        Change::delete('telephoneNumber'),
+                    ],
+                ),
+            );
+            self::fail('The modify was not refused.');
+        } catch (ChangeRefusedException $e) {
+            self::assertSame(
+                [1, ResultCode::NO_SUCH_ATTRIBUTE],
+                [$e->changeKey, $e->getCode()],
+            );
+            self::assertInstanceOf(
+                OperationException::class,
+                $e->getPrevious(),
+            );
+            self::assertSame(
+                $e->getPrevious()->getMessage(),
+                $e->getMessage(),
+            );
+        }
     }
 
     public function test_type_delete_whole_attribute_throws_not_allowed_on_rdn_for_rdn_attribute(): void

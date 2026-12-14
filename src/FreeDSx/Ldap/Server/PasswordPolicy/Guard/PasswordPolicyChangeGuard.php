@@ -199,6 +199,50 @@ final readonly class PasswordPolicyChangeGuard
     }
 
     /**
+     * Refuses checking an old password supplied for an account a bind would be refused for.
+     *
+     * @throws OperationException
+     */
+    public function assertOldPasswordCheckable(
+        Entry $target,
+        TokenInterface $actor,
+    ): void {
+        $policy = $this->resolver->resolveFor($target);
+
+        if ($policy === null) {
+            return;
+        }
+
+        $this->bindGuard->preVerify($this->oldPasswordAttempt(
+            $target,
+            $policy,
+            $actor,
+        ));
+    }
+
+    /**
+     * Counts an old password that verified as none of the account's as a failed authentication.
+     *
+     * @throws OperationException when the storage fails to record the failure.
+     */
+    public function recordWrongOldPassword(
+        Entry $target,
+        TokenInterface $actor,
+    ): void {
+        $policy = $this->resolver->resolveFor($target);
+
+        if ($policy === null) {
+            return;
+        }
+
+        $this->recordGuess($this->oldPasswordAttempt(
+            $target,
+            $policy,
+            $actor,
+        ));
+    }
+
+    /**
      * Verifies the existing password a self change supplies under pwdSafeModify.
      *
      * @param list<string> $current
@@ -265,18 +309,26 @@ final readonly class PasswordPolicyChangeGuard
             ldapResultCode: ResultCode::INVALID_CREDENTIALS,
             diagnostic: PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
         ));
+        $this->recordGuess($attempt);
+
+        self::refuseOldPassword();
+    }
+
+    /**
+     * @throws OperationException when the storage fails to record the failure.
+     */
+    private function recordGuess(PasswordBindAttempt $attempt): void
+    {
         $this->eventLogger->record(
             ServerEvent::PasswordPolicyChangeRejected,
-            [EventContext::TARGET => [EventContext::DN => $target->getDn()->toString()]],
-            subject: $actor,
+            [EventContext::TARGET => [EventContext::DN => $attempt->dn->toString()]],
+            subject: $attempt->actor,
         );
 
         // A wrong old password is a guess at the account's password, counted as a failed bind is.
-        if ($policy->lockout->actsOnFailures()) {
+        if ($attempt->policy->lockout->actsOnFailures()) {
             $this->bindGuard->recordFailure($attempt);
         }
-
-        self::refuseOldPassword();
     }
 
     /**

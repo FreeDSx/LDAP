@@ -48,6 +48,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -416,6 +417,64 @@ final class PasswordPolicyChangeGuardTest extends TestCase
             'a-fresh-password',
             self::CURRENT_PASSWORD,
         )));
+    }
+
+    public function test_a_wrong_old_password_recorded_for_an_account_is_counted_as_a_failed_authentication(): void
+    {
+        $this->guard(new PasswordPolicy(
+            lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+            ),
+        ))->recordWrongOldPassword(
+            $this->entryWithPassword(),
+            BindToken::fromDn(self::DN),
+        );
+
+        self::assertSame(
+            [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
+            $this->changedAttributes($this->strategy->recordedChanges->changes),
+        );
+        self::assertContains(
+            ServerEvent::PasswordPolicyChangeRejected->value,
+            $this->recordedEvents(),
+        );
+    }
+
+    public function test_a_wrong_old_password_recorded_for_an_account_without_a_policy_changes_nothing(): void
+    {
+        $this->guard(null)->recordWrongOldPassword(
+            $this->entryWithPassword(),
+            BindToken::fromDn(self::DN),
+        );
+
+        self::assertTrue($this->strategy->recordedChanges->isEmpty());
+        self::assertSame(
+            [],
+            $this->recordedEvents(),
+        );
+    }
+
+    public function test_a_locked_account_may_not_have_an_old_password_checked(): void
+    {
+        $this->assertWrongPassword(function (): void {
+            $this->guard(new PasswordPolicy())->assertOldPasswordCheckable(
+                $this->entryWithPassword([
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ]),
+                BindToken::fromDn(self::DN),
+            );
+        });
+    }
+
+    public function test_an_account_that_may_bind_may_have_an_old_password_checked(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->guard(new PasswordPolicy())->assertOldPasswordCheckable(
+            $this->entryWithPassword(),
+            BindToken::fromDn(self::DN),
+        );
     }
 
     protected function makeServerOptions(): ServerOptions

@@ -51,32 +51,28 @@ readonly class PasswordDeleteResolver
         UpdateCommand $command,
         array $stored,
         WriteContext $context,
-    ): UpdateCommand {
+    ): ResolvedPasswordDeletes {
         // Another identity keeps the exact match, leaving its deletes no way to test guesses against the stored values.
         if ($stored === [] || !$this->isBoundIdentity($context->getToken(), $command->dn)) {
-            return $command;
+            return new ResolvedPasswordDeletes($command);
         }
 
         $deletes = $this->leadingDeletes($command);
-        $matches = $this->matchesFor(
-            $this->valuesOf($deletes),
-            $stored,
-            $command->dn,
-        );
-        if ($matches === null || $matches === []) {
-            return $command;
+        $values = $this->valuesOf($deletes);
+
+        // More values than stored passwords cannot each name one, and bcrypt reads too little of a value to refuse them.
+        if ($values === [] || count($values) > count($stored)) {
+            return new ResolvedPasswordDeletes($command);
         }
 
-        return new UpdateCommand(
-            $command->dn,
-            array_replace(
-                $command->changes,
-                $this->resolvedChanges(
-                    $deletes,
-                    $matches,
-                ),
+        return $this->resolvedFrom(
+            $command,
+            $deletes,
+            $this->matchesFor(
+                $values,
+                $stored,
+                $command->dn,
             ),
-            $command->systemChanges,
         );
     }
 
@@ -123,39 +119,90 @@ readonly class PasswordDeleteResolver
     }
 
     /**
-     * Checking stops at the first value naming nothing, since that value fails the modify as it was sent.
+     * Every value is verified before any is judged, which keeps a right guess from taking longer than a wrong one.
      *
      * @param list<string> $values
      * @param list<string> $stored
      *
-     * @return ?array<string, list<string>>
+     * @return array<string, list<string>>
      */
     private function matchesFor(
         #[SensitiveParameter]
         array $values,
         array $stored,
         Dn $owner,
-    ): ?array {
-        // More values than stored passwords cannot each name one, and bcrypt reads too little of a value to refuse them.
-        if (count($values) > count($stored)) {
-            return null;
-        }
-
+    ): array {
         $matches = [];
 
         foreach ($values as $value) {
-            $named = $this->storedNamedBy(
+            $matches[$value] = $this->storedNamedBy(
                 $value,
                 $stored,
                 $owner,
             );
-            if ($named === []) {
-                return null;
-            }
-            $matches[$value] = $named;
         }
 
         return $matches;
+    }
+
+    /**
+     * Resolving stops at the first value naming nothing, leaving its change and those after it as sent.
+     *
+     * @param array<array-key, Change> $deletes
+     * @param array<string, list<string>> $matches
+     */
+    private function resolvedFrom(
+        UpdateCommand $command,
+        array $deletes,
+        array $matches,
+    ): ResolvedPasswordDeletes {
+        $resolved = [];
+
+        foreach ($deletes as $key => $change) {
+            $values = [];
+            foreach ($change->getAttribute()->getValues() as $value) {
+                // Deletes ahead stay resolved, leaving the modify to fail at this guess whatever else the account holds.
+                if ($matches[$value] === []) {
+                    return new ResolvedPasswordDeletes(
+                        $this->withChanges(
+                            $command,
+                            $resolved,
+                        ),
+                        $key,
+                    );
+                }
+                array_push(
+                    $values,
+                    ...$matches[$value],
+                );
+            }
+            $resolved[$key] = $this->deleteOf(
+                $change,
+                $values,
+            );
+        }
+
+        return new ResolvedPasswordDeletes($this->withChanges(
+            $command,
+            $resolved,
+        ));
+    }
+
+    /**
+     * @param array<array-key, Change> $resolved
+     */
+    private function withChanges(
+        UpdateCommand $command,
+        array $resolved,
+    ): UpdateCommand {
+        return new UpdateCommand(
+            $command->dn,
+            array_replace(
+                $command->changes,
+                $resolved,
+            ),
+            $command->systemChanges,
+        );
     }
 
     /**
@@ -181,35 +228,6 @@ readonly class PasswordDeleteResolver
                 $owner,
             ),
         ));
-    }
-
-    /**
-     * @param array<array-key, Change> $deletes
-     * @param array<string, list<string>> $matches
-     *
-     * @return array<array-key, Change>
-     */
-    private function resolvedChanges(
-        array $deletes,
-        array $matches,
-    ): array {
-        $resolved = [];
-
-        foreach ($deletes as $key => $change) {
-            $values = [];
-            foreach ($change->getAttribute()->getValues() as $value) {
-                array_push(
-                    $values,
-                    ...($matches[$value] ?? [$value]),
-                );
-            }
-            $resolved[$key] = $this->deleteOf(
-                $change,
-                $values,
-            );
-        }
-
-        return $resolved;
     }
 
     /**
