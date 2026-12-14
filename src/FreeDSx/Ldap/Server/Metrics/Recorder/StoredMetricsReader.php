@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Metrics\Recorder;
 
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\LifecycleMetrics;
@@ -28,6 +29,7 @@ use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use function array_filter;
 use function array_map;
 use function array_sum;
+use function array_values;
 use function explode;
 use function max;
 use function str_starts_with;
@@ -61,17 +63,43 @@ class StoredMetricsReader
                 pruneSuccesses: $rows[MetricKey::journal(JournalObservation::PruneSucceeded)] ?? 0,
                 pruneFailures: $rows[MetricKey::journal(JournalObservation::PruneFailed)] ?? 0,
             ),
-            replica: $this->replica($rows),
+            replica: $this->replica(
+                $rows,
+                ReplicaSession::Data,
+            ),
+            sharedSync: $this->replica(
+                $rows,
+                ReplicaSession::Shared,
+            ),
             tasks: $this->tasks($rows),
         );
     }
 
     /**
+     * The state of each sync that has reported.
+     *
+     * @param array<string, int> $rows
+     * @return list<ReplicaMetrics>
+     */
+    public function replicas(array $rows): array
+    {
+        return array_values(array_filter(array_map(
+            fn(ReplicaSession $session): ?ReplicaMetrics => $this->replica(
+                $rows,
+                $session,
+            ),
+            ReplicaSession::cases(),
+        )));
+    }
+
+    /**
      * @param array<string, int> $rows
      */
-    public function replica(array $rows): ?ReplicaMetrics
-    {
-        $state = MetricKey::replicaStateOf($rows[MetricKey::REPLICA_STATE] ?? 0);
+    public function replica(
+        array $rows,
+        ReplicaSession $session,
+    ): ?ReplicaMetrics {
+        $state = MetricKey::replicaStateOf($rows[MetricKey::replicaState($session)] ?? 0);
 
         if ($state === null) {
             return null;
@@ -79,9 +107,10 @@ class StoredMetricsReader
 
         return new ReplicaMetrics(
             state: $state,
-            lastSuccessAt: $rows[MetricKey::REPLICA_LAST_SUCCESS] ?? 0,
-            lastFailureAt: $rows[MetricKey::REPLICA_LAST_FAILURE] ?? 0,
-            consecutiveFailures: $rows[MetricKey::REPLICA_FAILURES] ?? 0,
+            lastSuccessAt: $rows[MetricKey::replicaLastSuccess($session)] ?? 0,
+            lastFailureAt: $rows[MetricKey::replicaLastFailure($session)] ?? 0,
+            consecutiveFailures: $rows[MetricKey::replicaFailures($session)] ?? 0,
+            session: $session,
         );
     }
 

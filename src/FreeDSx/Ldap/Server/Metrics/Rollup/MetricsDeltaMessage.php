@@ -13,7 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\System\Process\Channel\ChannelMessage;
+
+use function array_map;
 
 /**
  * Carries a child process's metrics delta to the parent over a ChildChannel.
@@ -36,7 +39,10 @@ final readonly class MetricsDeltaMessage implements ChannelMessage
     {
         return [
             'counters' => $this->delta->counters,
-            'replica' => $this->delta->replica?->toArray(),
+            'replicas' => array_map(
+                static fn(ReplicaMetrics $replica): array => $replica->toArray(),
+                $this->delta->replicas,
+            ),
         ];
     }
 }

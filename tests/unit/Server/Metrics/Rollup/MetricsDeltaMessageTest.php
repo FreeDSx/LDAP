@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Rollup;
 
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
@@ -35,12 +36,19 @@ final class MetricsDeltaMessageTest extends TestCase
                 'rc.0' => 4,
                 'traffic.sent' => 4096,
             ],
-            new ReplicaMetrics(
-                ReplicaState::Retrying,
-                1_000,
-                2_000,
-                3,
-            ),
+            [
+                new ReplicaMetrics(
+                    ReplicaState::Retrying,
+                    1_000,
+                    2_000,
+                    3,
+                ),
+                new ReplicaMetrics(
+                    ReplicaState::Persisting,
+                    4_000,
+                    session: ReplicaSession::Shared,
+                ),
+            ],
         );
 
         $rebuilt = $this->overTheWire($delta);
@@ -50,8 +58,8 @@ final class MetricsDeltaMessageTest extends TestCase
             $rebuilt->counters,
         );
         self::assertEquals(
-            $delta->replica,
-            $rebuilt->replica,
+            $delta->replicas,
+            $rebuilt->replicas,
         );
     }
 
@@ -60,10 +68,36 @@ final class MetricsDeltaMessageTest extends TestCase
         $rebuilt = $this->overTheWire(new MetricsDelta());
 
         self::assertSame(
-            [],
-            $rebuilt->counters,
+            [
+                [],
+                [],
+            ],
+            [
+                $rebuilt->counters,
+                $rebuilt->replicas,
+            ],
         );
-        self::assertNull($rebuilt->replica);
+    }
+
+    public function test_a_replica_state_naming_no_known_state_is_dropped_from_the_wire_form(): void
+    {
+        $rebuilt = (new MetricsDeltaMessageFactory())->fromArray([
+            'counters' => [],
+            'replicas' => [
+                ['state' => 'syncing'],
+                'persisting',
+                ['state' => 'persisting'],
+            ],
+        ]);
+
+        self::assertInstanceOf(
+            MetricsDeltaMessage::class,
+            $rebuilt,
+        );
+        self::assertEquals(
+            [new ReplicaMetrics(ReplicaState::Persisting)],
+            $rebuilt->delta()->replicas,
+        );
     }
 
     private function overTheWire(MetricsDelta $delta): MetricsDelta

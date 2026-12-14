@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Metrics\Snapshot;
 
 use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 
 use function is_string;
@@ -35,7 +36,22 @@ final readonly class ReplicaMetrics implements MetricObservationInterface
         public int $lastSuccessAt = 0,
         public int $lastFailureAt = 0,
         public int $consecutiveFailures = 0,
+        public ReplicaSession $session = ReplicaSession::Data,
     ) {}
+
+    /**
+     * The same sync once the process running it has gone, keeping when it last succeeded and failed.
+     */
+    public function stopped(): self
+    {
+        return new self(
+            ReplicaState::Stopped,
+            $this->lastSuccessAt,
+            $this->lastFailureAt,
+            $this->consecutiveFailures,
+            $this->session,
+        );
+    }
 
     /**
      * @return array<string, int|string>
@@ -47,6 +63,7 @@ final readonly class ReplicaMetrics implements MetricObservationInterface
             'last_success_at' => $this->lastSuccessAt,
             'last_failure_at' => $this->lastFailureAt,
             'consecutive_failures' => $this->consecutiveFailures,
+            'session' => $this->session->value,
         ];
     }
 
@@ -71,6 +88,16 @@ final readonly class ReplicaMetrics implements MetricObservationInterface
             lastSuccessAt: SnapshotValue::toInt($data['last_success_at'] ?? null),
             lastFailureAt: SnapshotValue::toInt($data['last_failure_at'] ?? null),
             consecutiveFailures: SnapshotValue::toInt($data['consecutive_failures'] ?? null),
+            session: self::sessionOf($data['session'] ?? null),
         );
+    }
+
+    private static function sessionOf(mixed $session): ReplicaSession
+    {
+        $known = is_string($session)
+            ? ReplicaSession::tryFrom($session)
+            : null;
+
+        return $known ?? ReplicaSession::Data;
     }
 }

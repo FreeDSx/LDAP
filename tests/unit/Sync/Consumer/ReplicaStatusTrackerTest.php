@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
@@ -130,6 +131,33 @@ final class ReplicaStatusTrackerTest extends TestCase
                 1,
             ),
             $this->recorder->snapshot()->replica,
+        );
+    }
+
+    public function test_a_tracker_for_the_shared_configuration_sync_records_under_that_sync(): void
+    {
+        $tracker = new ReplicaStatusTracker(
+            $this->recorder,
+            $this->flush,
+            $this->clock,
+            ReplicaSession::Shared,
+        );
+
+        $tracker->succeeded();
+
+        self::assertEquals(
+            [
+                null,
+                new ReplicaMetrics(
+                    ReplicaState::Persisting,
+                    self::START,
+                    session: ReplicaSession::Shared,
+                ),
+            ],
+            [
+                $this->recorder->snapshot()->replica,
+                $this->recorder->snapshot()->sharedSync,
+            ],
         );
     }
 }

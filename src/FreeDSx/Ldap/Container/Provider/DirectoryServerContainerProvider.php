@@ -217,9 +217,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextKeyInitializer;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
-use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
-use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
@@ -1614,11 +1613,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $config,
                 $this->makeTaskSleeper($options),
             ),
-            // The data sync reports the replica's sync metrics.
             status: new ReplicaStatusTracker(
-                new NullMetricsRecorder(),
-                new NoMetricsFlush(),
+                $container->get(MetricsRecorderInterface::class),
+                $container->get(MetricsFlushInterface::class),
                 $container->get(ClockInterface::class),
+                ReplicaSession::Shared,
             ),
             signals: $hostManagedShutdown
                 ? null

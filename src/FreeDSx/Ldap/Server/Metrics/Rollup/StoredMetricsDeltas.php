@@ -50,7 +50,7 @@ class StoredMetricsDeltas
                 MetricKey::isCounter(...),
                 ARRAY_FILTER_USE_KEY,
             ),
-            $this->reader->replica($rows),
+            $this->reader->replicas($rows),
         );
 
         $this->reset();
@@ -81,8 +81,8 @@ class StoredMetricsDeltas
             );
         }
 
-        if ($delta->replica !== null) {
-            $this->recorder->record($delta->replica);
+        foreach ($delta->replicas as $replica) {
+            $this->recorder->record($replica);
         }
     }
 }

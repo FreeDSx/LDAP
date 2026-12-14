@@ -139,7 +139,13 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
             'trafficBytesSent' => [(string) $traffic->bytesSent],
             'trafficBytesReceived' => [(string) $traffic->bytesReceived],
             'trafficEntriesReturned' => [(string) $traffic->entriesReturned],
-        ] + $this->replicaAttributes($snapshot->replica) + $this->taskAttributes($snapshot->tasks);
+        ] + $this->replicaAttributes(
+            'replica',
+            $snapshot->replica,
+        ) + $this->replicaAttributes(
+            'sharedSync',
+            $snapshot->sharedSync,
+        ) + $this->taskAttributes($snapshot->tasks);
     }
 
     /**
@@ -174,17 +180,19 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
      *
      * @return array<string, list<string>>
      */
-    private function replicaAttributes(?ReplicaMetrics $replica): array
-    {
+    private function replicaAttributes(
+        string $prefix,
+        ?ReplicaMetrics $replica,
+    ): array {
         if ($replica === null) {
             return [];
         }
 
         return [
-            'replicaState' => [$replica->state->value],
-            'replicaLastSuccessTime' => $this->generalizedTime($replica->lastSuccessAt),
-            'replicaLastFailureTime' => $this->generalizedTime($replica->lastFailureAt),
-            'replicaConsecutiveFailures' => [(string) $replica->consecutiveFailures],
+            $prefix . 'State' => [$replica->state->value],
+            $prefix . 'LastSuccessTime' => $this->generalizedTime($replica->lastSuccessAt),
+            $prefix . 'LastFailureTime' => $this->generalizedTime($replica->lastFailureAt),
+            $prefix . 'ConsecutiveFailures' => [(string) $replica->consecutiveFailures],
         ];
     }
 
