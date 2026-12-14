@@ -13,9 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * refreshAndPersist under the PCNTL runner, with the SQLite-backed PDO storage supplying the cross-process journal.
  */
+#[Group('runner-twin-pcntl')]
 final class SyncReplPcntlPersistTest extends SyncReplPersistTestCase
 {
     public static function setUpBeforeClass(): void

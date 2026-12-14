@@ -17,8 +17,10 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\SqliteReindexTestsTrait;
 
+#[Group('runner-twin-pcntl')]
 final class LdapReindexSqliteTest extends LdapReindexTestCase
 {
     use SqliteReindexTestsTrait;

@@ -14,10 +14,12 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Exception\CancelRequestException;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * refreshAndPersist under the Swoole runner.
  */
+#[Group('runner-twin-swoole')]
 final class SyncReplSwoolePersistTest extends SyncReplPersistTestCase
 {
     public static function setUpBeforeClass(): void

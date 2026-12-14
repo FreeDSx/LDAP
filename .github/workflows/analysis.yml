@@ -15,10 +15,12 @@ jobs:
             task: unit
             coverage: pcov
             codecov-name: FreeDSx-LDAP-Unit
+          # One side of each runner twin covers what both would, as the servers the tests start collect no coverage.
           - name: Integration Coverage
             task: integration
             coverage: pcov
             codecov-name: FreeDSx-LDAP-Integration
+            exclude-group: runner-twin-swoole
     steps:
       - name: Checkout
         uses: actions/checkout@v3
@@ -72,7 +74,7 @@ jobs:
 
       - name: Run Test Coverage
         if: matrix.task != 'static'
-        run: composer run-script --timeout=0 test-coverage-${{ matrix.task }}
+        run: composer run-script --timeout=0 test-coverage-${{ matrix.task }} ${{ matrix.exclude-group && format('-- --exclude-group {0}', matrix.exclude-group) || '' }}
 
       - name: Upload Coverage to Codecov
         if: matrix.task != 'static'

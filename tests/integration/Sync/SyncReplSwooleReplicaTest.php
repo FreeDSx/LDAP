@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use PHPUnit\Framework\Attributes\Group;
 
 use function array_map;
 use function exec;
@@ -32,6 +33,7 @@ use const SIGTERM;
 /**
  * A read-only replica under the Swoole runner.
  */
+#[Group('runner-twin-swoole')]
 final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
 {
     public static function setUpBeforeClass(): void

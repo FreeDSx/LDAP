@@ -13,9 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * A ppolicy-forwarding replica under the Swoole runner, exercising the serialized PDO replica password-state store.
  */
+#[Group('runner-twin-swoole')]
 final class SyncReplSwooleForwardTest extends SyncReplForwardTestCase
 {
     public static function setUpBeforeClass(): void

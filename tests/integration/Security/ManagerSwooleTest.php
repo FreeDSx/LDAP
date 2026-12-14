@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
+use PHPUnit\Framework\Attributes\Group;
+
+#[Group('runner-twin-swoole')]
 final class ManagerSwooleTest extends ManagerTestCase
 {
     public function setUp(): void

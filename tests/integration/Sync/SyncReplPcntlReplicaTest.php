@@ -13,9 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * A read-only replica under the PCNTL runner.
  */
+#[Group('runner-twin-pcntl')]
 final class SyncReplPcntlReplicaTest extends SyncReplReplicaTestCase
 {
     public static function setUpBeforeClass(): void

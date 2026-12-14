@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Journal;
 
+use PHPUnit\Framework\Attributes\Group;
+
+#[Group('runner-twin-pcntl')]
 final class LdapAuditJournalPcntlTest extends LdapAuditJournalTestCase
 {
     protected static function serverArgs(): array

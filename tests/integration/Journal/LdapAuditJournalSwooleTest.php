@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Journal;
 
+use PHPUnit\Framework\Attributes\Group;
+
+#[Group('runner-twin-swoole')]
 final class LdapAuditJournalSwooleTest extends LdapAuditJournalTestCase
 {
     public function setUp(): void
