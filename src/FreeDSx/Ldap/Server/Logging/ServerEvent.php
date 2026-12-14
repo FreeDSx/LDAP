@@ -110,6 +110,7 @@ enum ServerEvent: string
     case SocketUnusable                 = 'server.socket.unusable';
     case ConcurrencyLimited             = 'server.concurrency_limited';
     case ConfigOverridden               = 'server.config.overridden';
+    case SharedConfigNotAdopted         = 'server.config.not_adopted';
     case NodeTakenOver                  = 'server.config.node_taken_over';
     case NodeRefused                    = 'server.config.node_refused';
 
@@ -148,6 +149,7 @@ enum ServerEvent: string
             self::PasswordPolicyHistoryUnreadable,
             self::ConcurrencyLimited,
             self::ConfigOverridden,
+            self::SharedConfigNotAdopted,
             self::NodeTakenOver => LogLevel::WARNING,
             self::BindFailure,
             self::StartTlsFailed,
@@ -266,6 +268,7 @@ enum ServerEvent: string
             self::SocketUnusable => 'The existing socket cannot be used. To run the LDAP server, you must remove the existing socket.',
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
             self::ConfigOverridden => 'Settings stored in the directory replace configured options that differ.',
+            self::SharedConfigNotAdopted => 'A replica could not adopt a section of the shared configuration.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
             self::NodeRefused => 'A node\'s bind or session was refused.',
         };

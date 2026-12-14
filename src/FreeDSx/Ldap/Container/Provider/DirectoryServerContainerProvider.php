@@ -185,21 +185,25 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
+use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\ReplicaDirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\SharedConfigAdoptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
@@ -244,7 +248,9 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\Signals\PcntlShutdownSignals;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\StoredReplicationCheckpoint;
@@ -256,6 +262,7 @@ use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaStatusTracker;
 use FreeDSx\Ldap\Sync\Consumer\SharedConfigApplier;
+use FreeDSx\Ldap\Sync\Consumer\SharedConfigReloadTrigger;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 use Psr\Log\NullLogger;
 
@@ -328,17 +335,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ConfigContextBuilder::class => static fn(Container $c): ConfigContextBuilder => new ConfigContextBuilder(
                 !$c->get(ServerOptions::class)->getReplicationConfig()->isConsumer(),
             ),
-            // A replica seeds and reads no sections, as it stores the ones its provider sends without serving them.
-            ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections(
-                $c->get(ServerOptions::class)->getReplicationConfig()->isConsumer()
-                    ? []
-                    : [
-                        new SearchLimitsSection(),
-                        new AuthSection($c->get(ListenerProtection::class)),
-                        new PasswordSection(),
-                        $c->get(ReplicationSection::class),
-                    ],
-            ),
+            ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections([
+                new SearchLimitsSection(),
+                new AuthSection($c->get(ListenerProtection::class)),
+                new PasswordSection(),
+                $c->get(ReplicationSection::class),
+            ]),
             ReplicationSection::class => static fn(): ReplicationSection => new ReplicationSection(),
             ReplicationSettingsSourceInterface::class => static fn(Container $c): StoredReplicationSettings
                 => new StoredReplicationSettings(
@@ -355,6 +357,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReadEntryInterface::class),
                 $c->get(ConfigSections::class),
             ),
+            DirectorySettingsInterface::class => $this->makeDirectorySettings(...),
+            SharedConfigAdoptions::class => static fn(): SharedConfigAdoptions => new SharedConfigAdoptions(),
             ConfigEntryWriter::class => $this->makeConfigEntryWriter(...),
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
             SeededEntryInitializer::class => $this->makeSeededEntryInitializer(...),
@@ -883,14 +887,34 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The manager's policy comes before the manager, whose entry links to it.
+     * A replica reads the sections its provider sends, where every other server reads the ones it seeds.
+     */
+    private function makeDirectorySettings(Container $container): DirectorySettingsInterface
+    {
+        if (!$container->get(ServerOptions::class)->getReplicationConfig()->isConsumer()) {
+            return $container->get(DirectorySettings::class);
+        }
+
+        return new ReplicaDirectorySettings(
+            $container->get(ReadEntryInterface::class),
+            $container->get(ConfigSections::class),
+            $container->get(SharedConfigAdoptions::class),
+        );
+    }
+
+    /**
+     * The manager's policy comes before the manager, whose entry links to it; a replica seeds no section.
      */
     private function makeSeededEntries(Container $container): SeededEntries
     {
+        $sections = $container->get(ServerOptions::class)->getReplicationConfig()->isConsumer()
+            ? []
+            : $container->get(ConfigSections::class)->all();
+
         return new SeededEntries([
             ...array_map(
                 static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
-                $container->get(ConfigSections::class)->all(),
+                $sections,
             ),
             SystemPolicyEntry::forManager(),
             SystemPolicyEntry::forNodes(),
@@ -1124,6 +1148,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         $instances[ReloadableAccessControl::class] = $container->get(ReloadableAccessControl::class);
 
+        // Each generation reads how the options it serves were adopted from the record the reload wrote.
+        $instances[SharedConfigAdoptions::class] = $container->get(SharedConfigAdoptions::class);
+
         return new DirectoryListenerContributor(
             $resettable,
             $instances,
@@ -1134,7 +1161,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $this->makeAdvisories($container),
                 $this->makeServedAdvisories($container),
             ),
-            $container->get(DirectorySettings::class),
+            $container->get(DirectorySettingsInterface::class),
         );
     }
 
@@ -1323,9 +1350,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $daemon->stop(...),
             );
         }
+        // The worker running the task reloads and opens a round every other worker follows.
         $sharedConfigDaemon = $this->makeSharedConfigDaemon(
             $container,
             hostManagedShutdown: true,
+            reloads: $container->get(WorkerReloadRequester::class),
         );
         if ($sharedConfigDaemon !== null) {
             $longLivedTasks[] = new LongLivedTask(
@@ -1382,12 +1411,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $this->makeReplicaDaemon($container, hostManagedShutdown: false)?->run();
                 },
             );
+            // Resolved here, in the owner, since the task's own process is the owner's child that signals it.
+            $reloads = $container->get(OwnerReloadRequester::class);
             $longLivedTasks[] = new LongLivedTask(
                 LdapReplica::SHARED_CONFIG_TASK_NAME,
-                function () use ($container): void {
+                function () use ($container, $reloads): void {
                     $this->makeSharedConfigDaemon(
                         $container,
                         hostManagedShutdown: false,
+                        reloads: $reloads,
                     )?->run();
                 },
             );
@@ -1547,10 +1579,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      * The replica's sync of cn=shared, apart from its data sync so neither one's failure holds up the other.
      *
      * @param bool $hostManagedShutdown true under Swoole, false under PCNTL (as for the data sync)
+     * @param ReloadRequesterInterface $reloads Asks the server to adopt the sections the sync stores.
      */
     private function makeSharedConfigDaemon(
         Container $container,
         bool $hostManagedShutdown,
+        ReloadRequesterInterface $reloads,
     ): ?LdapReplica {
         $options = $container->get(ServerOptions::class);
         $config = $options->getConsumerConfig();
@@ -1565,11 +1599,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new LdapReplica(
             connectionFactory: $primary,
             consumer: new ReplicaConsumer(
-                new SharedConfigApplier(
-                    $container->get(ListEntryInterface::class),
-                    $container->get(WriteEntryInterface::class),
-                    $container->get(ReadEntryInterface::class),
-                    $container->get(TransactionalWriteInterface::class),
+                new SharedConfigReloadTrigger(
+                    new SharedConfigApplier(
+                        $container->get(ListEntryInterface::class),
+                        $container->get(WriteEntryInterface::class),
+                        $container->get(ReadEntryInterface::class),
+                        $container->get(TransactionalWriteInterface::class),
+                    ),
+                    $container->get(ConfigSections::class),
+                    $reloads,
                 ),
                 new StoredReplicationCheckpoint(
                     $container->get(ReadEntryInterface::class),

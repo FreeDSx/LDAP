@@ -16,15 +16,13 @@ namespace Tests\Support\FreeDSx\Ldap\Sync\Scripted;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
- * Sends the shared configuration a full refresh, and an entry only a sync resumed from that refresh's cookie gets.
+ * Sends the shared configuration a full refresh, and a change only a sync resumed from that refresh's cookie gets.
  */
 final class SharedConfigurationResumeScenario extends SharedConfigurationScenario
 {
     public const REFRESHED_COOKIE = 'shared-refreshed';
 
-    private const FULL_UUID = '00000000-0000-4000-8000-0000000000a1';
-
-    private const RESUMED_UUID = '00000000-0000-4000-8000-0000000000a2';
+    public const RESUMED = 'resumed';
 
     public function replyShared(
         int $messageId,
@@ -34,10 +32,10 @@ final class SharedConfigurationResumeScenario extends SharedConfigurationScenari
 
         if ($cookie === self::REFRESHED_COOKIE) {
             return ScriptedSyncReply::thenHold(
-                $messages->add(
-                    ConfigDn::Auth->value,
-                    self::section('auth'),
-                    self::RESUMED_UUID,
+                $messages->modify(
+                    ConfigDn::Limits->value,
+                    ScriptedSharedSections::attributes(ConfigDn::Limits->value) + ['description' => [self::RESUMED]],
+                    ScriptedSharedSections::LIMITS_UUID,
                 ),
                 $messages->refreshDelete(
                     true,
@@ -47,29 +45,13 @@ final class SharedConfigurationResumeScenario extends SharedConfigurationScenari
         }
 
         return ScriptedSyncReply::thenHold(
-            $messages->add(
-                ConfigDn::Limits->value,
-                self::section('limits'),
-                self::FULL_UUID,
-            ),
-            $messages->refreshPresent(
-                true,
-                self::REFRESHED_COOKIE,
-            ),
-        );
-    }
-
-    /**
-     * @return array<string, list<string>>
-     */
-    private static function section(string $cn): array
-    {
-        return [
-            'objectClass' => [
-                'top',
-                'freeDSxServerConfig',
+            ...ScriptedSharedSections::adds($messages),
+            ...[
+                $messages->refreshPresent(
+                    true,
+                    self::REFRESHED_COOKIE,
+                ),
             ],
-            'cn' => [$cn],
-        ];
+        );
     }
 }

@@ -122,6 +122,7 @@ final readonly class EventLogPolicy
             ServerEvent::SocketUnusable,
             ServerEvent::ConcurrencyLimited,
             ServerEvent::ConfigOverridden,
+            ServerEvent::SharedConfigNotAdopted,
             ServerEvent::NodeTakenOver,
             ServerEvent::NodeRefused,
             ServerEvent::ConfidentialityUnsatisfiable,

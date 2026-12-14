@@ -291,6 +291,10 @@ A second sync, on its own connection, mirrors the whole of `cn=shared` (the stor
 whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A node registered on the provider can bind
 to the replica once its entry arrives.
 
+The replica serves the provider's [stored settings](Configuration.md#directory-stored-configuration) in place of its
+own options. Until it can adopt them all, it answers `unavailable` to all but the rootDSE, `cn=monitor` and the
+manager, and logs `server.config.not_adopted`.
+
 ### When a Sync Halts
 
 A sync stops until a restart, logged as `server.replica.sync_halted`, when the provider sends what the replica cannot

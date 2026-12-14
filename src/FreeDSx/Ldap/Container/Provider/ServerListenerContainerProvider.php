@@ -106,6 +106,13 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(StartupTaskRunnerInterface::class),
             ),
             ReloadRequesterInterface::class => static fn(): ReloadRequesterInterface => new NoReloadRequester(),
+            // Resolved first in the process that owns the server, before it forks.
+            OwnerReloadRequester::class => static fn(): OwnerReloadRequester => new OwnerReloadRequester(
+                posix_getpid(),
+            ),
+            WorkerReloadRequester::class => static fn(): WorkerReloadRequester => new WorkerReloadRequester(
+                new SwooleProcessControl(),
+            ),
             RequestBudget::class => static fn(Container $c): RequestBudget => new RequestBudget(
                 $c->get(SleeperInterface::class),
                 $c->get(SystemResources::class),
@@ -172,8 +179,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeReloadRequester(Container $container): ReloadRequesterInterface
     {
         return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
-            ? new WorkerReloadRequester(new SwooleProcessControl())
-            : new OwnerReloadRequester(posix_getpid());
+            ? $container->get(WorkerReloadRequester::class)
+            : $container->get(OwnerReloadRequester::class);
     }
 
     /**

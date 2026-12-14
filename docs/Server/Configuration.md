@@ -1261,7 +1261,8 @@ provider sends it to the nodes that [sync it](Replication.md#access-control). `c
 system password policies, and stays with each server. Only the manager can read or change either tree, and only nodes
 can be added to or deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-the-directory)
 without a base DN, and nothing in them can currently be used within a linked attribute. A
-[replica](Replication.md#shared-configuration) receives `cn=shared` from its provider and refers a change to it there.
+[replica](Replication.md#shared-configuration) receives `cn=shared` from its provider, serves its settings in place of
+its own options, and refers a change to it there.
 
 ### Stored Search Limits
 

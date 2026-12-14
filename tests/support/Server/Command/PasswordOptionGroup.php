@@ -87,6 +87,12 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'The least cost a bcrypt hash of the manager or a node may name, instead of the default',
+            )
+            ->addOption(
+                'report-account-lock',
+                null,
+                InputOption::VALUE_NONE,
+                'Report a locked account in the password policy response control',
             );
     }
 
@@ -105,7 +111,8 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
             ->setLastSuccessPrecision($this->getCountOption(
                 $input,
                 'last-success-precision',
-            ));
+            ))
+            ->setReportAccountLock($input->getOption('report-account-lock') === true);
         $this->applyPolicy(
             $input,
             $password,

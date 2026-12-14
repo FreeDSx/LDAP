@@ -79,7 +79,7 @@ final class LdapReplicaCommand extends Command
                 'report-account-lock',
                 null,
                 InputOption::VALUE_NONE,
-                'Report a locked account in the password policy response control.',
+                'Have the provider report a locked account in the password policy response control.',
             )
             ->addOption(
                 'keep-provider-db',
@@ -262,9 +262,7 @@ final class LdapReplicaCommand extends Command
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
-            passwordConfig: (new PasswordConfig())
-                ->setPolicy(PasswordOptionGroup::lockoutPolicy())
-                ->setReportAccountLock($input->getOption('report-account-lock') === true),
+            passwordConfig: (new PasswordConfig())->setPolicy(PasswordOptionGroup::lockoutPolicy()),
         ))
             // The only identity here allowed to read the replicated policy state.
             ->setManagerPassword(AuthOptionGroup::managerPassword())
@@ -347,6 +345,11 @@ final class LdapReplicaCommand extends Command
         $args[] = '--manager';
         $args[] = '--lockout-policy';
         $args[] = '--deny-replica-forward=dc=other,dc=test';
+
+        // The provider's password section reaches the replica, which serves it in place of its own options.
+        if ($input->getOption('report-account-lock') === true) {
+            $args[] = '--report-account-lock';
+        }
 
         $changes = $this->getStringOption(
             $input,

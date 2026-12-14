@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Sync\Scripted;
 
 /**
- * Syncs the data as usual, but sends the shared configuration an entry outside it.
+ * Syncs the data as usual, but follows a refresh of the shared configuration with an entry outside it.
  */
 final class OutsideSharedConfigurationScenario extends SharedConfigurationScenario
 {
@@ -29,15 +29,18 @@ final class OutsideSharedConfigurationScenario extends SharedConfigurationScenar
         $messages = new ScriptedSyncMessages($messageId);
 
         return ScriptedSyncReply::thenHold(
-            $messages->add(
-                self::STRAY_DN,
-                ScriptedSyncMessages::person('stray'),
-                self::STRAY_UUID,
-            ),
-            $messages->refreshPresent(
-                true,
-                null,
-            ),
+            ...ScriptedSharedSections::adds($messages),
+            ...[
+                $messages->refreshPresent(
+                    true,
+                    null,
+                ),
+                $messages->add(
+                    self::STRAY_DN,
+                    ScriptedSyncMessages::person('stray'),
+                    self::STRAY_UUID,
+                ),
+            ],
         );
     }
 }

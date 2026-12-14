@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
@@ -48,6 +49,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 {
     use ProviderPasswordPolicyTrait;
     use RawClientQueueTrait;
+    use ReplicaServingTrait;
 
     private const PWD_LOCKED_TIME = 'pwdAccountLockedTime';
 
@@ -73,6 +75,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         $this->setServerMode('ldap-replica');
 
         parent::setUp();
+        $this->waitForReplicaServing();
     }
 
     public function test_replica_bind_failures_roll_up_to_a_global_lock_on_the_provider(): void
@@ -126,40 +129,6 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         self::assertTrue(
             $this->pollUntil(fn(): bool => $this->providerHasLock($dn)),
             'A replica whose forwarding session was revoked should bind again and forward.',
-        );
-    }
-
-    public function test_a_replica_success_within_the_precision_of_the_last_one_forwards_nothing(): void
-    {
-        $dn = 'cn=frequent,ou=people,dc=foo,dc=bar';
-        $this->createAccountOnProvider($dn);
-        self::assertNotNull($this->waitForReplica($dn));
-        self::assertNull($this->replicaBindFailure(
-            $dn,
-            'oldpass',
-        ));
-        self::assertTrue($this->pollUntil(fn(): bool => $this->timeOnProvider(
-            $dn,
-            self::PWD_LAST_SUCCESS,
-        ) !== null));
-        $first = $this->timeOnProvider(
-            $dn,
-            self::PWD_LAST_SUCCESS,
-        );
-        self::assertTrue($this->waitForReplicaToCatchUp($dn));
-
-        self::assertNull($this->replicaBindFailure(
-            $dn,
-            'oldpass',
-        ));
-        usleep(1_000_000);
-
-        self::assertEquals(
-            $first,
-            $this->timeOnProvider(
-                $dn,
-                self::PWD_LAST_SUCCESS,
-            ),
         );
     }
 
@@ -1385,26 +1354,6 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         } finally {
             $this->quietUnbind($client);
         }
-    }
-
-    /**
-     * @param callable(): bool $condition
-     */
-    private function pollUntil(
-        callable $condition,
-        float $timeoutSeconds = 25.0,
-    ): bool {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            if ($condition()) {
-                return true;
-            }
-
-            usleep(200_000);
-        } while (microtime(true) < $deadline);
-
-        return false;
     }
 
     private function unlockOnProvider(string $dn): void

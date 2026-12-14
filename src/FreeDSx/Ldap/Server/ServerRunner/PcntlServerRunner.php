@@ -323,7 +323,7 @@ class PcntlServerRunner implements ServerRunnerInterface
         pcntl_signal(
             SIGHUP,
             function () {
-                if (!$this->isOwnerProcess()) {
+                if (!$this->isOwnerProcess() || $this->isShuttingDown) {
                     return;
                 }
 
