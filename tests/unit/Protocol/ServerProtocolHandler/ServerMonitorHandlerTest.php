@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TaskObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
@@ -414,6 +415,38 @@ final class ServerMonitorHandlerTest extends TestCase
 
         self::assertNull($entry->get('replicaState'));
         self::assertNull($entry->get('replicaConsecutiveFailures'));
+        self::assertNull($entry->get('sharedSyncState'));
+    }
+
+    public function test_it_reports_the_shared_configuration_sync_apart_from_the_data_sync(): void
+    {
+        $this->metrics->record(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->metrics->record(new ReplicaMetrics(
+            ReplicaState::Retrying,
+            1_700_000_000,
+            1_700_000_060,
+            2,
+            ReplicaSession::Shared,
+        ));
+
+        $entry = $this->handleAndCaptureEntry();
+
+        self::assertSame(
+            [
+                ['persisting'],
+                ['retrying'],
+                ['20231114221320Z'],
+                ['20231114221420Z'],
+                ['2'],
+            ],
+            [
+                $entry->get('replicaState')?->getValues(),
+                $entry->get('sharedSyncState')?->getValues(),
+                $entry->get('sharedSyncLastSuccessTime')?->getValues(),
+                $entry->get('sharedSyncLastFailureTime')?->getValues(),
+                $entry->get('sharedSyncConsecutiveFailures')?->getValues(),
+            ],
+        );
     }
 
     public function test_it_reports_each_long_lived_tasks_state_and_failures_by_name(): void

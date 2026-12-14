@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Metrics\Recorder;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 
@@ -43,22 +44,6 @@ class MetricKey
     public const RELOADS = self::STATE . 'reloads.';
 
     public const REPLICA = self::STATE . 'replica.';
-
-    /**
-     * The state's position among the cases plus one, as 0 means no replica has reported.
-     */
-    public const REPLICA_STATE = self::REPLICA . 'state';
-
-    public const REPLICA_LAST_SUCCESS = self::REPLICA . 'lastSuccessAt';
-
-    public const REPLICA_LAST_FAILURE = self::REPLICA . 'lastFailureAt';
-
-    public const REPLICA_FAILURES = self::REPLICA . 'consecutiveFailures';
-
-    /**
-     * The worker whose sync recorded the replica's state.
-     */
-    public const REPLICA_WORKER = self::REPLICA . 'worker';
 
     /**
      * Each long-lived task's state, as its position among the cases plus one.
@@ -152,6 +137,37 @@ class MetricKey
     public static function journal(JournalObservation $observation): string
     {
         return self::JOURNAL . $observation->value;
+    }
+
+    /**
+     * The state's position among the cases plus one, as 0 means the sync has not reported.
+     */
+    public static function replicaState(ReplicaSession $session): string
+    {
+        return self::replica($session) . 'state';
+    }
+
+    public static function replicaLastSuccess(ReplicaSession $session): string
+    {
+        return self::replica($session) . 'lastSuccessAt';
+    }
+
+    public static function replicaLastFailure(ReplicaSession $session): string
+    {
+        return self::replica($session) . 'lastFailureAt';
+    }
+
+    public static function replicaFailures(ReplicaSession $session): string
+    {
+        return self::replica($session) . 'consecutiveFailures';
+    }
+
+    /**
+     * The worker whose sync recorded the state.
+     */
+    public static function replicaWorker(ReplicaSession $session): string
+    {
+        return self::replica($session) . 'worker';
     }
 
     public static function reloads(int $workerId): string
@@ -259,5 +275,10 @@ class MetricKey
     public static function taskStateOf(int $code): ?TaskState
     {
         return TaskState::cases()[$code - 1] ?? null;
+    }
+
+    private static function replica(ReplicaSession $session): string
+    {
+        return self::REPLICA . $session->value . '.';
     }
 }

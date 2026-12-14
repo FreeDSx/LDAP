@@ -24,10 +24,10 @@ final readonly class MetricsDelta
 {
     /**
      * @param array<string, int> $counters What each counter grew by since the last delta, keyed by its stored name.
-     * @param ?ReplicaMetrics $replica Replica state changed since the last delta, merged keeping the later times.
+     * @param list<ReplicaMetrics> $replicas The state of each sync the child runs, merged keeping the later times.
      */
     public function __construct(
         public array $counters = [],
-        public ?ReplicaMetrics $replica = null,
+        public array $replicas = [],
     ) {}
 }

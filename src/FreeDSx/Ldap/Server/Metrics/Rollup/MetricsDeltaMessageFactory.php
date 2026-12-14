@@ -32,11 +32,35 @@ final class MetricsDeltaMessageFactory implements ChannelMessageFactory
      */
     public function fromArray(array $data): ChannelMessage
     {
-        $replica = $data['replica'] ?? null;
-
         return new MetricsDeltaMessage(new MetricsDelta(
             SnapshotValue::toIntMap($data['counters'] ?? null),
-            ReplicaMetrics::fromArray(is_array($replica) ? $replica : []),
+            self::replicas($data['replicas'] ?? null),
         ));
+    }
+
+    /**
+     * Drops an entry naming no known state.
+     *
+     * @return list<ReplicaMetrics>
+     */
+    private static function replicas(mixed $data): array
+    {
+        if (!is_array($data)) {
+            return [];
+        }
+
+        $replicas = [];
+
+        foreach ($data as $entry) {
+            $replica = is_array($entry)
+                ? ReplicaMetrics::fromArray($entry)
+                : null;
+
+            if ($replica !== null) {
+                $replicas[] = $replica;
+            }
+        }
+
+        return $replicas;
     }
 }

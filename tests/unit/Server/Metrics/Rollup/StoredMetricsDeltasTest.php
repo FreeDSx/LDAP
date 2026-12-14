@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
@@ -120,10 +121,15 @@ final class StoredMetricsDeltasTest extends TestCase
         $delta = $this->subject->take();
 
         self::assertSame(
-            [],
-            $delta->counters,
+            [
+                [],
+                [],
+            ],
+            [
+                $delta->counters,
+                $delta->replicas,
+            ],
         );
-        self::assertNull($delta->replica);
     }
 
     public function test_resetting_keeps_the_gauges_and_the_server_state(): void
@@ -214,10 +220,36 @@ final class StoredMetricsDeltasTest extends TestCase
         $this->recorder->record($state);
 
         self::assertEquals(
-            $state,
-            $this->subject->take()->replica,
+            [
+                [$state],
+                [],
+            ],
+            [
+                $this->subject->take()->replicas,
+                $this->subject->take()->replicas,
+            ],
         );
-        self::assertNull($this->subject->take()->replica);
+    }
+
+    public function test_a_delta_carries_the_state_of_each_sync_the_child_runs(): void
+    {
+        $data = new ReplicaMetrics(ReplicaState::Persisting);
+        $shared = new ReplicaMetrics(
+            ReplicaState::Retrying,
+            lastFailureAt: 1_000,
+            consecutiveFailures: 1,
+            session: ReplicaSession::Shared,
+        );
+        $this->recorder->record($data);
+        $this->recorder->record($shared);
+
+        self::assertEquals(
+            [
+                $data,
+                $shared,
+            ],
+            $this->subject->take()->replicas,
+        );
     }
 
     public function test_merging_a_replica_state_keeps_the_later_times(): void
@@ -228,12 +260,12 @@ final class StoredMetricsDeltasTest extends TestCase
             lastFailureAt: 1_500,
         ));
 
-        $this->subject->merge(new MetricsDelta(replica: new ReplicaMetrics(
+        $this->subject->merge(new MetricsDelta(replicas: [new ReplicaMetrics(
             ReplicaState::Retrying,
             lastSuccessAt: 1_000,
             lastFailureAt: 3_000,
             consecutiveFailures: 2,
-        )));
+        )]));
 
         self::assertEquals(
             new ReplicaMetrics(

@@ -41,11 +41,24 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
     {
         $monitor = $this->waitForReplicaMonitor(
             static fn(Entry $monitor): bool => $monitor->get('replicaState')?->firstValue() === 'retrying'
-                && (int) $monitor->get('replicaConsecutiveFailures')?->firstValue() >= 2,
+                && (int) $monitor->get('replicaConsecutiveFailures')?->firstValue() >= 2
+                && $monitor->get('sharedSyncState')?->firstValue() === 'retrying',
         );
 
-        self::assertNotNull($monitor->get('replicaLastFailureTime'));
-        self::assertNull($monitor->get('replicaLastSuccessTime'));
+        self::assertSame(
+            [
+                true,
+                false,
+                true,
+                false,
+            ],
+            [
+                $monitor->has('replicaLastFailureTime'),
+                $monitor->has('replicaLastSuccessTime'),
+                $monitor->has('sharedSyncLastFailureTime'),
+                $monitor->has('sharedSyncLastSuccessTime'),
+            ],
+        );
     }
 
     public function test_each_failed_attempt_to_reach_the_provider_is_logged(): void

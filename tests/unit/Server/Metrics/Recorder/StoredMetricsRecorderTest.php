@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
@@ -355,6 +356,41 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
+    public function test_it_reports_the_shared_configuration_sync_apart_from_the_data_sync(): void
+    {
+        $this->subject->record(new ReplicaMetrics(
+            ReplicaState::Persisting,
+            1_000,
+        ));
+        $this->subject->record(new ReplicaMetrics(
+            ReplicaState::Retrying,
+            lastFailureAt: 2_000,
+            consecutiveFailures: 4,
+            session: ReplicaSession::Shared,
+        ));
+
+        $snapshot = $this->subject->snapshot();
+
+        self::assertEquals(
+            [
+                new ReplicaMetrics(
+                    ReplicaState::Persisting,
+                    1_000,
+                ),
+                new ReplicaMetrics(
+                    ReplicaState::Retrying,
+                    lastFailureAt: 2_000,
+                    consecutiveFailures: 4,
+                    session: ReplicaSession::Shared,
+                ),
+            ],
+            [
+                $snapshot->replica,
+                $snapshot->sharedSync,
+            ],
+        );
+    }
+
     #[DataProvider('stores')]
     public function test_the_gauges_are_the_sum_of_every_worker(string $storeKind): void
     {
@@ -557,6 +593,37 @@ final class StoredMetricsRecorderTest extends TestCase
                 $store,
                 0,
             )->snapshot()->replica,
+        );
+    }
+
+    #[DataProvider('stores')]
+    public function test_a_restarted_worker_shows_both_syncs_its_predecessor_ran_as_stopped(string $storeKind): void
+    {
+        $store = $this->storeOf($storeKind);
+        $predecessor = $this->workerOn(
+            $store,
+            0,
+        );
+        $predecessor->record(new ReplicaMetrics(ReplicaState::Persisting));
+        $predecessor->record(new ReplicaMetrics(
+            ReplicaState::Persisting,
+            session: ReplicaSession::Shared,
+        ));
+
+        $snapshot = $this->workerOn(
+            $store,
+            0,
+        )->snapshot();
+
+        self::assertSame(
+            [
+                ReplicaState::Stopped,
+                ReplicaState::Stopped,
+            ],
+            [
+                $snapshot->replica?->state,
+                $snapshot->sharedSync?->state,
+            ],
         );
     }
 

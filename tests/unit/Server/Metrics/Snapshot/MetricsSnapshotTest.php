@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Metrics\Snapshot;
 
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionMetrics;
@@ -68,6 +69,11 @@ final class MetricsSnapshotTest extends TestCase
                 1_000,
                 2_000,
                 3,
+            ),
+            new ReplicaMetrics(
+                ReplicaState::Persisting,
+                4_000,
+                session: ReplicaSession::Shared,
             ),
             [
                 'replica-sync' => new TaskMetrics(

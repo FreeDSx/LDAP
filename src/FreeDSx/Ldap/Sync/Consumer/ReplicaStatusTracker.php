@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
@@ -42,6 +43,7 @@ class ReplicaStatusTracker
         private readonly MetricsRecorderInterface $recorder,
         private readonly MetricsFlushInterface $flush,
         private readonly ClockInterface $clock,
+        private readonly ReplicaSession $session = ReplicaSession::Data,
     ) {}
 
     public function connecting(): void
@@ -97,6 +99,7 @@ class ReplicaStatusTracker
             $this->lastSuccessAt,
             $this->lastFailureAt,
             $this->consecutiveFailures,
+            $this->session,
         );
 
         if ($metrics->toArray() === $this->recorded?->toArray()) {

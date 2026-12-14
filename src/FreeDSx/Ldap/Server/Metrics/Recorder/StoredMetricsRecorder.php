@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
@@ -98,7 +99,7 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
             $this->store->remove($key);
         }
 
-        $this->stopReplicaOf($workerId);
+        $this->stopReplicasOf($workerId);
         $this->stopTasksOf($workerId);
 
         // Reporting for duty is what makes the worker count an observation rather than a prediction.
@@ -190,25 +191,27 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
      */
     private function replicaObserved(ReplicaMetrics $replica): void
     {
+        $session = $replica->session;
         $this->setLater(
-            MetricKey::REPLICA_LAST_SUCCESS,
+            MetricKey::replicaLastSuccess($session),
             $replica->lastSuccessAt,
         );
         $this->setLater(
-            MetricKey::REPLICA_LAST_FAILURE,
+            MetricKey::replicaLastFailure($session),
             $replica->lastFailureAt,
         );
         $this->store->set(
-            MetricKey::REPLICA_FAILURES,
+            MetricKey::replicaFailures($session),
             $replica->consecutiveFailures,
         );
         $this->store->set(
-            MetricKey::REPLICA_WORKER,
+            MetricKey::replicaWorker($session),
             $this->workerId,
         );
+
         // Written last, since the state is what puts the other values in a snapshot.
         $this->store->set(
-            MetricKey::REPLICA_STATE,
+            MetricKey::replicaState($session),
             MetricKey::stateCode($replica->state),
         );
     }
@@ -249,22 +252,28 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
     }
 
     /**
-     * The replica reads as stopped until a restarted worker resumes its predecessor's sync.
+     * Each sync the worker ran reads as stopped until a restarted worker resumes it.
      */
-    private function stopReplicaOf(int $workerId): void
+    private function stopReplicasOf(int $workerId): void
     {
-        if ($this->store->get(MetricKey::REPLICA_STATE) === 0) {
-            return;
-        }
+        foreach (ReplicaSession::cases() as $session) {
+            if (!$this->isSyncedBy($session, $workerId)) {
+                continue;
+            }
 
-        if ($this->store->get(MetricKey::REPLICA_WORKER) !== $workerId) {
-            return;
+            $this->store->set(
+                MetricKey::replicaState($session),
+                MetricKey::stateCode(ReplicaState::Stopped),
+            );
         }
+    }
 
-        $this->store->set(
-            MetricKey::REPLICA_STATE,
-            MetricKey::stateCode(ReplicaState::Stopped),
-        );
+    private function isSyncedBy(
+        ReplicaSession $session,
+        int $workerId,
+    ): bool {
+        return $this->store->get(MetricKey::replicaState($session)) !== 0
+            && $this->store->get(MetricKey::replicaWorker($session)) === $workerId;
     }
 
     private function taskObserved(TaskObservation $observation): void

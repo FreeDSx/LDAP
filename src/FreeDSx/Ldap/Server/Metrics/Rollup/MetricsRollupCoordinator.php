@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
-use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\System\Process\Channel\ChannelMessageFactory;
 use FreeDSx\Ldap\Server\System\Process\Channel\ChildChannel;
 use WeakMap;
+
+use function array_map;
+use function array_values;
 
 /**
  * Moves a child's metrics to the parent over a ChildChannel.
@@ -45,9 +47,9 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
     private float $lastSendAt = 0.0;
 
     /**
-     * In the parent: the last replica state each child reported.
+     * In the parent: the last state of each sync each child reported, keyed by its session.
      *
-     * @var WeakMap<ChildChannel, ReplicaMetrics>
+     * @var WeakMap<ChildChannel, array<string, ReplicaMetrics>>
      */
     private WeakMap $replicaStates;
 
@@ -120,32 +122,45 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
 
             $delta = $message->delta();
             $this->deltas->merge($delta);
-
-            if ($delta->replica !== null) {
-                $this->replicaStates[$channel] = $delta->replica;
-            }
+            $this->keepReplicaStates(
+                $channel,
+                $delta,
+            );
         }
     }
 
     /**
-     * In the parent once the child has exited: fold in its last report, and show a replica it left running as stopped.
+     * In the parent once the child has exited: fold in its last report, and show each sync it left running as stopped.
      */
     public function release(ChildChannel $channel): void
     {
         $this->collect($channel);
-        $replica = $this->replicaStates[$channel] ?? null;
+        $replicas = $this->replicaStates[$channel] ?? [];
         unset($this->replicaStates[$channel]);
 
-        if ($replica === null) {
+        if ($replicas === []) {
             return;
         }
 
-        $this->deltas->merge(new MetricsDelta(replica: new ReplicaMetrics(
-            ReplicaState::Stopped,
-            $replica->lastSuccessAt,
-            $replica->lastFailureAt,
-            $replica->consecutiveFailures,
+        $this->deltas->merge(new MetricsDelta(replicas: array_map(
+            static fn(ReplicaMetrics $replica): ReplicaMetrics => $replica->stopped(),
+            array_values($replicas),
         )));
+    }
+
+    private function keepReplicaStates(
+        ChildChannel $channel,
+        MetricsDelta $delta,
+    ): void {
+        $states = $this->replicaStates[$channel] ?? [];
+
+        foreach ($delta->replicas as $replica) {
+            $states[$replica->session->value] = $replica;
+        }
+
+        if ($states !== []) {
+            $this->replicaStates[$channel] = $states;
+        }
     }
 
     /**

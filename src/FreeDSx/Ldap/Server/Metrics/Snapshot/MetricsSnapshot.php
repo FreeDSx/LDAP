@@ -22,6 +22,8 @@ final readonly class MetricsSnapshot
 {
     /**
      * @param array<string, int> $operationsInProgress In-flight count per operation type (a live gauge, not a counter).
+     * @param ?ReplicaMetrics $replica The replica's sync of its directory data.
+     * @param ?ReplicaMetrics $sharedSync The replica's sync of the shared configuration.
      * @param array<string, TaskMetrics> $tasks Each long-lived background task by name.
      */
     public function __construct(
@@ -32,6 +34,7 @@ final readonly class MetricsSnapshot
         public TrafficMetrics $traffic = new TrafficMetrics(),
         public JournalMetrics $journal = new JournalMetrics(),
         public ?ReplicaMetrics $replica = null,
+        public ?ReplicaMetrics $sharedSync = null,
         public array $tasks = [],
     ) {}
 
@@ -48,6 +51,7 @@ final readonly class MetricsSnapshot
             'traffic' => $this->traffic->toArray(),
             'journal' => $this->journal->toArray(),
             'replica' => $this->replica?->toArray(),
+            'shared_sync' => $this->sharedSync?->toArray(),
             'tasks' => array_map(
                 static fn(TaskMetrics $task): array => $task->toArray(),
                 $this->tasks,
@@ -85,6 +89,10 @@ final readonly class MetricsSnapshot
             replica: ReplicaMetrics::fromArray(self::section(
                 $data,
                 'replica',
+            )),
+            sharedSync: ReplicaMetrics::fromArray(self::section(
+                $data,
+                'shared_sync',
             )),
             tasks: self::tasks(self::section(
                 $data,

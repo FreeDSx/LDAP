@@ -86,13 +86,25 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 
     public function test_the_monitor_reports_a_replica_in_step_with_its_provider(): void
     {
-        $monitor = $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
+        $monitor = $this->waitForReplicaMonitor(
+            static fn(Entry $monitor): bool => $monitor->get('replicaState')?->firstValue() === 'persisting'
+                && $monitor->get('sharedSyncState')?->firstValue() === 'persisting',
+        );
 
         self::assertSame(
-            '0',
-            $monitor->get('replicaConsecutiveFailures')?->firstValue(),
+            [
+                '0',
+                '0',
+                true,
+                true,
+            ],
+            [
+                $monitor->get('replicaConsecutiveFailures')?->firstValue(),
+                $monitor->get('sharedSyncConsecutiveFailures')?->firstValue(),
+                $monitor->has('replicaLastSuccessTime'),
+                $monitor->has('sharedSyncLastSuccessTime'),
+            ],
         );
-        self::assertNotNull($monitor->get('replicaLastSuccessTime'));
     }
 
     public function test_the_providers_shared_configuration_reaches_the_replica(): void

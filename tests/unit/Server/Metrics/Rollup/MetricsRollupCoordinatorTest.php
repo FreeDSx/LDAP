@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaSession;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
@@ -287,6 +288,42 @@ final class MetricsRollupCoordinatorTest extends TestCase
         self::assertSame(
             ReplicaState::Persisting,
             $this->parentRecorder->snapshot()->replica?->state,
+        );
+    }
+
+    public function test_releasing_the_shared_configuration_sync_child_stops_only_that_sync(): void
+    {
+        $dataChannel = $this->child->openChannel();
+        $this->child->enterChild($dataChannel);
+        $this->childRecorder->record(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->child->flushNow();
+        $this->parent->collect($dataChannel);
+
+        $sharedChannel = $this->child->openChannel();
+        $this->child->enterChild($sharedChannel);
+        $this->childRecorder->record(new ReplicaMetrics(
+            ReplicaState::Persisting,
+            1_000,
+            session: ReplicaSession::Shared,
+        ));
+        $this->child->flushNow();
+        $this->parent->release($sharedChannel);
+
+        $snapshot = $this->parentRecorder->snapshot();
+
+        self::assertEquals(
+            [
+                ReplicaState::Persisting,
+                new ReplicaMetrics(
+                    ReplicaState::Stopped,
+                    1_000,
+                    session: ReplicaSession::Shared,
+                ),
+            ],
+            [
+                $snapshot->replica?->state,
+                $snapshot->sharedSync,
+            ],
         );
     }
 

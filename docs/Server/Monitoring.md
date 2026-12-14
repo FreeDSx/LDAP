@@ -71,11 +71,12 @@ determined is left off rather than returned empty.
 | `replicaLastSuccessTime` | The last time the sync made progress. |
 | `replicaLastFailureTime` | The last time the sync failed. |
 | `replicaConsecutiveFailures` | Failures since the sync last made progress. |
+| `sharedSyncState`, `sharedSyncLastSuccessTime`, `sharedSyncLastFailureTime`, `sharedSyncConsecutiveFailures` | The same, for the replica's sync of the [shared configuration](Replication.md#shared-configuration). |
 | `taskStateByName` | Each long-lived background task's state, e.g. `replica-sync=running`: `running`, `failed` once it ended before shutdown or could not be started, or `stopped`. This and the two below appear only when such a task runs, as on a replica. |
 | `taskFailuresByName` | How often each task failed: it threw, was killed, returned before shutdown, or could not be started. |
 | `taskLastFailureTimeByName` | When each task last failed, for those that have. |
 
-Apart from `replicaConsecutiveFailures`, counters are monotonic since start and never reset; sample and diff them to get
+Apart from the consecutive failures, counters are monotonic since start and never reset; sample and diff them to get
 rates. A restart starts them over.
 
 ## Access Control
@@ -124,7 +125,7 @@ in `FreeDSx\Ldap\Server\Metrics\Snapshot`:
 | `TrafficObservation` | Protocol bytes sent and received, and search entries returned. |
 | `ConnectionObservation` | An enum case for a connection opening, closing, being rejected, or closed by a limit or error. |
 | `JournalObservation` | An enum case for a change-journal retention sweep succeeding or failing. |
-| `ReplicaMetrics` | A change in a replica's sync state. |
+| `ReplicaMetrics` | A change in a replica's sync state, with `session` naming the data or shared configuration sync. |
 | `ServerObservation` | The server starting or reloading its configuration. |
 | `TaskObservation` | A long-lived background task starting, failing or stopping, with its new `TaskState`. |
 
