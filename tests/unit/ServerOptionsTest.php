@@ -34,7 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\ClientOptions;
@@ -213,7 +213,7 @@ final class ServerOptionsTest extends TestCase
 
     public function test_it_can_set_the_metrics_recorder(): void
     {
-        $recorder = new InMemoryMetricsRecorder();
+        $recorder = $this->createStub(MetricsRecorderInterface::class);
         $this->subject->setMetricsRecorder($recorder);
 
         self::assertSame(

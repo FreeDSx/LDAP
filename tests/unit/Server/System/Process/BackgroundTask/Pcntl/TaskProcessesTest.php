@@ -13,13 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl;
 
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
-use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\FailingChildForker;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\ScriptedChildReporters;
 
@@ -37,7 +36,7 @@ final class TaskProcessesTest extends TestCase
         $this->requirePosix();
 
         $this->reporters = new ScriptedChildReporters(
-            new MetricsRollupCoordinator(new InMemoryMetricsRecorder()),
+            (new StoredMetrics())->rollup(),
             new MetricsDelta(),
         );
         $this->subject = new TaskProcesses(

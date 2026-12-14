@@ -31,7 +31,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
@@ -91,7 +91,7 @@ final class LdapReplicaTest extends TestCase
 
     private ?string $usedCookie = null;
 
-    private InMemoryMetricsRecorder $recorder;
+    private StoredMetricsRecorder $recorder;
 
     private FrozenClock $clock;
 
@@ -102,7 +102,7 @@ final class LdapReplicaTest extends TestCase
     protected function setUp(): void
     {
         $this->eventLog = new RecordingLogger();
-        $this->recorder = new InMemoryMetricsRecorder();
+        $this->recorder = new StoredMetricsRecorder();
         $this->clock = FrozenClock::fromString('@1700000000');
 
         $noop = static function (): void {};

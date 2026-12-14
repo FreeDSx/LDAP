@@ -19,18 +19,18 @@ use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\MetricsResponseInterceptor;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use PHPUnit\Framework\TestCase;
 
 final class MetricsResponseInterceptorTest extends TestCase
 {
-    private InMemoryMetricsRecorder $recorder;
+    private StoredMetricsRecorder $recorder;
 
     private MetricsResponseInterceptor $subject;
 
     protected function setUp(): void
     {
-        $this->recorder = new InMemoryMetricsRecorder();
+        $this->recorder = new StoredMetricsRecorder();
         $this->subject = new MetricsResponseInterceptor($this->recorder);
     }
 

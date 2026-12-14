@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
@@ -26,14 +26,15 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\System\Process\Channel\ChildChannel;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 
 final class MetricsRollupCoordinatorTest extends TestCase
 {
     use RequiresOperatingSystemTrait;
 
-    private InMemoryMetricsRecorder $childRecorder;
+    private StoredMetricsRecorder $childRecorder;
 
-    private InMemoryMetricsRecorder $parentRecorder;
+    private StoredMetricsRecorder $parentRecorder;
 
     private MetricsRollupCoordinator $child;
 
@@ -43,10 +44,12 @@ final class MetricsRollupCoordinatorTest extends TestCase
     {
         $this->requireUnix('The rollup uses a UNIX socket pair, unavailable on Windows; it is Linux/PCNTL-only.');
 
-        $this->childRecorder = new InMemoryMetricsRecorder();
-        $this->parentRecorder = new InMemoryMetricsRecorder();
-        $this->child = new MetricsRollupCoordinator($this->childRecorder);
-        $this->parent = new MetricsRollupCoordinator($this->parentRecorder);
+        $childMetrics = new StoredMetrics();
+        $parentMetrics = new StoredMetrics();
+        $this->childRecorder = $childMetrics->recorder;
+        $this->parentRecorder = $parentMetrics->recorder;
+        $this->child = $childMetrics->rollup();
+        $this->parent = $parentMetrics->rollup();
     }
 
     public function test_a_sub_threshold_flush_defers_the_send_until_finish(): void

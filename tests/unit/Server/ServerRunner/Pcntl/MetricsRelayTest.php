@@ -24,7 +24,7 @@ use FreeDSx\Ldap\Server\Metrics\File\SnapshotFile;
 use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
@@ -34,6 +34,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 
 use function mkdir;
 use function rmdir;
@@ -43,7 +44,7 @@ final class MetricsRelayTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private InMemoryMetricsRecorder $recorder;
+    private StoredMetricsRecorder $recorder;
 
     private LoggerInterface&MockObject $logger;
 
@@ -57,10 +58,11 @@ final class MetricsRelayTest extends TestCase
     {
         $this->requirePcntl();
 
-        $this->recorder = new InMemoryMetricsRecorder();
+        $metrics = new StoredMetrics();
+        $this->recorder = $metrics->recorder;
         $this->logger = $this->createMock(LoggerInterface::class);
         $this->snapshotFile = SnapshotFile::inTempDirectory();
-        $this->rollup = new MetricsRollupCoordinator($this->recorder);
+        $this->rollup = $metrics->rollup();
 
         $this->subject = new MetricsRelay(
             $this->recorder,
@@ -162,17 +164,17 @@ final class MetricsRelayTest extends TestCase
     private function reporterOfOneSearch(?ConnectionObservation $closedBy = null): ChildReporter
     {
         $channel = $this->rollup->openChannel();
-        $childRecorder = new InMemoryMetricsRecorder();
-        $childRecorder->record(new OperationObservation(
+        $child = new StoredMetrics();
+        $child->recorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
         if ($closedBy !== null) {
-            $childRecorder->record($closedBy);
+            $child->recorder->record($closedBy);
         }
-        $channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
+        $channel->send(new MetricsDeltaMessage($child->deltas->take()));
 
         return new ChildReporter(
             $channel,

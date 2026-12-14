@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaStatusTracker;
 use PHPUnit\Framework\TestCase;
@@ -25,7 +25,7 @@ final class ReplicaStatusTrackerTest extends TestCase
 {
     private const START = 1_700_000_000;
 
-    private InMemoryMetricsRecorder $recorder;
+    private StoredMetricsRecorder $recorder;
 
     private CountingMetricsFlush $flush;
 
@@ -35,7 +35,7 @@ final class ReplicaStatusTrackerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->recorder = new InMemoryMetricsRecorder();
+        $this->recorder = new StoredMetricsRecorder();
         $this->flush = new CountingMetricsFlush();
         $this->clock = FrozenClock::fromString('@' . self::START);
 

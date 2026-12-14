@@ -14,15 +14,16 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl;
 
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
+use FreeDSx\Ldap\Server\Metrics\Recorder\MetricKey;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
-use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
-use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\ScriptedChildReporters;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\UnforkedChildForker;
 
@@ -30,7 +31,7 @@ final class LongLivedTaskRunnerTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private InMemoryMetricsRecorder $recorder;
+    private StoredMetricsRecorder $recorder;
 
     private LongLivedTaskRunner $subject;
 
@@ -39,13 +40,14 @@ final class LongLivedTaskRunnerTest extends TestCase
         $this->requirePcntl();
         $this->requirePosix();
 
-        $this->recorder = new InMemoryMetricsRecorder();
+        $metrics = new StoredMetrics();
+        $this->recorder = $metrics->recorder;
         $this->subject = new LongLivedTaskRunner(
             new TaskProcesses(
                 childForker: new UnforkedChildForker(),
                 reporters: new ScriptedChildReporters(
-                    new MetricsRollupCoordinator($this->recorder),
-                    new MetricsDelta(journal: new JournalMetrics(pruneSuccesses: 1)),
+                    $metrics->rollup(),
+                    new MetricsDelta([MetricKey::journal(JournalObservation::PruneSucceeded) => 1]),
                 ),
             ),
             [new LongLivedTask(

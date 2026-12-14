@@ -20,21 +20,21 @@ use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use PHPUnit\Framework\TestCase;
 
 final class SnapshotPublisherTest extends TestCase
 {
     private string $path;
 
-    private InMemoryMetricsRecorder $source;
+    private StoredMetricsRecorder $source;
 
     private SnapshotPublisher $subject;
 
     protected function setUp(): void
     {
         $this->path = sys_get_temp_dir() . '/freedsx_metrics_' . uniqid('', true) . '.json';
-        $this->source = new InMemoryMetricsRecorder();
+        $this->source = new StoredMetricsRecorder();
         $this->subject = new SnapshotPublisher(
             $this->source,
             new FileSnapshotWriter(SnapshotFile::at($this->path)),

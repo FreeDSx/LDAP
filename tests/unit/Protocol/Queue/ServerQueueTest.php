@@ -57,7 +57,7 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Resources\ProcessHeap;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\AnonToken;
@@ -388,7 +388,7 @@ final class ServerQueueTest extends TestCase
 
     public function test_it_records_bytes_sent_for_each_outgoing_message(): void
     {
-        $recorder = new InMemoryMetricsRecorder();
+        $recorder = new StoredMetricsRecorder();
         $encoder = $this->createMock(LdapEncoder::class);
         $encoder->method('encode')->willReturn('abcdef');
         $socket = $this->createMock(Socket::class);
@@ -413,7 +413,7 @@ final class ServerQueueTest extends TestCase
 
     public function test_it_records_bytes_received_for_each_decoded_request(): void
     {
-        $recorder = new InMemoryMetricsRecorder();
+        $recorder = new StoredMetricsRecorder();
         $request = self::encodedDelete(1);
         $queue = new ServerQueue(
             $this->socketHanding([$request]),

@@ -13,12 +13,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\Child;
 
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 
 final class ChildProcessTest extends TestCase
 {
@@ -48,7 +47,7 @@ final class ChildProcessTest extends TestCase
     {
         $this->requireUnix('UNIX socket pairs are unavailable on Windows; the channel is Linux/PCNTL-only.');
 
-        $rollup = new MetricsRollupCoordinator(new InMemoryMetricsRecorder());
+        $rollup = (new StoredMetrics())->rollup();
         $reporter = new ChildReporter(
             $rollup->openChannel(),
             $rollup,

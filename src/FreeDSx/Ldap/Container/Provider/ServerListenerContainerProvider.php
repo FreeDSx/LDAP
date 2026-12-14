@@ -51,13 +51,16 @@ use FreeDSx\Ldap\Server\Metrics\File\SnapshotFile;
 use FreeDSx\Ldap\Server\Metrics\File\SnapshotPublisher;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Recorder\SwooleTableMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
+use FreeDSx\Ldap\Server\Metrics\Rollup\StoredMetricsDeltas;
+use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
+use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
+use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
@@ -123,9 +126,9 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             ServerRunnerInterface::class => $this->makeServerRunner(...),
             ServerInitialization::class => $this->makeServerInitialization(...),
-            InMemoryMetricsRecorder::class => static fn(): InMemoryMetricsRecorder => new InMemoryMetricsRecorder(),
-            SwooleTableMetricsRecorder::class => static fn(): SwooleTableMetricsRecorder => new SwooleTableMetricsRecorder(
-                SwooleTableMetricsRecorder::createTable(),
+            MetricsStoreInterface::class => $this->makeMetricsStore(...),
+            StoredMetricsRecorder::class => static fn(Container $c): StoredMetricsRecorder => new StoredMetricsRecorder(
+                $c->get(MetricsStoreInterface::class),
             ),
             MetricsRecorderInterface::class => $this->makeMetricsRecorder(...),
             MetricsSnapshotProvider::class => $this->makeMetricsSnapshotProvider(...),
@@ -205,6 +208,9 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 socketServerFactory: $container->get(SocketServerFactory::class),
                 metricsRecorder: $metricsRecorder,
                 backgroundTasks: $container->get(BackgroundTasksInterface::class),
+                monitorMetrics: $options->isMonitorEnabled()
+                    ? $container->get(StoredMetricsRecorder::class)
+                    : null,
             );
 
             return $workers > 1
@@ -384,17 +390,14 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $shared = [
             MetricsRecorderInterface::class => $container->get(MetricsRecorderInterface::class),
             MetricsSnapshotProvider::class => $container->get(MetricsSnapshotProvider::class),
-            InMemoryMetricsRecorder::class => $container->get(InMemoryMetricsRecorder::class),
+            // Carried so a reload keeps the one store, which under Swoole is a table shared by every worker.
+            MetricsStoreInterface::class => $container->get(MetricsStoreInterface::class),
+            StoredMetricsRecorder::class => $container->get(StoredMetricsRecorder::class),
             // Kept so connections from before and after a reload count against one budget.
             RequestBudget::class => $container->get(RequestBudget::class),
             // Built once here, in the owner before it forks; a generation building its own would do so in a child.
             ReloadRequesterInterface::class => $this->makeReloadRequester($container),
         ];
-
-        // Carried so a reload keeps the one shared table rather than allocating a second, empty one.
-        if ($container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)) {
-            $shared[SwooleTableMetricsRecorder::class] = $container->get(SwooleTableMetricsRecorder::class);
-        }
 
         $metricsRollup = $this->makeMetricsRollup($container);
         if ($metricsRollup !== null) {
@@ -409,7 +412,9 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
      */
     private function makeMetricsRollup(Container $container): ?MetricsRollupCoordinator
     {
-        if (!$container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()) {
+        $options = $container->get(ServerListenerOptionsInterface::class);
+
+        if (!$options->isMonitorEnabled() || $options->isRunnerMode(RunnerMode::Swoole)) {
             return null;
         }
 
@@ -418,7 +423,20 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
 
     private function makeMetricsRollupCoordinator(Container $container): MetricsRollupCoordinator
     {
-        return new MetricsRollupCoordinator($container->get(InMemoryMetricsRecorder::class));
+        return new MetricsRollupCoordinator(new StoredMetricsDeltas(
+            $container->get(MetricsStoreInterface::class),
+            $container->get(StoredMetricsRecorder::class),
+        ));
+    }
+
+    /**
+     * Under Swoole the values live in a table every worker shares, which must exist before the pool forks.
+     */
+    private function makeMetricsStore(Container $container): MetricsStoreInterface
+    {
+        return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
+            ? new SwooleTableMetricsStore()
+            : new ArrayMetricsStore();
     }
 
     /**
@@ -426,10 +444,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
      */
     private function makeMetricsFlush(Container $container): MetricsFlushInterface
     {
-        if ($container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)) {
-            return new NoMetricsFlush();
-        }
-
         return $this->makeMetricsRollup($container) ?? new NoMetricsFlush();
     }
 
@@ -459,7 +473,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         }
 
         return new SnapshotPublisher(
-            $container->get(InMemoryMetricsRecorder::class),
+            $container->get(StoredMetricsRecorder::class),
             new FileSnapshotWriter($container->get(SnapshotFile::class)),
         );
     }
@@ -478,7 +492,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     }
 
     /**
-     * The process metrics recorder: an in-memory recorder when cn=monitor is enabled (chained with a user recorder if
+     * The process metrics recorder: the stored recorder when cn=monitor is enabled (chained with a user recorder if
      * set), otherwise just the user recorder (a no-op by default).
      */
     private function makeMetricsRecorder(Container $container): MetricsRecorderInterface
@@ -490,9 +504,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             return $userRecorder;
         }
 
-        $recorder = $options->isRunnerMode(RunnerMode::Swoole)
-            ? $container->get(SwooleTableMetricsRecorder::class)
-            : $container->get(InMemoryMetricsRecorder::class);
+        $recorder = $container->get(StoredMetricsRecorder::class);
 
         if ($userRecorder instanceof NullMetricsRecorder) {
             return $recorder;
@@ -505,8 +517,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     }
 
     /**
-     * The snapshot source for cn=monitor: the live in-memory recorder under Swoole, or the parent-published file under
-     * the forking PCNTL runner.
+     * The snapshot source for cn=monitor: the live shared-table recorder under Swoole, or the parent-published file
+     * under the forking PCNTL runner.
      */
     private function makeMetricsSnapshotProvider(Container $container): MetricsSnapshotProvider
     {
@@ -516,6 +528,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             return new FileSnapshotProvider($container->get(SnapshotFile::class));
         }
 
-        return $container->get(SwooleTableMetricsRecorder::class);
+        return $container->get(StoredMetricsRecorder::class);
     }
 }

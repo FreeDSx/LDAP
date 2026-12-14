@@ -52,7 +52,7 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
     private WeakMap $replicaStates;
 
     public function __construct(
-        private readonly MetricsRollupInterface $recorder,
+        private readonly StoredMetricsDeltas $deltas,
         private readonly ChannelMessageFactory $messageFactory = new MetricsDeltaMessageFactory(),
     ) {
         $this->replicaStates = new WeakMap();
@@ -68,7 +68,7 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
      */
     public function enterChild(ChildChannel $channel): void
     {
-        $this->recorder->resetDelta();
+        $this->deltas->reset();
         $this->boundChannel = $channel;
         $this->opsSinceSend = 0;
         $this->lastSendAt = microtime(true);
@@ -103,7 +103,7 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
             return;
         }
 
-        $this->boundChannel->send(new MetricsDeltaMessage($this->recorder->takeDelta()));
+        $this->boundChannel->send(new MetricsDeltaMessage($this->deltas->take()));
         $this->boundChannel->drain(self::FINISH_TIMEOUT_SECONDS);
         $this->boundChannel->closeWrite();
     }
@@ -119,7 +119,7 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
             }
 
             $delta = $message->delta();
-            $this->recorder->mergeDelta($delta);
+            $this->deltas->merge($delta);
 
             if ($delta->replica !== null) {
                 $this->replicaStates[$channel] = $delta->replica;
@@ -140,7 +140,7 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
             return;
         }
 
-        $this->recorder->mergeDelta(new MetricsDelta(replica: new ReplicaMetrics(
+        $this->deltas->merge(new MetricsDelta(replica: new ReplicaMetrics(
             ReplicaState::Stopped,
             $replica->lastSuccessAt,
             $replica->lastFailureAt,
@@ -163,7 +163,7 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
             return;
         }
 
-        $this->boundChannel->send(new MetricsDeltaMessage($this->recorder->takeDelta()));
+        $this->boundChannel->send(new MetricsDeltaMessage($this->deltas->take()));
         $this->opsSinceSend = 0;
         $this->lastSendAt = microtime(true);
     }
