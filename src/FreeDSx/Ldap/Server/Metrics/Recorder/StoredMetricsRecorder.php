@@ -23,6 +23,8 @@ use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
@@ -32,6 +34,9 @@ use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use function array_keys;
 use function max;
 use function round;
+use function str_starts_with;
+use function strlen;
+use function substr;
 
 /**
  * Records every metric into a store of named values and reads them back as a snapshot.
@@ -68,6 +73,7 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
             ),
             $observation instanceof ReplicaMetrics => $this->replicaObserved($observation),
             $observation instanceof ServerObservation => $this->serverObserved($observation),
+            $observation instanceof TaskObservation => $this->taskObserved($observation),
             default => null,
         };
     }
@@ -93,6 +99,7 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
         }
 
         $this->stopReplicaOf($workerId);
+        $this->stopTasksOf($workerId);
 
         // Reporting for duty is what makes the worker count an observation rather than a prediction.
         $this->store->set(
@@ -202,7 +209,7 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
         // Written last, since the state is what puts the other values in a snapshot.
         $this->store->set(
             MetricKey::REPLICA_STATE,
-            MetricKey::replicaStateCode($replica->state),
+            MetricKey::stateCode($replica->state),
         );
     }
 
@@ -256,8 +263,60 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
 
         $this->store->set(
             MetricKey::REPLICA_STATE,
-            MetricKey::replicaStateCode(ReplicaState::Stopped),
+            MetricKey::stateCode(ReplicaState::Stopped),
         );
+    }
+
+    private function taskObserved(TaskObservation $observation): void
+    {
+        $task = $observation->task;
+
+        if ($observation->state === TaskState::Failed) {
+            $this->store->add(
+                MetricKey::taskFailures($task),
+                1,
+            );
+            $this->setLater(
+                MetricKey::taskLastFailure($task),
+                $observation->at,
+            );
+        }
+
+        $this->store->set(
+            MetricKey::taskWorker($task),
+            $this->workerId,
+        );
+        $this->store->set(
+            MetricKey::taskState($task),
+            MetricKey::stateCode($observation->state),
+        );
+    }
+
+    /**
+     * The tasks read as stopped until a restarted worker starts its predecessor's tasks again.
+     */
+    private function stopTasksOf(int $workerId): void
+    {
+        $rows = $this->store->rows();
+
+        foreach (array_keys($rows) as $key) {
+            if (!str_starts_with($key, MetricKey::TASK_STATES)) {
+                continue;
+            }
+
+            $task = substr(
+                $key,
+                strlen(MetricKey::TASK_STATES),
+            );
+            if (($rows[MetricKey::taskWorker($task)] ?? 0) !== $workerId) {
+                continue;
+            }
+
+            $this->store->set(
+                $key,
+                MetricKey::stateCode(TaskState::Stopped),
+            );
+        }
     }
 
     private function setLater(

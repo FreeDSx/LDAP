@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\TaskMetrics;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -138,7 +139,34 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
             'trafficBytesSent' => [(string) $traffic->bytesSent],
             'trafficBytesReceived' => [(string) $traffic->bytesReceived],
             'trafficEntriesReturned' => [(string) $traffic->entriesReturned],
-        ] + $this->replicaAttributes($snapshot->replica);
+        ] + $this->replicaAttributes($snapshot->replica) + $this->taskAttributes($snapshot->tasks);
+    }
+
+    /**
+     * Each value names its task, and all are left out when no long-lived task runs.
+     *
+     * @param array<string, TaskMetrics> $tasks
+     * @return array<string, list<string>>
+     */
+    private function taskAttributes(array $tasks): array
+    {
+        $states = [];
+        $failures = [];
+        $lastFailures = [];
+
+        foreach ($tasks as $name => $task) {
+            $states[] = $name . '=' . $task->state->value;
+            $failures[$name] = $task->failures;
+            foreach ($this->generalizedTime($task->lastFailureAt) as $time) {
+                $lastFailures[] = $name . '=' . $time;
+            }
+        }
+
+        return [
+            'taskStateByName' => $states,
+            'taskFailuresByName' => $this->formatCounts($failures),
+            'taskLastFailureTimeByName' => $lastFailures,
+        ];
     }
 
     /**

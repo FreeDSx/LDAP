@@ -245,6 +245,7 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Signals\PcntlShutdownSignals;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
@@ -1375,15 +1376,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             );
         }
 
-        $options = $container->get(ServerOptions::class);
-
         return new SwooleBackgroundTasks(
             $periodicTasks,
             $longLivedTasks,
-            new EventLogger(
-                $options->getLogger(),
-                $options->getEventLogPolicy(),
-            ),
+            $container->get(TaskLifecycle::class),
         );
     }
 
@@ -1437,20 +1433,19 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         }
 
         $processes = $container->get(TaskProcesses::class);
+        $lifecycle = $container->get(TaskLifecycle::class);
 
         return new PcntlBackgroundTasks(
             $processes,
             new PeriodicTaskRunner(
                 $processes,
                 $periodicTasks,
+                $lifecycle,
             ),
             new LongLivedTaskRunner(
                 $processes,
                 $longLivedTasks,
-                new EventLogger(
-                    $options->getLogger(),
-                    $options->getEventLogPolicy(),
-                ),
+                $lifecycle,
             ),
         );
     }

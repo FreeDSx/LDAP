@@ -70,7 +70,7 @@ class PcntlBackgroundTasks implements BackgroundTasksInterface
         }
 
         $this->processes->end([
-            ...$this->longLivedTasks->takeChildren(),
+            ...$this->longLivedTasks->stop(),
             ...$this->periodicTasks->takeChildren(),
         ]);
     }

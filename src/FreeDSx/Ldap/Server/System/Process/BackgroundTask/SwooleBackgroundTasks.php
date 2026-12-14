@@ -14,9 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\System\Process\BackgroundTask;
 
 use Closure;
-use FreeDSx\Ldap\Server\Logging\EventContext;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
 use Swoole\Coroutine;
 use Swoole\Coroutine\Channel;
 use Throwable;
@@ -44,7 +42,7 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
     public function __construct(
         private readonly array $periodicTasks,
         private readonly array $longLivedTasks,
-        private readonly EventLogger $eventLogger = new EventLogger(null),
+        private readonly TaskLifecycle $lifecycle = new TaskLifecycle(),
     ) {}
 
     public function onChildStart(Closure $onStart): void
@@ -100,51 +98,58 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
                     break;
                 }
 
-                $this->guard($task->name, $task->run);
+                $error = $this->attempt($task->run);
+                if ($error !== null) {
+                    $this->lifecycle->logFailure(
+                        $task->name,
+                        TaskFailedReason::Error,
+                        cause: $error,
+                    );
+                }
             }
         });
     }
 
     private function runLongLived(LongLivedTask $task): void
     {
-        if (!$this->guard($task->name, $task->run) || $this->stopping) {
+        $this->lifecycle->started($task->name);
+        $error = $this->attempt($task->run);
+
+        if ($this->stopping && $error !== null) {
+            $this->lifecycle->logFailure(
+                $task->name,
+                TaskFailedReason::Error,
+                cause: $error,
+            );
+        }
+        if ($this->stopping) {
+            $this->lifecycle->stopped($task->name);
+
             return;
         }
 
-        $this->eventLogger->record(
-            ServerEvent::TaskFailed,
-            [
-                'task' => $task->name,
-                EventContext::REASON => 'exited',
-            ],
+        $this->lifecycle->failed(
+            $task->name,
+            $error === null
+                ? TaskFailedReason::Exited
+                : TaskFailedReason::Error,
+            cause: $error,
         );
     }
 
     /**
-     * Run a task body, logging any failure by name so an unhandled exception does not silently kill the coroutine.
+     * Runs a task body, catching what it throws so an unhandled exception does not silently kill the coroutine.
      *
      * @param Closure(): void $run
-     * @return bool whether the task returned without an error
      */
-    private function guard(
-        string $name,
-        Closure $run,
-    ): bool {
+    private function attempt(Closure $run): ?Throwable
+    {
         try {
             $run();
         } catch (Throwable $e) {
-            $this->eventLogger->record(
-                ServerEvent::TaskFailed,
-                [
-                    'task' => $name,
-                    EventContext::REASON => 'error',
-                ],
-                cause: $e,
-            );
-
-            return false;
+            return $e;
         }
 
-        return true;
+        return null;
     }
 }

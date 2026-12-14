@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl;
 
+use FreeDSx\Ldap\Exception\ForkFailedException;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
@@ -47,12 +48,15 @@ final class TaskProcessesTest extends TestCase
 
     public function test_a_task_that_cannot_be_forked_closes_the_reporter_it_opened(): void
     {
-        $this->subject->start(
-            'replica-sync',
-            static function (): void {},
-            static function (ChildProcess $child): void {},
-        );
-
-        self::assertTrue($this->reporters->areAllClosed());
+        try {
+            $this->subject->start(
+                'replica-sync',
+                static function (): void {},
+                static function (ChildProcess $child): void {},
+            );
+            self::fail('The failed fork was not reported.');
+        } catch (ForkFailedException) {
+            self::assertTrue($this->reporters->areAllClosed());
+        }
     }
 }

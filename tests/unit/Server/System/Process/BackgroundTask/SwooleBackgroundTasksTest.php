@@ -18,9 +18,12 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use RuntimeException;
@@ -34,16 +37,22 @@ final class SwooleBackgroundTasksTest extends TestCase
 
     private RecordingLogger $logger;
 
-    private EventLogger $eventLogger;
+    private StoredMetricsRecorder $recorder;
+
+    private TaskLifecycle $lifecycle;
 
     protected function setUp(): void
     {
         $this->requireSwoole();
 
         $this->logger = new RecordingLogger();
-        $this->eventLogger = new EventLogger(
-            $this->logger,
-            EventLogPolicy::default(),
+        $this->recorder = new StoredMetricsRecorder();
+        $this->lifecycle = new TaskLifecycle(
+            new EventLogger(
+                $this->logger,
+                EventLogPolicy::default(),
+            ),
+            $this->recorder,
         );
     }
 
@@ -74,7 +83,39 @@ final class SwooleBackgroundTasksTest extends TestCase
         );
     }
 
-    public function test_a_long_lived_task_that_returns_after_shutdown_is_not_recorded(): void
+    public function test_a_long_lived_task_that_failed_is_counted_and_shown_failed(): void
+    {
+        $this->start($this->tasksRunning(static function (): void {
+            throw new RuntimeException('Task failure.');
+        }));
+
+        $task = $this->recorder->snapshot()->tasks['test-task'] ?? null;
+        self::assertSame(
+            [TaskState::Failed, 1],
+            [
+                $task?->state,
+                $task?->failures,
+            ],
+        );
+    }
+
+    public function test_a_long_lived_task_is_shown_running_while_it_runs(): void
+    {
+        $state = null;
+        $subject = $this->tasksRunning(function () use (&$state): void {
+            $state = $this->recorder->snapshot()->tasks['test-task']->state ?? null;
+            throw new RuntimeException('Task failure.');
+        });
+
+        $this->start($subject);
+
+        self::assertSame(
+            TaskState::Running,
+            $state,
+        );
+    }
+
+    public function test_a_long_lived_task_that_returns_after_shutdown_is_recorded_as_started_then_stopped(): void
     {
         $subject = null;
         $subject = $this->tasksRunning(static function () use (&$subject): void {
@@ -84,8 +125,71 @@ final class SwooleBackgroundTasksTest extends TestCase
         $this->start($subject);
 
         self::assertSame(
+            [
+                ServerEvent::TaskStarted->value,
+                ServerEvent::TaskStopped->value,
+            ],
+            $this->logger->events(),
+        );
+        self::assertSame(
+            TaskState::Stopped,
+            $this->recorder->snapshot()->tasks['test-task']->state ?? null,
+        );
+    }
+
+    public function test_a_long_lived_task_that_throws_after_shutdown_is_logged_but_shown_stopped_and_not_counted(): void
+    {
+        $subject = null;
+        $subject = $this->tasksRunning(static function () use (&$subject): void {
+            $subject?->stop();
+            throw new RuntimeException('Task failure.');
+        });
+
+        $this->start($subject);
+        $task = $this->recorder->snapshot()->tasks['test-task'] ?? null;
+
+        self::assertSame(
+            [['error'], TaskState::Stopped, 0],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::TaskFailed,
+                    EventContext::REASON,
+                ),
+                $task?->state,
+                $task?->failures,
+            ],
+        );
+    }
+
+    public function test_a_periodic_task_that_throws_is_logged_but_not_counted(): void
+    {
+        $subject = null;
+        $subject = new SwooleBackgroundTasks(
+            [
+                new PeriodicTask(
+                    'test-periodic',
+                    0.001,
+                    static function () use (&$subject): void {
+                        $subject?->stop();
+                        throw new RuntimeException('Task failure.');
+                    },
+                ),
+            ],
             [],
-            $this->logger->records,
+            $this->lifecycle,
+        );
+
+        $this->start($subject);
+
+        self::assertSame(
+            [['error'], []],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::TaskFailed,
+                    EventContext::REASON,
+                ),
+                $this->recorder->snapshot()->tasks,
+            ],
         );
     }
 
@@ -103,7 +207,7 @@ final class SwooleBackgroundTasksTest extends TestCase
                 ),
             ],
             [],
-            $this->eventLogger,
+            $this->lifecycle,
         );
         $started = microtime(true);
 
@@ -138,7 +242,7 @@ final class SwooleBackgroundTasksTest extends TestCase
                     $run,
                 ),
             ],
-            $this->eventLogger,
+            $this->lifecycle,
         );
     }
 
@@ -154,22 +258,23 @@ final class SwooleBackgroundTasksTest extends TestCase
      */
     private function onlyFailureContext(): array
     {
+        $failures = array_values(array_filter(
+            $this->logger->records,
+            static fn(array $record): bool => ($record['context'][EventContext::EVENT] ?? null)
+                === ServerEvent::TaskFailed->value,
+        ));
         self::assertCount(
             1,
-            $this->logger->records,
+            $failures,
         );
-        $record = $this->logger->records[0];
+        $record = $failures[0];
         self::assertSame(
             LogLevel::ERROR,
             $record['level'],
         );
         self::assertSame(
-            ServerEvent::TaskFailed->value,
-            $record['context'][EventContext::EVENT],
-        );
-        self::assertSame(
             'test-task',
-            $record['context']['task'],
+            $record['context'][EventContext::TASK],
         );
 
         return $record['context'];

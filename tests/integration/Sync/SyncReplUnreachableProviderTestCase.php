@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 
+use function in_array;
 use function microtime;
 
 use const SIGTERM;
@@ -76,6 +77,31 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
         self::assertLessThan(
             5.0,
             microtime(true) - $stoppedAt,
+        );
+    }
+
+    public function test_the_replicas_task_is_shown_running_and_logged_as_stopped_at_shutdown(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            static::serverArgs(),
+        );
+        $monitor = $this->waitForReplicaMonitor(static fn(Entry $monitor): bool => in_array(
+            'replica-sync=running',
+            $monitor->get('taskStateByName')?->getValues() ?? [],
+            true,
+        ));
+
+        $this->sendServerSignal(SIGTERM);
+        $output = $this->waitForServerExit(40.0);
+
+        self::assertContains(
+            'replica-sync=0',
+            $monitor->get('taskFailuresByName')?->getValues() ?? [],
+        );
+        self::assertStringContainsString(
+            ServerEvent::TaskStopped->messageTemplate(),
+            $output,
         );
     }
 
