@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
+use PHPUnit\Framework\Attributes\Group;
+
 use function array_map;
 use function exec;
 use function posix_kill;
@@ -23,6 +25,7 @@ use const SIGKILL;
 /**
  * A replica with no provider to reach, under the PCNTL runner.
  */
+#[Group('runner-twin-pcntl')]
 final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProviderTestCase
 {
     public static function setUpBeforeClass(): void

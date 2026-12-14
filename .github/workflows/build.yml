@@ -9,11 +9,25 @@ jobs:
         operating-system: [ubuntu-latest, windows-latest]
         php-versions: ['8.2', '8.3', '8.4', '8.5']
         database: ['mysql:8.0']
+        # Each Linux leg runs one side of the runner twins; between them, every push runs both runners.
         include:
+          - operating-system: ubuntu-latest
+            php-versions: '8.2'
+            exclude-group: runner-twin-swoole
+          - operating-system: ubuntu-latest
+            php-versions: '8.3'
+            exclude-group: runner-twin-pcntl
+          - operating-system: ubuntu-latest
+            php-versions: '8.4'
+            exclude-group: runner-twin-swoole
+          - operating-system: ubuntu-latest
+            php-versions: '8.5'
+            exclude-group: runner-twin-pcntl
           - operating-system: ubuntu-latest
             php-versions: '8.4'
             database: 'mariadb:10.6'
             label: ' with MariaDB 10.6'
+            exclude-group: runner-twin-swoole
     name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }}
     steps:
       # Linux: the matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on other platforms.
@@ -128,4 +142,4 @@ jobs:
           MYSQL_DSN: ${{ runner.os == 'Linux' && 'mysql:host=127.0.0.1;port=3306;dbname=freedsx' || '' }}
           MYSQL_USER: root
           MYSQL_PASSWORD: root
-        run: composer run-script test-integration
+        run: composer run-script test-integration ${{ matrix.exclude-group && format('-- --exclude-group {0}', matrix.exclude-group) || '' }}

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filters;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 
 /**
@@ -26,6 +27,7 @@ use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
  * Uses the same ldap-backend-storage.php bootstrap script with the 'sqlite' handler,
  * which seeds a SQLite-backed PDO storage and recreates the database file on each startup.
  */
+#[Group('runner-twin-pcntl')]
 final class LdapBackendSqliteStorageTest extends LdapBackendStorageTestCase
 {
     use LinkedReferenceTestsTrait;

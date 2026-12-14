@@ -17,11 +17,13 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\SqliteReindexTestsTrait;
 
 /**
  * SQLite serializes writes under Swoole, so every read a reindex issues has to be answered by the writer itself.
  */
+#[Group('runner-twin-swoole')]
 final class LdapReindexSqliteSwooleTest extends LdapReindexTestCase
 {
     use SqliteReindexTestsTrait;

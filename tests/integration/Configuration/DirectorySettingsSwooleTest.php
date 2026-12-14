@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 
 use function array_map;
@@ -23,6 +24,7 @@ use function posix_kill;
 
 use const SIGKILL;
 
+#[Group('runner-twin-swoole')]
 final class DirectorySettingsSwooleTest extends DirectorySettingsTestCase
 {
     public function setUp(): void

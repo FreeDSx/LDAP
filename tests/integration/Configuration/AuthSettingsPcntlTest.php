@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
+use PHPUnit\Framework\Attributes\Group;
+
+#[Group('runner-twin-pcntl')]
 final class AuthSettingsPcntlTest extends AuthSettingsTestCase
 {
     protected function serverArgs(): array

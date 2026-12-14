@@ -13,9 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
+use PHPUnit\Framework\Attributes\Group;
+
 /**
  * A replica with no provider to reach, under the Swoole runner.
  */
+#[Group('runner-twin-swoole')]
 final class SyncReplSwooleUnreachableProviderTest extends SyncReplUnreachableProviderTestCase
 {
     public static function setUpBeforeClass(): void

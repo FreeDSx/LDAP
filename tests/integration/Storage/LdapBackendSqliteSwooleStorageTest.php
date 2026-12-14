@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 
 /**
  * Runs the storage suite against SQLite on the Swoole runner.
  */
+#[Group('runner-twin-swoole')]
 final class LdapBackendSqliteSwooleStorageTest extends LdapBackendStorageTestCase
 {
     use LinkedReferenceTestsTrait;
