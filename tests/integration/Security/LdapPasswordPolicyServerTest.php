@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use PDO;
@@ -1596,6 +1597,101 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         )->get(PasswordPolicyOid::NAME_PWD_FAILURE_TIME));
     }
 
+    public function testWrongSelfPasswordDeletesLockTheAccountThenRefuseTheRightOne(): void
+    {
+        $this->restartWithLockout();
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        $answers = [];
+        foreach (['guess-1', 'guess-2', self::PASSWORD] as $guess) {
+            $answers[] = $this->modifyCode(
+                $client,
+                [self::passwordDelete($guess)],
+            );
+        }
+
+        self::assertSame(
+            [
+                ResultCode::NO_SUCH_ATTRIBUTE,
+                ResultCode::NO_SUCH_ATTRIBUTE,
+                ResultCode::INVALID_CREDENTIALS,
+            ],
+            $answers,
+        );
+        self::assertNotNull($this->asAdministrator()->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME));
+    }
+
+    public function testAWrongSelfPasswordDeleteBehindAFailingChangeIsNotCounted(): void
+    {
+        $this->restartWithLockout();
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        $answers = [];
+        foreach (['guess-1', 'guess-2'] as $guess) {
+            $answers[] = $this->modifyCode(
+                $client,
+                [
+                    Change::delete(
+                        'description',
+                        'no-such-value',
+                    ),
+                    self::passwordDelete($guess),
+                ],
+            );
+        }
+
+        self::assertSame(
+            [
+                ResultCode::NO_SUCH_ATTRIBUTE,
+                ResultCode::NO_SUCH_ATTRIBUTE,
+            ],
+            $answers,
+        );
+        self::assertNull($this->asAdministrator()->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_FAILURE_TIME));
+    }
+
+    public function testAProxiedSelfPasswordDeleteCountsTowardTheTargetsLockout(): void
+    {
+        $this->restartWithLockout();
+        $admin = $this->asAdministrator();
+        $proxy = Controls::proxyAuthorization(AuthzId::fromString('dn:' . self::USER_DN));
+
+        $answers = [];
+        foreach (['guess-1', 'guess-2'] as $guess) {
+            $answers[] = $this->modifyCode(
+                $admin,
+                [self::passwordDelete($guess)],
+                $proxy,
+            );
+        }
+
+        self::assertSame(
+            [
+                ResultCode::NO_SUCH_ATTRIBUTE,
+                ResultCode::NO_SUCH_ATTRIBUTE,
+            ],
+            $answers,
+        );
+        self::assertNotNull($admin->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME));
+    }
+
     private function restartWithLockout(): void
     {
         $this->stopServer();
@@ -1646,6 +1742,37 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 $dn,
                 ...$changes,
             ));
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return ResultCode::SUCCESS;
+    }
+
+    private static function passwordDelete(string $value): Change
+    {
+        return Change::delete(
+            'userPassword',
+            $value,
+        );
+    }
+
+    /**
+     * @param non-empty-list<Change> $changes
+     */
+    private function modifyCode(
+        LdapClient $client,
+        array $changes,
+        Control ...$controls,
+    ): int {
+        try {
+            $client->send(
+                Operations::modify(
+                    self::USER_DN,
+                    ...$changes,
+                ),
+                ...$controls,
+            );
         } catch (OperationException $e) {
             return $e->getCode();
         }

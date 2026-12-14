@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Matching\EquivalentValues;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\ChangeRefusedException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 
 /**
@@ -34,7 +35,7 @@ final readonly class UpdateOperation
     ) {}
 
     /**
-     * @throws OperationException
+     * @throws ChangeRefusedException
      */
     public function execute(
         Entry $entry,
@@ -42,28 +43,51 @@ final readonly class UpdateOperation
     ): Entry {
         $attributes = IndexedEntryAttributes::fromEntry($entry);
 
-        foreach ($command->changes as $change) {
-            match ($change->getType()) {
-                Change::TYPE_ADD => $this->applyAdd(
+        foreach ($command->changes as $key => $change) {
+            try {
+                $this->applyChange(
                     $attributes,
                     $change,
-                ),
-                Change::TYPE_DELETE => $this->applyDelete(
-                    $attributes,
-                    $change,
-                ),
-                Change::TYPE_REPLACE => $this->applyReplace(
-                    $attributes,
-                    $change,
-                ),
-                default => throw new OperationException(
-                    sprintf('Unknown modify change type: %d.', $change->getType()),
-                    ResultCode::PROTOCOL_ERROR,
-                ),
-            };
+                );
+            } catch (OperationException $e) {
+                throw new ChangeRefusedException(
+                    $key,
+                    $e,
+                );
+            }
         }
 
         return $attributes->toEntry();
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function applyChange(
+        IndexedEntryAttributes $attributes,
+        Change $change,
+    ): void {
+        match ($change->getType()) {
+            Change::TYPE_ADD => $this->applyAdd(
+                $attributes,
+                $change,
+            ),
+            Change::TYPE_DELETE => $this->applyDelete(
+                $attributes,
+                $change,
+            ),
+            Change::TYPE_REPLACE => $this->applyReplace(
+                $attributes,
+                $change,
+            ),
+            default => throw new OperationException(
+                sprintf(
+                    'Unknown modify change type: %d.',
+                    $change->getType(),
+                ),
+                ResultCode::PROTOCOL_ERROR,
+            ),
+        };
     }
 
     private function applyAdd(

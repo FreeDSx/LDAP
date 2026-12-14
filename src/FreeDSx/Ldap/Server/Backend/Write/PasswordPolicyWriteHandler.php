@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\PasswordGuessRefusedException;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -48,7 +49,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
     ) {}
 
     /**
-     * Anything not setting a password is nothing this has an opinion about.
+     * Anything not setting a password, or deleting one by value as self, is nothing this has an opinion about.
      *
      * @throws OperationException
      */
@@ -56,12 +57,6 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         WriteRequestInterface $request,
         WriteContext $context,
     ): void {
-        if ($this->newPasswordsFor($request) === []) {
-            $this->writes->handle($request, $context);
-
-            return;
-        }
-
         match (true) {
             $request instanceof AddCommand => $this->handleAdd($request, $context),
             $request instanceof UpdateCommand => $this->handleUpdate($request, $context),
@@ -122,8 +117,8 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         WriteContext $context,
     ): void {
         $newPasswords = $this->userPasswordValues($request, self::SET_TYPES);
-        $entry = $this->backend->get($request->dn);
-        if ($newPasswords === [] || $entry === null) {
+
+        if ($newPasswords === [] && !$this->verifiesOldPassword($request, $context)) {
             $this->writes->handle(
                 $request,
                 $context,
@@ -132,6 +127,46 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             return;
         }
 
+        $entry = $this->backend->get($request->dn);
+
+        if ($entry === null) {
+            $this->writes->handle(
+                $request,
+                $context,
+            );
+
+            return;
+        }
+
+        if ($newPasswords === []) {
+            $this->writeCountingGuesses(
+                $request,
+                $entry,
+                $context,
+            );
+
+            return;
+        }
+
+        $this->changePassword(
+            $request,
+            $entry,
+            $newPasswords,
+            $context,
+        );
+    }
+
+    /**
+     * @param non-empty-list<string> $newPasswords
+     *
+     * @throws OperationException
+     */
+    private function changePassword(
+        UpdateCommand $request,
+        Entry $entry,
+        array $newPasswords,
+        WriteContext $context,
+    ): void {
         $isSelf = $this->isSelf(
             $context,
             $request->dn,
@@ -145,12 +180,13 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         ));
 
         // One command puts the new password and the state governing it in a single transaction.
-        $this->writes->handle(
+        $this->write(
             new UpdateCommand(
                 $request->dn,
                 $request->changes,
                 $decision->changes->changes,
             ),
+            $entry,
             $context,
         );
 
@@ -164,6 +200,80 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         if ($isSelf && $token instanceof AuthenticatedTokenInterface) {
             $token->clearMustChangePassword();
         }
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function write(
+        UpdateCommand $command,
+        Entry $entry,
+        WriteContext $context,
+    ): void {
+        if ($this->verifiesOldPassword($command, $context)) {
+            $this->writeCountingGuesses(
+                $command,
+                $entry,
+                $context,
+            );
+
+            return;
+        }
+
+        $this->writes->handle(
+            $command,
+            $context,
+        );
+    }
+
+    /**
+     * Counts a self delete's cleartext value that verified as no stored password, recorded after the write rolled back.
+     *
+     * @throws OperationException
+     */
+    private function writeCountingGuesses(
+        UpdateCommand $command,
+        Entry $entry,
+        WriteContext $context,
+    ): void {
+        // Refused ahead of the write verifying anything, which leaves a locked account no guesses to test.
+        $this->changeGuard->assertOldPasswordCheckable(
+            $entry,
+            $context->getToken(),
+        );
+
+        try {
+            $this->writes->handle(
+                $command,
+                $context,
+            );
+        } catch (PasswordGuessRefusedException $e) {
+            $this->changeGuard->recordWrongOldPassword(
+                $entry,
+                $context->getToken(),
+            );
+
+            throw $e;
+        }
+    }
+
+    /**
+     * A self modify deleting userPassword values may name them in cleartext, each one a guess at the password.
+     */
+    private function verifiesOldPassword(
+        UpdateCommand $request,
+        WriteContext $context,
+    ): bool {
+        $deletes = $this->userPasswordValues(
+            $request,
+            [Change::TYPE_DELETE],
+        );
+
+        return $deletes !== []
+            && $this->isSelf(
+                $context,
+                $request->dn,
+            );
     }
 
     /**
@@ -192,20 +302,6 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             ),
             $newPasswords,
         );
-    }
-
-    /**
-     * New password values a command sets, for whichever operation carries them.
-     *
-     * @return list<string>
-     */
-    private function newPasswordsFor(WriteRequestInterface $request): array
-    {
-        return match (true) {
-            $request instanceof AddCommand => $this->entryPasswordValues($request->entry),
-            $request instanceof UpdateCommand => $this->userPasswordValues($request, self::SET_TYPES),
-            default => [],
-        };
     }
 
     /**

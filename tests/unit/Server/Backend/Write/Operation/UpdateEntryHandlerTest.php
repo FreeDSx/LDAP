@@ -38,10 +38,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\PasswordGuessRefusedException;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\AnonToken;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\SystemToken;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -932,6 +934,80 @@ final class UpdateEntryHandlerTest extends TestCase
         ));
     }
 
+    public function test_a_self_delete_whose_cleartext_names_no_stored_password_is_refused_as_a_guess(): void
+    {
+        self::expectException(PasswordGuessRefusedException::class);
+        self::expectExceptionCode(ResultCode::NO_SUCH_ATTRIBUTE);
+
+        $this->modifyAsAlice(Change::delete(
+            'userPassword',
+            'wrong',
+        ));
+    }
+
+    public function test_a_wrong_self_delete_behind_one_naming_another_stored_password_is_refused_as_a_guess(): void
+    {
+        $passwords = $this->graph->get(PasswordStorageService::class);
+        $this->writeGraph(EntryFixture::inMemoryStorage(
+            $this->base,
+            new Entry(
+                new Dn(self::ALICE),
+                new Attribute(
+                    'objectClass',
+                    'person',
+                ),
+                new Attribute(
+                    'cn',
+                    'Alice',
+                ),
+                new Attribute(
+                    'userPassword',
+                    $passwords->encode('secret'),
+                    $passwords->encode('other'),
+                ),
+            ),
+        ));
+
+        self::expectException(PasswordGuessRefusedException::class);
+
+        $this->modifyAsAlice(
+            Change::delete(
+                'userPassword',
+                'secret',
+            ),
+            Change::delete(
+                'userPassword',
+                'wrong',
+            ),
+        );
+    }
+
+    public function test_a_wrong_self_delete_behind_a_change_refused_first_is_not_a_guess(): void
+    {
+        try {
+            $this->modifyAsAlice(
+                Change::delete(
+                    'description',
+                    'absent',
+                ),
+                Change::delete(
+                    'userPassword',
+                    'wrong',
+                ),
+            );
+            self::fail('The modify was not refused.');
+        } catch (OperationException $e) {
+            self::assertNotInstanceOf(
+                PasswordGuessRefusedException::class,
+                $e,
+            );
+            self::assertSame(
+                ResultCode::NO_SUCH_ATTRIBUTE,
+                $e->getCode(),
+            );
+        }
+    }
+
     public function test_a_pre_hashed_password_replace_from_a_non_administrator_is_refused(): void
     {
         self::expectException(OperationException::class);
@@ -980,6 +1056,20 @@ final class UpdateEntryHandlerTest extends TestCase
                 $changes,
             ),
             $this->context(),
+        );
+    }
+
+    private function modifyAsAlice(Change ...$changes): void
+    {
+        $this->updates()->handle(
+            new UpdateCommand(
+                new Dn(self::ALICE),
+                $changes,
+            ),
+            new WriteContext(
+                BindToken::fromDn(self::ALICE),
+                new ControlBag(),
+            ),
         );
     }
 

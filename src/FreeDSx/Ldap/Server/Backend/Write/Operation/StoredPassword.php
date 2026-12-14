@@ -60,7 +60,7 @@ readonly class StoredPassword
         UpdateCommand $command,
         array $heldBefore,
         WriteContext $context,
-    ): UpdateCommand {
+    ): ResolvedPasswordDeletes {
         return $this->deletes->resolve(
             $command,
             $heldBefore,

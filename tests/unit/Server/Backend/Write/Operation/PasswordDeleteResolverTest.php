@@ -74,7 +74,7 @@ final class PasswordDeleteResolverTest extends TestCase
 
         self::assertSame(
             [$stored],
-            $resolved->changes[0]->getAttribute()->getValues(),
+            $resolved->command->changes[0]->getAttribute()->getValues(),
         );
     }
 
@@ -93,8 +93,9 @@ final class PasswordDeleteResolverTest extends TestCase
 
         self::assertSame(
             $command,
-            $resolved,
+            $resolved->command,
         );
+        self::assertFalse($resolved->refusedGuessAt(0));
     }
 
     public function test_a_stored_value_named_exactly_is_kept_beside_a_cleartext_that_resolves(): void
@@ -114,7 +115,7 @@ final class PasswordDeleteResolverTest extends TestCase
 
         self::assertSame(
             [$first, $second],
-            $resolved->changes[0]->getAttribute()->getValues(),
+            $resolved->command->changes[0]->getAttribute()->getValues(),
         );
     }
 
@@ -133,11 +134,11 @@ final class PasswordDeleteResolverTest extends TestCase
 
         self::assertSame(
             [$first],
-            $resolved->changes[0]->getAttribute()->getValues(),
+            $resolved->command->changes[0]->getAttribute()->getValues(),
         );
     }
 
-    public function test_checking_stops_at_the_first_value_naming_nothing(): void
+    public function test_every_value_is_verified_before_a_refused_guess_is_marked(): void
     {
         $passwordStorage = new CountingPasswordStorageService(PasswordStorage::ssha());
         $command = $this->modify(Change::delete(
@@ -153,11 +154,12 @@ final class PasswordDeleteResolverTest extends TestCase
         );
 
         self::assertSame(
-            $command,
-            $resolved,
+            $command->changes,
+            $resolved->command->changes,
         );
+        self::assertTrue($resolved->refusedGuessAt(0));
         self::assertSame(
-            2,
+            4,
             $passwordStorage->verifications(),
         );
     }
@@ -183,8 +185,9 @@ final class PasswordDeleteResolverTest extends TestCase
 
         self::assertSame(
             $command,
-            $resolved,
+            $resolved->command,
         );
+        self::assertFalse($resolved->refusedGuessAt(0));
         self::assertSame(
             0,
             $passwordStorage->verifications(),
@@ -210,11 +213,11 @@ final class PasswordDeleteResolverTest extends TestCase
 
         self::assertSame(
             ['old-secret'],
-            $resolved->changes[1]->getAttribute()->getValues(),
+            $resolved->command->changes[1]->getAttribute()->getValues(),
         );
     }
 
-    public function test_a_value_naming_nothing_leaves_every_delete_as_sent(): void
+    public function test_a_value_naming_nothing_leaves_its_change_and_every_later_delete_as_sent(): void
     {
         $command = $this->modify(
             Change::delete(
@@ -234,9 +237,76 @@ final class PasswordDeleteResolverTest extends TestCase
         );
 
         self::assertSame(
-            $command,
-            $resolved,
+            $command->changes,
+            $resolved->command->changes,
         );
+    }
+
+    public function test_the_change_holding_the_first_value_naming_nothing_is_marked_as_a_refused_guess(): void
+    {
+        $resolved = $this->subject->resolve(
+            $this->modify(
+                Change::delete(
+                    'userPassword',
+                    'old-secret',
+                ),
+                Change::delete(
+                    'userPassword',
+                    'wrong-secret',
+                ),
+            ),
+            [$this->passwordStorage->encode('old-secret'), $this->passwordStorage->encode('b-secret')],
+            $this->contextOf(self::USER_DN),
+        );
+
+        self::assertSame(
+            [false, true],
+            [$resolved->refusedGuessAt(0), $resolved->refusedGuessAt(1)],
+        );
+    }
+
+    public function test_the_deletes_ahead_of_a_refused_guess_are_resolved(): void
+    {
+        $stored = $this->passwordStorage->encode('old-secret');
+        $guess = Change::delete(
+            'userPassword',
+            'wrong-secret',
+        );
+
+        $resolved = $this->subject->resolve(
+            $this->modify(
+                Change::delete(
+                    'userPassword',
+                    'old-secret',
+                ),
+                $guess,
+            ),
+            [$stored, $this->passwordStorage->encode('b-secret')],
+            $this->contextOf(self::USER_DN),
+        );
+
+        self::assertSame(
+            [$stored],
+            $resolved->command->changes[0]->getAttribute()->getValues(),
+        );
+        self::assertSame(
+            $guess,
+            $resolved->command->changes[1],
+        );
+    }
+
+    public function test_a_delete_every_value_of_which_resolves_marks_no_refused_guess(): void
+    {
+        $resolved = $this->subject->resolve(
+            $this->modify(Change::delete(
+                'userPassword',
+                'old-secret',
+            )),
+            [$this->passwordStorage->encode('old-secret')],
+            $this->contextOf(self::USER_DN),
+        );
+
+        self::assertFalse($resolved->refusedGuessAt(0));
     }
 
     public function test_the_other_changes_keep_their_place_and_the_sent_change_its_values(): void
@@ -267,11 +337,11 @@ final class PasswordDeleteResolverTest extends TestCase
 
         self::assertSame(
             [$mail, $add],
-            [$resolved->changes[0], $resolved->changes[2]],
+            [$resolved->command->changes[0], $resolved->command->changes[2]],
         );
         self::assertSame(
             [$stored],
-            $resolved->changes[1]->getAttribute()->getValues(),
+            $resolved->command->changes[1]->getAttribute()->getValues(),
         );
         self::assertSame(
             ['old-secret'],

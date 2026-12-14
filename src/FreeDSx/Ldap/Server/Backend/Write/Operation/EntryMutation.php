@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Operation\WriteEntryOperationHandler;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\ChangeRefusedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
@@ -58,14 +59,15 @@ readonly class EntryMutation
         // Read first, since applying the changes alters the entry in place.
         $passwordsBefore = $this->password->valuesOf($entry);
         $sizeBefore = $this->entrySize->sizeOf($entry);
-        $resolved = $this->password->resolveDeletes(
+        $deletes = $this->password->resolveDeletes(
             $command,
             $passwordsBefore,
             $context,
         );
-        $updated = $this->entryHandler->apply(
+        $resolved = $deletes->command;
+        $updated = $this->applyUpdate(
             $entry,
-            $resolved,
+            $deletes,
         );
         $this->password->prepareForStorage(
             $updated,
@@ -123,6 +125,28 @@ readonly class EntryMutation
         );
 
         return $moved;
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function applyUpdate(
+        Entry $entry,
+        ResolvedPasswordDeletes $deletes,
+    ): Entry {
+        try {
+            return $this->entryHandler->apply(
+                $entry,
+                $deletes->command,
+            );
+        } catch (ChangeRefusedException $e) {
+            // A refusal at an earlier change answers the same whatever the guess, leaving nothing to count.
+            if (!$deletes->refusedGuessAt($e->changeKey)) {
+                throw $e;
+            }
+
+            throw new PasswordGuessRefusedException($e);
+        }
     }
 
     private static function withLinkedAdditions(
