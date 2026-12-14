@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\NoWorkerStartRecorder;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\NoRestartBackoff;
@@ -88,6 +88,7 @@ class Worker
     /**
      * @param ?BackgroundTasksInterface $backgroundTasks Null for a worker that does not run them, since they must run once.
      * @param int $workerId The pool's id for this worker. 0 for a single process.
+     * @param ?StoredMetricsRecorder $monitorMetrics The recorder cn=monitor reads, or null when it is disabled.
      */
     public function __construct(
         private readonly WorkerConfiguration $configuration,
@@ -98,6 +99,7 @@ class Worker
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
         private readonly ?BackgroundTasksInterface $backgroundTasks = null,
         private readonly int $workerId = 0,
+        private readonly ?StoredMetricsRecorder $monitorMetrics = null,
     ) {}
 
     /**
@@ -303,11 +305,7 @@ class Worker
      */
     private function claimWorkerMetrics(): void
     {
-        if (!$this->metricsRecorder instanceof WorkerScopedMetricsInterface) {
-            return;
-        }
-
-        $this->metricsRecorder->beginWorker($this->workerId);
+        $this->monitorMetrics?->beginWorker($this->workerId);
     }
 
     private function events(): EventLogger

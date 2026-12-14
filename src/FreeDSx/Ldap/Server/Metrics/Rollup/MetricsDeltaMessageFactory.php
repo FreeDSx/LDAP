@@ -13,11 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 
-use FreeDSx\Ldap\Server\Metrics\Snapshot\ConnectionCloseMetrics;
-use FreeDSx\Ldap\Server\Metrics\Snapshot\JournalMetrics;
-use FreeDSx\Ldap\Server\Metrics\Snapshot\OperationMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
-use FreeDSx\Ldap\Server\Metrics\Snapshot\TrafficMetrics;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\SnapshotValue;
 use FreeDSx\Ldap\Server\System\Process\Channel\ChannelMessage;
 use FreeDSx\Ldap\Server\System\Process\Channel\ChannelMessageFactory;
 
@@ -35,18 +32,11 @@ final class MetricsDeltaMessageFactory implements ChannelMessageFactory
      */
     public function fromArray(array $data): ChannelMessage
     {
-        $operations = $data['operations'] ?? null;
-        $traffic = $data['traffic'] ?? null;
-        $journal = $data['journal'] ?? null;
         $replica = $data['replica'] ?? null;
-        $closes = $data['closes'] ?? null;
 
         return new MetricsDeltaMessage(new MetricsDelta(
-            OperationMetrics::fromArray(is_array($operations) ? $operations : []),
-            TrafficMetrics::fromArray(is_array($traffic) ? $traffic : []),
-            JournalMetrics::fromArray(is_array($journal) ? $journal : []),
+            SnapshotValue::toIntMap($data['counters'] ?? null),
             ReplicaMetrics::fromArray(is_array($replica) ? $replica : []),
-            ConnectionCloseMetrics::fromArray(is_array($closes) ? $closes : []),
         ));
     }
 }

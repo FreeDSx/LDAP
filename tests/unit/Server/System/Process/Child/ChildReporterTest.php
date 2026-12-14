@@ -17,21 +17,21 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDeltaMessage;
-use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\System\Process\Channel\ChildChannel;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 
 final class ChildReporterTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private InMemoryMetricsRecorder $recorder;
+    private StoredMetricsRecorder $recorder;
 
     private ChildChannel $channel;
 
@@ -41,8 +41,9 @@ final class ChildReporterTest extends TestCase
     {
         $this->requirePcntl();
 
-        $this->recorder = new InMemoryMetricsRecorder();
-        $rollup = new MetricsRollupCoordinator($this->recorder);
+        $metrics = new StoredMetrics();
+        $this->recorder = $metrics->recorder;
+        $rollup = $metrics->rollup();
         $this->channel = $rollup->openChannel();
 
         $this->subject = new ChildReporter(
@@ -93,9 +94,9 @@ final class ChildReporterTest extends TestCase
 
     public function test_releasing_an_exited_child_shows_a_replica_it_left_running_as_stopped(): void
     {
-        $childRecorder = new InMemoryMetricsRecorder();
-        $childRecorder->record(new ReplicaMetrics(ReplicaState::Persisting));
-        $this->channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
+        $child = new StoredMetrics();
+        $child->recorder->record(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->channel->send(new MetricsDeltaMessage($child->deltas->take()));
 
         $this->subject->release();
 
@@ -107,13 +108,13 @@ final class ChildReporterTest extends TestCase
 
     private function reportOneSearch(): void
     {
-        $childRecorder = new InMemoryMetricsRecorder();
-        $childRecorder->record(new OperationObservation(
+        $child = new StoredMetrics();
+        $child->recorder->record(new OperationObservation(
             OperationType::Search,
             true,
             0.1,
             ResultCode::SUCCESS,
         ));
-        $this->channel->send(new MetricsDeltaMessage($childRecorder->takeDelta()));
+        $this->channel->send(new MetricsDeltaMessage($child->deltas->take()));
     }
 }

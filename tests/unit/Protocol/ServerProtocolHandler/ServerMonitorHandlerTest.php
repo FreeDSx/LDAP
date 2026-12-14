@@ -37,7 +37,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -50,14 +50,14 @@ final class ServerMonitorHandlerTest extends TestCase
 
     private TokenInterface&MockObject $mockToken;
 
-    private InMemoryMetricsRecorder $metrics;
+    private StoredMetricsRecorder $metrics;
 
     private ServerMonitorHandler $subject;
 
     protected function setUp(): void
     {
         $this->mockToken = $this->createMock(TokenInterface::class);
-        $this->metrics = new InMemoryMetricsRecorder();
+        $this->metrics = new StoredMetricsRecorder();
 
         $this->subject = new ServerMonitorHandler(
             options: TestServerOptions::defaults(),

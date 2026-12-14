@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\NoWorkerStartRecorder;
@@ -36,12 +37,14 @@ final readonly class WorkerFactory
 {
     /**
      * @param RunnerConfiguration $configuration Each worker process changes only its own copy, made by the fork.
+     * @param ?StoredMetricsRecorder $monitorMetrics The recorder cn=monitor reads, or null when it is disabled.
      */
     public function __construct(
         private RunnerConfiguration $configuration,
         private SocketServerFactory $socketServerFactory,
         private MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
         private ?BackgroundTasksInterface $backgroundTasks = null,
+        private ?StoredMetricsRecorder $monitorMetrics = null,
     ) {}
 
     /**
@@ -74,6 +77,7 @@ final readonly class WorkerFactory
                 ? $this->backgroundTasks
                 : null,
             $workerId,
+            $this->monitorMetrics,
         );
     }
 }

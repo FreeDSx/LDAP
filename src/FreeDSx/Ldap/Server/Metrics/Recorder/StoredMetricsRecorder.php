@@ -1,0 +1,275 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Server\Metrics\Recorder;
+
+use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
+use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
+use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\OperationStartedObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
+use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\MetricsSnapshot;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
+use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
+
+use function array_keys;
+use function max;
+use function round;
+
+/**
+ * Records every metric into a store of named values and reads them back as a snapshot.
+ *
+ * @internal
+ *
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshotProvider
+{
+    private int $workerId = 0;
+
+    public function __construct(
+        private readonly MetricsStoreInterface $store = new ArrayMetricsStore(),
+        private readonly StoredMetricsReader $reader = new StoredMetricsReader(),
+    ) {}
+
+    public function record(MetricObservationInterface $observation): void
+    {
+        match (true) {
+            $observation instanceof OperationStartedObservation => $this->store->add(
+                MetricKey::inProgress(
+                    $this->workerId,
+                    $observation->operation,
+                ),
+                1,
+            ),
+            $observation instanceof OperationObservation => $this->operationObserved($observation),
+            $observation instanceof TrafficObservation => $this->trafficObserved($observation),
+            $observation instanceof ConnectionObservation => $this->connectionObserved($observation),
+            $observation instanceof JournalObservation => $this->store->add(
+                MetricKey::journal($observation),
+                1,
+            ),
+            $observation instanceof ReplicaMetrics => $this->replicaObserved($observation),
+            $observation instanceof ServerObservation => $this->serverObserved($observation),
+            default => null,
+        };
+    }
+
+    public function snapshot(): MetricsSnapshot
+    {
+        return $this->reader->snapshot($this->store);
+    }
+
+    /**
+     * Claims a pool worker's gauges, discarding what an earlier process under the same id left behind.
+     */
+    public function beginWorker(int $workerId): void
+    {
+        $this->workerId = $workerId;
+
+        foreach (array_keys($this->store->rows()) as $key) {
+            if (!MetricKey::isGaugeOf($key, $workerId)) {
+                continue;
+            }
+
+            $this->store->remove($key);
+        }
+
+        $this->stopReplicaOf($workerId);
+
+        // Reporting for duty is what makes the worker count an observation rather than a prediction.
+        $this->store->set(
+            MetricKey::worker($workerId),
+            1,
+        );
+    }
+
+    private function operationObserved(OperationObservation $observation): void
+    {
+        $operation = $observation->operation;
+        $micros = (int) round($observation->durationSeconds * MetricKey::MICROSECONDS_PER_SECOND);
+        $amounts = [
+            MetricKey::inProgress(
+                $this->workerId,
+                $operation,
+            ) => -1,
+            MetricKey::operations($operation) => 1,
+            MetricKey::operationMicros($operation) => $micros,
+        ];
+
+        if ($observation->resultCode !== null) {
+            $amounts[MetricKey::resultCode($observation->resultCode)] = 1;
+        }
+
+        if (!$observation->succeeded) {
+            $amounts[MetricKey::operationErrors($operation)] = 1;
+        }
+
+        if ($observation->bindMethod !== null) {
+            $amounts[MetricKey::bindMethod($observation->bindMethod)] = 1;
+        }
+
+        if ($observation->searchScope !== null) {
+            $amounts[MetricKey::searchScope($observation->searchScope)] = 1;
+        }
+
+        foreach ($amounts as $key => $amount) {
+            $this->store->add(
+                $key,
+                $amount,
+            );
+        }
+    }
+
+    private function trafficObserved(TrafficObservation $observation): void
+    {
+        $this->store->add(
+            MetricKey::BYTES_SENT,
+            $observation->bytesSent,
+        );
+        $this->store->add(
+            MetricKey::BYTES_RECEIVED,
+            $observation->bytesReceived,
+        );
+        $this->store->add(
+            MetricKey::ENTRIES_RETURNED,
+            $observation->entriesReturned,
+        );
+    }
+
+    private function connectionObserved(ConnectionObservation $observation): void
+    {
+        if ($observation === ConnectionObservation::Closed) {
+            $this->store->add(
+                MetricKey::activeConnections($this->workerId),
+                -1,
+            );
+
+            return;
+        }
+
+        if ($observation === ConnectionObservation::Opened) {
+            $this->store->add(
+                MetricKey::activeConnections($this->workerId),
+                1,
+            );
+        }
+
+        $this->store->add(
+            MetricKey::connections($observation),
+            1,
+        );
+    }
+
+    /**
+     * The times keep the later value, which stops a restarted worker erasing what its predecessor recorded.
+     */
+    private function replicaObserved(ReplicaMetrics $replica): void
+    {
+        $this->setLater(
+            MetricKey::REPLICA_LAST_SUCCESS,
+            $replica->lastSuccessAt,
+        );
+        $this->setLater(
+            MetricKey::REPLICA_LAST_FAILURE,
+            $replica->lastFailureAt,
+        );
+        $this->store->set(
+            MetricKey::REPLICA_FAILURES,
+            $replica->consecutiveFailures,
+        );
+        $this->store->set(
+            MetricKey::REPLICA_WORKER,
+            $this->workerId,
+        );
+        // Written last, since the state is what puts the other values in a snapshot.
+        $this->store->set(
+            MetricKey::REPLICA_STATE,
+            MetricKey::replicaStateCode($replica->state),
+        );
+    }
+
+    private function serverObserved(ServerObservation $observation): void
+    {
+        match ($observation->transition) {
+            ServerTransition::Started => $this->serverStarted($observation->at),
+            ServerTransition::Reloaded => $this->serverReloaded($observation->at),
+        };
+    }
+
+    /**
+     * Every worker reports the same start, which the first to record it keeps.
+     */
+    private function serverStarted(int $startedAt): void
+    {
+        if ($this->store->get(MetricKey::STARTED_AT) !== 0) {
+            return;
+        }
+
+        $this->store->set(
+            MetricKey::STARTED_AT,
+            $startedAt,
+        );
+    }
+
+    private function serverReloaded(int $reloadedAt): void
+    {
+        $this->store->set(
+            MetricKey::RELOADED_AT,
+            $reloadedAt,
+        );
+        $this->store->add(
+            MetricKey::reloads($this->workerId),
+            1,
+        );
+    }
+
+    /**
+     * The replica reads as stopped until a restarted worker resumes its predecessor's sync.
+     */
+    private function stopReplicaOf(int $workerId): void
+    {
+        if ($this->store->get(MetricKey::REPLICA_STATE) === 0) {
+            return;
+        }
+
+        if ($this->store->get(MetricKey::REPLICA_WORKER) !== $workerId) {
+            return;
+        }
+
+        $this->store->set(
+            MetricKey::REPLICA_STATE,
+            MetricKey::replicaStateCode(ReplicaState::Stopped),
+        );
+    }
+
+    private function setLater(
+        string $key,
+        int $value,
+    ): void {
+        $this->store->set(
+            $key,
+            max(
+                $this->store->get($key),
+                $value,
+            ),
+        );
+    }
+}

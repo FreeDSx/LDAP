@@ -35,11 +35,8 @@ final readonly class MetricsDeltaMessage implements ChannelMessage
     public function toArray(): array
     {
         return [
-            'operations' => $this->delta->operations->toArray(),
-            'traffic' => $this->delta->traffic->toArray(),
-            'journal' => $this->delta->journal->toArray(),
+            'counters' => $this->delta->counters,
             'replica' => $this->delta->replica?->toArray(),
-            'closes' => $this->delta->closes->toArray(),
         ];
     }
 }

@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\Metrics\Recorder;
 
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
-use FreeDSx\Ldap\Server\Metrics\WorkerScopedMetricsInterface;
 
 use function array_values;
 
@@ -24,7 +23,7 @@ use function array_values;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class MetricsRecorderChain implements MetricsRecorderInterface, WorkerScopedMetricsInterface
+final readonly class MetricsRecorderChain implements MetricsRecorderInterface
 {
     /**
      * @var list<MetricsRecorderInterface>
@@ -34,17 +33,6 @@ final readonly class MetricsRecorderChain implements MetricsRecorderInterface, W
     public function __construct(MetricsRecorderInterface ...$recorders)
     {
         $this->recorders = array_values($recorders);
-    }
-
-    public function beginWorker(int $workerId): void
-    {
-        foreach ($this->recorders as $recorder) {
-            if (!$recorder instanceof WorkerScopedMetricsInterface) {
-                continue;
-            }
-
-            $recorder->beginWorker($workerId);
-        }
     }
 
     public function record(MetricObservationInterface $observation): void

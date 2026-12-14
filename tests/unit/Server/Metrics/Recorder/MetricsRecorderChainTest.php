@@ -20,23 +20,23 @@ use FreeDSx\Ldap\Server\Metrics\Observation\OperationObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use PHPUnit\Framework\TestCase;
 
 final class MetricsRecorderChainTest extends TestCase
 {
-    private InMemoryMetricsRecorder $first;
+    private StoredMetricsRecorder $first;
 
-    private InMemoryMetricsRecorder $second;
+    private StoredMetricsRecorder $second;
 
     private MetricsRecorderChain $subject;
 
     protected function setUp(): void
     {
-        $this->first = new InMemoryMetricsRecorder();
-        $this->second = new InMemoryMetricsRecorder();
+        $this->first = new StoredMetricsRecorder();
+        $this->second = new StoredMetricsRecorder();
         $this->subject = new MetricsRecorderChain(
             $this->first,
             $this->second,

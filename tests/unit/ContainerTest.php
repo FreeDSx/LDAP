@@ -150,12 +150,15 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricsRecorderChain;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
+use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
+use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
+use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
@@ -1402,7 +1405,7 @@ class ContainerTest extends TestCase
             [SocketServerFactory::class],
             [MetricsRecorderInterface::class],
             [MetricsSnapshotProvider::class],
-            [InMemoryMetricsRecorder::class],
+            [StoredMetricsRecorder::class],
             [SleeperInterface::class],
             [PasswordPolicyResolver::class],
             [LdapImporter::class],
@@ -1478,13 +1481,37 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_the_metrics_recorder_is_in_memory_when_monitor_is_enabled(): void
+    public function test_the_metrics_recorder_is_the_stored_recorder_when_monitor_is_enabled(): void
     {
         $container = $this->containerFor((TestServerOptions::defaults())->setMonitorEnabled(true));
 
         self::assertInstanceOf(
-            InMemoryMetricsRecorder::class,
+            StoredMetricsRecorder::class,
             $container->get(MetricsRecorderInterface::class),
+        );
+    }
+
+    public function test_the_metrics_are_stored_in_process_memory_under_pcntl(): void
+    {
+        $container = $this->containerFor(TestServerOptions::defaults());
+
+        self::assertInstanceOf(
+            ArrayMetricsStore::class,
+            $container->get(MetricsStoreInterface::class),
+        );
+    }
+
+    public function test_the_metrics_are_stored_in_a_shared_table_under_swoole(): void
+    {
+        $this->requireSwoole();
+
+        $container = $this->containerFor(
+            (TestServerOptions::defaults())->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+        );
+
+        self::assertInstanceOf(
+            SwooleTableMetricsStore::class,
+            $container->get(MetricsStoreInterface::class),
         );
     }
 
@@ -1493,7 +1520,7 @@ class ContainerTest extends TestCase
         $container = $this->containerFor(
             (TestServerOptions::defaults())
                 ->setMonitorEnabled(true)
-                ->setMetricsRecorder(new InMemoryMetricsRecorder()),
+                ->setMetricsRecorder($this->createStub(MetricsRecorderInterface::class)),
         );
 
         self::assertInstanceOf(

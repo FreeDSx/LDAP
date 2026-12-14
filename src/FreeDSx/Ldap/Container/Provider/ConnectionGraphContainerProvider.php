@@ -48,6 +48,7 @@ use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
+use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
 
 use function array_map;
@@ -131,9 +132,10 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
     {
         $options = $container->get(ServerOptions::class);
 
+        // A Swoole worker records straight into the table cn=monitor reads, with nothing to send on.
         return new MetricsMiddleware(
             $container->get(MetricsRecorderInterface::class),
-            $options->isMonitorEnabled()
+            $options->isMonitorEnabled() && !$options->isRunnerMode(RunnerMode::Swoole)
                 ? $container->get(MetricsRollupCoordinator::class)
                 : null,
         );

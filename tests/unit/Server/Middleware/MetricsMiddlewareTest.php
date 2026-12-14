@@ -24,8 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
-use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
@@ -35,18 +34,19 @@ use Tests\Support\FreeDSx\Ldap\Middleware\CallbackMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 
 final class MetricsMiddlewareTest extends TestCase
 {
     use RequiresOperatingSystemTrait;
 
-    private InMemoryMetricsRecorder $recorder;
+    private StoredMetricsRecorder $recorder;
 
     private MetricsMiddleware $subject;
 
     protected function setUp(): void
     {
-        $this->recorder = new InMemoryMetricsRecorder();
+        $this->recorder = new StoredMetricsRecorder();
         $this->subject = new MetricsMiddleware($this->recorder);
     }
 
@@ -268,11 +268,12 @@ final class MetricsMiddlewareTest extends TestCase
     {
         $this->requireUnix('The rollup uses a UNIX socket pair, unavailable on Windows; it is Linux/PCNTL-only.');
 
-        $coordinator = new MetricsRollupCoordinator($this->recorder);
+        $child = new StoredMetrics();
+        $coordinator = $child->rollup();
         $channel = $coordinator->openChannel();
         $coordinator->enterChild($channel);
         $subject = new MetricsMiddleware(
-            $this->recorder,
+            $child->recorder,
             $coordinator,
         );
 
@@ -283,12 +284,12 @@ final class MetricsMiddlewareTest extends TestCase
         // The coordinator batches sends. force it done for the test.
         $coordinator->finish();
 
-        $parentRecorder = new InMemoryMetricsRecorder();
-        (new MetricsRollupCoordinator($parentRecorder))->collect($channel);
+        $parent = new StoredMetrics();
+        $parent->rollup()->collect($channel);
 
         self::assertSame(
             ['search' => 1],
-            $parentRecorder->snapshot()->operations->counts,
+            $parent->recorder->snapshot()->operations->counts,
         );
     }
 

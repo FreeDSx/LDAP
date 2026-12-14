@@ -27,7 +27,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Ldap\Server\Metrics\Recorder\InMemoryMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -159,7 +159,7 @@ final class RetentionSweeperTest extends TestCase
 
     public function test_a_prune_failure_is_counted_where_an_operator_can_see_it_without_a_logger(): void
     {
-        $metrics = new InMemoryMetricsRecorder();
+        $metrics = new StoredMetricsRecorder();
         $journal = $this->createMock(ChangeJournalInterface::class);
         $journal->method('prune')
             ->willThrowException(new RuntimeException('boom'));
@@ -184,7 +184,7 @@ final class RetentionSweeperTest extends TestCase
 
     public function test_a_successful_sweep_is_counted_too(): void
     {
-        $metrics = new InMemoryMetricsRecorder();
+        $metrics = new StoredMetricsRecorder();
         $this->appendChanges(3);
         $sweeper = new RetentionSweeper(
             $this->journal,
