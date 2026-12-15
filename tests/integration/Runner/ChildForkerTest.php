@@ -18,11 +18,17 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 
+use function in_array;
+use function is_array;
+use function pcntl_sigprocmask;
 use function pcntl_waitpid;
 use function posix_kill;
 use function sleep;
 
+use const SIG_UNBLOCK;
 use const SIGKILL;
+use const SIGTERM;
+use const SIGUSR2;
 use const WNOHANG;
 
 final class ChildForkerTest extends TestCase
@@ -101,6 +107,62 @@ final class ChildForkerTest extends TestCase
         self::assertSame(
             0,
             $this->childStatus(),
+        );
+    }
+
+    public function test_a_fork_while_the_signals_are_held_leaves_them_held_until_the_hold_ends(): void
+    {
+        $heldAfterFork = $this->subject->withSignalsHeld(function (): bool {
+            $this->subject->start(
+                static function (): void {
+                    sleep(30);
+                },
+                function (int $pid): void {
+                    $this->childPid = $pid;
+                },
+                static function (): void {},
+            );
+
+            return $this->isTermBlocked();
+        });
+
+        self::assertSame(
+            [true, false],
+            [
+                $heldAfterFork,
+                $this->isTermBlocked(),
+            ],
+        );
+    }
+
+    public function test_a_fork_releases_the_signals_it_held(): void
+    {
+        $this->subject->start(
+            static function (): void {
+                sleep(30);
+            },
+            function (int $pid): void {
+                $this->childPid = $pid;
+            },
+            static function (): void {},
+        );
+
+        self::assertFalse($this->isTermBlocked());
+    }
+
+    private function isTermBlocked(): bool
+    {
+        $current = [];
+        pcntl_sigprocmask(
+            SIG_UNBLOCK,
+            [SIGUSR2],
+            $current,
+        );
+
+        return is_array($current) && in_array(
+            SIGTERM,
+            $current,
+            true,
         );
     }
 

@@ -15,6 +15,13 @@ namespace FreeDSx\Ldap\Server\System\Process\BackgroundTask;
 
 use Closure;
 use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\EpochMicroseconds;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
+use FreeDSx\Ldap\Server\System\Clock\SystemClock;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
 use Swoole\Coroutine;
 use Swoole\Coroutine\Channel;
 use Throwable;
@@ -36,13 +43,24 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
     private array $wakeups = [];
 
     /**
+     * The instance each long-lived task is running, for a stop to reach.
+     *
+     * @var array<string, LongLivedRunnableInterface>
+     */
+    private array $running = [];
+
+    /**
      * @param list<PeriodicTask> $periodicTasks
      * @param list<LongLivedTask> $longLivedTasks
+     * @param StoppableSleeperInterface $restartSleeper Waits out the restart delays, which a stop ends.
      */
     public function __construct(
         private readonly array $periodicTasks,
         private readonly array $longLivedTasks,
+        private readonly RestartPolicy $restartPolicy,
         private readonly TaskLifecycle $lifecycle = new TaskLifecycle(),
+        private readonly StoppableSleeperInterface $restartSleeper = new CoroutineStoppableSleeper(),
+        private readonly ClockInterface $clock = new SystemClock(),
     ) {}
 
     public function onChildStart(Closure $onStart): void
@@ -56,7 +74,7 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
             $this->startPeriodic($task);
         }
         foreach ($this->longLivedTasks as $task) {
-            Coroutine::create(fn() => $this->runLongLived($task));
+            Coroutine::create(fn() => $this->superviseLongLived($task));
         }
     }
 
@@ -78,10 +96,9 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
         foreach ($this->wakeups as $wakeup) {
             $wakeup->close();
         }
-        foreach ($this->longLivedTasks as $task) {
-            if ($task->stop !== null) {
-                ($task->stop)();
-            }
+        $this->restartSleeper->stop();
+        foreach ($this->running as $instance) {
+            $instance->stop();
         }
     }
 
@@ -110,31 +127,84 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
         });
     }
 
-    private function runLongLived(LongLivedTask $task): void
+    /**
+     * Runs a fresh instance of the task until shutdown, starting another after a delay whenever one ends before then.
+     */
+    private function superviseLongLived(LongLivedTask $task): void
     {
-        $this->lifecycle->started($task->name);
-        $error = $this->attempt($task->run);
+        // A stop before the first start leaves nothing to report stopped.
+        if ($this->stopping) {
+            return;
+        }
 
+        $restarts = new RestartTracker($this->restartPolicy);
+        while (($ranFor = $this->runOnce($task, $restarts)) !== null) {
+            $this->restartSleeper->sleep($restarts->ended($ranFor));
+        }
+
+        $this->lifecycle->stopped($task->name);
+    }
+
+    /**
+     * Runs and records one fresh instance of the task, returning the milliseconds it ran, or null once stopping.
+     */
+    private function runOnce(
+        LongLivedTask $task,
+        RestartTracker $restarts,
+    ): ?int {
+        if ($this->stopping) {
+            return null;
+        }
+
+        $startedAt = $this->now();
+        $this->lifecycle->started(
+            $task->name,
+            $restarts,
+        );
+        $error = $this->attempt(function () use ($task): void {
+            $instance = ($task->make)();
+            $this->running[$task->name] = $instance;
+            // A stop while the instance was built could not reach it.
+            if (!$this->stopping) {
+                $instance->run();
+            }
+        });
+        unset($this->running[$task->name]);
+
+        if (!$this->recordEnd($task->name, $error)) {
+            return null;
+        }
+
+        return (int) (($this->now() - $startedAt) * 1000);
+    }
+
+    /**
+     * Counts an end before shutdown as a failure, and only logs an error a stop interrupted, returning whether to restart.
+     */
+    private function recordEnd(
+        string $name,
+        ?Throwable $error,
+    ): bool {
         if ($this->stopping && $error !== null) {
             $this->lifecycle->logFailure(
-                $task->name,
+                $name,
                 TaskFailedReason::Error,
                 cause: $error,
             );
         }
         if ($this->stopping) {
-            $this->lifecycle->stopped($task->name);
-
-            return;
+            return false;
         }
 
         $this->lifecycle->failed(
-            $task->name,
+            $name,
             $error === null
                 ? TaskFailedReason::Exited
                 : TaskFailedReason::Error,
             cause: $error,
         );
+
+        return true;
     }
 
     /**
@@ -151,5 +221,13 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
         }
 
         return null;
+    }
+
+    /**
+     * The current time in seconds.
+     */
+    private function now(): float
+    {
+        return EpochMicroseconds::fromDateTime($this->clock->now()) / 1_000_000;
     }
 }

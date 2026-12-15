@@ -110,6 +110,8 @@ final class EventContext
 
     public const TASK = 'task';
 
+    public const RESTARTS = 'restarts';
+
     public const EXIT_CODE = 'exit_code';
 
     public const SIGNAL = 'signal';

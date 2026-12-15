@@ -102,6 +102,7 @@ enum ServerEvent: string
     case MetricsChannelUnavailable      = 'server.metrics.channel_unavailable';
     case TaskFailed                     = 'server.task.failed';
     case TaskStarted                    = 'server.task.started';
+    case TaskRestarted                  = 'server.task.restarted';
     case TaskStopped                    = 'server.task.stopped';
     case ReplicaSyncStarted             = 'server.replica.sync_started';
     case ReplicaSyncStopped             = 'server.replica.sync_stopped';
@@ -134,6 +135,7 @@ enum ServerEvent: string
             self::JournalPruneFailed,
             self::ShutdownForced,
             self::ProcessRestartDelayed,
+            self::TaskRestarted,
             self::ClientRejected,
             self::ClientTlsFailed,
             self::ClientNotifyFailed,
@@ -262,6 +264,7 @@ enum ServerEvent: string
             self::MetricsChannelUnavailable => 'A forked process got no metrics channel; its metrics will not reach cn=monitor.',
             self::TaskFailed => 'A background task failed.',
             self::TaskStarted => 'A background task started.',
+            self::TaskRestarted => 'A background task that ended was started again.',
             self::TaskStopped => 'A background task stopped.',
             self::ReplicaSyncStarted => 'The replica started syncing with its primary.',
             self::ReplicaSyncStopped => 'The replica stopped syncing with its primary.',

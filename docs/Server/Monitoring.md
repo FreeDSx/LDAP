@@ -72,8 +72,9 @@ determined is left off rather than returned empty.
 | `replicaLastFailureTime` | The last time the sync failed. |
 | `replicaConsecutiveFailures` | Failures since the sync last made progress. |
 | `sharedSyncState`, `sharedSyncLastSuccessTime`, `sharedSyncLastFailureTime`, `sharedSyncConsecutiveFailures` | The same, for the replica's sync of the [shared configuration](Replication.md#shared-configuration). |
-| `taskStateByName` | Each long-lived background task's state, e.g. `replica-sync=running`: `running`, `failed` once it ended before shutdown or could not be started, or `stopped`. This and the two below appear only when such a task runs, as on a replica. |
+| `taskStateByName` | Each long-lived background task's state, e.g. `replica-sync=running`: `running`, `failed` (awaiting restart) or `stopped`. Shown, with the three below, only when such a task runs, as on a replica. |
 | `taskFailuresByName` | How often each task failed: it threw, was killed, returned before shutdown, or could not be started. |
+| `taskRestartsByName` | How often each task was started again after a failure. |
 | `taskLastFailureTimeByName` | When each task last failed, for those that have. |
 
 Apart from the consecutive failures, counters are monotonic since start and never reset; sample and diff them to get
@@ -101,7 +102,7 @@ Open it to others with `withMonitorAccess()`, as shown in
 * Operation counts, traffic totals, and breakdowns are best-effort and current to within about one accept cycle.
 * `operationsInProgressByType` is omitted: it is a per-child gauge the parent serving `cn=monitor` cannot aggregate.
 * The replica reports its state from its own process. If that process dies after it starts syncing, `replicaState`
-  shows `stopped` and `taskStateByName` shows its task as `failed`, as the runner does not restart it.
+  shows `stopped` and `taskStateByName` shows its task as `failed` until the runner starts it again.
 * Monitor data is published to a JSON file, by default a uniquely named file the parent creates in the system temp directory for each run; set `setMonitorSnapshotPath()` to relocate it.
 
 For per-operation aggregation that survives saturation or spans instances, prefer a push exporter.
@@ -127,7 +128,7 @@ in `FreeDSx\Ldap\Server\Metrics\Snapshot`:
 | `JournalObservation` | An enum case for a change-journal retention sweep succeeding or failing. |
 | `ReplicaMetrics` | A change in a replica's sync state, with `session` naming the data or shared configuration sync. |
 | `ServerObservation` | The server starting or reloading its configuration. |
-| `TaskObservation` | A long-lived background task starting, failing or stopping, with its new `TaskState`. |
+| `TaskObservation` | A long-lived background task starting, failing or stopping, with its new `TaskState`, and `isRestart` set on a start after a failure. |
 
 ```php
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;

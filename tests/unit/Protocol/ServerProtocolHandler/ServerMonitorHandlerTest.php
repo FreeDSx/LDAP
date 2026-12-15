@@ -460,6 +460,7 @@ final class ServerMonitorHandlerTest extends TestCase
             'password-policy-forward',
             TaskState::Running,
             1_700_000_000,
+            isRestart: true,
         ));
 
         $entry = $this->handleAndCaptureEntry();
@@ -478,6 +479,13 @@ final class ServerMonitorHandlerTest extends TestCase
             ],
             $entry->get('taskFailuresByName')?->getValues(),
         );
+        self::assertEqualsCanonicalizing(
+            [
+                'replica-sync=0',
+                'password-policy-forward=1',
+            ],
+            $entry->get('taskRestartsByName')?->getValues(),
+        );
         self::assertSame(
             ['replica-sync=20231114221320Z'],
             $entry->get('taskLastFailureTimeByName')?->getValues(),
@@ -490,6 +498,7 @@ final class ServerMonitorHandlerTest extends TestCase
 
         self::assertNull($entry->get('taskStateByName'));
         self::assertNull($entry->get('taskFailuresByName'));
+        self::assertNull($entry->get('taskRestartsByName'));
         self::assertNull($entry->get('taskLastFailureTimeByName'));
     }
 

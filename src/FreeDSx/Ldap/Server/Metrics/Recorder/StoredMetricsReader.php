@@ -135,6 +135,7 @@ class StoredMetricsReader
             $tasks[$task] = new TaskMetrics(
                 state: $state,
                 failures: $rows[MetricKey::taskFailures($task)] ?? 0,
+                restarts: $rows[MetricKey::taskRestarts($task)] ?? 0,
                 lastFailureAt: $rows[MetricKey::taskLastFailure($task)] ?? 0,
             );
         }

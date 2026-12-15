@@ -129,7 +129,7 @@ class TaskProcesses
     }
 
     /**
-     * Runs the work with the handled signals held until it returns.
+     * Runs the work with the handled signals held until it returns, which may start a task.
      *
      * @template T
      * @param Closure(): T $work
@@ -137,13 +137,7 @@ class TaskProcesses
      */
     public function withSignalsHeld(Closure $work): mixed
     {
-        $this->childForker->blockSignals();
-
-        try {
-            return $work();
-        } finally {
-            $this->childForker->unblockSignals();
-        }
+        return $this->childForker->withSignalsHeld($work);
     }
 
     /**

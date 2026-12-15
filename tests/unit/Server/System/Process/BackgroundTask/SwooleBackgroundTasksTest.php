@@ -20,81 +20,133 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LogLevel;
 use RuntimeException;
 use Swoole\Coroutine;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\ClockAdvancingSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\CallbackRunnable;
+
+use function count;
+use function microtime;
 
 final class SwooleBackgroundTasksTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private RecordingLogger $logger;
+    private const MAX_RUNS = 20;
+
+    private RecordingLogger $eventLog;
 
     private StoredMetricsRecorder $recorder;
 
-    private TaskLifecycle $lifecycle;
+    private FrozenClock $clock;
+
+    private ClockAdvancingSleeper $sleeper;
+
+    /**
+     * Every instance the long-lived task made, in the order it made them.
+     *
+     * @var list<CallbackRunnable>
+     */
+    private array $instances = [];
+
+    private ?SwooleBackgroundTasks $subject = null;
+
+    /**
+     * Set once the task has run more often than any test needs, when it is stopped to end a test that would loop.
+     */
+    private bool $hasRunAway = false;
 
     protected function setUp(): void
     {
         $this->requireSwoole();
 
-        $this->logger = new RecordingLogger();
+        $this->eventLog = new RecordingLogger();
         $this->recorder = new StoredMetricsRecorder();
-        $this->lifecycle = new TaskLifecycle(
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::default(),
-            ),
-            $this->recorder,
-        );
+        $this->clock = FrozenClock::fromString('2026-01-01T00:00:00Z');
+        $this->sleeper = new ClockAdvancingSleeper($this->clock);
     }
 
-    public function test_a_long_lived_task_that_throws_is_recorded_as_an_error_with_its_cause(): void
+    public function test_a_long_lived_task_that_throws_is_recorded_with_its_cause_and_started_again_afresh(): void
     {
-        $this->start($this->tasksRunning(static function (): void {
-            throw new RuntimeException('Task failure.');
+        $this->start($this->tasksRunning(function (int $run): void {
+            if ($run === 1) {
+                throw new RuntimeException('Task failure.');
+            }
+
+            $this->subject?->stop();
         }));
 
-        $context = $this->onlyFailureContext();
         self::assertSame(
-            'error',
-            $context[EventContext::REASON],
-        );
-        self::assertSame(
-            RuntimeException::class,
-            $context[EventContext::EXCEPTION_CLASS],
+            [['error'], [RuntimeException::class], [1], 2],
+            [
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskFailed,
+                    EventContext::REASON,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskFailed,
+                    EventContext::EXCEPTION_CLASS,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::RESTARTS,
+                ),
+                count($this->instances),
+            ],
         );
     }
 
-    public function test_a_long_lived_task_that_returns_before_shutdown_is_recorded_as_exited(): void
+    public function test_a_long_lived_task_that_returns_before_shutdown_is_recorded_as_exited_and_started_again(): void
     {
-        $this->start($this->tasksRunning(static function (): void {}));
+        $this->start($this->tasksRunning(function (int $run): void {
+            if ($run === 2) {
+                $this->subject?->stop();
+            }
+        }));
 
         self::assertSame(
-            'exited',
-            $this->onlyFailureContext()[EventContext::REASON],
+            [['exited'], [1]],
+            [
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskFailed,
+                    EventContext::REASON,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::RESTARTS,
+                ),
+            ],
         );
     }
 
-    public function test_a_long_lived_task_that_failed_is_counted_and_shown_failed(): void
+    public function test_a_long_lived_task_that_failed_and_restarted_has_its_failure_and_restart_counted(): void
     {
-        $this->start($this->tasksRunning(static function (): void {
-            throw new RuntimeException('Task failure.');
+        $this->start($this->tasksRunning(function (int $run): void {
+            if ($run === 1) {
+                throw new RuntimeException('Task failure.');
+            }
+
+            $this->subject?->stop();
         }));
 
         $task = $this->recorder->snapshot()->tasks['test-task'] ?? null;
         self::assertSame(
-            [TaskState::Failed, 1],
+            [1, 1],
             [
-                $task?->state,
                 $task?->failures,
+                $task?->restarts,
             ],
         );
     }
@@ -102,12 +154,10 @@ final class SwooleBackgroundTasksTest extends TestCase
     public function test_a_long_lived_task_is_shown_running_while_it_runs(): void
     {
         $state = null;
-        $subject = $this->tasksRunning(function () use (&$state): void {
+        $this->start($this->tasksRunning(function () use (&$state): void {
             $state = $this->recorder->snapshot()->tasks['test-task']->state ?? null;
-            throw new RuntimeException('Task failure.');
-        });
-
-        $this->start($subject);
+            $this->subject?->stop();
+        }));
 
         self::assertSame(
             TaskState::Running,
@@ -115,21 +165,18 @@ final class SwooleBackgroundTasksTest extends TestCase
         );
     }
 
-    public function test_a_long_lived_task_that_returns_after_shutdown_is_recorded_as_started_then_stopped(): void
+    public function test_a_long_lived_task_that_returns_after_shutdown_is_only_recorded_as_started_and_stopped(): void
     {
-        $subject = null;
-        $subject = $this->tasksRunning(static function () use (&$subject): void {
-            $subject?->stop();
-        });
-
-        $this->start($subject);
+        $this->start($this->tasksRunning(function (): void {
+            $this->subject?->stop();
+        }));
 
         self::assertSame(
             [
                 ServerEvent::TaskStarted->value,
                 ServerEvent::TaskStopped->value,
             ],
-            $this->logger->events(),
+            $this->eventLog->events(),
         );
         self::assertSame(
             TaskState::Stopped,
@@ -139,19 +186,16 @@ final class SwooleBackgroundTasksTest extends TestCase
 
     public function test_a_long_lived_task_that_throws_after_shutdown_is_logged_but_shown_stopped_and_not_counted(): void
     {
-        $subject = null;
-        $subject = $this->tasksRunning(static function () use (&$subject): void {
-            $subject?->stop();
+        $this->start($this->tasksRunning(function (): void {
+            $this->subject?->stop();
             throw new RuntimeException('Task failure.');
-        });
-
-        $this->start($subject);
+        }));
         $task = $this->recorder->snapshot()->tasks['test-task'] ?? null;
 
         self::assertSame(
             [['error'], TaskState::Stopped, 0],
             [
-                $this->logger->valuesOf(
+                $this->eventLog->valuesOf(
                     ServerEvent::TaskFailed,
                     EventContext::REASON,
                 ),
@@ -161,11 +205,171 @@ final class SwooleBackgroundTasksTest extends TestCase
         );
     }
 
+    public function test_each_early_end_in_a_row_doubles_the_wait_before_the_next_start(): void
+    {
+        $this->start($this->tasksRunning(function (int $run): void {
+            if ($run === 4) {
+                $this->subject?->stop();
+            }
+        }));
+
+        self::assertSame(
+            [0.5, 1.0, 2.0],
+            $this->sleeper->durations,
+        );
+    }
+
+    public function test_a_task_that_ran_past_the_early_end_window_starts_again_without_waiting(): void
+    {
+        $this->start($this->tasksRunning(function (int $run): void {
+            if ($run === 2) {
+                $this->subject?->stop();
+
+                return;
+            }
+
+            $this->clock->setTo($this->clock->now()->modify('+60 seconds'));
+        }));
+
+        self::assertSame(
+            [0.0],
+            $this->sleeper->durations,
+        );
+    }
+
+    public function test_a_stop_reaches_the_instance_that_is_running(): void
+    {
+        $subject = $this->tasksRunning(static function (
+            int $run,
+            CallbackRunnable $instance,
+        ): void {
+            for ($wait = 0; $wait < 1_000 && $instance->stops === 0; $wait++) {
+                Coroutine::sleep(0.001);
+            }
+        });
+
+        Coroutine\run(static function () use ($subject): void {
+            $subject->start();
+            Coroutine::create(static function () use ($subject): void {
+                Coroutine::sleep(0.01);
+                $subject->stop();
+            });
+        });
+
+        self::assertSame(
+            [1, []],
+            [
+                $this->instances[0]->stops ?? null,
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskFailed,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_stop_ends_the_wait_before_a_restart(): void
+    {
+        $subject = $this->tasksRunning(
+            static function (): void {},
+            new CoroutineStoppableSleeper(),
+        );
+        $started = microtime(true);
+
+        Coroutine\run(static function () use ($subject): void {
+            $subject->start();
+            Coroutine::create(static function () use ($subject): void {
+                Coroutine::sleep(0.01);
+                $subject->stop();
+            });
+        });
+
+        self::assertSame(
+            [1, [], TaskState::Stopped],
+            [
+                count($this->instances),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::RESTARTS,
+                ),
+                $this->recorder->snapshot()->tasks['test-task']->state ?? null,
+            ],
+        );
+        self::assertLessThan(
+            0.4,
+            microtime(true) - $started,
+        );
+    }
+
+    public function test_a_stop_while_an_instance_is_built_keeps_it_from_running(): void
+    {
+        $runs = 0;
+        $subject = new SwooleBackgroundTasks(
+            periodicTasks: [],
+            longLivedTasks: [
+                new LongLivedTask(
+                    'test-task',
+                    static function () use (&$runs): CallbackRunnable {
+                        Coroutine::sleep(0.02);
+
+                        return new CallbackRunnable(static function () use (&$runs): void {
+                            $runs++;
+                        });
+                    },
+                ),
+            ],
+            restartPolicy: $this->restartPolicy(),
+            lifecycle: $this->lifecycle(),
+            restartSleeper: $this->sleeper,
+            clock: $this->clock,
+        );
+
+        Coroutine\run(static function () use ($subject): void {
+            $subject->start();
+            Coroutine::create(static function () use ($subject): void {
+                Coroutine::sleep(0.01);
+                $subject->stop();
+            });
+        });
+
+        self::assertSame(
+            [
+                0,
+                [
+                    ServerEvent::TaskStarted->value,
+                    ServerEvent::TaskStopped->value,
+                ],
+            ],
+            [
+                $runs,
+                $this->eventLog->events(),
+            ],
+        );
+    }
+
+    public function test_a_stop_before_the_start_starts_and_records_nothing(): void
+    {
+        $subject = $this->tasksRunning(static function (): void {});
+
+        Coroutine\run(static function () use ($subject): void {
+            $subject->stop();
+            $subject->start();
+        });
+
+        self::assertSame(
+            [[], 0],
+            [
+                $this->eventLog->events(),
+                count($this->instances),
+            ],
+        );
+    }
+
     public function test_a_periodic_task_that_throws_is_logged_but_not_counted(): void
     {
         $subject = null;
         $subject = new SwooleBackgroundTasks(
-            [
+            periodicTasks: [
                 new PeriodicTask(
                     'test-periodic',
                     0.001,
@@ -175,16 +379,19 @@ final class SwooleBackgroundTasksTest extends TestCase
                     },
                 ),
             ],
-            [],
-            $this->lifecycle,
+            longLivedTasks: [],
+            restartPolicy: $this->restartPolicy(),
+            lifecycle: $this->lifecycle(),
         );
 
-        $this->start($subject);
+        Coroutine\run(static function () use ($subject): void {
+            $subject->start();
+        });
 
         self::assertSame(
             [['error'], []],
             [
-                $this->logger->valuesOf(
+                $this->eventLog->valuesOf(
                     ServerEvent::TaskFailed,
                     EventContext::REASON,
                 ),
@@ -197,7 +404,7 @@ final class SwooleBackgroundTasksTest extends TestCase
     {
         $runs = 0;
         $subject = new SwooleBackgroundTasks(
-            [
+            periodicTasks: [
                 new PeriodicTask(
                     'test-periodic',
                     2.0,
@@ -206,8 +413,9 @@ final class SwooleBackgroundTasksTest extends TestCase
                     },
                 ),
             ],
-            [],
-            $this->lifecycle,
+            longLivedTasks: [],
+            restartPolicy: $this->restartPolicy(),
+            lifecycle: $this->lifecycle(),
         );
         $started = microtime(true);
 
@@ -230,19 +438,71 @@ final class SwooleBackgroundTasksTest extends TestCase
     }
 
     /**
-     * @param Closure(): void $run
+     * @param Closure(int, CallbackRunnable): void $run Is given which run of the task this is, counted from 1.
      */
-    private function tasksRunning(Closure $run): SwooleBackgroundTasks
-    {
-        return new SwooleBackgroundTasks(
-            [],
-            [
+    private function tasksRunning(
+        Closure $run,
+        ?StoppableSleeperInterface $sleeper = null,
+    ): SwooleBackgroundTasks {
+        $this->subject = new SwooleBackgroundTasks(
+            periodicTasks: [],
+            longLivedTasks: [
                 new LongLivedTask(
                     'test-task',
-                    $run,
+                    fn(): CallbackRunnable => $this->makeInstance($run),
                 ),
             ],
-            $this->lifecycle,
+            restartPolicy: $this->restartPolicy(),
+            lifecycle: $this->lifecycle(),
+            restartSleeper: $sleeper ?? $this->sleeper,
+            clock: $this->clock,
+        );
+
+        return $this->subject;
+    }
+
+    /**
+     * @param Closure(int, CallbackRunnable): void $run
+     */
+    private function makeInstance(Closure $run): CallbackRunnable
+    {
+        $runNumber = count($this->instances) + 1;
+        if ($runNumber > self::MAX_RUNS) {
+            $this->hasRunAway = true;
+            $this->subject?->stop();
+        }
+
+        $instance = new CallbackRunnable(static function (CallbackRunnable $instance) use ($run, $runNumber): void {
+            $run(
+                $runNumber,
+                $instance,
+            );
+        });
+        $this->instances[] = $instance;
+
+        return $instance;
+    }
+
+    private function restartPolicy(): RestartPolicy
+    {
+        return new RestartPolicy(
+            new ExponentialBackoff(
+                base: 0.5,
+                max: 30.0,
+                jitter: 0.0,
+            ),
+            earlyEndMilliseconds: 60_000,
+        );
+    }
+
+    private function lifecycle(): TaskLifecycle
+    {
+        return new TaskLifecycle(
+            new EventLogger(
+                $this->eventLog,
+                EventLogPolicy::default(),
+            ),
+            $this->recorder,
         );
     }
 
@@ -251,32 +511,10 @@ final class SwooleBackgroundTasksTest extends TestCase
         Coroutine\run(static function () use ($subject): void {
             $subject->start();
         });
-    }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function onlyFailureContext(): array
-    {
-        $failures = array_values(array_filter(
-            $this->logger->records,
-            static fn(array $record): bool => ($record['context'][EventContext::EVENT] ?? null)
-                === ServerEvent::TaskFailed->value,
-        ));
-        self::assertCount(
-            1,
-            $failures,
+        self::assertFalse(
+            $this->hasRunAway,
+            'The task kept being started after it should have stopped.',
         );
-        $record = $failures[0];
-        self::assertSame(
-            LogLevel::ERROR,
-            $record['level'],
-        );
-        self::assertSame(
-            'test-task',
-            $record['context'][EventContext::TASK],
-        );
-
-        return $record['context'];
     }
 }

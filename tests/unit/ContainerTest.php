@@ -39,7 +39,7 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
@@ -2142,7 +2142,7 @@ class ContainerTest extends TestCase
     }
 
     /**
-     * The Swoole runner builds the replica daemon as its background tasks resolve, which applies the read timeout.
+     * Building each long-lived task, as each start does, applies the read timeout.
      */
     private function resolveReplicaTasks(ConsumerConfig $consumer): void
     {
@@ -2154,13 +2154,16 @@ class ContainerTest extends TestCase
         self::assertIsString($path);
 
         try {
-            $this->containerFor((new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path))))
+            $tasks = $this->containerFor((new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path))))
                 ->setReplicationConfig(ReplicationConfig::forReplica(
                     new NodeId('replica'),
                     $consumer,
                 ))
                 ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)))
-                ->get(BackgroundTasksInterface::class);
+                ->get(LongLivedTasks::class);
+            foreach ($tasks->tasks as $task) {
+                ($task->make)();
+            }
         } finally {
             self::removeSqliteFiles($path);
         }

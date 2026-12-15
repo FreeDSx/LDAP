@@ -52,7 +52,7 @@ final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProv
         static::tearDownSharedServer();
     }
 
-    public function test_a_replica_whose_process_dies_is_shown_as_stopped_and_its_task_as_failed(): void
+    public function test_a_replica_whose_process_dies_is_started_again_and_its_failure_and_restart_counted(): void
     {
         $this->createServerProcess(
             'tcp',
@@ -66,15 +66,15 @@ final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProv
                 SIGKILL,
             );
         }
-        $this->waitForServerOutput(ServerEvent::TaskFailed->messageTemplate());
+        $this->waitForServerOutput(ServerEvent::TaskRestarted->messageTemplate());
         $monitor = $this->waitForReplicaMonitor(static fn(Entry $monitor): bool => in_array(
-            'replica-sync=failed',
-            $monitor->get('taskStateByName')?->getValues() ?? [],
+            'replica-sync=1',
+            $monitor->get('taskRestartsByName')?->getValues() ?? [],
             true,
         ));
 
         self::assertSame(
-            [true, true, 'stopped'],
+            [true, true, true],
             [
                 in_array(
                     'replica-sync=running',
@@ -86,10 +86,17 @@ final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProv
                     $monitor->get('taskFailuresByName')?->getValues() ?? [],
                     true,
                 ),
-                $this->waitForReplicaMonitor(self::replicaStateIs('stopped'))->get('replicaState')?->firstValue(),
+                in_array(
+                    'replica-sync=running',
+                    $monitor->get('taskStateByName')?->getValues() ?? [],
+                    true,
+                ),
             ],
         );
-        self::assertNotNull($monitor->get('replicaLastFailureTime'));
+        self::assertSame(
+            'retrying',
+            $this->waitForReplicaMonitor(self::replicaStateIs('retrying'))->get('replicaState')?->firstValue(),
+        );
     }
 
     /**

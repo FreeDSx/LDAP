@@ -18,8 +18,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\WorkerStarts;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 
 /**
  * Delays a pool worker whose predecessor in its slot ended soon after starting, since the pool restarts it at once.
@@ -30,16 +30,11 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
  */
 class RestartBackoff implements RestartBackoffInterface
 {
-    /**
-     * A worker that ends within this many milliseconds of starting counts as failing to start.
-     */
-    private const EARLY_END_MILLISECONDS = 10_000;
-
     private bool $isStopped = false;
 
     public function __construct(
         private readonly WorkerStarts $starts,
-        private readonly ExponentialBackoff $delays,
+        private readonly RestartPolicy $policy,
         private readonly ClockInterface $clock,
         private readonly StoppableSleeperInterface $sleeper,
         private readonly EventLogger $events,
@@ -51,7 +46,7 @@ class RestartBackoff implements RestartBackoffInterface
     public function awaitStart(int $workerId): void
     {
         $earlyEnds = $this->earlyEndsBefore($workerId);
-        $delay = $this->delayFor($earlyEnds);
+        $delay = $this->policy->delayFor($earlyEnds);
 
         if ($delay > 0.0) {
             $this->sleeper->sleep($delay);
@@ -103,18 +98,14 @@ class RestartBackoff implements RestartBackoffInterface
     private function earlyEndsBefore(int $workerId): int
     {
         $lastStartedAt = $this->starts->lastStartedAt($workerId);
-        $endedEarly = $lastStartedAt > 0 && $this->now() - $lastStartedAt < self::EARLY_END_MILLISECONDS;
+        if ($lastStartedAt === 0) {
+            return 0;
+        }
 
-        return $endedEarly
-            ? $this->starts->earlyEnds($workerId) + 1
-            : 0;
-    }
-
-    private function delayFor(int $earlyEnds): float
-    {
-        return $earlyEnds === 0
-            ? 0.0
-            : $this->delays->delayFor($earlyEnds);
+        return $this->policy->earlyEndsAfter(
+            $this->starts->earlyEnds($workerId),
+            $this->now() - $lastStartedAt,
+        );
     }
 
     /**

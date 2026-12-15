@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl;
 use FreeDSx\Ldap\Server\Metrics\Observation\JournalObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\MetricKey;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PcntlBackgroundTasks;
@@ -23,9 +24,11 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\CallbackRunnable;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\ScriptedChildReporters;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\UnforkedChildForker;
 
@@ -65,8 +68,16 @@ final class PcntlBackgroundTasksTest extends TestCase
                 $processes,
                 [new LongLivedTask(
                     'replica-sync',
-                    static function (): void {},
+                    static fn(): CallbackRunnable => new CallbackRunnable(static function (): void {}),
                 )],
+                new RestartPolicy(
+                    new ExponentialBackoff(
+                        base: 0.5,
+                        max: 30.0,
+                        jitter: 0.0,
+                    ),
+                    60_000,
+                ),
                 new TaskLifecycle(),
             ),
         );

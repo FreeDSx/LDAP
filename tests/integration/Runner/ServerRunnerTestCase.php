@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Runner;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\BackgroundTaskTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\ConnectionTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\ReloadTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RequestBudgetTestsTrait;
@@ -43,6 +44,7 @@ abstract class ServerRunnerTestCase extends ServerTestCase
     use ConnectionTestsTrait;
     use ReloadTestsTrait;
     use StorageMemoryTestsTrait;
+    use BackgroundTaskTestsTrait;
     use RawClientQueueTrait;
 
     /**

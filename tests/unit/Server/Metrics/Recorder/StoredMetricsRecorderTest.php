@@ -691,6 +691,26 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
+    public function test_a_tasks_restarts_are_counted_and_its_first_start_is_not(): void
+    {
+        $this->subject->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Running,
+            100,
+        ));
+        $this->subject->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Running,
+            200,
+            isRestart: true,
+        ));
+
+        self::assertSame(
+            1,
+            $this->subject->snapshot()->tasks['replica-sync']->restarts ?? null,
+        );
+    }
+
     #[DataProvider('stores')]
     public function test_a_restarted_worker_shows_the_tasks_its_predecessor_ran_as_stopped_and_keeps_their_counts(
         string $storeKind,
@@ -709,6 +729,7 @@ final class StoredMetricsRecorderTest extends TestCase
             'replica-sync',
             TaskState::Running,
             600,
+            isRestart: true,
         ));
 
         $successor = $this->workerOn(
@@ -720,6 +741,7 @@ final class StoredMetricsRecorderTest extends TestCase
             ['replica-sync' => new TaskMetrics(
                 TaskState::Stopped,
                 failures: 1,
+                restarts: 1,
                 lastFailureAt: 500,
             )],
             $successor->snapshot()->tasks,

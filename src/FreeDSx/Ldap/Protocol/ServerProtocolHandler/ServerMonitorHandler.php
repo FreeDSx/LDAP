@@ -158,11 +158,13 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
     {
         $states = [];
         $failures = [];
+        $restarts = [];
         $lastFailures = [];
 
         foreach ($tasks as $name => $task) {
             $states[] = $name . '=' . $task->state->value;
             $failures[$name] = $task->failures;
+            $restarts[$name] = $task->restarts;
             foreach ($this->generalizedTime($task->lastFailureAt) as $time) {
                 $lastFailures[] = $name . '=' . $time;
             }
@@ -171,6 +173,7 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
         return [
             'taskStateByName' => $states,
             'taskFailuresByName' => $this->formatCounts($failures),
+            'taskRestartsByName' => $this->formatCounts($restarts),
             'taskLastFailureTimeByName' => $lastFailures,
         ];
     }

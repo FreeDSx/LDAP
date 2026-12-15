@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsDelta;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TaskMetrics;
+use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
@@ -31,12 +32,18 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\CallbackRunnable;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\ScriptedChildReporters;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\UnforkedChildForker;
+
+use function round;
+use function sprintf;
 
 use const SIGKILL;
 
@@ -51,6 +58,10 @@ final class LongLivedTaskRunnerTest extends TestCase
     private RecordingLogger $eventLog;
 
     private TaskLifecycle $lifecycle;
+
+    private FrozenClock $clock;
+
+    private UnforkedChildForker $forker;
 
     private LongLivedTaskRunner $subject;
 
@@ -70,7 +81,9 @@ final class LongLivedTaskRunnerTest extends TestCase
             ),
             $this->recorder,
         );
-        $this->subject = $this->runnerWith($this->processesWith(new UnforkedChildForker()));
+        $this->clock = FrozenClock::fromString('2026-01-01T00:00:00Z');
+        $this->forker = new UnforkedChildForker();
+        $this->subject = $this->runnerWith($this->processesWith($this->forker));
     }
 
     public function test_a_long_lived_tasks_last_metrics_are_counted_once_its_child_exits(): void
@@ -216,6 +229,126 @@ final class LongLivedTaskRunnerTest extends TestCase
         );
     }
 
+    public function test_a_task_that_ended_is_started_again_only_once_its_delay_has_passed(): void
+    {
+        $this->subject->start();
+        $this->subject->tick();
+
+        $this->advance(0.4);
+        $this->subject->tick();
+        $startsBeforeTheDelay = $this->forker->starts;
+        $this->advance(0.1);
+        $this->subject->tick();
+
+        self::assertSame(
+            [1, 2],
+            [
+                $startsBeforeTheDelay,
+                $this->forker->starts,
+            ],
+        );
+    }
+
+    public function test_a_restart_is_logged_with_its_count_failures_in_a_row_and_delay(): void
+    {
+        $this->subject->start();
+        $this->failAndRestart();
+
+        self::assertSame(
+            [[1], [1], [0.5]],
+            [
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::RESTARTS,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::CONSECUTIVE_FAILURES,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::BACKOFF_SECONDS,
+                ),
+            ],
+        );
+    }
+
+    public function test_the_delay_doubles_with_each_end_soon_after_a_start(): void
+    {
+        $this->subject->start();
+        $this->failAndRestart();
+        $this->failAndRestart();
+
+        self::assertSame(
+            [0.5, 1.0],
+            $this->eventLog->valuesOf(
+                ServerEvent::TaskRestarted,
+                EventContext::BACKOFF_SECONDS,
+            ),
+        );
+    }
+
+    public function test_a_task_that_ran_a_healthy_while_before_it_ended_is_started_again_at_once(): void
+    {
+        $this->subject->start();
+        $this->advance(60.0);
+        $this->subject->tick();
+
+        $this->subject->tick();
+
+        self::assertSame(
+            [2, [0.0]],
+            [
+                $this->forker->starts,
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::BACKOFF_SECONDS,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_restarted_task_is_shown_running_with_its_restart_counted(): void
+    {
+        $this->subject->start();
+        $this->failAndRestart();
+        $task = $this->recorder->snapshot()->tasks['replica-sync'] ?? null;
+
+        self::assertSame(
+            [TaskState::Running, 1, 1],
+            [
+                $task?->state,
+                $task?->failures,
+                $task?->restarts,
+            ],
+        );
+    }
+
+    public function test_a_task_that_could_not_be_forked_is_started_again_once_its_delay_has_passed(): void
+    {
+        $forker = new UnforkedChildForker(failingStarts: 1);
+        $runner = $this->runnerWith($this->processesWith($forker));
+
+        $runner->start();
+        $this->advance(0.5);
+        $runner->tick();
+
+        self::assertSame(
+            [1, [], ['replica-sync']],
+            [
+                $forker->starts,
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskStarted,
+                    EventContext::TASK,
+                ),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskRestarted,
+                    EventContext::TASK,
+                ),
+            ],
+        );
+    }
+
     public function test_a_stop_reports_each_running_task_stopped_and_hands_back_its_process(): void
     {
         $this->subject->start();
@@ -235,7 +368,7 @@ final class LongLivedTaskRunnerTest extends TestCase
         );
     }
 
-    public function test_a_task_that_failed_before_the_stop_is_not_reported_stopped(): void
+    public function test_a_stop_reports_a_task_waiting_to_start_again_stopped_without_a_process(): void
     {
         $this->subject->start();
         $this->subject->tick();
@@ -243,7 +376,7 @@ final class LongLivedTaskRunnerTest extends TestCase
         $children = $this->subject->stop();
 
         self::assertSame(
-            [[], [], TaskState::Failed],
+            [[], ['replica-sync'], TaskState::Stopped],
             [
                 $children,
                 $this->eventLog->valuesOf(
@@ -252,6 +385,33 @@ final class LongLivedTaskRunnerTest extends TestCase
                 ),
                 $this->recorder->snapshot()->tasks['replica-sync']->state ?? null,
             ],
+        );
+    }
+
+    public function test_a_stop_cancels_a_pending_restart(): void
+    {
+        $this->subject->start();
+        $this->subject->tick();
+
+        $this->subject->stop();
+        $this->advance(30.0);
+        $this->subject->tick();
+
+        self::assertSame(
+            1,
+            $this->forker->starts,
+        );
+    }
+
+    public function test_a_stop_before_the_start_starts_no_task(): void
+    {
+        $this->subject->stop();
+
+        $this->subject->start();
+
+        self::assertSame(
+            0,
+            $this->forker->starts,
         );
     }
 
@@ -277,17 +437,27 @@ final class LongLivedTaskRunnerTest extends TestCase
 
         self::assertSame(
             [
-                [
-                    ServerEvent::TaskStarted->value,
-                    ServerEvent::TaskFailed->value,
-                ],
-                TaskState::Failed,
+                ServerEvent::TaskStarted->value,
+                ServerEvent::TaskFailed->value,
+                ServerEvent::TaskStopped->value,
             ],
-            [
-                $this->eventLog->events(),
-                $this->recorder->snapshot()->tasks['replica-sync']->state ?? null,
-            ],
+            $this->eventLog->events(),
         );
+    }
+
+    private function failAndRestart(): void
+    {
+        $this->subject->tick();
+        $this->advance(30.0);
+        $this->subject->tick();
+    }
+
+    private function advance(float $seconds): void
+    {
+        $this->clock->setTo($this->clock->now()->modify(sprintf(
+            '+%d milliseconds',
+            (int) round($seconds * 1000),
+        )));
     }
 
     private function runnerEndingWith(ChildExit $exit): LongLivedTaskRunner
@@ -320,9 +490,18 @@ final class LongLivedTaskRunnerTest extends TestCase
             $processes,
             [new LongLivedTask(
                 'replica-sync',
-                static function (): void {},
+                static fn(): CallbackRunnable => new CallbackRunnable(static function (): void {}),
             )],
+            new RestartPolicy(
+                new ExponentialBackoff(
+                    base: 0.5,
+                    max: 30.0,
+                    jitter: 0.0,
+                ),
+                60_000,
+            ),
             $this->lifecycle,
+            $this->clock,
         );
     }
 }
