@@ -15,6 +15,8 @@ namespace Tests\Support\FreeDSx\Ldap\Server\System\Process;
 
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\ProcessControlInterface;
 
+use function in_array;
+
 /**
  * Test process control that records each signal and reap without touching any process.
  */
@@ -29,6 +31,20 @@ final class RecordingProcessControl implements ProcessControlInterface
      * @var list<array{list<int>, float}>
      */
     public array $reaps = [];
+
+    /**
+     * @var list<int>
+     */
+    public array $zombies = [];
+
+    public function isZombie(int $pid): bool
+    {
+        return in_array(
+            $pid,
+            $this->zombies,
+            true,
+        );
+    }
 
     public function signal(
         int $pid,

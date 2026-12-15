@@ -31,6 +31,11 @@ interface ProcessControlInterface
     ): bool;
 
     /**
+     * Whether a child has ended without being reaped, false wherever the system cannot tell.
+     */
+    public function isZombie(int $pid): bool;
+
+    /**
      * Reaps each of these children from inside a coroutine, waiting at most the timeout in seconds for any still running.
      *
      * @param list<int> $pids
