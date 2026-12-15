@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\NodeToken;
@@ -39,14 +38,11 @@ use function strlen;
  */
 readonly class NodeElevation
 {
-    /**
-     * @param bool $isReplica Whether this server is a replica, which refuses every node.
-     */
     public function __construct(
         private NodeIdentities $identities,
         private AttributeTypeSpelling $spelling,
+        private NodeAdmission $admission,
         private EventLogger $events = new EventLogger(null),
-        private bool $isReplica = false,
     ) {}
 
     /**
@@ -63,14 +59,8 @@ readonly class NodeElevation
         if ($token->getAuthorizingDn() !== null || !$this->isNode($token->getResolvedDn())) {
             return $token;
         }
-        if ($this->isReplica) {
-            $this->refuse(
-                $token->getResolvedDn()->toString(),
-                new NodeRefusedException(NodeRefusedReason::OnReplica),
-                $token,
-            );
-        }
         try {
+            $this->admission->assertAdmits();
             $node = $this->identities->find($this->spelling->dn($token->getResolvedDn()));
         } catch (NodeRefusedException $e) {
             $this->refuse(
@@ -87,20 +77,24 @@ readonly class NodeElevation
     }
 
     /**
-     * Refuses a bind name of a node on a replica before its password is checked, as a replica admits no node.
+     * Refuses a node's bind name before its password is checked when this server or connection admits no node.
      *
      * @throws OperationException
      */
     public function assertAdmitsName(string $name): void
     {
-        if (!$this->isReplica || !$this->isNodeName($name)) {
+        if (!$this->isNodeName($name)) {
             return;
         }
 
-        $this->refuse(
-            $name,
-            new NodeRefusedException(NodeRefusedReason::OnReplica),
-        );
+        try {
+            $this->admission->assertAdmits();
+        } catch (NodeRefusedException $e) {
+            $this->refuse(
+                $name,
+                $e,
+            );
+        }
     }
 
     /**

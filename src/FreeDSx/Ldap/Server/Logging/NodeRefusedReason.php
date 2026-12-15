@@ -39,4 +39,9 @@ enum NodeRefusedReason: string
      * This server is a replica, which no node binds to.
      */
     case OnReplica = 'on_replica';
+
+    /**
+     * The node bound over a connection that the provider's replication confidentiality does not accept.
+     */
+    case Unprotected = 'unprotected';
 }

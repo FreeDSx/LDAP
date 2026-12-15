@@ -49,6 +49,7 @@ use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -114,6 +115,7 @@ final class ConfigContextTest extends TestCase
             new NodeElevation(
                 $this->graph->get(NodeIdentities::class),
                 $this->graph->get(AttributeTypeSpelling::class),
+                NodeFixture::admission(),
             ),
         );
 

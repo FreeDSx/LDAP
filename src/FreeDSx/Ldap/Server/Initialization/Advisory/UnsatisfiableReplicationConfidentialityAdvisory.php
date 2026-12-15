@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 
 /**
- * A provider requiring a confidential connection for replication that no listener can give refuses every sync.
+ * A provider requiring a confidential connection for replication that no listener can give refuses every node secret.
  *
  * @internal
  *

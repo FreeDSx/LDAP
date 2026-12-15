@@ -36,7 +36,7 @@ final class ProviderConfig
     private bool $requireConfidentiality = self::DEFAULT_REQUIRE_CONFIDENTIALITY;
 
     /**
-     * Whether a sync or a password policy forward is refused over a connection that is not TLS or a unix socket.
+     * Whether a sync, a forward or a node secret is refused over a connection that is not TLS or a unix socket.
      */
     public function isRequireConfidentiality(): bool
     {

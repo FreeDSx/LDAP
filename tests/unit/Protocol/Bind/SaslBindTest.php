@@ -65,6 +65,7 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -649,6 +650,7 @@ final class SaslBindTest extends TestCase
                     new CredentialHashFloor(new PasswordHashLimits()),
                 ),
                 new AttributeTypeSpelling(SchemaResource::Core->load()),
+                NodeFixture::admission(),
             ),
         );
     }

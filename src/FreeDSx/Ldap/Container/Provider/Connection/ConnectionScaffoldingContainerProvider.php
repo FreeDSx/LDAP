@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
+use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -42,7 +43,6 @@ use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
-use FreeDSx\Ldap\ServerOptions;
 
 /**
  * Registers the connection services both servers share, except each one's queue, authenticator, pipeline and teardown.
@@ -67,6 +67,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             AnonymousBind::class => $this->makeAnonymousBind(...),
             ResponseWriter::class => $this->makeResponseWriter(...),
             RequestValidationMiddleware::class => static fn(): RequestValidationMiddleware => new RequestValidationMiddleware(),
+            ConnectionProtection::class => $this->makeConnectionProtection(...),
             ConfidentialityMiddleware::class => $this->makeConfidentialityMiddleware(...),
             BindMiddleware::class => $this->makeBindMiddleware(...),
             ServerProtocolHandler::class => $this->makeServerProtocolHandler(...),
@@ -206,15 +207,19 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    private function makeConnectionProtection(Container $container): ConnectionProtection
+    {
+        return new ConnectionProtection(
+            $container->get(ServerQueue::class),
+            $container->get(ServerListenerOptionsInterface::class)->getNetworkConfig()->isUnixSocket(),
+        );
+    }
+
     private function makeConfidentialityMiddleware(Container $container): ConfidentialityMiddleware
     {
-        $options = $container->get(ServerListenerOptionsInterface::class);
-
         return new ConfidentialityMiddleware(
-            $options,
-            $container->get(ServerQueue::class),
-            replicationNeedsConfidentiality: $options instanceof ServerOptions
-                && $options->getReplicationConfig()->getProvider()?->isRequireConfidentiality() === true,
+            $container->get(ServerListenerOptionsInterface::class),
+            $container->get(ConnectionProtection::class),
         );
     }
 

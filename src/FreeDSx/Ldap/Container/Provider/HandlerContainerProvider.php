@@ -219,6 +219,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     selector: $container->get(PasswordStorageSelector::class),
                     generator: $container->get(PasswordGenerator::class),
                     changeGuard: $context->changeGuard,
+                    confidentiality: $context->replicationConfidentiality,
                 ),
                 writer: new PasswordChangeWriter(
                     writeDispatcher: $container->get(WriteOperationDispatcher::class),

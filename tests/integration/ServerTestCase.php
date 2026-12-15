@@ -343,9 +343,15 @@ class ServerTestCase extends LdapTestCase
      *
      * @return T
      */
-    protected function asManager(callable $work): mixed
-    {
+    protected function asManager(
+        callable $work,
+        bool $startTls = false,
+    ): mixed {
         $manager = $this->buildClient('tcp');
+
+        if ($startTls) {
+            $manager->startTls();
+        }
         $manager->bind(
             AuthOptionGroup::MANAGER_DN,
             AuthOptionGroup::MANAGER_PASSWORD,

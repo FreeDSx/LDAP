@@ -53,17 +53,7 @@ final class NodeElevationTest extends TestCase
     {
         $this->entries = $this->createStub(ReadEntryInterface::class);
         $this->logger = new RecordingLogger();
-        $this->subject = new NodeElevation(
-            new NodeIdentities(
-                $this->entries,
-                new CredentialHashFloor(new PasswordHashLimits()),
-            ),
-            new AttributeTypeSpelling(SchemaResource::Core->load()),
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::default(),
-            ),
-        );
+        $this->subject = $this->elevation();
     }
 
     public function test_a_node_with_a_password_hashed_below_the_minimum_cost_is_refused_and_logged(): void
@@ -97,18 +87,7 @@ final class NodeElevationTest extends TestCase
     public function test_a_replica_refuses_a_registered_node_and_logs_why(): void
     {
         $this->storing(NodeFixture::entry());
-        $subject = new NodeElevation(
-            new NodeIdentities(
-                $this->entries,
-                new CredentialHashFloor(new PasswordHashLimits()),
-            ),
-            new AttributeTypeSpelling(SchemaResource::Core->load()),
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::default(),
-            ),
-            isReplica: true,
-        );
+        $subject = $this->elevation(isReplica: true);
 
         try {
             $subject->elevate(BindToken::fromDn(self::NODE_DN));
@@ -126,6 +105,44 @@ final class NodeElevationTest extends TestCase
                 EventContext::REASON,
             ),
         );
+    }
+
+    public function test_a_node_authenticated_over_an_unprotected_connection_is_refused_and_logged(): void
+    {
+        $this->storing(NodeFixture::entry());
+        $subject = $this->elevation(isProtected: false);
+
+        try {
+            $subject->elevate(BindToken::fromDn(self::NODE_DN));
+            self::fail('The node was not refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+        self::assertSame(
+            [NodeRefusedReason::Unprotected->value],
+            $this->logger->valuesOf(
+                ServerEvent::NodeRefused,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_node_name_over_an_unprotected_connection_is_refused_before_its_password_is_checked(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->elevation(isProtected: false)->assertAdmitsName(self::NODE_DN);
+    }
+
+    public function test_a_name_that_is_no_node_is_admitted_over_an_unprotected_connection(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->elevation(isProtected: false)->assertAdmitsName('cn=user,dc=foo,dc=bar');
     }
 
     public function test_an_identity_that_authenticated_as_a_node_is_that_node(): void
@@ -224,6 +241,27 @@ final class NodeElevationTest extends TestCase
             'edge1',
             false,
         ];
+    }
+
+    private function elevation(
+        bool $isReplica = false,
+        bool $isProtected = true,
+    ): NodeElevation {
+        return new NodeElevation(
+            new NodeIdentities(
+                $this->entries,
+                new CredentialHashFloor(new PasswordHashLimits()),
+            ),
+            new AttributeTypeSpelling(SchemaResource::Core->load()),
+            NodeFixture::admission(
+                $isReplica,
+                $isProtected,
+            ),
+            new EventLogger(
+                $this->logger,
+                EventLogPolicy::default(),
+            ),
+        );
     }
 
     private function storing(?Entry $entry): void

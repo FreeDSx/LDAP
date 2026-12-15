@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
@@ -62,6 +63,8 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\AccountLockWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
+use FreeDSx\Ldap\Server\Config\ConnectionProtection;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
@@ -90,6 +93,7 @@ use FreeDSx\Ldap\Server\Middleware\PasswordPolicyRequestMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\HandlerInvoker;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
+use FreeDSx\Ldap\Server\Middleware\ReplicationConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
@@ -151,11 +155,23 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             PasswordPolicyWriteHandler::class => $this->makePasswordPolicyWriteHandler(...),
             PasswordPolicyAwareAuthenticator::class => $this->makePasswordPolicyAwareAuthenticator(...),
             ManagerElevation::class => static fn(): ManagerElevation => new ManagerElevation(),
+            ReplicationConfidentiality::class => $this->makeReplicationConfidentiality(...),
+            NodeAdmission::class => static fn(Container $container): NodeAdmission => new NodeAdmission(
+                $container->get(ReplicationConfidentiality::class),
+                $container->get(ServerOptions::class)->getReplicationConfig()->isConsumer(),
+            ),
             NodeElevation::class => static fn(Container $container): NodeElevation => new NodeElevation(
                 $container->get(NodeIdentities::class),
                 $container->get(AttributeTypeSpelling::class),
+                $container->get(NodeAdmission::class),
                 $container->get(EventLogger::class),
-                $container->get(ServerOptions::class)->getReplicationConfig()->isConsumer(),
+            ),
+            ReplicationConfidentialityMiddleware::class => static fn(
+                Container $container,
+            ): ReplicationConfidentialityMiddleware => new ReplicationConfidentialityMiddleware(
+                $container->get(ReplicationConfidentiality::class),
+                $container->get(NodeElevation::class),
+                $container->get(ServerAuthorization::class),
             ),
             TokenRevocationInterface::class => $this->makeTokenRevocation(...),
             ConfigIdentityAuthenticator::class => $this->makeConfigIdentityAuthenticator(...),
@@ -188,6 +204,15 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             NodeSessionMiddleware::class => $this->makeNodeSessionMiddleware(...),
             MiddlewareChain::class => $this->makeMiddlewareChain(...),
         ];
+    }
+
+    private function makeReplicationConfidentiality(Container $container): ReplicationConfidentiality
+    {
+        return new ReplicationConfidentiality(
+            $container->get(ConnectionProtection::class),
+            $container->get(ServerOptions::class)->getReplicationConfig()->getProvider()?->isRequireConfidentiality()
+                === true,
+        );
     }
 
     private function makeServerQueue(Container $container): ServerQueue
@@ -512,6 +537,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             writeHandler: $container->get(PasswordPolicyWriteHandler::class),
             accountChanges: $container->get(AccountChangeReporter::class),
             changeGuard: $container->get(PasswordPolicyChangeGuard::class),
+            replicationConfidentiality: $container->get(ReplicationConfidentiality::class),
         );
     }
 
@@ -580,6 +606,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $container->get(AttributeTypeCanonicalizationMiddleware::class),
                 // Refuses a credential sent without confidentiality before the bind reads it.
                 $container->get(ConfidentialityMiddleware::class),
+                $container->get(ReplicationConfidentialityMiddleware::class),
                 // Replica only: ahead of the bind, which must not run under settings the topology did not choose.
                 ...($isReplica
                     ? [$container->get(SharedConfigGateMiddleware::class)]
