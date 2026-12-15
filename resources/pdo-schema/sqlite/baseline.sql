@@ -22,6 +22,7 @@ CREATE INDEX IF NOT EXISTS idx_entries_nc ON entries (naming_context_id);
 
 -- Named apart from entries.entry_id so the correlated filter and sort SQL cannot bind to the inner scope.
 CREATE TABLE IF NOT EXISTS entry_attribute_values (
+    value_id         INTEGER PRIMARY KEY,
     owner_entry_id   INTEGER NOT NULL,
     attr_name_lower  TEXT NOT NULL,
     value_lower      TEXT NOT NULL,

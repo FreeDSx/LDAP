@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoSidecarDialectTra
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoTransactionDialectTrait;
 use PDO;
 use PDOException;
+use Throwable;
 
 /**
  * SQLite-specific SQL for the PDO storage.
@@ -48,9 +49,36 @@ final class SqliteDialect implements PdoDialectInterface
     use PdoNamingContextDialectTrait;
     use PdoPendingLinkDialectTrait;
     use PdoRowLockDialectTrait;
-    use PdoSchemaTrait;
+    use PdoSchemaTrait {
+        applySchema as private applyEachStatement;
+    }
     use PdoSidecarDialectTrait;
     use PdoTransactionDialectTrait;
+
+    /**
+     * Applies every statement in one transaction, hiding a half-applied schema from other connections.
+     *
+     * @param list<string> $statements
+     */
+    public function applySchema(
+        PDO $pdo,
+        array $statements,
+    ): void {
+        $this->beginTransaction($pdo);
+
+        try {
+            $this->applyEachStatement(
+                $pdo,
+                $statements,
+            );
+        } catch (Throwable $e) {
+            $this->rollBack($pdo);
+
+            throw $e;
+        }
+
+        $this->commit($pdo);
+    }
 
     /**
      * `BEGIN IMMEDIATE` acquires the reserved lock up front so concurrent writers wait (honoring `busy_timeout`)

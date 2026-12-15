@@ -137,6 +137,112 @@ final class Fts5SubstringIndexTest extends TestCase
         );
     }
 
+    public function test_applying_the_schema_again_rescopes_the_triggers_to_the_indexed_attributes(): void
+    {
+        if (!Fts5SubstringIndex::isSupported()) {
+            self::markTestSkipped('This SQLite build lacks the FTS5 trigram tokenizer.');
+        }
+
+        $pdo = new PDO('sqlite::memory:');
+        foreach ([['cn'], ['sn']] as $attributes) {
+            (new PdoSchema(
+                new SqliteDialect(),
+                new PdoErrorFactory(PdoDriver::Sqlite),
+                new Fts5SubstringIndex($attributes),
+            ))->apply($pdo);
+        }
+
+        $triggers = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name");
+        self::assertNotFalse($triggers);
+        $scopes = array_map(
+            static fn(mixed $sql): bool => is_string($sql) && str_contains(
+                $sql,
+                "attr_name_lower IN ('sn')",
+            ),
+            $triggers->fetchAll(PDO::FETCH_COLUMN),
+        );
+
+        self::assertSame(
+            [true, true],
+            $scopes,
+        );
+    }
+
+    public function test_a_value_reusing_the_rowid_of_one_left_in_the_index_replaces_it(): void
+    {
+        if (!Fts5SubstringIndex::isSupported()) {
+            self::markTestSkipped('This SQLite build lacks the FTS5 trigram tokenizer.');
+        }
+
+        $pdo = $this->sqlite();
+        $this->applyIndexing(
+            $pdo,
+            ['cn', 'sn'],
+        );
+        $this->storeValue(
+            $pdo,
+            'sn',
+            'goldsmith',
+        );
+        $this->applyIndexing(
+            $pdo,
+            ['cn'],
+        );
+        $pdo->exec('DELETE FROM entry_attribute_values');
+        $this->storeValue(
+            $pdo,
+            'cn',
+            'whitesmith',
+        );
+
+        self::assertSame(
+            [
+                ['whitesmith'],
+                [],
+            ],
+            [
+                $this->valuesMatching(
+                    $pdo,
+                    'white',
+                ),
+                $this->valuesMatching(
+                    $pdo,
+                    'gold',
+                ),
+            ],
+        );
+    }
+
+    public function test_the_index_still_finds_every_value_after_a_vacuum(): void
+    {
+        if (!Fts5SubstringIndex::isSupported()) {
+            self::markTestSkipped('This SQLite build lacks the FTS5 trigram tokenizer.');
+        }
+
+        $pdo = $this->sqlite();
+        $this->applyIndexing(
+            $pdo,
+            ['cn'],
+        );
+        foreach (['goldsmith', 'tinsmith', 'whitesmith'] as $value) {
+            $this->storeValue(
+                $pdo,
+                'cn',
+                $value,
+            );
+        }
+        $pdo->exec("DELETE FROM entry_attribute_values WHERE value_original = 'goldsmith'");
+        $pdo->exec('VACUUM');
+
+        self::assertSame(
+            ['tinsmith', 'whitesmith'],
+            $this->valuesMatching(
+                $pdo,
+                'smith',
+            ),
+        );
+    }
+
     public function test_infix_search_matches_substrings_precisely(): void
     {
         if (!Fts5SubstringIndex::isSupported()) {
@@ -190,5 +296,63 @@ final class Fts5SubstringIndexTest extends TestCase
             ['cn=blacksmith,dc=example,dc=com'],
             $dns,
         );
+    }
+
+    private function sqlite(): PDO
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(
+            PDO::ATTR_ERRMODE,
+            PDO::ERRMODE_EXCEPTION,
+        );
+
+        return $pdo;
+    }
+
+    /**
+     * @param list<string> $attributes
+     */
+    private function applyIndexing(
+        PDO $pdo,
+        array $attributes,
+    ): void {
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+            new Fts5SubstringIndex($attributes),
+        ))->apply($pdo);
+    }
+
+    private function storeValue(
+        PDO $pdo,
+        string $attribute,
+        string $value,
+    ): void {
+        $statement = $pdo->prepare(<<<SQL
+            INSERT INTO entry_attribute_values (owner_entry_id, attr_name_lower, value_lower, value_original, naming_context_id)
+            VALUES (1, ?, ?, ?, 1)
+            SQL);
+        $statement->execute([
+            $attribute,
+            $value,
+            $value,
+        ]);
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function valuesMatching(
+        PDO $pdo,
+        string $fragment,
+    ): array {
+        $statement = $pdo->prepare(<<<SQL
+            SELECT value_original FROM entry_attribute_values
+            WHERE rowid IN (SELECT rowid FROM entry_attribute_fts WHERE entry_attribute_fts MATCH ?)
+            ORDER BY value_original
+            SQL);
+        $statement->execute(['"' . $fragment . '"']);
+
+        return array_values($statement->fetchAll(PDO::FETCH_COLUMN));
     }
 }

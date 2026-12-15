@@ -15,9 +15,10 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql;
 
 use FreeDSx\Ldap\Resources;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SchemaFile;
+use PDO;
 
 /**
- * Loads a dialect's baseline schema from its shipped .sql resource file.
+ * Loads a dialect's baseline schema from its shipped .sql resource file and applies schema statements.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -47,6 +48,20 @@ trait PdoSchemaTrait
     {
         return $this->schemaFile($name)
             ->statements();
+    }
+
+    /**
+     * Each statement stands alone, as a database whose DDL commits implicitly would end any transaction around it.
+     *
+     * @param list<string> $statements
+     */
+    public function applySchema(
+        PDO $pdo,
+        array $statements,
+    ): void {
+        foreach ($statements as $statement) {
+            $pdo->exec($statement);
+        }
     }
 
     /**

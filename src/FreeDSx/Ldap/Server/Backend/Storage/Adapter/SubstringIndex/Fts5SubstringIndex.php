@@ -44,29 +44,32 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
 
     private const MIN_TERM_LENGTH = 3;
 
+    // An index holding its own copy of each value treats removing a row it never received as a no-op, not corruption.
     private const VTABLE_SQL = <<<SQL
         CREATE VIRTUAL TABLE IF NOT EXISTS entry_attribute_fts USING fts5(
             value_original,
-            content = 'entry_attribute_values',
-            content_rowid = 'rowid',
             tokenize = 'trigram'
         )
         SQL;
 
+    private const DROP_INSERT_TRIGGER_SQL = 'DROP TRIGGER IF EXISTS entry_attribute_fts_ai';
+
+    private const DROP_DELETE_TRIGGER_SQL = 'DROP TRIGGER IF EXISTS entry_attribute_fts_ad';
+
+    // Replaces a row left behind under a reused rowid, which a plain insert would refuse.
     private const INSERT_TRIGGER_SQL = <<<SQL
-        CREATE TRIGGER IF NOT EXISTS entry_attribute_fts_ai AFTER INSERT ON entry_attribute_values
+        CREATE TRIGGER entry_attribute_fts_ai AFTER INSERT ON entry_attribute_values
             WHEN new.attr_name_lower IN (%s)
         BEGIN
-            INSERT INTO entry_attribute_fts(rowid, value_original) VALUES (new.rowid, new.value_original);
+            INSERT OR REPLACE INTO entry_attribute_fts(rowid, value_original) VALUES (new.rowid, new.value_original);
         END
         SQL;
 
     private const DELETE_TRIGGER_SQL = <<<SQL
-        CREATE TRIGGER IF NOT EXISTS entry_attribute_fts_ad AFTER DELETE ON entry_attribute_values
+        CREATE TRIGGER entry_attribute_fts_ad AFTER DELETE ON entry_attribute_values
             WHEN old.attr_name_lower IN (%s)
         BEGIN
-            INSERT INTO entry_attribute_fts(entry_attribute_fts, rowid, value_original)
-                VALUES ('delete', old.rowid, old.value_original);
+            DELETE FROM entry_attribute_fts WHERE rowid = old.rowid;
         END
         SQL;
 
@@ -130,6 +133,9 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
         }
     }
 
+    /**
+     * Recreates the triggers on every apply, keeping them to the attributes this build indexes.
+     */
     public function schemaStatements(PdoSchemaDialectInterface $dialect): array
     {
         if ($this->attributes === []) {
@@ -146,6 +152,8 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
 
         return [
             self::VTABLE_SQL,
+            self::DROP_INSERT_TRIGGER_SQL,
+            self::DROP_DELETE_TRIGGER_SQL,
             sprintf(self::INSERT_TRIGGER_SQL, $scope),
             sprintf(self::DELETE_TRIGGER_SQL, $scope),
         ];

@@ -42,13 +42,14 @@ readonly class PdoSchema
     ) {}
 
     /**
-     * Creates whatever the database lacks, so applying it to a database that already has the schema is a no-op.
+     * Creates whatever the database lacks and refreshes what the substring index recreates, leaving stored data untouched.
      */
     public function apply(PDO $pdo): void
     {
-        foreach ($this->statements() as $statement) {
-            $pdo->exec($statement);
-        }
+        $this->dialect->applySchema(
+            $pdo,
+            $this->statements(),
+        );
 
         $this->stampVersion($pdo);
     }
