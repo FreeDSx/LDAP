@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 interface SubstringIndexInterface
 {
     /**
-     * DDL that creates this strategy's schema, applied after the baseline when the strategy is attached.
+     * DDL that creates or refreshes this strategy's schema, applied after the baseline each time the schema is.
      *
      * @return list<string>
      */

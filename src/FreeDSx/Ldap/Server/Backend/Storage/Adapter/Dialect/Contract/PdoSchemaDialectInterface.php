@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract;
 
+use PDO;
+
 /**
  * Database-specific schema DDL.
  *
@@ -38,4 +40,14 @@ interface PdoSchemaDialectInterface
      * @return list<string>
      */
     public function schemaStatementsNamed(string $name): array;
+
+    /**
+     * Runs the schema statements, as one transaction where the database can roll its DDL back.
+     *
+     * @param list<string> $statements
+     */
+    public function applySchema(
+        PDO $pdo,
+        array $statements,
+    ): void;
 }

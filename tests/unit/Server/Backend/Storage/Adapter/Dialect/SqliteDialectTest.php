@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use PDO;
+use PDOException;
 use PHPUnit\Framework\TestCase;
 
 final class SqliteDialectTest extends TestCase
@@ -42,5 +43,61 @@ final class SqliteDialectTest extends TestCase
         self::assertFalse($this->subject->isOutsideTransaction($this->pdo));
         $this->pdo->exec('COMMIT');
         self::assertTrue($this->subject->isOutsideTransaction($this->pdo));
+    }
+
+    public function test_applying_a_schema_commits_every_statement_and_leaves_no_transaction_open(): void
+    {
+        $this->subject->applySchema(
+            $this->pdo,
+            [
+                'CREATE TABLE first (id INTEGER)',
+                'CREATE TABLE second (id INTEGER)',
+            ],
+        );
+
+        self::assertSame(
+            ['first', 'second'],
+            $this->tableNames(),
+        );
+        self::assertTrue($this->subject->isOutsideTransaction($this->pdo));
+    }
+
+    public function test_applying_a_schema_that_fails_partway_applies_none_of_it(): void
+    {
+        $this->pdo->setAttribute(
+            PDO::ATTR_ERRMODE,
+            PDO::ERRMODE_EXCEPTION,
+        );
+
+        $refused = null;
+        try {
+            $this->subject->applySchema(
+                $this->pdo,
+                [
+                    'CREATE TABLE first (id INTEGER)',
+                    'CREATE TABLE first (id INTEGER)',
+                ],
+            );
+        } catch (PDOException $e) {
+            $refused = $e;
+        }
+
+        self::assertNotNull($refused);
+        self::assertSame(
+            [],
+            $this->tableNames(),
+        );
+        self::assertTrue($this->subject->isOutsideTransaction($this->pdo));
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function tableNames(): array
+    {
+        $statement = $this->pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
+        self::assertNotFalse($statement);
+
+        return array_values($statement->fetchAll(PDO::FETCH_COLUMN));
     }
 }
