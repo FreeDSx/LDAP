@@ -232,7 +232,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSen
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -642,7 +642,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $consumer,
                     $container->get(SeededEntries::class),
                     $container->get(PasswordModifyRequestReader::class),
-                    $container->get(PasswordModifyTargetResolver::class),
+                    $container->get(TargetLookup::class),
                     mayRefer: false,
                 )]),
                 $container->get(CriticalControlMiddleware::class),

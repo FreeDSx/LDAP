@@ -53,15 +53,18 @@ use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
+use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ProtocolHandlerProviderTest extends TestCase
 {
+    use ServerContainerTrait;
+
     private ProtocolHandlerProvider $subject;
 
     protected function setUp(): void
@@ -300,7 +303,7 @@ final class ProtocolHandlerProviderTest extends TestCase
         );
     }
 
-    private function handlerContext(?PasswordPolicyContext $passwordPolicyContext = null): HandlerContext
+    private function handlerContext(): HandlerContext
     {
         $budget = new RequestBudget();
         $share = new IdentityShare(
@@ -324,7 +327,7 @@ final class ProtocolHandlerProviderTest extends TestCase
             ),
             writeHandler: $this->createMock(WriteHandlerInterface::class),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
-            passwordPolicyContext: $passwordPolicyContext,
+            changeGuard: $this->fromConnectionScope(PasswordPolicyChangeGuard::class),
         );
     }
 }

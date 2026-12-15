@@ -69,10 +69,13 @@ use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordGenerator;
+use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
+use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordReplacement;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordChangeWriter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetAuthorizer;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
@@ -206,15 +209,22 @@ final class HandlerContainerProvider implements ContainerProviderInterface
     ): ServerPasswordModifyHandler {
         return new ServerPasswordModifyHandler(
             service: new PasswordModifyService(
-                targetResolver: $container->get(PasswordModifyTargetResolver::class),
-                accessControl: $container->get(AccessControlInterface::class),
-                writeDispatcher: $container->get(WriteOperationDispatcher::class),
-                selector: $container->get(PasswordStorageSelector::class),
-                accountChanges: $context->accountChanges,
-                reservedContexts: $container->get(ReservedContextWriteGuard::class),
-                generator: $container->get(PasswordGenerator::class),
-                changeGuard: $context->changeGuard,
-                passwordPolicyContext: $context->passwordPolicyContext,
+                targets: new TargetAuthorizer(
+                    lookup: $container->get(TargetLookup::class),
+                    accessControl: $container->get(AccessControlInterface::class),
+                    reservedContexts: $container->get(ReservedContextWriteGuard::class),
+                    changeGuard: $context->changeGuard,
+                ),
+                replacement: new PasswordReplacement(
+                    selector: $container->get(PasswordStorageSelector::class),
+                    generator: $container->get(PasswordGenerator::class),
+                    changeGuard: $context->changeGuard,
+                ),
+                writer: new PasswordChangeWriter(
+                    writeDispatcher: $container->get(WriteOperationDispatcher::class),
+                    accountChanges: $context->accountChanges,
+                    changeGuard: $context->changeGuard,
+                ),
             ),
             requestReader: $container->get(PasswordModifyRequestReader::class),
         );

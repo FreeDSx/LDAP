@@ -630,10 +630,6 @@ class ContainerTest extends TestCase
             $context->changeGuard,
         );
         self::assertSame(
-            $scope->get(PasswordPolicyContext::class),
-            $context->passwordPolicyContext,
-        );
-        self::assertSame(
             $scope->get(AccountChangeReporter::class),
             $context->accountChanges,
         );

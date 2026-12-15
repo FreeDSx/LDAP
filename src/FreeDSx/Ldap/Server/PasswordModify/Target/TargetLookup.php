@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\PasswordModify;
+namespace FreeDSx\Ldap\Server\PasswordModify\Target;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 /**
  * Resolves the entry an RFC 3062 request targets: the bound identity when no userIdentity is given, else the named one.
  */
-final readonly class PasswordModifyTargetResolver
+final readonly class TargetLookup
 {
     public function __construct(
         private ReadBackendInterface $backend,

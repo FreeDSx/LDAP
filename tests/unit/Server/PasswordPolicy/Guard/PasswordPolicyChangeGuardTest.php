@@ -477,6 +477,54 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         );
     }
 
+    public function test_a_session_that_must_change_its_password_may_target_its_own_entry(): void
+    {
+        $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
+        $token->markMustChangePassword();
+
+        $this->guard(null)->assertMayTarget(
+            $token,
+            true,
+        );
+
+        self::assertNull($this->context->getOutcome());
+    }
+
+    public function test_a_session_free_of_a_forced_change_may_target_another_entry(): void
+    {
+        $this->guard(null)->assertMayTarget(
+            BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+            false,
+        );
+
+        self::assertNull($this->context->getOutcome());
+    }
+
+    public function test_a_session_that_must_change_its_password_is_refused_another_entry_with_the_reset_error(): void
+    {
+        $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
+        $token->markMustChangePassword();
+
+        try {
+            $this->guard(null)->assertMayTarget(
+                $token,
+                false,
+            );
+            self::fail('The session was not refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [
+                    ResultCode::UNWILLING_TO_PERFORM,
+                    PwdPolicyError::CHANGE_AFTER_RESET,
+                ],
+                [
+                    $e->getCode(),
+                    $this->context->getOutcome()?->errorCode,
+                ],
+            );
+        }
+    }
+
     protected function makeServerOptions(): ServerOptions
     {
         return TestServerOptions::cheaplyHashed();

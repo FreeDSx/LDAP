@@ -44,7 +44,7 @@ use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
@@ -89,7 +89,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
                 ?? throw new RuntimeException('The read-only middleware requires a consumer config.'),
             $container->get(SeededEntries::class),
             $container->get(PasswordModifyRequestReader::class),
-            $container->get(PasswordModifyTargetResolver::class),
+            $container->get(TargetLookup::class),
         );
     }
 
