@@ -72,6 +72,20 @@ final class AtomicFileTest extends TestCase
         );
     }
 
+    public function test_the_replaced_file_is_readable_only_by_its_owner(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Windows does not keep unix file permissions.');
+        }
+
+        $this->subject->replaceContents('contents');
+
+        self::assertSame(
+            0600,
+            fileperms($this->path) & 0777,
+        );
+    }
+
     public function test_it_leaves_no_temporary_file_behind(): void
     {
         $this->subject->replaceContents('contents');

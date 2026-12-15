@@ -52,9 +52,23 @@ final class SnapshotFileTest extends TestCase
         self::assertTrue($existedWhilePrepared);
         self::assertSame(
             realpath(sys_get_temp_dir()),
-            dirname($path),
+            realpath(dirname($path)),
         );
         self::assertFileDoesNotExist($path);
+    }
+
+    public function test_a_temp_directory_file_is_named_for_the_monitor_snapshot(): void
+    {
+        $subject = SnapshotFile::inTempDirectory();
+
+        $subject->prepare();
+        $name = basename($subject->path());
+        $subject->remove();
+
+        self::assertStringStartsWith(
+            'freedsx-ldap-monitor-',
+            $name,
+        );
     }
 
     public function test_a_snapshot_that_cannot_be_removed_is_left_without_failing(): void
