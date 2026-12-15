@@ -200,12 +200,21 @@ class WorkerProcesses implements WorkerStartRecorderInterface
             if ($pid !== 0) {
                 $this->stopped[$workerId] = abs($pid);
             }
-            if ($pid >= 0) {
+            if ($this->isUnfinished($pid)) {
                 $unfinished[] = $workerId;
             }
         }
 
         return $unfinished;
+    }
+
+    /**
+     * A worker that ended abruptly stays unreaped while the pool stops, leaving its slot no replacement to wait for.
+     */
+    private function isUnfinished(int $slot): bool
+    {
+        return $slot === 0
+            || ($slot > 0 && !$this->processes->isZombie($slot));
     }
 
     private function now(): float

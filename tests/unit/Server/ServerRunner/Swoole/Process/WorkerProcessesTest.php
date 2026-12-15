@@ -341,6 +341,42 @@ final class WorkerProcessesTest extends TestCase
         );
     }
 
+    public function test_a_worker_that_ends_abruptly_while_the_pool_stops_is_neither_waited_for_nor_killed(): void
+    {
+        $this->subject($this->endTheFirstAbruptlyAndFinishTheSecond(...))->stop();
+
+        self::assertSame(
+            [1, [[100, SIGTERM], [101, SIGTERM]], []],
+            [
+                $this->sleeps,
+                $this->processes->signals,
+                $this->eventLog->valuesOf(
+                    ServerEvent::ShutdownForced,
+                    'worker_id',
+                ),
+            ],
+        );
+    }
+
+    public function test_a_worker_that_ends_abruptly_while_the_pool_stops_is_still_reaped(): void
+    {
+        $subject = $this->subject($this->endTheFirstAbruptlyAndFinishTheSecond(...));
+
+        $subject->stop();
+        $subject->reap();
+
+        self::assertSame(
+            [[[100, 101], 3.0]],
+            $this->processes->reaps,
+        );
+    }
+
+    private function endTheFirstAbruptlyAndFinishTheSecond(): void
+    {
+        $this->processes->zombies[] = self::PIDS[0];
+        $this->finishWorker(1);
+    }
+
     /**
      * A pool of three, the third yet to record its pid when the stop begins.
      */
