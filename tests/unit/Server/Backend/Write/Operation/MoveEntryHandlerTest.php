@@ -193,14 +193,28 @@ final class MoveEntryHandlerTest extends TestCase
         }
     }
 
-    public function test_a_rename_adding_a_second_password_through_its_rdn_is_refused(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function passwordRdnProvider(): array
+    {
+        return [
+            'the stored password' => ['userPassword=secret'],
+            'another password' => ['userPassword=other'],
+            'by OID' => ['2.5.4.35=secret'],
+        ];
+    }
+
+    #[DataProvider('passwordRdnProvider')]
+    public function test_a_new_rdn_naming_a_confidential_attribute_is_refused(string $newRdn): void
     {
         self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        self::expectExceptionCode(ResultCode::NAMING_VIOLATION);
+        self::expectExceptionMessage('The confidential attribute');
 
         $this->rename(
             self::ALICE,
-            'userPassword=other',
+            $newRdn,
             deleteOldRdn: false,
         );
     }

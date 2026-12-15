@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Write\Operation;
 
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -22,12 +23,14 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -387,6 +390,124 @@ final class StoredPasswordGuardTest extends TestCase
             ),
             [],
             $this->contextFor(self::USER_DN),
+        );
+    }
+
+    /**
+     * @return array<string, array{Change}>
+     */
+    public static function preHashedChangeProvider(): array
+    {
+        return [
+            'add' => [Change::add(
+                'userPassword',
+                self::PRE_HASHED,
+            )],
+            'replace' => [Change::replace(
+                'userPassword',
+                self::PRE_HASHED,
+            )],
+            'delete' => [Change::delete(
+                'userPassword',
+                self::PRE_HASHED,
+            )],
+            'delete under an option' => [Change::delete(
+                'userPassword;x-old',
+                self::PRE_HASHED,
+            )],
+            'a lower-case scheme' => [Change::delete(
+                'userPassword',
+                '{clear}secret',
+            )],
+        ];
+    }
+
+    #[DataProvider('preHashedChangeProvider')]
+    public function test_a_modify_naming_a_pre_hashed_password_from_a_writer_who_is_not_an_administrator_is_refused(
+        Change $change,
+    ): void {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A pre-hashed "userPassword" value is accepted from administrators only.');
+
+        $this->subject->assertNamesNoPreHashedValue(
+            $this->modify(
+                Change::add(
+                    'userPassword',
+                    'new-secret',
+                ),
+                $change,
+            ),
+            $this->contextFor(self::USER_DN),
+        );
+    }
+
+    public function test_a_modify_naming_a_pre_hashed_password_from_an_administrator_is_allowed(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertNamesNoPreHashedValue(
+            $this->modify(Change::delete(
+                'userPassword',
+                self::PRE_HASHED,
+            )),
+            $this->contextFor(self::ADMIN_DN),
+        );
+    }
+
+    public function test_a_modify_naming_a_pre_hashed_password_from_anyone_is_allowed_when_allowed(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        (new StoredPasswordGuard(
+            $this->passwordStorage,
+            allowPreHashed: true,
+        ))->assertNamesNoPreHashedValue(
+            $this->modify(Change::delete(
+                'userPassword',
+                self::PRE_HASHED,
+            )),
+            $this->contextFor(self::USER_DN),
+        );
+    }
+
+    public function test_a_modify_naming_only_cleartext_passwords_is_allowed(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertNamesNoPreHashedValue(
+            $this->modify(
+                Change::delete(
+                    'userPassword',
+                    'old-secret',
+                ),
+                Change::add(
+                    'userPassword',
+                    'new-secret',
+                ),
+            ),
+            $this->contextFor(self::USER_DN),
+        );
+    }
+
+    public function test_a_pre_hashed_looking_value_of_another_attribute_is_not_judged(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertNamesNoPreHashedValue(
+            $this->modify(Change::add(
+                'description',
+                self::PRE_HASHED,
+            )),
+            $this->contextFor(self::USER_DN),
+        );
+    }
+
+    private function modify(Change ...$changes): UpdateCommand
+    {
+        return new UpdateCommand(
+            new Dn(self::USER_DN),
+            $changes,
         );
     }
 

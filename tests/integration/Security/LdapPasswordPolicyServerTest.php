@@ -1692,6 +1692,51 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         )->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME));
     }
 
+    public function testAPreHashedSelfPasswordDeleteIsRefusedWithoutCountingAFailure(): void
+    {
+        $this->restartWithLockout();
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        $answers = [];
+        foreach (['{SSHA}Z3Vlc3Mtb25l', '{SSHA}Z3Vlc3MtdHdv'] as $guess) {
+            $answers[] = $this->modifyCode(
+                $client,
+                [self::passwordDelete($guess)],
+            );
+        }
+
+        self::assertSame(
+            [
+                ResultCode::CONSTRAINT_VIOLATION,
+                ResultCode::CONSTRAINT_VIOLATION,
+            ],
+            $answers,
+        );
+        self::assertNull($this->asAdministrator()->readOrFail(
+            self::USER_DN,
+            [PasswordPolicyOid::NAME_PWD_FAILURE_TIME],
+        )->get(PasswordPolicyOid::NAME_PWD_FAILURE_TIME));
+    }
+
+    public function testAnAdministratorProxyingAsAUserMayNotNameAPreHashedPassword(): void
+    {
+        self::assertSame(
+            ResultCode::CONSTRAINT_VIOLATION,
+            $this->modifyCode(
+                $this->asAdministrator(),
+                [Change::add(
+                    'userPassword',
+                    '{SSHA}Z3Vlc3Mtb25l',
+                )],
+                Controls::proxyAuthorization(AuthzId::fromString('dn:' . self::USER_DN)),
+            ),
+        );
+    }
+
     private function restartWithLockout(): void
     {
         $this->stopServer();

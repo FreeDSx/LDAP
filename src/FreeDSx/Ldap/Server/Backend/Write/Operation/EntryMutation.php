@@ -56,6 +56,10 @@ readonly class EntryMutation
         WriteContext $context,
         LinkDelta $links = new LinkDelta(),
     ): Entry {
+        $this->password->assertNamesNoPreHashedValue(
+            $command,
+            $context,
+        );
         // Read first, since applying the changes alters the entry in place.
         $passwordsBefore = $this->password->valuesOf($entry);
         $sizeBefore = $this->entrySize->sizeOf($entry);
@@ -106,6 +110,8 @@ readonly class EntryMutation
         MoveCommand $command,
         WriteContext $context,
     ): Entry {
+        // Refused before the rename applies, whose value checks would otherwise answer a stored value apart from a guess.
+        $this->schemaGate->assertCanNameBy($command->newRdn);
         $passwordsBefore = $this->password->valuesOf($entry);
         $sizeBefore = $this->entrySize->sizeOf($entry);
         $moved = $this->entryHandler->apply($entry, $command);

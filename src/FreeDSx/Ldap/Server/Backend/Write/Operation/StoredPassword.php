@@ -52,6 +52,19 @@ readonly class StoredPassword
     }
 
     /**
+     * @throws OperationException
+     */
+    public function assertNamesNoPreHashedValue(
+        UpdateCommand $command,
+        WriteContext $context,
+    ): void {
+        $this->guard->assertNamesNoPreHashedValue(
+            $command,
+            $context,
+        );
+    }
+
+    /**
      * The modify with each userPassword value a self delete supplies in cleartext naming the stored value it verifies.
      *
      * @param list<string> $heldBefore The values the entry held before the write.

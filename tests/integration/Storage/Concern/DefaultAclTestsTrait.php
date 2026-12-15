@@ -546,7 +546,10 @@ trait DefaultAclTestsTrait
         try {
             $this->ldapClient()->send(Operations::modify(
                 'cn=user,dc=foo,dc=bar',
-                Change::delete('userPassword', '{SHA}notthestoredvalue='),
+                Change::delete(
+                    'userPassword',
+                    'not-the-stored-password',
+                ),
             ));
         } catch (OperationException $e) {
             $code = $e->getCode();
