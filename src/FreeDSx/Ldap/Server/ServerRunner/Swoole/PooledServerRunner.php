@@ -26,7 +26,7 @@ use Swoole\Process;
 use Swoole\Process\Pool;
 
 /**
- * Runs the coroutine accept loop in a pool of worker processes.
+ * Runs the coroutine accept loop in a pool of worker processes, plus one for any background tasks.
  *
  * Every connection lands on one worker on macOS, where SO_REUSEPORT does not balance as it does on Linux.
  *
@@ -34,23 +34,21 @@ use Swoole\Process\Pool;
  */
 class PooledServerRunner implements ServerRunnerInterface
 {
-    /**
-     * Background tasks run in this worker alone.
-     */
-    private const OWNER_WORKER_ID = 0;
-
     private readonly ConnectionSlots $connectionSlots;
 
     private readonly ReloadState $reloadState;
 
     /**
-     * @param ResettableInterface $resettable Dropped in each worker, so none keeps a connection made before the fork.
+     * @param int $workers The workers serving clients, not counting the task process.
+     * @param bool $withTaskProcess Whether the pool runs a process for the background tasks, after the workers.
+     * @param ResettableInterface $resettable Dropped in each process, so none keeps a connection made before the fork.
      */
     public function __construct(
         private readonly WorkerFactory $workerFactory,
         private readonly int $workers,
         private readonly WorkerProcesses $workerProcesses,
         private readonly RestartBackoffInterface $restartBackoff,
+        private readonly bool $withTaskProcess = false,
         private readonly ResettableInterface $resettable = new NonResettable(),
     ) {
         if ($this->workers < 2) {
@@ -63,7 +61,7 @@ class PooledServerRunner implements ServerRunnerInterface
 
     public function run(): void
     {
-        $pool = new Pool($this->workers);
+        $pool = new Pool($this->withTaskProcess ? $this->workers + 1 : $this->workers);
 
         $pool->on(
             'WorkerStart',
@@ -92,21 +90,36 @@ class PooledServerRunner implements ServerRunnerInterface
         $this->resettable->reset();
 
         try {
-            $this->workerFactory
-                ->make(
-                    $this->connectionSlots,
-                    $this->reloadState,
-                    $workerId,
-                    $workerId === self::OWNER_WORKER_ID,
-                    $this->workerProcesses,
-                    $this->restartBackoff,
-                )
-                ->run();
+            $this->processFor($workerId)->run();
         } finally {
             $this->workerProcesses->finished($workerId);
         }
 
         return null;
+    }
+
+    /**
+     * The task process takes the id after the serving workers', which keeps theirs the same with or without it.
+     */
+    private function processFor(int $workerId): Worker|TaskProcess
+    {
+        if ($this->withTaskProcess && $workerId === $this->workers) {
+            return $this->workerFactory->makeTaskProcess(
+                $this->reloadState,
+                $workerId,
+                $this->workerProcesses,
+                $this->restartBackoff,
+            );
+        }
+
+        return $this->workerFactory->make(
+            $this->connectionSlots,
+            $this->reloadState,
+            $workerId,
+            false,
+            $this->workerProcesses,
+            $this->restartBackoff,
+        );
     }
 
     private function stopWorkers(): null

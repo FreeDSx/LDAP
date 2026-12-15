@@ -92,4 +92,38 @@ final class PcntlBackgroundTasksTest extends TestCase
 
         self::assertTrue($this->reporters->areAllClosed());
     }
+
+    public function test_it_has_tasks_only_when_a_runner_has_some(): void
+    {
+        $processes = new TaskProcesses(new UnforkedChildForker());
+        $none = new PcntlBackgroundTasks(
+            $processes,
+            new PeriodicTaskRunner(
+                $processes,
+                [],
+                new TaskLifecycle(),
+            ),
+            new LongLivedTaskRunner(
+                $processes,
+                [],
+                new RestartPolicy(
+                    new ExponentialBackoff(
+                        base: 0.5,
+                        max: 30.0,
+                        jitter: 0.0,
+                    ),
+                    60_000,
+                ),
+                new TaskLifecycle(),
+            ),
+        );
+
+        self::assertSame(
+            [true, false],
+            [
+                $this->subject->hasTasks(),
+                $none->hasTasks(),
+            ],
+        );
+    }
 }

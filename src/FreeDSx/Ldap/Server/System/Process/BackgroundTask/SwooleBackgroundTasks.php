@@ -49,6 +49,8 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
      */
     private array $running = [];
 
+    private bool $replacesLostProcess = false;
+
     /**
      * @param list<PeriodicTask> $periodicTasks
      * @param list<LongLivedTask> $longLivedTasks
@@ -66,6 +68,23 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
     public function onChildStart(Closure $onStart): void
     {
         // Coroutine workers share the parent's memory; there is nothing to release.
+    }
+
+    public function hasTasks(): bool
+    {
+        return $this->periodicTasks !== [] || $this->longLivedTasks !== [];
+    }
+
+    public function recordLostProcess(): void
+    {
+        $this->replacesLostProcess = true;
+
+        foreach ($this->longLivedTasks as $task) {
+            $this->lifecycle->failed(
+                $task->name,
+                TaskFailedReason::Exited,
+            );
+        }
     }
 
     public function start(): void
@@ -138,6 +157,12 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
         }
 
         $restarts = new RestartTracker($this->restartPolicy);
+
+        // The lost process's run of the task was its first start, which makes this one a restart.
+        if ($this->replacesLostProcess) {
+            $restarts->started();
+        }
+
         while (($ranFor = $this->runOnce($task, $restarts)) !== null) {
             $this->restartSleeper->sleep($restarts->ended($ranFor));
         }

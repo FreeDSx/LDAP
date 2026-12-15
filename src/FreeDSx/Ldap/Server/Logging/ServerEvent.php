@@ -247,7 +247,7 @@ enum ServerEvent: string
             self::ShutdownDraining => 'Accept loop ended, draining active connections.',
             self::ShutdownForced => 'Shutdown timeout exceeded, forcing close of active connections.',
             self::ShutdownCompleted => 'The server shutdown process has completed.',
-            self::ProcessRestartDelayed => 'A process serving clients that ended soon after starting waited before restarting.',
+            self::ProcessRestartDelayed => 'A process that ended soon after starting waited before restarting.',
             self::ClientConnected => 'A new client has connected.',
             self::ClientRejected => 'A client connection was rejected.',
             self::ClientTlsFailed => 'Unable to negotiate TLS with the client. Closing connection.',

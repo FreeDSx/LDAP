@@ -78,6 +78,54 @@ final class SwooleBackgroundTasksTest extends TestCase
         $this->sleeper = new ClockAdvancingSleeper($this->clock);
     }
 
+    public function test_a_task_whose_process_was_lost_is_recorded_as_failed_and_its_next_start_as_a_restart(): void
+    {
+        $subject = $this->tasksRunning(function (): void {
+            $this->subject?->stop();
+        });
+
+        $subject->recordLostProcess();
+        $this->start($subject);
+        $task = $this->recorder->snapshot()->tasks['test-task'] ?? null;
+
+        self::assertSame(
+            [
+                [
+                    ServerEvent::TaskFailed->value,
+                    ServerEvent::TaskRestarted->value,
+                    ServerEvent::TaskStopped->value,
+                ],
+                ['exited'],
+                1,
+                1,
+            ],
+            [
+                $this->eventLog->events(),
+                $this->eventLog->valuesOf(
+                    ServerEvent::TaskFailed,
+                    EventContext::REASON,
+                ),
+                $task?->failures,
+                $task?->restarts,
+            ],
+        );
+    }
+
+    public function test_it_has_tasks_only_when_given_some(): void
+    {
+        self::assertSame(
+            [true, false],
+            [
+                $this->tasksRunning(static function (): void {})->hasTasks(),
+                (new SwooleBackgroundTasks(
+                    [],
+                    [],
+                    $this->restartPolicy(),
+                ))->hasTasks(),
+            ],
+        );
+    }
+
     public function test_a_long_lived_task_that_throws_is_recorded_with_its_cause_and_started_again_afresh(): void
     {
         $this->start($this->tasksRunning(function (int $run): void {

@@ -14,9 +14,11 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
 use PHPUnit\Framework\Attributes\Group;
 
 use function array_map;
+use function escapeshellarg;
 use function exec;
 use function file_put_contents;
 use function posix_kill;
@@ -64,7 +66,7 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
         parent::setUp();
     }
 
-    public function test_a_replica_worker_respawned_while_waiting_for_a_reload_still_syncs(): void
+    public function test_a_replica_task_process_respawned_while_the_workers_wait_for_a_reload_still_syncs(): void
     {
         $flagFile = sys_get_temp_dir() . '/freedsx_replica_reload_' . uniqid(
             '',
@@ -78,7 +80,6 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
             'tcp',
             [
                 ...static::runnerArgs(),
-                '--workers=2',
                 '--log',
                 '--reload-flag-file=' . $flagFile,
             ],
@@ -99,21 +100,33 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
                 $flagFile,
                 'invalid',
             );
-            $output = '';
             foreach ($workers as $pid) {
                 posix_kill(
                     $pid,
                     SIGKILL,
                 );
-                $output .= $this->waitForServerOutput(ServerEvent::ReloadNotAdopted->messageTemplate());
+                $this->waitForServerOutput(ServerEvent::ReloadNotAdopted->messageTemplate());
             }
-            if (!str_contains($output, ServerEvent::ReplicaSyncStarted->messageTemplate())) {
-                $output .= $this->waitForServerOutput(ServerEvent::ReplicaSyncStarted->messageTemplate());
+            foreach ($this->taskProcessPids() as $pid) {
+                posix_kill(
+                    $pid,
+                    SIGKILL,
+                );
             }
+            $output = $this->waitForServerOutput(ServerEvent::ReplicaSyncStarted->messageTemplate());
 
-            self::assertStringContainsString(
-                ServerEvent::ReplicaSyncStarted->messageTemplate(),
-                $output,
+            self::assertSame(
+                [true, true],
+                [
+                    str_contains(
+                        $output,
+                        ServerEvent::TaskFailed->messageTemplate(),
+                    ),
+                    str_contains(
+                        $output,
+                        ServerEvent::TaskRestarted->messageTemplate(),
+                    ),
+                ],
             );
         } finally {
             @unlink($flagFile);
@@ -124,10 +137,7 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
     {
         $this->createServerProcess(
             'tcp',
-            [
-                ...static::runnerArgs(),
-                '--workers=2',
-            ],
+            static::runnerArgs(),
         );
 
         $this->sendServerSignal(SIGTERM);
@@ -139,23 +149,43 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
         );
     }
 
+    /**
+     * A pool, which runs the replica's syncs in a process of their own that every serving worker follows.
+     */
     protected static function runnerArgs(): array
     {
-        return ['--runner=swoole'];
+        return ['--runner=swoole', '--workers=2'];
     }
 
     /**
-     * The pool's workers, which share the replica's command line where the provider it spawned does not.
+     * The pool's serving workers, which share the replica's command line where the provider and task process do not.
      *
      * @return list<int>
      */
     private function replicaWorkerPids(): array
     {
+        return $this->childPidsMatching('ldap-replica');
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function taskProcessPids(): array
+    {
+        return $this->childPidsMatching(TaskProcess::TITLE);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function childPidsMatching(string $commandLine): array
+    {
         $pids = [];
         exec(
             sprintf(
-                'pgrep -P %d -f ldap-replica',
+                'pgrep -P %d -f %s',
                 $this->serverPid(),
+                escapeshellarg($commandLine),
             ),
             $pids,
         );

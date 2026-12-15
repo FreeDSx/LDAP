@@ -31,6 +31,7 @@ use function fwrite;
 use function microtime;
 use function posix_kill;
 use function shell_exec;
+use function str_contains;
 use function str_starts_with;
 use function substr_count;
 use function sys_get_temp_dir;
@@ -396,6 +397,51 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         }
     }
 
+    public function testATaskThatEndsItsProcessIsStartedAgainWhileTheWorkersKeepServing(): void
+    {
+        $faultFile = sys_get_temp_dir() . '/freedsx_task_process_' . uniqid(
+            '',
+            true,
+        );
+        $this->createServerProcess(
+            'tcp',
+            ['--log', '--kill-task-process-when=' . $faultFile],
+        );
+        $client = $this->buildClient('tcp');
+        self::assertTrue($this->bindsUser($client));
+        $lost = $this->settledTaskProcessPids();
+
+        try {
+            file_put_contents(
+                $faultFile,
+                '',
+            );
+            $output = $this->waitForServerOutput(ServerEvent::TaskFailed->messageTemplate());
+            $replacement = $this->settledTaskProcessPids();
+            $servesAfterTheLoss = $this->bindsUser($client);
+            $workers = count($this->serverChildPids());
+            $this->sendServerSignal(SIGTERM);
+            $output .= $this->waitForServerExit(10.0);
+        } finally {
+            @unlink($faultFile);
+        }
+
+        self::assertSame(
+            [true, true, self::WORKERS, 1, true, true],
+            [
+                $lost !== [],
+                $servesAfterTheLoss,
+                $workers,
+                count($replacement),
+                $replacement !== $lost,
+                str_contains(
+                    $output,
+                    ServerEvent::TaskRestarted->messageTemplate(),
+                ),
+            ],
+        );
+    }
+
     /**
      * @return iterable<string, array{bool}>
      */
@@ -423,6 +469,28 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     protected static function isRunnerAvailable(): bool
     {
         return extension_loaded('swoole');
+    }
+
+    /**
+     * The task process once it has kept its pid for a second, as the pool may still be replacing it.
+     *
+     * @return list<int>
+     */
+    private function settledTaskProcessPids(): array
+    {
+        $deadline = microtime(true) + 10.0;
+        $pids = $this->taskProcessPids();
+        while (microtime(true) < $deadline) {
+            usleep(1_000_000);
+            $current = $this->taskProcessPids();
+            if ($current !== [] && $current === $pids) {
+                return $current;
+            }
+
+            $pids = $current;
+        }
+
+        return $pids;
     }
 
     private function servesTheReloadedConfiguration(): bool

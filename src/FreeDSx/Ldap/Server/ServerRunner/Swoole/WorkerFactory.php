@@ -24,10 +24,11 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoffInterf
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerStartRecorderInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 
 /**
- * Builds the coroutine workers a runner serves on, after any fork so nothing is inherited.
+ * Builds the coroutine workers a runner serves on, and a pool's task process, after any fork so nothing is inherited.
  *
  * @internal
  *
@@ -51,7 +52,7 @@ final readonly class WorkerFactory
      * @param ConnectionSlots $connectionSlots Shared by every worker of the server.
      * @param ReloadState $reloadState Shared by every worker of the server.
      * @param int $workerId The pool's id for the worker; 0 for a single process.
-     * @param bool $withBackgroundTasks Only one worker may run them, since they must run once per server.
+     * @param bool $withBackgroundTasks Only a single process runs them in its worker; a pool runs them apart.
      * @param WorkerStartRecorderInterface $startRecorder Tells a pool's master when it may stop the worker.
      * @param RestartBackoffInterface $restartBackoff Holds back a pool worker whose predecessors kept ending early.
      */
@@ -77,6 +78,29 @@ final readonly class WorkerFactory
                 ? $this->backgroundTasks
                 : null,
             $workerId,
+            $this->monitorMetrics,
+        );
+    }
+
+    /**
+     * Builds the pool process that runs the background tasks, apart from the workers serving clients.
+     *
+     * @param ReloadState $reloadState Shared by every worker of the server.
+     * @param WorkerStartRecorderInterface $startRecorder Tells the pool's master when it may stop the process.
+     * @param RestartBackoffInterface $restartBackoff Holds back a process whose predecessors kept ending early.
+     */
+    public function makeTaskProcess(
+        ReloadState $reloadState,
+        int $processId,
+        WorkerStartRecorderInterface $startRecorder,
+        RestartBackoffInterface $restartBackoff,
+    ): TaskProcess {
+        return new TaskProcess(
+            $this->backgroundTasks ?? throw new RuntimeException('A task process needs background tasks to run.'),
+            $reloadState,
+            $processId,
+            $startRecorder,
+            $restartBackoff,
             $this->monitorMetrics,
         );
     }

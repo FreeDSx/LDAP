@@ -26,4 +26,9 @@ readonly class NoWorkerStartRecorder implements WorkerStartRecorderInterface
     {
         return true;
     }
+
+    public function previousWasLost(int $workerId): bool
+    {
+        return false;
+    }
 }

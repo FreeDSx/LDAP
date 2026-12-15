@@ -26,4 +26,9 @@ interface WorkerStartRecorderInterface
      * Records the worker's start, returning false when the pool began stopping before the master could signal it.
      */
     public function recordStart(int $workerId): bool;
+
+    /**
+     * Whether the worker's previous process ended without recording its finish, as only a killed or crashed one does.
+     */
+    public function previousWasLost(int $workerId): bool;
 }

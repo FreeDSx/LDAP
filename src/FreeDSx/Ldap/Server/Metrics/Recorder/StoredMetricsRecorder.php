@@ -89,24 +89,40 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
      */
     public function beginWorker(int $workerId): void
     {
-        $this->workerId = $workerId;
-
-        foreach (array_keys($this->store->rows()) as $key) {
-            if (!MetricKey::isGaugeOf($key, $workerId)) {
-                continue;
-            }
-
-            $this->store->remove($key);
-        }
-
-        $this->stopReplicasOf($workerId);
-        $this->stopTasksOf($workerId);
+        $this->claimProcess($workerId);
 
         // Reporting for duty is what makes the worker count an observation rather than a prediction.
         $this->store->set(
             MetricKey::worker($workerId),
             1,
         );
+    }
+
+    /**
+     * Claims the pool process that runs the background tasks, which serves no clients and is not counted as a worker.
+     */
+    public function beginTaskProcess(int $processId): void
+    {
+        $this->claimProcess($processId);
+    }
+
+    /**
+     * Records under the process id from here on, and discards what an earlier process under it left behind.
+     */
+    private function claimProcess(int $processId): void
+    {
+        $this->workerId = $processId;
+
+        foreach (array_keys($this->store->rows()) as $key) {
+            if (!MetricKey::isGaugeOf($key, $processId)) {
+                continue;
+            }
+
+            $this->store->remove($key);
+        }
+
+        $this->stopReplicasOf($processId);
+        $this->stopTasksOf($processId);
     }
 
     private function operationObserved(OperationObservation $observation): void

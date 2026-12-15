@@ -33,7 +33,6 @@ use FreeDSx\Ldap\Server\SocketServerFactory;
 use Swoole\Coroutine;
 use Swoole\Coroutine\Channel;
 use Swoole\Process;
-use Swoole\Runtime;
 use Throwable;
 
 use const SIGHUP;
@@ -109,8 +108,7 @@ class Worker
     {
         $context = ['worker_id' => $this->workerId];
 
-        // A local write takes microseconds, while a hooked one waits a whole event loop round.
-        Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE & ~SWOOLE_HOOK_STDIO);
+        CoroutineHooks::enable();
         $this->claimWorkerMetrics();
         $this->connectionSlots->claimWorker($this->workerId);
 

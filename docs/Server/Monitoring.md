@@ -88,13 +88,12 @@ Open it to others with `withMonitorAccess()`, as shown in
 
 ## Runner Differences
 
-**Swoole** (single process):
+**Swoole**:
 
 * `cn=monitor` is fully live.
 * `operationsInProgressByType` is reported.
-* When the worker running the replica restarts, `replicaState` shows `stopped` until it syncs again and
-  `replicaConsecutiveFailures` starts over; the times are kept. `taskStateByName` likewise shows that worker's tasks
-  as `stopped` until the new worker starts them, and their failure counts are kept.
+* If a pool's background task process dies, `replicaState` shows `stopped` until the next sync and
+  `replicaConsecutiveFailures` resets.
 
 **PCNTL** (forks per connection):
 
