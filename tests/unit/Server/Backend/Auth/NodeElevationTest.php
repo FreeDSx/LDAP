@@ -94,6 +94,40 @@ final class NodeElevationTest extends TestCase
         );
     }
 
+    public function test_a_replica_refuses_a_registered_node_and_logs_why(): void
+    {
+        $this->storing(NodeFixture::entry());
+        $subject = new NodeElevation(
+            new NodeIdentities(
+                $this->entries,
+                new CredentialHashFloor(new PasswordHashLimits()),
+            ),
+            new AttributeTypeSpelling(SchemaResource::Core->load()),
+            new EventLogger(
+                $this->logger,
+                EventLogPolicy::default(),
+            ),
+            isReplica: true,
+        );
+
+        try {
+            $subject->elevate(BindToken::fromDn(self::NODE_DN));
+            self::fail('The node was not refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+        self::assertSame(
+            [NodeRefusedReason::OnReplica->value],
+            $this->logger->valuesOf(
+                ServerEvent::NodeRefused,
+                EventContext::REASON,
+            ),
+        );
+    }
+
     public function test_an_identity_that_authenticated_as_a_node_is_that_node(): void
     {
         $this->storing(NodeFixture::entry(

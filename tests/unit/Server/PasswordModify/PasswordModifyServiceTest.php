@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
+use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
@@ -42,6 +43,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
@@ -134,6 +136,14 @@ final class PasswordModifyServiceTest extends TestCase
             selector: new FixedPasswordStorageSelector($passwordStorage),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
             reservedContexts: self::reservedContexts(),
+            generator: new PasswordGenerator(
+                new PasswordPolicyResolver(
+                    $this->backend,
+                    null,
+                    null,
+                ),
+                512,
+            ),
             passwordPolicyContext: $this->context,
         );
     }
@@ -640,6 +650,81 @@ final class PasswordModifyServiceTest extends TestCase
         self::assertSame(
             16,
             strlen($result->generatedPassword),
+        );
+    }
+
+    public function test_a_node_is_generated_a_secret_at_the_node_secret_length(): void
+    {
+        $this->targetingNode();
+
+        $result = $this->subject->change(
+            new PasswordModifyRequest(
+                self::nodeDn(),
+                null,
+                null,
+            ),
+            BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+            new ControlBag(),
+        );
+
+        self::assertSame(
+            64,
+            strlen((string) $result->generatedPassword),
+        );
+    }
+
+    public function test_the_new_password_is_written_as_one_the_server_hashed_itself(): void
+    {
+        $this->targetingNode();
+        $context = null;
+        $this->writeHandler
+            ->method('handle')
+            ->willReturnCallback(function (
+                WriteRequestInterface $request,
+                WriteContext $written,
+            ) use (&$context): void {
+                $context = $written;
+            });
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                self::nodeDn(),
+                null,
+                null,
+            ),
+            BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+            new ControlBag(),
+        );
+
+        self::assertInstanceOf(
+            WriteContext::class,
+            $context,
+        );
+        self::assertTrue($context->storesServerHashedPassword());
+    }
+
+    public function test_a_node_password_shorter_than_a_node_secret_is_refused_without_a_write(): void
+    {
+        $this->targetingNode();
+        $this->writeHandler
+            ->expects(self::never())
+            ->method('handle');
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password must be at least 32 characters.');
+
+        $this->subject->change(
+            new PasswordModifyRequest(
+                self::nodeDn(),
+                null,
+                str_repeat(
+                    'a',
+                    31,
+                ),
+            ),
+            BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+            new ControlBag(),
         );
     }
 
@@ -1150,6 +1235,11 @@ final class PasswordModifyServiceTest extends TestCase
             null,
             EventLogPolicy::all(),
         );
+        $policies = new PasswordPolicyResolver(
+            $this->backend,
+            null,
+            $policy,
+        );
 
         return new PasswordModifyService(
             targetResolver: new PasswordModifyTargetResolver(
@@ -1161,14 +1251,14 @@ final class PasswordModifyServiceTest extends TestCase
             selector: new FixedPasswordStorageSelector($passwordStorage),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
             reservedContexts: self::reservedContexts(),
+            generator: new PasswordGenerator(
+                $policies,
+                512,
+            ),
             changeGuard: new PasswordPolicyChangeGuard(
                 $this->fromContainer(PasswordChangeConstraintChain::class),
                 $this->fromContainer(PasswordChangeRecorder::class),
-                new PasswordPolicyResolver(
-                    $this->backend,
-                    null,
-                    $policy,
-                ),
+                $policies,
                 $this->context,
                 $eventLogger,
                 $passwordStorage,
@@ -1206,5 +1296,23 @@ final class PasswordModifyServiceTest extends TestCase
             NamingContextRegistry::forServer(),
             new SeededEntries([new ManagerEntry()]),
         );
+    }
+
+    private function targetingNode(): void
+    {
+        $this->resolver
+            ->method('resolve')
+            ->willReturn(new Entry(
+                new Dn(self::nodeDn()),
+                new Attribute(
+                    'userPassword',
+                    'a-stored-node-secret',
+                ),
+            ));
+    }
+
+    private static function nodeDn(): string
+    {
+        return 'cn=edge1,' . ConfigDn::Nodes->value;
     }
 }

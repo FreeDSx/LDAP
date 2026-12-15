@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
+use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
@@ -47,7 +48,9 @@ final class NodeRegistryServerTest extends ServerTestCase
 
     private const PROVIDER_DN = 'cn=' . SyncOptionGroup::PROVIDER_ID . ',' . self::NODES_DN;
 
-    private const PASSWORD = 'a-node-secret';
+    private const PASSWORD = 'a-node-secret-long-enough-for-a-node';
+
+    private const OTHER_PASSWORD = 'another-node-secret-long-enough-for-a-node';
 
     public function setUp(): void
     {
@@ -109,15 +112,63 @@ final class NodeRegistryServerTest extends ServerTestCase
         );
     }
 
-    public function test_registering_a_node_with_a_hash_below_the_minimum_cost_is_refused(): void
+    public function test_registering_a_node_with_a_pre_hashed_password_is_refused(): void
     {
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password cannot be supplied pre-hashed.');
 
         $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             self::NODE_DN,
-            '{SSHA}x4YEGdfI4i0qROaY3NTHCmwSJY5zYWx0',
+            NodeFixture::PASSWORD_HASH,
         )));
+    }
+
+    public function test_registering_a_node_with_a_password_shorter_than_a_node_secret_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password must be at least 32 characters.');
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            self::NODE_DN,
+            'a-node-secret',
+        )));
+    }
+
+    public function test_a_node_binds_with_the_secret_the_server_generates_for_it(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            self::NODE_DN,
+            null,
+        )));
+        $secret = $this->asManager(static function (LdapClient $manager): string {
+            $response = $manager->sendAndReceive(new PasswordModifyRequest(
+                self::NODE_DN,
+                null,
+                null,
+            ))->getResponse();
+
+            return $response instanceof PasswordModifyResponse
+                ? (string) $response->getGeneratedPassword()
+                : '';
+        });
+
+        $this->ldapClient()->bind(
+            self::NODE_DN,
+            $secret,
+        );
+
+        self::assertSame(
+            [
+                64,
+                'dn:' . self::NODE_DN,
+            ],
+            [
+                strlen($secret),
+                $this->ldapClient()->whoami(),
+            ],
+        );
     }
 
     public function test_an_identity_other_than_the_manager_cannot_register_a_node(): void
@@ -144,7 +195,7 @@ final class NodeRegistryServerTest extends ServerTestCase
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(new PasswordModifyRequest(
             self::NODE_DN,
             null,
-            'another-node-secret',
+            self::OTHER_PASSWORD,
         )));
 
         self::assertNotSame(
@@ -153,18 +204,36 @@ final class NodeRegistryServerTest extends ServerTestCase
         );
     }
 
-    public function test_changing_the_password_of_a_node_to_an_unsalted_hash_is_refused(): void
+    public function test_changing_the_password_of_a_node_to_a_pre_hashed_value_is_refused(): void
     {
         $this->register(self::NODE_DN);
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password cannot be supplied pre-hashed.');
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
             self::NODE_DN,
             Change::replace(
                 'userPassword',
-                '{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ=',
+                NodeFixture::PASSWORD_HASH,
+            ),
+        )));
+    }
+
+    public function test_changing_the_password_of_a_node_to_one_shorter_than_a_node_secret_is_refused(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password must be at least 32 characters.');
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::NODE_DN,
+            Change::replace(
+                'userPassword',
+                'a-node-secret',
             ),
         )));
     }
@@ -377,7 +446,7 @@ final class NodeRegistryServerTest extends ServerTestCase
             new PasswordModifyRequest(
                 self::NODE_DN,
                 null,
-                'another-node-secret',
+                self::OTHER_PASSWORD,
             ),
         )];
         yield 'left with no password' => [static fn(LdapClient $manager) => $manager->sendAndReceive(

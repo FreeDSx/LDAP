@@ -48,6 +48,8 @@ readonly class ConfigIdentityAuthenticator implements PasswordAuthenticatableInt
         string $password,
     ): AuthenticatedTokenInterface {
         if ($this->isConfigName($name)) {
+            $this->nodes->assertAdmitsName($name);
+
             return $this->elevate($this->stored->authenticate(
                 $name,
                 $password,

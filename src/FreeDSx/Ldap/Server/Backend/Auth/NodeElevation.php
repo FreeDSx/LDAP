@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\NodeToken;
@@ -38,10 +39,14 @@ use function strlen;
  */
 readonly class NodeElevation
 {
+    /**
+     * @param bool $isReplica Whether this server is a replica, which refuses every node.
+     */
     public function __construct(
         private NodeIdentities $identities,
         private AttributeTypeSpelling $spelling,
         private EventLogger $events = new EventLogger(null),
+        private bool $isReplica = false,
     ) {}
 
     /**
@@ -58,18 +63,43 @@ readonly class NodeElevation
         if ($token->getAuthorizingDn() !== null || !$this->isNode($token->getResolvedDn())) {
             return $token;
         }
+        if ($this->isReplica) {
+            $this->refuse(
+                $token->getResolvedDn()->toString(),
+                new NodeRefusedException(NodeRefusedReason::OnReplica),
+                $token,
+            );
+        }
         try {
             $node = $this->identities->find($this->spelling->dn($token->getResolvedDn()));
         } catch (NodeRefusedException $e) {
             $this->refuse(
-                $token,
+                $token->getResolvedDn()->toString(),
                 $e,
+                $token,
             );
         }
 
         return NodeToken::of(
             $token,
             $node,
+        );
+    }
+
+    /**
+     * Refuses a bind name of a node on a replica before its password is checked, as a replica admits no node.
+     *
+     * @throws OperationException
+     */
+    public function assertAdmitsName(string $name): void
+    {
+        if (!$this->isReplica || !$this->isNodeName($name)) {
+            return;
+        }
+
+        $this->refuse(
+            $name,
+            new NodeRefusedException(NodeRefusedReason::OnReplica),
         );
     }
 
@@ -103,13 +133,14 @@ readonly class NodeElevation
      * @throws OperationException
      */
     private function refuse(
-        AuthenticatedTokenInterface $token,
+        string $dn,
         NodeRefusedException $refusal,
+        ?AuthenticatedTokenInterface $token = null,
     ): never {
         $this->events->record(
             ServerEvent::NodeRefused,
             [
-                EventContext::DN => $token->getResolvedDn()->toString(),
+                EventContext::DN => $dn,
                 EventContext::REASON => $refusal->reason->value,
             ],
             $token,

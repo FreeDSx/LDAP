@@ -41,7 +41,7 @@ final class ConfigurationSyncServerTest extends ServerTestCase
 
     private const OTHER_NODE_DN = 'cn=edge2,' . ConfigDn::Nodes->value;
 
-    private const NODE_PASSWORD = 'a-node-secret';
+    private const NODE_PASSWORD = 'a-node-secret-long-enough-for-a-node';
 
     private const ALIAS_DN = 'cn=toconfig,dc=foo,dc=bar';
 

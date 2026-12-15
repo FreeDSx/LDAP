@@ -1101,8 +1101,11 @@ $response = $client->sendAndReceive(
     new PasswordModifyRequest(null, 'currentPassword', null),
 )->getResponse();
 
-$generated = $response->getGeneratedPassword(); // 16-character random string
+$generated = $response->getGeneratedPassword(); // a random string of at least 16 characters
 ```
+
+A generated password is at least as long as the target's `pwdMinLength`. Pair a generated reset with `pwdMustChange` to
+make the user choose their own password at the next bind.
 
 ### Admin password reset
 

@@ -503,6 +503,132 @@ final class StoredPasswordGuardTest extends TestCase
         );
     }
 
+    public function test_a_node_password_shorter_than_a_node_secret_is_refused_even_from_an_administrator(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password must be at least 32 characters.');
+
+        $this->subject->assertStorable(
+            self::nodeWith(str_repeat(
+                'a',
+                31,
+            )),
+            [],
+            $this->contextFor(self::ADMIN_DN),
+        );
+    }
+
+    public function test_a_node_password_as_long_as_a_node_secret_is_storable(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertStorable(
+            self::nodeWith(str_repeat(
+                'a',
+                32,
+            )),
+            [],
+            $this->contextFor(self::ADMIN_DN),
+        );
+    }
+
+    public function test_a_short_node_password_under_an_attribute_option_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionMessage('A node password must be at least 32 characters.');
+
+        $this->subject->assertStorable(
+            new Entry(
+                self::nodeDn(),
+                new Attribute(
+                    'userPassword;binary',
+                    'a-node-secret',
+                ),
+            ),
+            [],
+            $this->contextFor(self::ADMIN_DN),
+        );
+    }
+
+    public function test_a_pre_hashed_node_password_is_refused_even_from_an_administrator(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password cannot be supplied pre-hashed.');
+
+        $this->subject->assertStorable(
+            self::nodeWith(self::PRE_HASHED),
+            [],
+            $this->contextFor(self::ADMIN_DN),
+        );
+    }
+
+    public function test_a_pre_hashed_node_password_from_a_system_write_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionMessage('A node password cannot be supplied pre-hashed.');
+
+        $this->subject->assertStorable(
+            self::nodeWith(self::PRE_HASHED),
+            [],
+            WriteContext::system(
+                $this->tokenFor(self::ADMIN_DN),
+                new ControlBag(),
+            ),
+        );
+    }
+
+    public function test_a_node_password_the_server_hashed_itself_is_storable(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertStorable(
+            self::nodeWith(self::PRE_HASHED),
+            [],
+            WriteContext::passwordChange(
+                $this->tokenFor(self::ADMIN_DN),
+                new ControlBag(),
+            ),
+        );
+    }
+
+    public function test_a_modify_naming_a_node_password_the_node_holds_is_left_to_the_stored_value_check(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertNamesNoPreHashedValue(
+            new UpdateCommand(
+                self::nodeDn(),
+                [Change::delete(
+                    'userPassword',
+                    self::PRE_HASHED,
+                )],
+            ),
+            $this->contextFor(self::ADMIN_DN),
+        );
+    }
+
+    private static function nodeDn(): Dn
+    {
+        return new Dn('cn=edge1,' . ConfigDn::Nodes->value);
+    }
+
+    private static function nodeWith(string $password): Entry
+    {
+        return new Entry(
+            self::nodeDn(),
+            new Attribute(
+                'cn',
+                'edge1',
+            ),
+            new Attribute(
+                'userPassword',
+                $password,
+            ),
+        );
+    }
+
     private function modify(Change ...$changes): UpdateCommand
     {
         return new UpdateCommand(

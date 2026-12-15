@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
@@ -52,6 +53,8 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     use ProviderPasswordPolicyTrait;
     use ReplicaMonitorTrait;
     use ReplicaServingTrait;
+
+    private const EDGE_PASSWORD = 'an-edge-secret-long-enough-for-a-node';
 
     private const CARRIED_ENTRY_CHANGES = __DIR__ . '/../../resources/changes/replica-carried-entry.ldif';
 
@@ -129,49 +132,20 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
     }
 
-    public function test_a_node_registered_on_the_provider_binds_to_the_replica_until_its_removal_reaches_it(): void
-    {
-        $node = 'cn=edge-late,' . ConfigDn::Nodes->value;
-        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
-            $node,
-            'an-edge-secret',
-        )));
-
-        self::assertNotNull($this->waitForReplicaConfig($node));
-        $this->assertBind(
-            $node,
-            'an-edge-secret',
-            true,
-        );
-
-        $this->asProviderManager(static fn(LdapClient $manager) => $manager->delete($node));
-
-        self::assertNull($this->waitForReplicaConfig(
-            $node,
-            gone: true,
-        ));
-        $this->assertBind(
-            $node,
-            'an-edge-secret',
-            false,
-        );
-    }
-
-    public function test_a_node_hashed_below_the_replica_minimum_cost_binds_to_the_provider_but_not_the_replica(): void
+    public function test_a_registered_node_binds_to_the_provider_but_never_to_the_replica(): void
     {
         $output = $this->createServerProcess(
             'tcp',
             [
                 ...static::runnerArgs(),
-                '--provider-min-bcrypt-cost=4',
                 '--log',
             ],
         );
         $this->waitForReplicaServing();
-        $node = 'cn=edge-weak,' . ConfigDn::Nodes->value;
+        $node = 'cn=edge-late,' . ConfigDn::Nodes->value;
         $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             $node,
-            NodeFixture::BELOW_FLOOR_PASSWORD_HASH,
+            self::EDGE_PASSWORD,
         )));
 
         self::assertNotNull($this->waitForReplicaConfig($node));
@@ -179,11 +153,11 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
             $this->binds(
                 $this->providerClient(),
                 $node,
-                NodeFixture::BELOW_FLOOR_PASSWORD,
+                self::EDGE_PASSWORD,
             ),
             $this->replicaBinds(
                 $node,
-                NodeFixture::BELOW_FLOOR_PASSWORD,
+                self::EDGE_PASSWORD,
             ),
         ];
         $refused = ServerEvent::NodeRefused->messageTemplate();
@@ -202,7 +176,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                 ...$binds,
                 str_contains(
                     $output,
-                    $refused,
+                    "reason='" . NodeRefusedReason::OnReplica->value . "'",
                 ),
             ],
         );

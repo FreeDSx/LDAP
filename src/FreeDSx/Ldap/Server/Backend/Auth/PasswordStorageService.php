@@ -24,7 +24,6 @@ use SensitiveParameter;
 
 use function base64_decode;
 use function base64_encode;
-use function bin2hex;
 use function crypt;
 use function hash_equals;
 use function md5;
@@ -41,7 +40,7 @@ use function strtoupper;
 use function substr;
 
 /**
- * Encodes, generates, and verifies userPassword values; writes the configured scheme and reads {SHA}/{MD5}/{SMD5}/{CRYPT}.
+ * Encodes and verifies userPassword values; writes the configured scheme and reads {SHA}/{MD5}/{SMD5}/{CRYPT}.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -98,14 +97,6 @@ readonly class PasswordStorageService
                 ],
             ),
         };
-    }
-
-    /**
-     * Generate a cryptographically random 16-character password.
-     */
-    public function generate(): string
-    {
-        return bin2hex(random_bytes(8));
     }
 
     /**

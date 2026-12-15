@@ -138,22 +138,6 @@ final class PasswordStorageServiceTest extends TestCase
         );
     }
 
-    public function test_generate_returns_16_character_string(): void
-    {
-        self::assertSame(
-            16,
-            strlen($this->subject->generate()),
-        );
-    }
-
-    public function test_generate_produces_different_values_on_each_call(): void
-    {
-        self::assertNotSame(
-            $this->subject->generate(),
-            $this->subject->generate(),
-        );
-    }
-
     public function test_plaintext_verifies_when_equal(): void
     {
         self::assertTrue($this->subject->verify(

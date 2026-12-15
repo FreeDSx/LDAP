@@ -223,8 +223,8 @@ a policy selects, since a password written above those limits is refused on the 
 - `2`: Check the password; **reject** it when it cannot be inspected (for example, a pre-hashed value).
 
 A too-short password returns `passwordTooShort`. Other quality failure returns `insufficientPasswordQuality`. Both
-map to `CONSTRAINT_VIOLATION`. A `pwdMinLength` above 16 refuses every password Password Modify generates, since they
-are 16 characters long.
+map to `CONSTRAINT_VIOLATION`. A password Password Modify generates is 16 characters long (64 for a node), or
+`pwdMinLength` if that is longer.
 
 ### History
 

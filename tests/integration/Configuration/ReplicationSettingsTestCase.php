@@ -33,7 +33,7 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
 {
     private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
-    private const NODE_PASSWORD = 'a-node-secret';
+    private const NODE_PASSWORD = 'a-node-secret-long-enough-for-a-node';
 
     public function setUp(): void
     {

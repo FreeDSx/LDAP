@@ -26,6 +26,7 @@ final readonly class WriteMode
         private bool $isSystem,
         private bool $keepsModifyMetadata = false,
         private ?BulkLoadOptions $bulkLoad = null,
+        private bool $storesServerHashedPassword = false,
     ) {}
 
     /**
@@ -56,6 +57,19 @@ final readonly class WriteMode
     }
 
     /**
+     * A system write storing a password the server hashed itself, as a Password Modify does.
+     *
+     * @internal
+     */
+    public static function passwordChange(): self
+    {
+        return new self(
+            true,
+            storesServerHashedPassword: true,
+        );
+    }
+
+    /**
      * Loading an entry as supplied, rather than composing one for a client.
      */
     public static function bulkLoad(BulkLoadOptions $options): self
@@ -69,6 +83,16 @@ final readonly class WriteMode
     public function isSystem(): bool
     {
         return $this->isSystem;
+    }
+
+    /**
+     * Whether a hashed password the write stores was hashed by the server rather than supplied to it.
+     *
+     * @internal
+     */
+    public function storesServerHashedPassword(): bool
+    {
+        return $this->storesServerHashedPassword;
     }
 
     /**

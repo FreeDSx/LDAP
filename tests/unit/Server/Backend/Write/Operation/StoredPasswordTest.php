@@ -61,7 +61,6 @@ final class StoredPasswordTest extends TestCase
      */
     public static function credentialDnProvider(): iterable
     {
-        yield 'a node' => [self::NODE_DN];
         yield 'the manager' => [self::MANAGER_DN];
         yield 'the manager spelled in another case' => ['CN=Manager,CN=Config'];
     }
@@ -73,7 +72,7 @@ final class StoredPasswordTest extends TestCase
 
         $this->prepare(
             Entry::fromArray(
-                self::NODE_DN,
+                self::MANAGER_DN,
                 ['userPassword;binary' => [self::WEAK]],
             ),
             [],
@@ -83,7 +82,7 @@ final class StoredPasswordTest extends TestCase
     public function test_a_new_password_at_the_minimum_cost_on_a_credential_is_stored(): void
     {
         $entry = Entry::fromArray(
-            self::NODE_DN,
+            self::MANAGER_DN,
             ['userPassword' => [self::STRONG]],
         );
 
@@ -102,7 +101,7 @@ final class StoredPasswordTest extends TestCase
     {
         $entry = Entry::fromArray(
             self::NODE_DN,
-            ['userPassword' => ['a-node-secret']],
+            ['userPassword' => ['a-node-secret-long-enough-for-a-node']],
         );
 
         $this->prepare(

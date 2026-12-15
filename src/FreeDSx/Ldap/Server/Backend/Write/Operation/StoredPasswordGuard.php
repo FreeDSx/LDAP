@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeSecret;
 use FreeDSx\Ldap\Server\Token\PrivilegedTokenInterface;
 use SensitiveParameter;
 
@@ -145,8 +146,16 @@ readonly class StoredPasswordGuard
                 $context,
             );
             $this->assertCleartextLength($value);
+            NodeSecret::assertLongEnough(
+                $dn,
+                $value,
+            );
 
             return;
+        }
+        // The server hashes a node's password only after it has checked the cleartext itself.
+        if (!$context->storesServerHashedPassword()) {
+            NodeSecret::refusePreHashedFor($dn);
         }
         if (!$this->passwordStorage->isWithinLimits($value)) {
             throw new OperationException(

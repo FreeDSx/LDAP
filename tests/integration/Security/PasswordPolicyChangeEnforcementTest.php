@@ -327,6 +327,34 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         );
     }
 
+    public function test_a_generated_reset_is_as_long_as_the_policy_minimum(): void
+    {
+        $handler = $this->handlerFor(new PasswordPolicy(quality: new PasswordQualityRules(minLength: 24)));
+
+        $this->handle(
+            $handler,
+            new LdapMessageRequest(
+                1,
+                new PasswordModifyRequest(
+                    self::USER_DN,
+                    null,
+                    null,
+                ),
+            ),
+            $this->adminToken(),
+        );
+        $response = $this->handledResponse()->getResponse();
+
+        self::assertInstanceOf(
+            PasswordModifyResponse::class,
+            $response,
+        );
+        self::assertSame(
+            24,
+            strlen((string) $response->getGeneratedPassword()),
+        );
+    }
+
     public function test_self_change_clears_pwd_reset_even_under_must_change_policy(): void
     {
         $handler = $this->handlerFor(

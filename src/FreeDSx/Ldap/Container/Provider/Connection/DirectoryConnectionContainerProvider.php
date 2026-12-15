@@ -155,6 +155,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $container->get(NodeIdentities::class),
                 $container->get(AttributeTypeSpelling::class),
                 $container->get(EventLogger::class),
+                $container->get(ServerOptions::class)->getReplicationConfig()->isConsumer(),
             ),
             TokenRevocationInterface::class => $this->makeTokenRevocation(...),
             ConfigIdentityAuthenticator::class => $this->makeConfigIdentityAuthenticator(...),
@@ -548,7 +549,6 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         return new SharedConfigGateMiddleware(
             $container->get(SharedConfigAdoptions::class)->of($container->get(ServerOptions::class)),
             $container->get(ManagerElevation::class),
-            $container->get(NodeElevation::class),
         );
     }
 

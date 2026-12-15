@@ -242,8 +242,8 @@ $consumerConfig = new ConsumerConfig(
     $checkpoint,
 );
 
-// Bind as the replica's registered node (Operations::bindSasl() for SASL).
-$consumerConfig->setBind(Operations::bind('cn=edge1,cn=nodes,cn=shared', 'a-node-secret'));
+// Bind as the replica's registered node with the secret generated for it (Operations::bindSasl() for SASL).
+$consumerConfig->setBind(Operations::bind('cn=edge1,cn=nodes,cn=shared', $generatedNodeSecret));
 
 $options = new ServerOptions(
     databaseConfig: DatabaseConfig::forSqlite(
@@ -288,8 +288,8 @@ entryUUID, and replace every entry on their next full refresh from a provider wi
 ### Shared Configuration
 
 A second sync, on its own connection, mirrors the whole of `cn=shared` (the stored settings and the registered nodes)
-whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A node registered on the provider can bind
-to the replica once its entry arrives.
+whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A replica refuses every node's bind, as
+nodes bind only to their provider.
 
 The replica serves the provider's [stored settings](Configuration.md#directory-stored-configuration) in place of its
 own options. Until it can adopt them all, it answers `unavailable` to all but the rootDSE, `cn=monitor` and the

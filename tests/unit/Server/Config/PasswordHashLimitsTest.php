@@ -45,27 +45,27 @@ final class PasswordHashLimitsTest extends TestCase
         );
     }
 
-    public function test_a_password_length_limit_below_a_generated_password_is_refused_when_constructed(): void
+    public function test_a_password_length_limit_below_a_generated_node_secret_is_refused_when_constructed(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The "maxPasswordLength" password hash limit must be at least 16.');
+        $this->expectExceptionMessage('The "maxPasswordLength" password hash limit must be at least 64.');
 
-        new PasswordHashLimits(maxPasswordLength: 15);
+        new PasswordHashLimits(maxPasswordLength: 63);
     }
 
-    public function test_a_password_length_limit_below_a_generated_password_is_refused_when_set(): void
+    public function test_a_password_length_limit_below_a_generated_node_secret_is_refused_when_set(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The "maxPasswordLength" password hash limit must be at least 16.');
+        $this->expectExceptionMessage('The "maxPasswordLength" password hash limit must be at least 64.');
 
-        (new PasswordHashLimits())->setMaxPasswordLength(15);
+        (new PasswordHashLimits())->setMaxPasswordLength(63);
     }
 
-    public function test_a_password_length_limit_of_a_generated_password_is_accepted(): void
+    public function test_a_password_length_limit_of_a_generated_node_secret_is_accepted(): void
     {
         self::assertSame(
-            16,
-            (new PasswordHashLimits())->setMaxPasswordLength(16)->getMaxPasswordLength(),
+            64,
+            (new PasswordHashLimits())->setMaxPasswordLength(64)->getMaxPasswordLength(),
         );
     }
 

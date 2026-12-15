@@ -27,9 +27,9 @@ use function sprintf;
 final class PasswordHashLimits
 {
     /**
-     * The length of a generated password, which the length limit never falls below.
+     * The length of a secret generated for a node, which the length limit never falls below.
      */
-    private const MIN_PASSWORD_LENGTH = 16;
+    private const MIN_PASSWORD_LENGTH = 64;
 
     /**
      * The fewest rounds a SHA crypt hash computes, as crypt() raises a lower count to it.

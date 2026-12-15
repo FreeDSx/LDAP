@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeSecret;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
@@ -60,6 +61,7 @@ final readonly class PasswordModifyService
         private PasswordStorageSelector $selector,
         private AccountChangeReporter $accountChanges,
         private ReservedContextWriteGuard $reservedContexts,
+        private PasswordGenerator $generator,
         private ?PasswordPolicyChangeGuard $changeGuard = null,
         private ?PasswordPolicyContext $passwordPolicyContext = null,
     ) {}
@@ -132,9 +134,14 @@ final readonly class PasswordModifyService
         $generated = null;
 
         if ($newPassword === null) {
-            $generated = $service->generate();
+            $generated = $this->generator->generateFor($entry);
             $newPassword = $generated;
         }
+        // Written to the entry hashed, which leaves the stored-password checks no cleartext to measure.
+        NodeSecret::assertLongEnough(
+            $targetDn,
+            $newPassword,
+        );
         $this->assertNewPasswordStorable(
             $newPassword,
             $service,
@@ -357,7 +364,7 @@ final readonly class PasswordModifyService
                 ],
                 $deltas->changes,
             ),
-            WriteContext::system(
+            WriteContext::passwordChange(
                 $token,
                 $controls,
             )->withUpdateCapture($capture),

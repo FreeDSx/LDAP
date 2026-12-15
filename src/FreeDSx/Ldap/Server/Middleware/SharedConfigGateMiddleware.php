@@ -23,7 +23,6 @@ use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
-use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Configuration\Directory\SharedConfigAdoption;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
@@ -47,7 +46,6 @@ readonly class SharedConfigGateMiddleware implements MiddlewareInterface
     public function __construct(
         private ?SharedConfigAdoption $adoption,
         private ManagerElevation $manager,
-        private NodeElevation $nodes,
     ) {}
 
     /**
@@ -80,7 +78,7 @@ readonly class SharedConfigGateMiddleware implements MiddlewareInterface
             || $request instanceof AbandonRequest
             || self::isExemptExtended($request)
             || self::readsGeneratedEntry($request)
-            || $this->bindsConfigIdentity($request);
+            || $this->bindsManager($request);
     }
 
     /**
@@ -110,17 +108,11 @@ readonly class SharedConfigGateMiddleware implements MiddlewareInterface
     }
 
     /**
-     * The manager and nodes bind under this server's own system policies, which the shared configuration never sets.
+     * The manager binds under this server's own system policy, which the shared configuration never sets.
      */
-    private function bindsConfigIdentity(RequestInterface $request): bool
+    private function bindsManager(RequestInterface $request): bool
     {
         return $request instanceof SimpleBindRequest
-            && $this->isConfigName($request->getUsername());
-    }
-
-    private function isConfigName(string $name): bool
-    {
-        return $this->manager->isManagerName($name)
-            || $this->nodes->isNodeName($name);
+            && $this->manager->isManagerName($request->getUsername());
     }
 }
