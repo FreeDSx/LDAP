@@ -1515,8 +1515,10 @@ final class EntryWriterTest extends TestCase
         (new PdoSchema(
             new SqliteDialect(),
             new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply(
+            $pdo,
             new TrigramSubstringIndex(),
-        ))->apply($pdo);
+        );
 
         $container = KeyedNamingContexts::in(Container::forServer(
             TestServerOptions::forStorage(

@@ -26,6 +26,32 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 interface SubstringIndexInterface
 {
     /**
+     * The name a database records for the index it uses.
+     */
+    public function name(): string;
+
+    /**
+     * DDL that stops this strategy maintaining its schema while leaving what it holds in place.
+     *
+     * @return list<string>
+     */
+    public function detachStatements(): array;
+
+    /**
+     * DDL that removes this strategy's schema from a database that no longer uses it.
+     *
+     * @return list<string>
+     */
+    public function dropStatements(): array;
+
+    /**
+     * Statements that empty this strategy's index before a rebuild refills it from every entry.
+     *
+     * @return list<string>
+     */
+    public function clearStatements(): array;
+
+    /**
      * DDL that creates or refreshes this strategy's schema, applied after the baseline each time the schema is.
      *
      * @return list<string>

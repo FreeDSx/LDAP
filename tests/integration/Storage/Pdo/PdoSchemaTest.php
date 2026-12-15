@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
@@ -39,6 +40,7 @@ final class PdoSchemaTest extends TestCase
         'ldap_change_journal_seq',
         'ldap_replica_pwpolicy_state',
         'ldap_schema_version',
+        'ldap_storage_settings',
         'naming_contexts',
     ];
 
@@ -141,13 +143,10 @@ final class PdoSchemaTest extends TestCase
 
     public function test_applying_with_a_substring_index_creates_its_table(): void
     {
-        $subject = new PdoSchema(
-            new SqliteDialect(),
-            new PdoErrorFactory(PdoDriver::Sqlite),
+        $this->subject->apply(
+            $this->pdo,
             new TrigramSubstringIndex(),
         );
-
-        $subject->apply($this->pdo);
 
         self::assertContains(
             'entry_attribute_trigrams',
@@ -155,13 +154,63 @@ final class PdoSchemaTest extends TestCase
         );
     }
 
+    public function test_applying_with_retirements_removes_what_another_substring_index_left(): void
+    {
+        $trigram = new TrigramSubstringIndex();
+        $this->subject->apply(
+            $this->pdo,
+            $trigram,
+        );
+
+        $this->subject->apply(
+            $this->pdo,
+            new NoSubstringIndex(),
+            $trigram->dropStatements(),
+        );
+
+        self::assertSame(
+            self::BASELINE_TABLES,
+            $this->tableNames($this->pdo),
+        );
+    }
+
+    public function test_a_database_without_the_settings_table_records_no_substring_index(): void
+    {
+        self::assertNull($this->subject->recordedSubstringIndex($this->pdo));
+    }
+
+    public function test_a_new_database_records_no_substring_index(): void
+    {
+        $this->subject->apply($this->pdo);
+
+        self::assertNull($this->subject->recordedSubstringIndex($this->pdo));
+    }
+
+    public function test_recording_a_substring_index_replaces_the_previous_record(): void
+    {
+        $this->subject->apply($this->pdo);
+        $this->subject->recordSubstringIndex(
+            $this->pdo,
+            new TrigramSubstringIndex(),
+        );
+
+        $this->subject->recordSubstringIndex(
+            $this->pdo,
+            new NoSubstringIndex(),
+        );
+
+        self::assertSame(
+            'none',
+            $this->subject->recordedSubstringIndex($this->pdo),
+        );
+    }
+
     public function test_the_trigram_index_seeks_an_attributes_trigram_within_a_naming_context(): void
     {
-        (new PdoSchema(
-            new SqliteDialect(),
-            new PdoErrorFactory(PdoDriver::Sqlite),
+        $this->subject->apply(
+            $this->pdo,
             new TrigramSubstringIndex(),
-        ))->apply($this->pdo);
+        );
 
         $columns = $this->pdo->query('PRAGMA index_info(idx_trgm_attr)');
         self::assertNotFalse($columns);
@@ -180,12 +229,14 @@ final class PdoSchemaTest extends TestCase
         );
     }
 
-    public function test_the_ddl_without_a_substring_index_is_the_dialect_baseline(): void
+    public function test_the_ddl_without_a_substring_index_is_the_dialect_baseline_recording_none(): void
     {
         $dialect = new SqliteDialect();
 
         self::assertSame(
-            $dialect->schemaSql(),
+            rtrim($dialect->schemaSql())
+                . "\n\nINSERT INTO ldap_storage_settings (name, value) SELECT 'substring_index', 'none' "
+                . "WHERE NOT EXISTS (SELECT 1 FROM ldap_storage_settings WHERE name = 'substring_index');\n",
             (new PdoSchema(
                 $dialect,
                 new PdoErrorFactory(PdoDriver::Sqlite),
@@ -212,11 +263,7 @@ final class PdoSchemaTest extends TestCase
 
     public function test_the_ddl_includes_the_substring_index_tables(): void
     {
-        $ddl = (new PdoSchema(
-            new SqliteDialect(),
-            new PdoErrorFactory(PdoDriver::Sqlite),
-            new TrigramSubstringIndex(),
-        ))->ddl();
+        $ddl = $this->subject->ddl(new TrigramSubstringIndex());
 
         self::assertStringContainsString(
             'entry_attribute_trigrams',
@@ -226,19 +273,46 @@ final class PdoSchemaTest extends TestCase
 
     public function test_running_the_exported_ddl_creates_the_tables_applying_would(): void
     {
-        $subject = new PdoSchema(
-            new SqliteDialect(),
-            new PdoErrorFactory(PdoDriver::Sqlite),
+        $applied = new PDO('sqlite::memory:');
+        $this->subject->apply(
+            $applied,
             new TrigramSubstringIndex(),
         );
-        $applied = new PDO('sqlite::memory:');
-        $subject->apply($applied);
 
-        $this->pdo->exec($subject->ddl());
+        $this->pdo->exec($this->subject->ddl(new TrigramSubstringIndex()));
 
         self::assertSame(
             $this->tableNames($applied),
             $this->tableNames($this->pdo),
+        );
+    }
+
+    public function test_running_the_exported_ddl_records_its_substring_index(): void
+    {
+        $this->pdo->exec($this->subject->ddl(new TrigramSubstringIndex()));
+
+        self::assertSame(
+            'trigram',
+            $this->subject->recordedSubstringIndex($this->pdo),
+        );
+    }
+
+    public function test_running_the_exported_ddl_keeps_the_substring_index_a_database_records(): void
+    {
+        $this->subject->apply(
+            $this->pdo,
+            new TrigramSubstringIndex(),
+        );
+        $this->subject->recordSubstringIndex(
+            $this->pdo,
+            new TrigramSubstringIndex(),
+        );
+
+        $this->pdo->exec($this->subject->ddl());
+
+        self::assertSame(
+            'trigram',
+            $this->subject->recordedSubstringIndex($this->pdo),
         );
     }
 

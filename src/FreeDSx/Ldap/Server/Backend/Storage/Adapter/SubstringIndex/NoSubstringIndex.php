@@ -23,7 +23,27 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
  */
 final class NoSubstringIndex implements SubstringIndexInterface
 {
+    public function name(): string
+    {
+        return 'none';
+    }
+
     public function schemaStatements(PdoSchemaDialectInterface $dialect): array
+    {
+        return [];
+    }
+
+    public function detachStatements(): array
+    {
+        return [];
+    }
+
+    public function dropStatements(): array
+    {
+        return [];
+    }
+
+    public function clearStatements(): array
     {
         return [];
     }

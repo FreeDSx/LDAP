@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnKeyCollisionException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnusableSubstringIndexException;
 use FreeDSx\Ldap\Ldif\LdifChangeRecord;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\Ldif\Url\LdifUrlResolverInterface;
@@ -36,6 +37,8 @@ use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexChooser;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
@@ -197,6 +200,8 @@ class LdapServer
      */
     public function reindex(): self
     {
+        // Set before the storage first connects, which is when its substring index is chosen.
+        $this->container->get(SubstringIndexSelection::class)->allowSwitch();
         $reindexer = $this->container->get(EntryIndexReindexer::class);
         $this->prepareToRead();
 
@@ -213,10 +218,13 @@ class LdapServer
      * The full SQL schema this server's PDO storage runs on as a runnable script.
      *
      * @throws RuntimeException when the configured storage is not PDO storage
+     * @throws UnusableSubstringIndexException when the driver or build cannot maintain the configured substring index
      */
     public function schemaDdl(): string
     {
-        return $this->container->get(PdoSchema::class)->ddl();
+        $schema = $this->container->get(PdoSchema::class);
+
+        return $schema->ddl($this->container->get(SubstringIndexChooser::class)->configured());
     }
 
     /**

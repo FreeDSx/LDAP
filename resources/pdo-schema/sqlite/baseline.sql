@@ -113,3 +113,8 @@ CREATE TABLE IF NOT EXISTS ldap_schema_version (
     id       INTEGER NOT NULL PRIMARY KEY,
     version  INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ldap_storage_settings (
+    name   TEXT NOT NULL PRIMARY KEY,
+    value  TEXT NOT NULL
+);

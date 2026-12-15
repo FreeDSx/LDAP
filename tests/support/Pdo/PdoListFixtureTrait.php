@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProv
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -134,7 +135,10 @@ trait PdoListFixtureTrait
         $this->pdo = $pdo;
         $this->listStorage = $storage;
         $this->container = $this->listContainer();
-        $this->container->get(PdoSchema::class)->apply($this->pdo);
+        $this->container->get(PdoSchema::class)->apply(
+            $this->pdo,
+            $this->container->get(SubstringIndexInterface::class),
+        );
         KeyedNamingContexts::in($this->container);
         $this->storage = $this->container->get(EntryWriter::class);
 

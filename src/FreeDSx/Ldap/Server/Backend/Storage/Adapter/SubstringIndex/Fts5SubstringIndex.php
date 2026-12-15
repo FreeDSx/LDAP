@@ -56,6 +56,10 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
 
     private const DROP_DELETE_TRIGGER_SQL = 'DROP TRIGGER IF EXISTS entry_attribute_fts_ad';
 
+    private const DROP_VTABLE_SQL = 'DROP TABLE IF EXISTS entry_attribute_fts';
+
+    private const CLEAR_SQL = 'DELETE FROM entry_attribute_fts';
+
     // Replaces a row left behind under a reused rowid, which a plain insert would refuse.
     private const INSERT_TRIGGER_SQL = <<<SQL
         CREATE TRIGGER entry_attribute_fts_ai AFTER INSERT ON entry_attribute_values
@@ -131,6 +135,39 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
 
             throw $e;
         }
+    }
+
+    public function name(): string
+    {
+        return 'fts5';
+    }
+
+    public function detachStatements(): array
+    {
+        return [
+            self::DROP_INSERT_TRIGGER_SQL,
+            self::DROP_DELETE_TRIGGER_SQL,
+        ];
+    }
+
+    /**
+     * A build that cannot create the table may not be able to drop it either, which then stays behind unused.
+     */
+    public function dropStatements(): array
+    {
+        if (!self::isSupported()) {
+            return $this->detachStatements();
+        }
+
+        return [
+            ...$this->detachStatements(),
+            self::DROP_VTABLE_SQL,
+        ];
+    }
+
+    public function clearStatements(): array
+    {
+        return [self::CLEAR_SQL];
     }
 
     /**

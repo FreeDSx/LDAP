@@ -40,6 +40,7 @@ final class StorageOptionGroup implements StoragePreparingGroupInterface
         'ldap_change_journal',
         'ldap_change_journal_seq',
         'ldap_schema_version',
+        'ldap_storage_settings',
     ];
 
     /**

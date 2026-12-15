@@ -56,6 +56,10 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         WHERE owner_entry_id = ?
         SQL;
 
+    private const CLEAR_SQL = 'DELETE FROM entry_attribute_trigrams';
+
+    private const DROP_SQL = 'DROP TABLE IF EXISTS entry_attribute_trigrams';
+
     private const INSERT_SQL = <<<SQL
         INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram, naming_context_id)
         VALUES %s
@@ -92,9 +96,32 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         $this->attributes = $set;
     }
 
+    public function name(): string
+    {
+        return self::SCHEMA_NAME;
+    }
+
     public function schemaStatements(PdoSchemaDialectInterface $dialect): array
     {
         return $dialect->schemaStatementsNamed(self::SCHEMA_NAME);
+    }
+
+    /**
+     * None, since only the entry writer maintains the trigrams and nothing runs on its own once another index is in use.
+     */
+    public function detachStatements(): array
+    {
+        return [];
+    }
+
+    public function dropStatements(): array
+    {
+        return [self::DROP_SQL];
+    }
+
+    public function clearStatements(): array
+    {
+        return [self::CLEAR_SQL];
     }
 
     public function indexes(string $attributeLower): bool

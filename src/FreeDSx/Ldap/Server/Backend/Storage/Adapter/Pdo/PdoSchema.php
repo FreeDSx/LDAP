@@ -22,7 +22,7 @@ use PDO;
 use PDOException;
 
 /**
- * The PDO storage schema for one dialect and substring index, to apply to a database or export as SQL.
+ * The PDO storage schema for one dialect, to apply to a database or export as SQL with a substring index.
  *
  * @internal
  *
@@ -35,23 +35,72 @@ readonly class PdoSchema
      */
     public const VERSION = 1;
 
+    private const SUBSTRING_INDEX_SETTING = 'substring_index';
+
+    private const READ_SETTING_SQL = 'SELECT value FROM ldap_storage_settings WHERE name = ?';
+
+    private const WRITE_SETTING_SQL = 'REPLACE INTO ldap_storage_settings (name, value) VALUES (?, ?)';
+
+    private const SEED_SETTING_SQL = "INSERT INTO ldap_storage_settings (name, value) SELECT '%1\$s', '%2\$s' "
+        . "WHERE NOT EXISTS (SELECT 1 FROM ldap_storage_settings WHERE name = '%1\$s')";
+
     public function __construct(
         private PdoSchemaDialectInterface $dialect,
         private PdoErrorFactory $errors,
-        private SubstringIndexInterface $substringIndex = new NoSubstringIndex(),
     ) {}
 
     /**
      * Creates whatever the database lacks and refreshes what the substring index recreates, leaving stored data untouched.
+     *
+     * @param list<string> $retirements Statements removing what other substring indexes left behind.
      */
-    public function apply(PDO $pdo): void
-    {
+    public function apply(
+        PDO $pdo,
+        SubstringIndexInterface $substringIndex = new NoSubstringIndex(),
+        array $retirements = [],
+    ): void {
         $this->dialect->applySchema(
             $pdo,
-            $this->statements(),
+            [
+                ...$this->dialect->schemaStatements(),
+                ...$substringIndex->schemaStatements($this->dialect),
+                ...$retirements,
+            ],
         );
 
         $this->stampVersion($pdo);
+    }
+
+    /**
+     * The name of the substring index the database records, or null when it records none.
+     */
+    public function recordedSubstringIndex(PDO $pdo): ?string
+    {
+        try {
+            $statement = $pdo->prepare(self::READ_SETTING_SQL);
+            $statement->execute([self::SUBSTRING_INDEX_SETTING]);
+        } catch (PDOException $e) {
+            if ($this->errors->of($e)->isMissingTable('ldap_storage_settings')) {
+                return null;
+            }
+
+            throw $e;
+        }
+
+        $value = $statement->fetchColumn();
+
+        return is_string($value) ? $value : null;
+    }
+
+    public function recordSubstringIndex(
+        PDO $pdo,
+        SubstringIndexInterface $substringIndex,
+    ): void {
+        $statement = $pdo->prepare(self::WRITE_SETTING_SQL);
+        $statement->execute([
+            self::SUBSTRING_INDEX_SETTING,
+            $substringIndex->name(),
+        ]);
     }
 
     /**
@@ -73,32 +122,30 @@ readonly class PdoSchema
     }
 
     /**
-     * The same schema apply() creates as a runnable SQL script, to export to a file or feed to a migration tool.
+     * The same schema apply() creates as a runnable SQL script recording its substring index where none is recorded, to export or feed to a migration tool.
      */
-    public function ddl(): string
+    public function ddl(SubstringIndexInterface $substringIndex = new NoSubstringIndex()): string
     {
-        $indexStatements = $this->substringIndex->schemaStatements($this->dialect);
-        $baseline = $this->dialect->schemaSql();
-
-        if ($indexStatements === []) {
-            return $baseline;
-        }
-
-        return rtrim($baseline)
-            . "\n\n"
-            . implode(";\n\n", $indexStatements)
-            . ";\n";
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function statements(): array
-    {
-        return [
-            ...$this->dialect->schemaStatements(),
-            ...$this->substringIndex->schemaStatements($this->dialect),
+        $statements = [
+            ...$substringIndex->schemaStatements($this->dialect),
+            sprintf(
+                self::SEED_SETTING_SQL,
+                self::SUBSTRING_INDEX_SETTING,
+                str_replace(
+                    "'",
+                    "''",
+                    $substringIndex->name(),
+                ),
+            ),
         ];
+
+        return rtrim($this->dialect->schemaSql())
+            . "\n\n"
+            . implode(
+                ";\n\n",
+                $statements,
+            )
+            . ";\n";
     }
 
     /**

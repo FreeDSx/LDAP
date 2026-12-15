@@ -570,7 +570,8 @@ Which index narrows substring filters such as `(cn=*smith*)`, maintained by the 
 
 | Mode | Behavior |
 | --- | --- |
-| `SubstringIndexMode::Auto` | FTS5 on SQLite where the build provides it, trigram everywhere else. |
+| `SubstringIndexMode::Auto` | The index the database records. A new database gets FTS5 on SQLite where the build provides it, trigram everywhere else. |
+| `SubstringIndexMode::Fts5` | The SQLite FTS5 trigram table. Refused on MySQL and on a SQLite build without the trigram tokenizer. |
 | `SubstringIndexMode::Trigram` | The portable trigram table, supported by every driver. |
 | `SubstringIndexMode::None` | No index. Substring filters scan instead. |
 
@@ -586,8 +587,9 @@ $databaseConfig = new DatabaseConfig(
 );
 ```
 
-The index adds write cost and disk, so turn it off for a directory that never runs substring filters. Changing
-the mode on a directory that already holds entries needs the index rebuilt before those filters match again.
+The index adds write cost and disk, so turn it off for a directory that never runs substring filters. The database
+records the index it uses, and a start configured with a different mode is refused. Switch to another mode by running
+`reindex()` with it configured (see [Changing the Substring Index](Database-Schema.md#changing-the-substring-index)).
 
 The trigram index only covers values up to 255 characters. An entry with a longer one is searched directly for
 that attribute, so filters on it slow down as more entries carry such a value.

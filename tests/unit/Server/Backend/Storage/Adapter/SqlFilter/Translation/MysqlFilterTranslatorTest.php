@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\AttributeFilterSupport;
@@ -1079,17 +1080,14 @@ final class MysqlFilterTranslatorTest extends TestCase
 
     private function translator(
         AttributeContextInterface $context,
-        ?SubstringIndexInterface $substringIndex = null,
+        SubstringIndexInterface $substringIndex = new NoSubstringIndex(),
     ): FilterTranslatorInterface {
-        $overrides = [AttributeContextInterface::class => $context];
-
-        if ($substringIndex !== null) {
-            $overrides[SubstringIndexInterface::class] = $substringIndex;
-        }
-
         return Container::forServer(
             $this->options,
-            $overrides,
+            [
+                AttributeContextInterface::class => $context,
+                SubstringIndexInterface::class => $substringIndex,
+            ],
         )->get(FilterTranslatorInterface::class);
     }
 
