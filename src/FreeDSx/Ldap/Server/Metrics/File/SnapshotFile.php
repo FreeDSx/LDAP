@@ -18,12 +18,12 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Server\System\Files\FileException;
+use FreeDSx\Ldap\Server\System\Files\TemporaryFile;
 
 use function lstat;
 use function posix_geteuid;
 use function sprintf;
 use function sys_get_temp_dir;
-use function tempnam;
 
 /**
  * Where a metrics snapshot is published: a file created for this run in the temp directory, or a configured path.
@@ -126,16 +126,17 @@ final class SnapshotFile
      */
     private function createInTempDirectory(): string
     {
-        $path = @tempnam(
-            sys_get_temp_dir(),
-            self::PREFIX,
-        );
-
-        if ($path === false) {
-            throw new MetricsSnapshotException('The metrics snapshot file could not be created in the temp directory.');
+        try {
+            return TemporaryFile::createIn(
+                sys_get_temp_dir(),
+                self::PREFIX,
+            );
+        } catch (FileException $e) {
+            throw new MetricsSnapshotException(
+                'The metrics snapshot file could not be created in the temp directory.',
+                previous: $e,
+            );
         }
-
-        return $path;
     }
 
     /**

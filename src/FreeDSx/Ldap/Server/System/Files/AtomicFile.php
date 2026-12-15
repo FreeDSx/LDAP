@@ -22,10 +22,8 @@ use function clearstatcache;
 use function dirname;
 use function file_exists;
 use function file_put_contents;
-use function realpath;
 use function rename;
 use function sprintf;
-use function tempnam;
 use function unlink;
 
 /**
@@ -80,7 +78,10 @@ final readonly class AtomicFile
      */
     public function replaceContents(string $contents): void
     {
-        $temporaryPath = $this->createTemporaryFileBeside();
+        $temporaryPath = TemporaryFile::createIn(
+            dirname($this->path),
+            basename($this->path) . '.',
+        );
         $written = @file_put_contents(
             $temporaryPath,
             $contents,
@@ -124,36 +125,6 @@ final readonly class AtomicFile
             ),
             self::WINDOWS_REPLACE_ATTEMPTS,
         );
-    }
-
-    /**
-     * The temporary file is created exclusively, so no other user can plant it first.
-     *
-     * @throws FileException
-     */
-    private function createTemporaryFileBeside(): string
-    {
-        // Compared resolved, since tempnam resolves symlinks in the path it returns.
-        $directory = realpath(dirname($this->path));
-        $temporaryPath = $directory === false
-            ? false
-            : @tempnam(
-                $directory,
-                basename($this->path) . '.',
-            );
-
-        // An unwritable directory makes tempnam fall back to the system temp directory, where a rename may not land.
-        if ($temporaryPath !== false && dirname($temporaryPath) === $directory) {
-            return $temporaryPath;
-        }
-        if ($temporaryPath !== false) {
-            @unlink($temporaryPath);
-        }
-
-        throw new FileException(sprintf(
-            'Unable to write a temporary file beside "%s".',
-            $this->path,
-        ));
     }
 
     /**
