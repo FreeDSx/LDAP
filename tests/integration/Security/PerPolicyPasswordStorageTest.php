@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 final class PerPolicyPasswordStorageTest extends ServerTestCase
@@ -117,6 +118,193 @@ final class PerPolicyPasswordStorageTest extends ServerTestCase
             self::BROKEN_USER_DN,
             'fresh-pass',
         );
+    }
+
+    public function test_a_self_add_of_the_stored_form_of_the_password_answers_as_a_wrong_one_does(): void
+    {
+        $client = $this->clearUserWithPassword('fresh-pass');
+
+        $right = $this->answerTo(
+            $client,
+            Change::add(
+                'userPassword',
+                '{CLEAR}fresh-pass',
+            ),
+        );
+
+        self::assertSame(
+            $this->answerTo(
+                $client,
+                Change::add(
+                    'userPassword',
+                    '{CLEAR}wrong-pass',
+                ),
+            ),
+            $right,
+        );
+        self::assertSame(
+            ResultCode::CONSTRAINT_VIOLATION,
+            $right[0],
+        );
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function storedFormChangeTypeProvider(): array
+    {
+        return [
+            'replace' => [Change::TYPE_REPLACE],
+            'leading delete' => [Change::TYPE_DELETE],
+        ];
+    }
+
+    #[DataProvider('storedFormChangeTypeProvider')]
+    public function test_a_self_change_naming_the_stored_form_of_the_password_answers_as_a_wrong_one_does(int $type): void
+    {
+        $client = $this->clearUserWithPassword('fresh-pass');
+
+        $right = $this->answerTo(
+            $client,
+            new Change(
+                $type,
+                'userPassword',
+                '{CLEAR}fresh-pass',
+            ),
+        );
+
+        self::assertSame(
+            $this->answerTo(
+                $client,
+                new Change(
+                    $type,
+                    'userPassword',
+                    '{CLEAR}wrong-pass',
+                ),
+            ),
+            $right,
+        );
+        self::assertSame(
+            ResultCode::CONSTRAINT_VIOLATION,
+            $right[0],
+        );
+    }
+
+    public function test_a_self_delete_of_the_stored_form_of_the_password_after_a_new_one_answers_as_a_wrong_one_does(): void
+    {
+        $client = $this->clearUserWithPassword('fresh-pass');
+
+        $right = $this->answerTo(
+            $client,
+            Change::add(
+                'userPassword',
+                'next-pass',
+            ),
+            Change::delete(
+                'userPassword',
+                '{CLEAR}fresh-pass',
+            ),
+        );
+
+        self::assertSame(
+            $this->answerTo(
+                $client,
+                Change::add(
+                    'userPassword',
+                    'next-pass',
+                ),
+                Change::delete(
+                    'userPassword',
+                    '{CLEAR}wrong-pass',
+                ),
+            ),
+            $right,
+        );
+        self::assertSame(
+            ResultCode::CONSTRAINT_VIOLATION,
+            $right[0],
+        );
+    }
+
+    public function test_a_rename_naming_the_stored_form_of_the_password_answers_as_a_wrong_one_does(): void
+    {
+        $this->clearUserWithPassword('fresh-pass');
+
+        $right = $this->renameAnswer('userPassword={CLEAR}fresh-pass');
+
+        self::assertSame(
+            $this->renameAnswer('userPassword={CLEAR}wrong-pass'),
+            $right,
+        );
+        self::assertSame(
+            ResultCode::NAMING_VIOLATION,
+            $right[0],
+        );
+    }
+
+    /**
+     * @return array{int, string}
+     */
+    private function renameAnswer(string $newRdn): array
+    {
+        try {
+            $this->ldapClient()->rename(
+                self::CLEAR_USER_DN,
+                $newRdn,
+                false,
+            );
+        } catch (OperationException $e) {
+            return [
+                $e->getCode(),
+                $e->getMessage(),
+            ];
+        }
+
+        return [
+            ResultCode::SUCCESS,
+            '',
+        ];
+    }
+
+    private function clearUserWithPassword(string $password): LdapClient
+    {
+        $this->authenticateAdmin();
+        $this->replacePassword(
+            self::CLEAR_USER_DN,
+            $password,
+        );
+        $client = $this->buildClient('tcp');
+        $client->bind(
+            self::CLEAR_USER_DN,
+            $password,
+        );
+
+        return $client;
+    }
+
+    /**
+     * @return array{int, string}
+     */
+    private function answerTo(
+        LdapClient $client,
+        Change ...$changes,
+    ): array {
+        try {
+            $client->send(Operations::modify(
+                self::CLEAR_USER_DN,
+                ...$changes,
+            ));
+        } catch (OperationException $e) {
+            return [
+                $e->getCode(),
+                $e->getMessage(),
+            ];
+        }
+
+        return [
+            ResultCode::SUCCESS,
+            '',
+        ];
     }
 
     private function replacePassword(

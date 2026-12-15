@@ -1019,6 +1019,99 @@ final class UpdateEntryHandlerTest extends TestCase
         ));
     }
 
+    public function test_a_self_add_of_the_stored_form_of_the_password_answers_as_a_wrong_one_does(): void
+    {
+        $this->aliceStoring('{CLEAR}secret');
+
+        $right = $this->answerAsAliceTo(Change::add(
+            'userPassword',
+            '{CLEAR}secret',
+        ));
+
+        self::assertSame(
+            $this->answerAsAliceTo(Change::add(
+                'userPassword',
+                '{CLEAR}wrong',
+            )),
+            $right,
+        );
+        self::assertSame(
+            ResultCode::CONSTRAINT_VIOLATION,
+            $right[0],
+        );
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function storedFormChangeTypeProvider(): array
+    {
+        return [
+            'replace' => [Change::TYPE_REPLACE],
+            'leading delete' => [Change::TYPE_DELETE],
+        ];
+    }
+
+    #[DataProvider('storedFormChangeTypeProvider')]
+    public function test_a_self_change_naming_the_stored_form_of_the_password_answers_as_a_wrong_one_does(
+        int $type,
+    ): void {
+        $this->aliceStoring('{CLEAR}secret');
+
+        $right = $this->answerAsAliceTo(new Change(
+            $type,
+            'userPassword',
+            '{CLEAR}secret',
+        ));
+
+        self::assertSame(
+            $this->answerAsAliceTo(new Change(
+                $type,
+                'userPassword',
+                '{CLEAR}wrong',
+            )),
+            $right,
+        );
+        self::assertSame(
+            ResultCode::CONSTRAINT_VIOLATION,
+            $right[0],
+        );
+    }
+
+    public function test_a_self_delete_of_the_stored_form_of_the_password_after_a_new_one_answers_as_a_wrong_one_does(): void
+    {
+        $this->aliceStoring('{CLEAR}secret');
+
+        $right = $this->answerAsAliceTo(
+            Change::add(
+                'userPassword',
+                'new-secret',
+            ),
+            Change::delete(
+                'userPassword',
+                '{CLEAR}secret',
+            ),
+        );
+
+        self::assertSame(
+            $this->answerAsAliceTo(
+                Change::add(
+                    'userPassword',
+                    'new-secret',
+                ),
+                Change::delete(
+                    'userPassword',
+                    '{CLEAR}wrong',
+                ),
+            ),
+            $right,
+        );
+        self::assertSame(
+            ResultCode::CONSTRAINT_VIOLATION,
+            $right[0],
+        );
+    }
+
     /**
      * Validation is opted into by the tests that assert on it, rather than applied to every fixture here.
      */
@@ -1071,6 +1164,48 @@ final class UpdateEntryHandlerTest extends TestCase
                 new ControlBag(),
             ),
         );
+    }
+
+    /**
+     * @return array{int, string}
+     */
+    private function answerAsAliceTo(Change ...$changes): array
+    {
+        try {
+            $this->modifyAsAlice(...$changes);
+        } catch (OperationException $e) {
+            return [
+                $e->getCode(),
+                $e->getMessage(),
+            ];
+        }
+
+        return [
+            ResultCode::SUCCESS,
+            '',
+        ];
+    }
+
+    private function aliceStoring(string $password): void
+    {
+        $this->writeGraph(EntryFixture::inMemoryStorage(
+            $this->base,
+            new Entry(
+                new Dn(self::ALICE),
+                new Attribute(
+                    'objectClass',
+                    'person',
+                ),
+                new Attribute(
+                    'cn',
+                    'Alice',
+                ),
+                new Attribute(
+                    'userPassword',
+                    $password,
+                ),
+            ),
+        ));
     }
 
     private function rename(

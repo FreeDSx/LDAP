@@ -631,6 +631,46 @@ final class AddEntryHandlerTest extends TestCase
         }
     }
 
+    #[DataProvider('confidentialRdnProvider')]
+    public function test_an_add_named_by_a_confidential_attribute_is_refused_in_every_validation_mode(
+        SchemaValidationMode $mode,
+        string $rdn,
+    ): void {
+        $this->validatedGraph($mode);
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::NAMING_VIOLATION);
+        self::expectExceptionMessage('The confidential attribute');
+
+        $this->adds()->handle(
+            new AddCommand(Entry::fromArray(
+                $rdn . ',dc=example,dc=com',
+                [
+                    'objectClass' => ['device', 'extensibleObject'],
+                    'cn' => ['Named'],
+                ],
+            )),
+            $this->context(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{SchemaValidationMode, string}>
+     */
+    public static function confidentialRdnProvider(): iterable
+    {
+        foreach (SchemaValidationMode::cases() as $mode) {
+            yield $mode->name . ' userPassword' => [
+                $mode,
+                'userPassword=secret',
+            ];
+            yield $mode->name . ' userPassword by OID' => [
+                $mode,
+                '2.5.4.35=secret',
+            ];
+        }
+    }
+
     #[DataProvider('repeatedRdnTypeProvider')]
     public function test_an_add_whose_rdn_repeats_a_type_is_refused_in_every_validation_mode(
         SchemaValidationMode $mode,

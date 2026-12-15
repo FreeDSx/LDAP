@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SchemaRuleException;
 use FreeDSx\Ldap\Exception\SchemaValidationException;
@@ -107,6 +108,18 @@ final readonly class SchemaViolationGate
             $context,
             $sizeBefore,
         );
+    }
+
+    /**
+     * Only a user attribute held as written can name an entry, whatever the mode allows.
+     *
+     * @throws OperationException
+     */
+    public function assertCanNameBy(Rdn $rdn): void
+    {
+        foreach ($rdn->getAll() as $component) {
+            $this->assertCanName($component->getName());
+        }
     }
 
     /**
@@ -268,8 +281,6 @@ final readonly class SchemaViolationGate
     }
 
     /**
-     * Only a user attribute held as written can name an entry, whatever the mode allows.
-     *
      * @throws OperationException
      */
     private function assertNamedByUserAttributes(SchemaWrite $write): void
@@ -280,9 +291,7 @@ final readonly class SchemaViolationGate
             return;
         }
 
-        foreach ($dn->getRdn()->getAll() as $component) {
-            $this->assertCanName($component->getName());
-        }
+        $this->assertCanNameBy($dn->getRdn());
     }
 
     /**
@@ -299,6 +308,13 @@ final readonly class SchemaViolationGate
         if ($this->isLinkedType($name)) {
             self::refuseNaming(
                 'linked',
+                $name,
+            );
+        }
+        // A DN is disclosed wherever its entry is, so a value withheld from readers can never be part of one.
+        if ($this->schema->isConfidential($name)) {
+            self::refuseNaming(
+                'confidential',
                 $name,
             );
         }

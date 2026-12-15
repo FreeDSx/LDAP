@@ -241,6 +241,23 @@ final class LdapSchemaConstraintTest extends ServerTestCase
         ));
     }
 
+    public function test_add_named_by_a_confidential_attribute_is_rejected(): void
+    {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::NAMING_VIOLATION);
+
+        $this->ldapClient()->create(Entry::fromArray(
+            'userPassword=secret,dc=foo,dc=bar',
+            [
+                'sn' => 'Smith',
+                'objectClass' => 'inetOrgPerson',
+                'cn' => 'named-by-password',
+            ],
+        ));
+    }
+
     public function test_rename_onto_an_attribute_with_no_equality_rule_is_rejected(): void
     {
         $this->authenticateAdmin();

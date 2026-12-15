@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\PrivilegedTokenInterface;
 use SensitiveParameter;
@@ -73,6 +74,23 @@ readonly class StoredPasswordGuard
         }
 
         return $values;
+    }
+
+    /**
+     * Refuses a pre-hashed userPassword value a modify names, from a writer who may not supply one, before it applies.
+     *
+     * @throws OperationException
+     */
+    public function assertNamesNoPreHashedValue(
+        UpdateCommand $command,
+        WriteContext $context,
+    ): void {
+        // Checked before the changes apply, whose matching of a stored form would answer the password apart from a guess.
+        if (!$this->namesPreHashedValue($command) || $this->mayNamePreHashed($context, $command->dn)) {
+            return;
+        }
+
+        $this->refusePreHashed();
     }
 
     /**
@@ -139,10 +157,48 @@ readonly class StoredPasswordGuard
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }
-        if ($this->allowPreHashed || $this->isAdministrator($context, $dn)) {
+        if ($this->mayNamePreHashed($context, $dn)) {
             return;
         }
 
+        $this->refusePreHashed();
+    }
+
+    private function namesPreHashedValue(UpdateCommand $command): bool
+    {
+        $password = new Attribute(AttributeTypeOid::NAME_USER_PASSWORD);
+
+        foreach ($command->changes as $change) {
+            if (!$change->getAttribute()->equals($password)) {
+                continue;
+            }
+
+            foreach ($change->getAttribute()->getValues() as $value) {
+                if ($this->passwordStorage->hasScheme($value)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function mayNamePreHashed(
+        WriteContext $context,
+        Dn $dn,
+    ): bool {
+        return $this->allowPreHashed
+            || $this->isAdministrator(
+                $context,
+                $dn,
+            );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function refusePreHashed(): never
+    {
         throw new OperationException(
             sprintf(
                 'A pre-hashed "%s" value is accepted from administrators only.',
