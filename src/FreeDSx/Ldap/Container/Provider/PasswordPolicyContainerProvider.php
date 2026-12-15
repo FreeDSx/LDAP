@@ -30,9 +30,9 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordGenerator;
+use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
@@ -80,7 +80,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             UniquePolicyTimeFactory::class => $this->makeUniquePolicyTimeFactory(...),
             ForwardedStateMerger::class => $this->makeForwardedStateMerger(...),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
-            PasswordModifyTargetResolver::class => $this->makePasswordModifyTargetResolver(...),
+            TargetLookup::class => $this->makeTargetLookup(...),
             PasswordModifyRequestReader::class => $this->makePasswordModifyRequestReader(...),
             PasswordStorageService::class => $this->makePasswordStorageService(...),
             PasswordStorageServices::class => $this->makePasswordStorageServices(...),
@@ -178,9 +178,9 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return $container->get(SerializingReplicaPasswordStateStore::class);
     }
 
-    private function makePasswordModifyTargetResolver(Container $container): PasswordModifyTargetResolver
+    private function makeTargetLookup(Container $container): TargetLookup
     {
-        return new PasswordModifyTargetResolver(
+        return new TargetLookup(
             $container->get(ReadBackendInterface::class),
             $container->get(BindNameResolverInterface::class),
         );

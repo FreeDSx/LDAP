@@ -43,9 +43,12 @@ use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordGenerator;
+use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
+use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordReplacement;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordChangeWriter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetAuthorizer;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
@@ -126,25 +129,9 @@ final class PasswordModifyServiceTest extends TestCase
             PasswordStorageService::class,
             options: $options,
         );
-        $this->subject = new PasswordModifyService(
-            targetResolver: new PasswordModifyTargetResolver(
-                $this->backend,
-                $this->resolver,
-            ),
-            accessControl: $this->accessControl,
-            writeDispatcher: $this->writeHandler,
-            selector: new FixedPasswordStorageSelector($passwordStorage),
-            accountChanges: new AccountChangeReporter(new EventLogger(null)),
-            reservedContexts: self::reservedContexts(),
-            generator: new PasswordGenerator(
-                new PasswordPolicyResolver(
-                    $this->backend,
-                    null,
-                    null,
-                ),
-                512,
-            ),
-            passwordPolicyContext: $this->context,
+        $this->subject = $this->service(
+            null,
+            $passwordStorage,
         );
     }
 
@@ -1227,10 +1214,22 @@ final class PasswordModifyServiceTest extends TestCase
         PasswordPolicy $policy = new PasswordPolicy(),
         ?PasswordStorageService $passwordStorage = null,
     ): PasswordModifyService {
-        $passwordStorage ??= $this->fromContainer(
-            PasswordStorageService::class,
-            options: TestServerOptions::cheaplyHashed(),
+        return $this->service(
+            $policy,
+            $passwordStorage ?? $this->fromContainer(
+                PasswordStorageService::class,
+                options: TestServerOptions::cheaplyHashed(),
+            ),
         );
+    }
+
+    /**
+     * @param ?PasswordPolicy $policy The policy governing every entry, or null for none.
+     */
+    private function service(
+        ?PasswordPolicy $policy,
+        PasswordStorageService $passwordStorage,
+    ): PasswordModifyService {
         $eventLogger = new EventLogger(
             null,
             EventLogPolicy::all(),
@@ -1240,41 +1239,49 @@ final class PasswordModifyServiceTest extends TestCase
             null,
             $policy,
         );
+        $changeGuard = new PasswordPolicyChangeGuard(
+            $this->fromContainer(PasswordChangeConstraintChain::class),
+            $this->fromContainer(PasswordChangeRecorder::class),
+            $policies,
+            $this->context,
+            $eventLogger,
+            $passwordStorage,
+            new PasswordPolicyBindGuard(
+                $this->fromContainer(BindFailureRecorder::class),
+                $this->fromContainer(BindSuccessRecorder::class),
+                $this->strategy,
+                new BindOutcomeReporter(
+                    $this->context,
+                    $eventLogger,
+                    new AccountChangeReporter($eventLogger),
+                ),
+                new RecordingSleeper(),
+            ),
+        );
 
         return new PasswordModifyService(
-            targetResolver: new PasswordModifyTargetResolver(
-                $this->backend,
-                $this->resolver,
-            ),
-            accessControl: $this->accessControl,
-            writeDispatcher: $this->writeHandler,
-            selector: new FixedPasswordStorageSelector($passwordStorage),
-            accountChanges: new AccountChangeReporter(new EventLogger(null)),
-            reservedContexts: self::reservedContexts(),
-            generator: new PasswordGenerator(
-                $policies,
-                512,
-            ),
-            changeGuard: new PasswordPolicyChangeGuard(
-                $this->fromContainer(PasswordChangeConstraintChain::class),
-                $this->fromContainer(PasswordChangeRecorder::class),
-                $policies,
-                $this->context,
-                $eventLogger,
-                $passwordStorage,
-                new PasswordPolicyBindGuard(
-                    $this->fromContainer(BindFailureRecorder::class),
-                    $this->fromContainer(BindSuccessRecorder::class),
-                    $this->strategy,
-                    new BindOutcomeReporter(
-                        $this->context,
-                        $eventLogger,
-                        new AccountChangeReporter($eventLogger),
-                    ),
-                    new RecordingSleeper(),
+            new TargetAuthorizer(
+                new TargetLookup(
+                    $this->backend,
+                    $this->resolver,
                 ),
+                $this->accessControl,
+                self::reservedContexts(),
+                $changeGuard,
             ),
-            passwordPolicyContext: $this->context,
+            new PasswordReplacement(
+                new FixedPasswordStorageSelector($passwordStorage),
+                new PasswordGenerator(
+                    $policies,
+                    512,
+                ),
+                $changeGuard,
+            ),
+            new PasswordChangeWriter(
+                $this->writeHandler,
+                new AccountChangeReporter(new EventLogger(null)),
+                $changeGuard,
+            ),
         );
     }
 

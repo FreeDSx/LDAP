@@ -52,7 +52,7 @@ use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -435,7 +435,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
                 new PasswordModifyRequestDecoder(),
                 null,
             ),
-            new PasswordModifyTargetResolver(
+            new TargetLookup(
                 $backend,
                 new DnBindNameResolver(new AttributeTypeSpelling(SchemaResource::Core->load())),
             ),

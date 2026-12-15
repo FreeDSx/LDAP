@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
+use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -36,6 +37,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use SensitiveParameter;
 
@@ -123,6 +125,32 @@ final readonly class PasswordPolicyChangeGuard
                 $primary->isSelf,
             ),
             $state->unreadableHistoryValues > 0 && ($policy->quality->inHistory ?? 0) > 0,
+        );
+    }
+
+    /**
+     * Refuses a session that must change its own password from targeting another entry (draft-behera-10 §8.1.2).
+     *
+     * @throws OperationException
+     */
+    public function assertMayTarget(
+        AuthenticatedTokenInterface $actor,
+        bool $isSelf,
+    ): void {
+        if ($isSelf || !$actor->mustChangePassword()) {
+            return;
+        }
+
+        $outcome = PasswordPolicyOutcome::deny(
+            PwdPolicyError::CHANGE_AFTER_RESET,
+            ResultCode::UNWILLING_TO_PERFORM,
+            'The password must be changed before any other operation is permitted.',
+        );
+        $this->context->setOutcome($outcome);
+
+        throw new OperationException(
+            $outcome->diagnostic,
+            $outcome->ldapResultCode,
         );
     }
 

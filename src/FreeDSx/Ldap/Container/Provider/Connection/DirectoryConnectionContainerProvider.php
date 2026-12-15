@@ -512,7 +512,6 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             writeHandler: $container->get(PasswordPolicyWriteHandler::class),
             accountChanges: $container->get(AccountChangeReporter::class),
             changeGuard: $container->get(PasswordPolicyChangeGuard::class),
-            passwordPolicyContext: $container->get(PasswordPolicyContext::class),
         );
     }
 

@@ -37,7 +37,7 @@ use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
-use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 
 use function in_array;
@@ -70,7 +70,7 @@ readonly class ReadOnlyMiddleware implements MiddlewareInterface
         private ConsumerConfig $consumerConfig,
         private SeededEntries $seeded,
         private PasswordModifyRequestReader $passwordModifyReader,
-        private PasswordModifyTargetResolver $passwordModifyTargets,
+        private TargetLookup $passwordModifyTargets,
         private bool $mayRefer = true,
     ) {}
 
