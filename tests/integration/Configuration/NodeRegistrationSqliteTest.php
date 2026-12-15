@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -49,18 +50,18 @@ final class NodeRegistrationSqliteTest extends TestCase
         changetype: add
         objectClass: freeDSxNode
         freeDSxNodeRole: read-only
-        userPassword: a-node-secret
+        userPassword: a-node-secret-long-enough-for-a-node
         LDIF;
 
-    private const WEAKLY_HASHED_LDIF = <<<LDIF
+    private const SHORT_PASSWORD_LDIF = <<<LDIF
         dn: cn=edge1,cn=nodes,cn=shared
         changetype: add
         objectClass: freeDSxNode
         freeDSxNodeRole: read-only
-        userPassword: {SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ=
+        userPassword: a-node-secret
         LDIF;
 
-    private const CHEAPLY_HASHED_LDIF = <<<LDIF
+    private const PRE_HASHED_LDIF = <<<LDIF
         dn: cn=edge1,cn=nodes,cn=shared
         changetype: add
         objectClass: freeDSxNode
@@ -80,7 +81,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         dn: cn=edge1,cn=nodes,cn=shared
         changetype: modify
         replace: userPassword
-        userPassword: another-node-secret
+        userPassword: another-node-secret-long-enough-for-a-node
         -
         LDIF;
 
@@ -151,20 +152,22 @@ final class NodeRegistrationSqliteTest extends TestCase
         )))->applyChanges(new StringLdifLoader(self::NODE_LDIF));
     }
 
-    public function test_a_node_registered_offline_with_a_weak_hash_is_refused(): void
+    public function test_a_node_registered_offline_with_a_pre_hashed_password_is_refused(): void
     {
         $this->expectException(RecordRefusedException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password cannot be supplied pre-hashed');
 
-        $this->replay(self::WEAKLY_HASHED_LDIF);
+        $this->replay(self::PRE_HASHED_LDIF);
     }
 
-    public function test_a_node_registered_offline_below_the_minimum_hash_cost_is_refused(): void
+    public function test_a_node_registered_offline_with_a_password_shorter_than_a_node_secret_is_refused(): void
     {
         $this->expectException(RecordRefusedException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A node password must be at least 32 characters');
 
-        $this->replay(self::CHEAPLY_HASHED_LDIF);
+        $this->replay(self::SHORT_PASSWORD_LDIF);
     }
 
     public function test_a_node_stored_below_the_minimum_hash_cost_keeps_taking_unrelated_changes(): void
@@ -172,7 +175,8 @@ final class NodeRegistrationSqliteTest extends TestCase
         (new LdapServer($this->options(
             'dc1',
             new PasswordHashLimits(minBcryptCost: 4),
-        )))->applyChanges(new StringLdifLoader(self::CHEAPLY_HASHED_LDIF));
+            PasswordStorage::bcrypt(4),
+        )))->applyChanges(new StringLdifLoader(self::NODE_LDIF));
         $stored = $this->stored(self::NODE_DN)?->get('userPassword')?->getValues();
 
         $this->replay(self::NEW_DESCRIPTION_LDIF);
@@ -229,11 +233,15 @@ final class NodeRegistrationSqliteTest extends TestCase
     private function options(
         string $id,
         PasswordHashLimits $limits = new PasswordHashLimits(),
+        ?PasswordStorage $storage = null,
     ): ServerOptions {
         return new ServerOptions(
             databaseConfig: TestServerOptions::database(PdoConfig::forSqlite($this->path)),
             replicationConfig: ReplicationConfig::forProvider(new NodeId($id)),
-            passwordConfig: new PasswordConfig($limits),
+            passwordConfig: new PasswordConfig(
+                $limits,
+                storage: $storage,
+            ),
         );
     }
 }

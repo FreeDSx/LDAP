@@ -17,8 +17,10 @@ use Psr\Log\AbstractLogger;
 use Stringable;
 
 use function fwrite;
+use function is_scalar;
 use function is_string;
 use function sprintf;
+use function var_export;
 
 /**
  * Writes each log message to stdout, so a test can wait on one instead of sleeping.
@@ -38,10 +40,36 @@ class StdoutLogger extends AbstractLogger
         fwrite(
             STDOUT,
             sprintf(
-                "[%s] %s\n",
+                "[%s] %s%s\n",
                 is_string($level) ? $level : 'log',
                 $message,
+                self::scalarsOf($context),
             ),
         );
+    }
+
+    /**
+     * The scalar context values as key=value pairs, so a test can wait on why something was logged.
+     *
+     * @param mixed[] $context
+     */
+    private static function scalarsOf(array $context): string
+    {
+        $pairs = '';
+
+        foreach ($context as $key => $value) {
+            if (is_scalar($value)) {
+                $pairs .= sprintf(
+                    ' %s=%s',
+                    $key,
+                    var_export(
+                        $value,
+                        true,
+                    ),
+                );
+            }
+        }
+
+        return $pairs;
     }
 }

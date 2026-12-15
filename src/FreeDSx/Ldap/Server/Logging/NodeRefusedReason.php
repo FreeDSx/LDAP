@@ -34,4 +34,9 @@ enum NodeRefusedReason: string
      * A password stored for the node hashes below this server's minimum costs.
      */
     case BelowFloor = 'below_floor';
+
+    /**
+     * This server is a replica, which no node binds to.
+     */
+    case OnReplica = 'on_replica';
 }

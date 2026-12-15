@@ -39,9 +39,11 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\PasswordModifyOperationResult;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -101,6 +103,14 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                 reservedContexts: new ReservedContextWriteGuard(
                     NamingContextRegistry::forServer(),
                     new SeededEntries(),
+                ),
+                generator: new PasswordGenerator(
+                    new PasswordPolicyResolver(
+                        $this->mockBackend,
+                        null,
+                        null,
+                    ),
+                    512,
                 ),
             ),
             requestReader: new PasswordModifyRequestReader(

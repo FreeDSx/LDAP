@@ -254,9 +254,29 @@ final class ConfigIdentityAuthenticatorTest extends TestCase
         );
     }
 
+    public function test_a_replica_refuses_a_bind_as_a_node_before_checking_its_password(): void
+    {
+        $this->stored
+            ->expects(self::never())
+            ->method('authenticate');
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->authenticator(
+            $this->stored,
+            null,
+            isReplica: true,
+        )->authenticate(
+            self::NODE_DN,
+            'secret',
+        );
+    }
+
     private function authenticator(
         PasswordAuthenticatableInterface $stored,
         ?PasswordAuthenticatableInterface $custom,
+        bool $isReplica = false,
     ): ConfigIdentityAuthenticator {
         $entries = $this->createStub(ReadEntryInterface::class);
         $entries
@@ -279,6 +299,7 @@ final class ConfigIdentityAuthenticatorTest extends TestCase
                     new CredentialHashFloor(new PasswordHashLimits()),
                 ),
                 new AttributeTypeSpelling(SchemaResource::Core->load()),
+                isReplica: $isReplica,
             ),
         );
     }

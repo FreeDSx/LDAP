@@ -39,7 +39,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
 
     public const REPLICA_DN = 'cn=' . self::REPLICA_ID . ',' . ConfigDn::Nodes->value;
 
-    public const REPLICA_PASSWORD = 'a-replica-secret';
+    public const REPLICA_PASSWORD = 'a-replica-secret-long-enough-for-a-node';
 
     /**
      * Tests assert on replicated state, so they should not wait a production poll for it.

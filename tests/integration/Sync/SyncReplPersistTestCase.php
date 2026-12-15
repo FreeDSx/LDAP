@@ -66,7 +66,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
 
     private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
-    private const NODE_PASSWORD = 'a-node-secret';
+    private const NODE_PASSWORD = 'a-node-secret-long-enough-for-a-node';
 
     /**
      * The first cookie change after this entry's add means every deletion journaled before it was sent.

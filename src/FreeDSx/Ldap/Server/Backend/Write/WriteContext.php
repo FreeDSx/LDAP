@@ -60,6 +60,22 @@ final readonly class WriteContext
     }
 
     /**
+     * Build a context for a system write storing a password the server hashed itself.
+     *
+     * @internal
+     */
+    public static function passwordChange(
+        TokenInterface $token,
+        ControlBag $controls,
+    ): self {
+        return new self(
+            $token,
+            $controls,
+            WriteMode::passwordChange(),
+        );
+    }
+
+    /**
      * Build a context for a system write recording server-maintained state that leaves the modify metadata as it was.
      */
     public static function bookkeeping(
@@ -117,6 +133,16 @@ final readonly class WriteContext
     public function isSystem(): bool
     {
         return $this->mode->isSystem();
+    }
+
+    /**
+     * Whether a hashed password the write stores was hashed by the server rather than supplied to it.
+     *
+     * @internal
+     */
+    public function storesServerHashedPassword(): bool
+    {
+        return $this->mode->storesServerHashedPassword();
     }
 
     /**

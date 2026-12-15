@@ -893,7 +893,7 @@ history check. The limits never fall below the configured hashing.
 
 `maxPasswordLength` caps the bytes of a password the server verifies, since some schemes cost more the longer it is. A
 longer password fails to bind, and a cleartext `userPassword` or Password Modify new password over it is refused with
-`constraintViolation`. It cannot be set below 16, the length of a generated password.
+`constraintViolation`. It cannot be set below 64, the length of a secret generated for a node.
 
 The `min*` limits are the least work a [manager](Access-Control.md#manager) or [node](#registered-nodes) password hash
 must ask for.
@@ -1374,15 +1374,18 @@ dn: cn=edge1,cn=nodes,cn=shared
 changetype: add
 objectClass: freeDSxNode
 freeDSxNodeRole: read-only
-userPassword: a-node-secret
 ```
+
+A [Password Modify](General-Usage.md#server-generated-passwords) naming the node and no new password then returns a
+64-character secret for it. A node password the manager supplies instead must be at least 32 characters, and never
+pre-hashed.
 
 `freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
 node is registered only its password and `description` can change; to rename it or give it another role, register it
 again. A password is stored hashed at the [minimum hash costs](#passwordconfigsethashlimits). A replica binds to its
 provider as its node with this password. A node cannot write, and is refused once it is removed or its password
-changes. A server also refuses a node holding a password hashed below its own minimum costs, as a replica's may be
-higher than its provider's. Each refusal logs `server.config.node_refused`. The nodes' password policy can be edited
+changes. A server also refuses a node holding a password hashed below its own minimum costs, and a replica refuses
+every node. Each refusal logs `server.config.node_refused`. The nodes' password policy can be edited
 like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can never lock out, expire or force
 a change of a node's password, or store with `ssha` or `clear`.
 
@@ -1390,7 +1393,8 @@ A provider whose id names a `read-only` node takes that entry over as its own an
 `server.config.node_taken_over`.
 
 The same record can be replayed offline with [applyChanges()](General-Usage.md#replaying-ldif-changelogs), once the
-provider has started for the first time. `seed()` does not register nodes.
+provider has started for the first time, though offline it must carry a cleartext `userPassword` of at least 32
+characters. `seed()` does not register nodes.
 
 ## Directory Synchronization
 

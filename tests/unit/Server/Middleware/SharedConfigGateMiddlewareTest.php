@@ -21,16 +21,9 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
-use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\SharedConfigAdoption;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\GeneratedEntry;
@@ -105,10 +98,6 @@ final class SharedConfigGateMiddlewareTest extends TestCase
             ConfigDn::Manager->value,
             'secret',
         )];
-        yield 'a bind of a node' => [Operations::bind(
-            'cn=edge1,' . ConfigDn::Nodes->value,
-            'secret',
-        )];
         yield 'StartTLS' => [Operations::extended(ExtendedRequest::OID_START_TLS)];
         yield 'WhoAmI' => [Operations::whoami()];
         yield 'an unbind' => [Operations::unbind()];
@@ -128,6 +117,10 @@ final class SharedConfigGateMiddlewareTest extends TestCase
             'cn=user,dc=foo,dc=bar',
             'secret',
         )];
+        yield 'a bind of a node' => [Operations::bind(
+            'cn=edge1,' . ConfigDn::Nodes->value,
+            'secret',
+        )];
         yield 'an anonymous bind' => [Operations::bindAnonymously()];
         yield 'a SASL bind' => [Operations::bindSasl(mechanism: MechanismName::PLAIN)];
         yield 'a password modify' => [Operations::passwordModify(
@@ -142,13 +135,6 @@ final class SharedConfigGateMiddlewareTest extends TestCase
         return new SharedConfigGateMiddleware(
             $adoption,
             new ManagerElevation(),
-            new NodeElevation(
-                new NodeIdentities(
-                    $this->createStub(ReadEntryInterface::class),
-                    new CredentialHashFloor(new PasswordHashLimits()),
-                ),
-                new AttributeTypeSpelling(SchemaResource::Core->load()),
-            ),
         );
     }
 

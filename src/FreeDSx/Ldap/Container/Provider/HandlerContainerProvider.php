@@ -69,6 +69,7 @@ use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
@@ -211,6 +212,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 selector: $container->get(PasswordStorageSelector::class),
                 accountChanges: $context->accountChanges,
                 reservedContexts: $container->get(ReservedContextWriteGuard::class),
+                generator: $container->get(PasswordGenerator::class),
                 changeGuard: $context->changeGuard,
                 passwordPolicyContext: $context->passwordPolicyContext,
             ),

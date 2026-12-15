@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\PasswordModify\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyTargetResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
@@ -84,6 +85,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             PasswordStorageService::class => $this->makePasswordStorageService(...),
             PasswordStorageServices::class => $this->makePasswordStorageServices(...),
             PasswordStorageSelector::class => $this->makePasswordStorageSelector(...),
+            PasswordGenerator::class => $this->makePasswordGenerator(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
             CredentialHashFloor::class => $this->makeCredentialHashFloor(...),
         ];
@@ -276,6 +278,17 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         return new PolicyPasswordStorageSelector(
             $container->get(PasswordStorageServices::class),
             $container->get(PasswordPolicyResolver::class),
+        );
+    }
+
+    private function makePasswordGenerator(Container $container): PasswordGenerator
+    {
+        return new PasswordGenerator(
+            $container->get(PasswordPolicyResolver::class),
+            $container->get(ServerOptions::class)
+                ->getPasswordConfig()
+                ->getHashLimits()
+                ->getMaxPasswordLength(),
         );
     }
 
