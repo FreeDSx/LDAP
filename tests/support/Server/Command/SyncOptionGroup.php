@@ -77,7 +77,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'require-sync-confidentiality',
                 null,
                 InputOption::VALUE_NONE,
-                'Refuse a sync or a password policy forward over a connection that is not TLS or a unix socket',
+                'Refuse a sync, a forward or a node secret over a connection that is not TLS or a unix socket',
             );
     }
 

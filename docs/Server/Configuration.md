@@ -1378,7 +1378,8 @@ freeDSxNodeRole: read-only
 
 A [Password Modify](General-Usage.md#server-generated-passwords) naming the node and no new password then returns a
 64-character secret for it. A node password the manager supplies instead must be at least 32 characters, and never
-pre-hashed.
+pre-hashed. Either way the manager needs TLS, StartTLS or a unix socket, as does the node's bind, unless
+[setRequireConfidentiality](#setrequireconfidentiality-1) is lifted.
 
 `freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
 node is registered only its password and `description` can change; to rename it or give it another role, register it
@@ -1437,9 +1438,9 @@ sees a change, and how quickly the server notices a consumer that has gone away.
 ------------------
 #### setRequireConfidentiality
 
-A `ProviderConfig` setter for whether a sync or a password policy forward is refused with `confidentialityRequired`
-over a connection that is not TLS, StartTLS or a unix socket. It is separate from
-[ServerOptions:setRequireConfidentiality](#setrequireconfidentiality), and
+A `ProviderConfig` setter for whether a sync, a password policy forward, a node's bind or a write of a node's password
+is refused with `confidentialityRequired` over a connection that is not TLS, StartTLS or a unix socket. It is separate
+from [ServerOptions:setRequireConfidentiality](#setrequireconfidentiality), and
 [stored](#stored-replication-settings) after the first start.
 
 **Default**: `true`

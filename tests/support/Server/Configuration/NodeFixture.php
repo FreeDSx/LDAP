@@ -14,13 +14,17 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
+use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentity;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\Protocol\Queue\FixedConnectionControl;
 
 /**
  * Builds node entries, stored or to register, and the sessions bound as them.
@@ -89,6 +93,33 @@ final class NodeFixture
                 'userPassword',
                 $password,
             );
+    }
+
+    /**
+     * What a provider requiring replication confidentiality admits, over a connection protected or not.
+     */
+    public static function admission(
+        bool $isReplica = false,
+        bool $isProtected = true,
+    ): NodeAdmission {
+        return new NodeAdmission(
+            self::confidentiality($isProtected),
+            $isReplica,
+        );
+    }
+
+    /**
+     * A provider's replication confidentiality requirement over a connection protected or not.
+     */
+    public static function confidentiality(bool $isProtected = true): ReplicationConfidentiality
+    {
+        return new ReplicationConfidentiality(
+            new ConnectionProtection(
+                new FixedConnectionControl($isProtected),
+                false,
+            ),
+            true,
+        );
     }
 
     public static function token(Entry $entry): NodeToken

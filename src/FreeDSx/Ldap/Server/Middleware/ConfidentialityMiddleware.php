@@ -13,20 +13,18 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Middleware;
 
-use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
-use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -44,13 +42,9 @@ use FreeDSx\Ldap\ServerOptions;
  */
 final readonly class ConfidentialityMiddleware implements MiddlewareInterface
 {
-    /**
-     * @param bool $replicationNeedsConfidentiality Whether a sync or a password policy forward needs one.
-     */
     public function __construct(
         private ServerListenerOptionsInterface $options,
-        private ConnectionControl $connection,
-        private bool $replicationNeedsConfidentiality = false,
+        private ConnectionProtection $protection,
     ) {}
 
     /**
@@ -72,11 +66,8 @@ final readonly class ConfidentialityMiddleware implements MiddlewareInterface
 
     private function isPermitted(LdapMessageRequest $message): bool
     {
-        if ($this->isConfidential()) {
+        if ($this->protection->isProtected()) {
             return true;
-        }
-        if ($this->replicationNeedsConfidentiality && self::replicates($message)) {
-            return false;
         }
 
         $request = $message->getRequest();
@@ -86,32 +77,6 @@ final readonly class ConfidentialityMiddleware implements MiddlewareInterface
             ConfidentialityRequirement::CredentialBind => !$this->carriesCredential($request),
             ConfidentialityRequirement::AllOperations => $this->reachesConfidentiality($request),
         };
-    }
-
-    /**
-     * Whether the request syncs content or forwards password policy state, either of which carries credentials.
-     */
-    private static function replicates(LdapMessageRequest $message): bool
-    {
-        $request = $message->getRequest();
-
-        if ($request instanceof ExtendedRequest) {
-            return $request->getName() === ExtendedRequest::OID_PPOLICY_STATE_FORWARD;
-        }
-
-        return $request instanceof SearchRequest
-            && $message->controls()->has(Control::OID_SYNC_REQUEST);
-    }
-
-    /**
-     * Whether the connection cannot be read in transit.
-     *
-     * A unix socket qualifies, since the connection itself never traverses a network.
-     */
-    private function isConfidential(): bool
-    {
-        return $this->connection->isEncrypted()
-            || $this->options->getNetworkConfig()->isUnixSocket();
     }
 
     /**

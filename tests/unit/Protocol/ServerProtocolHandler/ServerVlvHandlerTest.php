@@ -65,6 +65,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -1533,6 +1534,7 @@ final class ServerVlvHandlerTest extends TestCase
             writeHandler: $this->createMock(WriteHandlerInterface::class),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
             changeGuard: $this->fromConnectionScope(PasswordPolicyChangeGuard::class),
+            replicationConfidentiality: $this->fromConnectionScope(ReplicationConfidentiality::class),
         );
     }
 

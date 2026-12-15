@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\Factory;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
@@ -40,5 +41,6 @@ final readonly class HandlerContext
         public WriteHandlerInterface $writeHandler,
         public AccountChangeReporter $accountChanges,
         public PasswordPolicyChangeGuard $changeGuard,
+        public ReplicationConfidentiality $replicationConfidentiality,
     ) {}
 }

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 
-use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\AnonBindRequest;
@@ -28,6 +27,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -208,106 +208,6 @@ final class ConfidentialityMiddlewareTest extends TestCase
         );
     }
 
-    /**
-     * @return array<string, array{LdapMessageRequest}>
-     */
-    public static function replicationRequests(): array
-    {
-        return [
-            'a sync' => [new LdapMessageRequest(
-                1,
-                (new SearchRequest(Filters::present('objectClass')))->base('dc=foo,dc=bar'),
-                new SyncRequestControl(),
-            )],
-            'a password policy forward' => [new LdapMessageRequest(
-                1,
-                new ExtendedRequest(ExtendedRequest::OID_PPOLICY_STATE_FORWARD),
-            )],
-        ];
-    }
-
-    #[DataProvider('replicationRequests')]
-    public function test_replication_is_refused_in_the_clear_when_it_needs_confidentiality(
-        LdapMessageRequest $message,
-    ): void {
-        $this->connectionIsEncrypted(false);
-
-        $this->expectException(OperationException::class);
-        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
-
-        $this->subjectFor(
-            ConfidentialityRequirement::None,
-            replicationNeedsConfidentiality: true,
-        )->process(
-            new ServerRequestContext($message),
-            $this->next,
-        );
-    }
-
-    #[DataProvider('replicationRequests')]
-    public function test_replication_needing_confidentiality_is_allowed_once_encrypted(
-        LdapMessageRequest $message,
-    ): void {
-        $this->connectionIsEncrypted(true);
-
-        $this->subjectFor(
-            ConfidentialityRequirement::None,
-            replicationNeedsConfidentiality: true,
-        )->process(
-            new ServerRequestContext($message),
-            $this->next,
-        );
-
-        self::assertNotNull($this->next->received);
-    }
-
-    #[DataProvider('replicationRequests')]
-    public function test_replication_needing_confidentiality_is_allowed_over_a_unix_socket(
-        LdapMessageRequest $message,
-    ): void {
-        $this->connectionIsEncrypted(false);
-
-        $this->subjectFor(
-            ConfidentialityRequirement::None,
-            (new NetworkConfig())->setTransport('unix'),
-            replicationNeedsConfidentiality: true,
-        )->process(
-            new ServerRequestContext($message),
-            $this->next,
-        );
-
-        self::assertNotNull($this->next->received);
-    }
-
-    #[DataProvider('replicationRequests')]
-    public function test_replication_is_allowed_in_the_clear_when_it_does_not_need_confidentiality(
-        LdapMessageRequest $message,
-    ): void {
-        $this->connectionIsEncrypted(false);
-
-        $this->subjectFor(ConfidentialityRequirement::None)->process(
-            new ServerRequestContext($message),
-            $this->next,
-        );
-
-        self::assertNotNull($this->next->received);
-    }
-
-    public function test_a_plain_search_is_allowed_in_the_clear_when_replication_needs_confidentiality(): void
-    {
-        $this->connectionIsEncrypted(false);
-
-        $this->subjectFor(
-            ConfidentialityRequirement::None,
-            replicationNeedsConfidentiality: true,
-        )->process(
-            $this->contextFor((new SearchRequest(Filters::present('objectClass')))->base('dc=foo,dc=bar')),
-            $this->next,
-        );
-
-        self::assertNotNull($this->next->received);
-    }
-
     private function connectionIsEncrypted(bool $isEncrypted): void
     {
         $this->connection
@@ -318,7 +218,6 @@ final class ConfidentialityMiddlewareTest extends TestCase
     private function subjectFor(
         ConfidentialityRequirement $requirement,
         ?NetworkConfig $networkConfig = null,
-        bool $replicationNeedsConfidentiality = false,
     ): ConfidentialityMiddleware {
         $options = new ServerOptions(
             TestServerOptions::database(TestServerOptions::transientStorage()),
@@ -328,8 +227,10 @@ final class ConfidentialityMiddlewareTest extends TestCase
 
         return new ConfidentialityMiddleware(
             $options,
-            $this->connection,
-            $replicationNeedsConfidentiality,
+            new ConnectionProtection(
+                $this->connection,
+                $options->getNetworkConfig()->isUnixSocket(),
+            ),
         );
     }
 

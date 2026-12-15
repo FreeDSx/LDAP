@@ -15,9 +15,12 @@ namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use DateTimeImmutable;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
+use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
+use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -50,10 +53,13 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
                 '--log',
             ],
         );
-        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
-            self::NODE_DN,
-            self::NODE_PASSWORD,
-        )));
+        $this->asManager(
+            static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+                self::NODE_DN,
+                self::NODE_PASSWORD,
+            )),
+            startTls: true,
+        );
     }
 
     public function test_the_provider_seeds_its_replication_settings(): void
@@ -76,7 +82,7 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
     {
         self::assertSame(
             ResultCode::CONFIDENTIALITY_REQUIRED,
-            $this->syncFailure($this->nodeClient(startTls: false)),
+            $this->syncFailure($this->buildClient('tcp')),
         );
     }
 
@@ -90,10 +96,81 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
 
-        $this->nodeClient(startTls: false)->sendAndReceive(new ForwardPasswordPolicyStateRequest(
+        $this->buildClient('tcp')->sendAndReceive(new ForwardPasswordPolicyStateRequest(
             Uuid::v4(),
             [new DateTimeImmutable('-1 second')],
         ));
+    }
+
+    public function test_a_node_bind_over_a_plain_connection_is_refused(): void
+    {
+        $this->expectException(BindException::class);
+        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
+
+        $this->nodeClient(startTls: false);
+    }
+
+    public function test_a_node_registered_with_a_password_over_a_plain_connection_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            'cn=edge2,' . ConfigDn::Nodes->value,
+            self::NODE_PASSWORD,
+        )));
+    }
+
+    public function test_a_node_password_replaced_over_a_plain_connection_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::NODE_DN,
+            Change::replace(
+                'userPassword',
+                self::NODE_PASSWORD . '-replaced',
+            ),
+        )));
+    }
+
+    public function test_a_node_password_generated_over_a_plain_connection_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(new PasswordModifyRequest(
+            self::NODE_DN,
+            null,
+            null,
+        )));
+    }
+
+    public function test_a_node_binds_after_starttls_with_the_secret_generated_for_it_after_starttls(): void
+    {
+        $secret = $this->asManager(
+            static function (LdapClient $manager): string {
+                $response = $manager->sendAndReceive(new PasswordModifyRequest(
+                    self::NODE_DN,
+                    null,
+                    null,
+                ))->getResponse();
+
+                return $response instanceof PasswordModifyResponse
+                    ? (string) $response->getGeneratedPassword()
+                    : '';
+            },
+            startTls: true,
+        );
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->nodeClient(
+                startTls: true,
+                password: $secret,
+            )->whoami(),
+        );
     }
 
     public function test_a_sync_over_a_plain_connection_is_served_once_the_manager_lifts_the_requirement(): void
@@ -132,8 +209,10 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
         }
     }
 
-    private function nodeClient(bool $startTls): LdapClient
-    {
+    private function nodeClient(
+        bool $startTls,
+        string $password = self::NODE_PASSWORD,
+    ): LdapClient {
         $client = $this->buildClient('tcp');
 
         if ($startTls) {
@@ -141,7 +220,7 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
         }
         $client->bind(
             self::NODE_DN,
-            self::NODE_PASSWORD,
+            $password,
         );
 
         return $client;

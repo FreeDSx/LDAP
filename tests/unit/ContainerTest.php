@@ -89,11 +89,14 @@ use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
+use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Middleware\AuthorizationResolutionMiddleware;
@@ -103,6 +106,7 @@ use FreeDSx\Ldap\Server\Middleware\OperationAuditMiddleware;
 use FreeDSx\Ldap\Server\Middleware\PasswordPolicyRequestMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
+use FreeDSx\Ldap\Server\Middleware\ReplicationConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
@@ -1299,7 +1303,11 @@ class ContainerTest extends TestCase
             [AnonymousBind::class],
             [ResponseWriter::class],
             [RequestValidationMiddleware::class],
+            [ConnectionProtection::class],
             [ConfidentialityMiddleware::class],
+            [ReplicationConfidentiality::class],
+            [NodeAdmission::class],
+            [ReplicationConfidentialityMiddleware::class],
             [ServerProtocolHandler::class],
             [SessionTeardownInterface::class],
             [PasswordPolicyContext::class],
@@ -1353,6 +1361,7 @@ class ContainerTest extends TestCase
             [AnonymousBind::class],
             [ResponseWriter::class],
             [RequestValidationMiddleware::class],
+            [ConnectionProtection::class],
             [ConfidentialityMiddleware::class],
             [BindMiddleware::class],
             [ServerProtocolHandler::class],

@@ -28,8 +28,10 @@ use FreeDSx\Ldap\Server\PasswordModify\Target\TargetEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -52,18 +54,7 @@ final class PasswordReplacementTest extends TestCase
             PasswordStorageService::class,
             options: TestServerOptions::cheaplyHashed(),
         );
-        $this->subject = new PasswordReplacement(
-            new FixedPasswordStorageSelector($this->storage),
-            new PasswordGenerator(
-                new PasswordPolicyResolver(
-                    $this->createStub(ReadBackendInterface::class),
-                    null,
-                    null,
-                ),
-                512,
-            ),
-            $this->fromConnectionScope(PasswordPolicyChangeGuard::class),
-        );
+        $this->subject = $this->replacement();
     }
 
     public function test_a_supplied_password_is_encoded_and_nothing_is_generated(): void
@@ -174,6 +165,91 @@ final class PasswordReplacementTest extends TestCase
                 isSelf: false,
             ),
             BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+        );
+    }
+
+    /**
+     * @return array<string, array{?string}>
+     */
+    public static function nodePasswordProvider(): array
+    {
+        return [
+            'supplied' => [str_repeat(
+                'a',
+                32,
+            )],
+            'generated' => [null],
+        ];
+    }
+
+    #[DataProvider('nodePasswordProvider')]
+    public function test_a_node_password_over_an_unprotected_connection_is_refused(?string $newPassword): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
+
+        $this->replacement(isProtected: false)->prepare(
+            new PasswordModifyRequest(
+                null,
+                null,
+                $newPassword,
+            ),
+            self::target(
+                'cn=edge1,' . ConfigDn::Nodes->value,
+                isSelf: false,
+            ),
+            BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+        );
+    }
+
+    public function test_a_node_password_over_an_unprotected_connection_is_refused_before_its_old_one_is_checked(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
+
+        $this->replacement(isProtected: false)->prepare(
+            new PasswordModifyRequest(
+                null,
+                'wrong',
+                null,
+            ),
+            self::target('cn=edge1,' . ConfigDn::Nodes->value),
+            BindToken::fromDn('cn=edge1,' . ConfigDn::Nodes->value),
+        );
+    }
+
+    public function test_a_user_password_over_an_unprotected_connection_is_readied(): void
+    {
+        $prepared = $this->replacement(isProtected: false)->prepare(
+            new PasswordModifyRequest(
+                null,
+                null,
+                'new-secret',
+            ),
+            self::target(self::USER_DN),
+            BindToken::fromDn(self::USER_DN),
+        );
+
+        self::assertTrue($this->storage->verify(
+            'new-secret',
+            $prepared->encoded,
+        ));
+    }
+
+    private function replacement(bool $isProtected = true): PasswordReplacement
+    {
+        return new PasswordReplacement(
+            new FixedPasswordStorageSelector($this->storage),
+            new PasswordGenerator(
+                new PasswordPolicyResolver(
+                    $this->createStub(ReadBackendInterface::class),
+                    null,
+                    null,
+                ),
+                512,
+            ),
+            $this->fromConnectionScope(PasswordPolicyChangeGuard::class),
+            NodeFixture::confidentiality($isProtected),
         );
     }
 

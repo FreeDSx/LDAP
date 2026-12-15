@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeSecret;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordModifyAttempt;
@@ -38,6 +40,7 @@ class PasswordReplacement
         private readonly PasswordStorageSelector $selector,
         private readonly PasswordGenerator $generator,
         private readonly PasswordPolicyChangeGuard $changeGuard,
+        private readonly ReplicationConfidentiality $confidentiality,
     ) {}
 
     /**
@@ -48,6 +51,7 @@ class PasswordReplacement
         TargetEntry $target,
         AuthenticatedTokenInterface $token,
     ): PreparedPassword {
+        $this->assertMayCarry($target);
         // The scheme the target's policy selects, falling back to the server default.
         $service = $this->selector->serviceFor($target->entry);
 
@@ -90,6 +94,23 @@ class PasswordReplacement
             $encoded,
             $generated,
             $decision,
+        );
+    }
+
+    /**
+     * Refuses a node's password, supplied or generated, over a connection the replication switch does not accept.
+     *
+     * @throws OperationException
+     */
+    private function assertMayCarry(TargetEntry $target): void
+    {
+        if (!NodeEntry::isNode($target->entry->getDn()) || $this->confidentiality->isSatisfied()) {
+            return;
+        }
+
+        throw new OperationException(
+            'This operation requires a confidential connection.',
+            ResultCode::CONFIDENTIALITY_REQUIRED,
         );
     }
 

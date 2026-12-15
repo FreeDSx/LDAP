@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -101,6 +102,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
             new NodeElevation(
                 $container->get(NodeIdentities::class),
                 $container->get(AttributeTypeSpelling::class),
+                NodeFixture::admission(),
             ),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(

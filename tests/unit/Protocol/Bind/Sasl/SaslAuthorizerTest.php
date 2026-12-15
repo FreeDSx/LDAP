@@ -41,6 +41,7 @@ use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class SaslAuthorizerTest extends TestCase
 {
@@ -87,6 +88,7 @@ final class SaslAuthorizerTest extends TestCase
                     new CredentialHashFloor(new PasswordHashLimits()),
                 ),
                 $spelling,
+                NodeFixture::admission(),
             ),
         );
         $this->authenticated = BindToken::fromSasl(

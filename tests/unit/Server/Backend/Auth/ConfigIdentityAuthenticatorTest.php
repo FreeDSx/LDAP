@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class ConfigIdentityAuthenticatorTest extends TestCase
 {
@@ -273,10 +274,30 @@ final class ConfigIdentityAuthenticatorTest extends TestCase
         );
     }
 
+    public function test_a_bind_as_a_node_over_an_unprotected_connection_is_refused_before_checking_its_password(): void
+    {
+        $this->stored
+            ->expects(self::never())
+            ->method('authenticate');
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->authenticator(
+            $this->stored,
+            null,
+            isProtected: false,
+        )->authenticate(
+            self::NODE_DN,
+            'secret',
+        );
+    }
+
     private function authenticator(
         PasswordAuthenticatableInterface $stored,
         ?PasswordAuthenticatableInterface $custom,
         bool $isReplica = false,
+        bool $isProtected = true,
     ): ConfigIdentityAuthenticator {
         $entries = $this->createStub(ReadEntryInterface::class);
         $entries
@@ -299,7 +320,10 @@ final class ConfigIdentityAuthenticatorTest extends TestCase
                     new CredentialHashFloor(new PasswordHashLimits()),
                 ),
                 new AttributeTypeSpelling(SchemaResource::Core->load()),
-                isReplica: $isReplica,
+                NodeFixture::admission(
+                    $isReplica,
+                    $isProtected,
+                ),
             ),
         );
     }

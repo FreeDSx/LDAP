@@ -54,6 +54,7 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -120,6 +121,7 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                         512,
                     ),
                     $changeGuard,
+                    NodeFixture::confidentiality(),
                 ),
                 new PasswordChangeWriter(
                     $this->mockWriteHandler,

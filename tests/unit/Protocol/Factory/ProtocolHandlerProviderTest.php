@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnsupportedExtendedHandler
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
@@ -328,6 +329,7 @@ final class ProtocolHandlerProviderTest extends TestCase
             writeHandler: $this->createMock(WriteHandlerInterface::class),
             accountChanges: new AccountChangeReporter(new EventLogger(null)),
             changeGuard: $this->fromConnectionScope(PasswordPolicyChangeGuard::class),
+            replicationConfidentiality: $this->fromConnectionScope(ReplicationConfidentiality::class),
         );
     }
 }

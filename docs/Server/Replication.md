@@ -29,7 +29,8 @@ rules are unchanged, and they still have to permit the search over the base bein
 A FreeDSx [replica](#read-only-replica) bound as its registered node already has the grant under the secure default. The
 grant below is for other consumers.
 
-A consumer must connect over TLS, StartTLS or a unix socket, or its sync is refused with `confidentialityRequired`. See
+A consumer must connect over TLS, StartTLS or a unix socket, or its sync and its bind as a node are refused with
+`confidentialityRequired`. See
 [Stored Replication Settings](Configuration.md#stored-replication-settings) to lift this.
 
 ```php

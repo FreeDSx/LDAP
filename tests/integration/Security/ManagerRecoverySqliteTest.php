@@ -38,6 +38,7 @@ use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function file_exists;
@@ -126,6 +127,7 @@ final class ManagerRecoverySqliteTest extends TestCase
                 new NodeElevation(
                     $container->get(NodeIdentities::class),
                     $container->get(AttributeTypeSpelling::class),
+                    NodeFixture::admission(),
                 ),
             ))->authenticate(
                 ConfigDn::Manager->value,
