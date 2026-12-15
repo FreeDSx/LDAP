@@ -211,6 +211,22 @@ final class WorkerProcessesTest extends TestCase
         self::assertFalse($subject->recordStart(0));
     }
 
+    public function test_only_a_previous_process_that_never_recorded_its_finish_was_lost(): void
+    {
+        $this->startThirdWorkerLate();
+        $this->finishWorker(1);
+        $subject = $this->subject();
+
+        self::assertSame(
+            [true, false, false],
+            [
+                $subject->previousWasLost(0),
+                $subject->previousWasLost(1),
+                $subject->previousWasLost(2),
+            ],
+        );
+    }
+
     public function test_stopping_waits_for_a_worker_that_starts_late_and_does_not_signal_it(): void
     {
         $this->startThirdWorkerLate();

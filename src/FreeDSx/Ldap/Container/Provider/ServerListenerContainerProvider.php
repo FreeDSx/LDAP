@@ -242,26 +242,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             );
 
             return $workers > 1
-                ? new PooledServerRunner(
-                    workerFactory: $workerFactory,
-                    workers: $workers,
-                    workerProcesses: new WorkerProcesses(
-                        new RunningWorkers($workers),
-                        new SwooleProcessControl(),
-                        // The pool master runs outside any coroutine.
-                        new BlockingSleeper(),
-                        new SystemClock(),
-                        $options->getNetworkConfig()->getShutdownTimeout(),
-                        $this->makeEventLogger($options),
-                    ),
-                    restartBackoff: new RestartBackoff(
-                        new WorkerStarts($workers),
-                        $this->makeRestartPolicy(earlyEndMilliseconds: 10_000),
-                        new SystemClock(),
-                        new CoroutineStoppableSleeper(),
-                        $this->makeEventLogger($options),
-                    ),
-                    resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
+                ? $this->makePooledServerRunner(
+                    $container,
+                    $workerFactory,
+                    $workers,
                 )
                 : new SwooleServerRunner($workerFactory);
         }
@@ -274,6 +258,44 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
             backgroundTasks: $container->get(BackgroundTasksInterface::class),
             metricsRecorder: $metricsRecorder,
+        );
+    }
+
+    /**
+     * A pool of serving workers, plus a process of its own for the background tasks when there are any.
+     */
+    private function makePooledServerRunner(
+        Container $container,
+        WorkerFactory $workerFactory,
+        int $workers,
+    ): PooledServerRunner {
+        $options = $container->get(ServerListenerOptionsInterface::class);
+        $withTaskProcess = $container->get(BackgroundTasksInterface::class)->hasTasks();
+        $processes = $withTaskProcess
+            ? $workers + 1
+            : $workers;
+
+        return new PooledServerRunner(
+            workerFactory: $workerFactory,
+            workers: $workers,
+            workerProcesses: new WorkerProcesses(
+                new RunningWorkers($processes),
+                new SwooleProcessControl(),
+                // The pool master runs outside any coroutine.
+                new BlockingSleeper(),
+                new SystemClock(),
+                $options->getNetworkConfig()->getShutdownTimeout(),
+                $this->makeEventLogger($options),
+            ),
+            restartBackoff: new RestartBackoff(
+                new WorkerStarts($processes),
+                $this->makeRestartPolicy(earlyEndMilliseconds: 10_000),
+                new SystemClock(),
+                new CoroutineStoppableSleeper(),
+                $this->makeEventLogger($options),
+            ),
+            withTaskProcess: $withTaskProcess,
+            resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
         );
     }
 

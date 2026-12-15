@@ -30,6 +30,16 @@ interface BackgroundTasksInterface
     public function onChildStart(Closure $onStart): void;
 
     /**
+     * Whether there is any task to run, as a server with none needs no process for them.
+     */
+    public function hasTasks(): bool;
+
+    /**
+     * Before a start in a process that replaces one that ended under its tasks: record each long-lived task as failed.
+     */
+    public function recordLostProcess(): void;
+
+    /**
      * Launch the background tasks once the server is ready to accept connections.
      */
     public function start(): void;

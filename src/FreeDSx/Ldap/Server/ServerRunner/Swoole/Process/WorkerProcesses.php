@@ -75,6 +75,14 @@ class WorkerProcesses implements WorkerStartRecorderInterface
     }
 
     /**
+     * Read in the worker before it records its start, while its slot still holds what the previous process left.
+     */
+    public function previousWasLost(int $workerId): bool
+    {
+        return ($this->runningWorkers->slots()[$workerId] ?? 0) > 0;
+    }
+
+    /**
      * Records, in the worker, that it has finished stopping.
      */
     public function finished(int $workerId): void

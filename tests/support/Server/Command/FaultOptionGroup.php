@@ -57,6 +57,13 @@ final class FaultOptionGroup implements OptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'Run only a long-lived background task that throws while this file exists',
                 '',
+            )
+            ->addOption(
+                'kill-task-process-when',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Run only a long-lived background task that kills its own process while this file exists',
+                '',
             );
     }
 
@@ -105,13 +112,34 @@ final class FaultOptionGroup implements OptionGroupInterface
             'crash-task-when',
         );
         if ($crashTaskWhen !== '') {
-            $instances[LongLivedTasks::class] = new LongLivedTasks([new LongLivedTask(
-                FaultFileTask::NAME,
-                static fn(): FaultFileTask => new FaultFileTask($crashTaskWhen),
-            )]);
+            $instances[LongLivedTasks::class] = $this->faultFileTasks($crashTaskWhen);
+        }
+
+        $killTaskProcessWhen = $this->getStringOption(
+            $input,
+            'kill-task-process-when',
+        );
+        if ($killTaskProcessWhen !== '') {
+            $instances[LongLivedTasks::class] = $this->faultFileTasks(
+                $killTaskProcessWhen,
+                killsProcess: true,
+            );
         }
 
         return $instances;
+    }
+
+    private function faultFileTasks(
+        string $faultFile,
+        bool $killsProcess = false,
+    ): LongLivedTasks {
+        return new LongLivedTasks([new LongLivedTask(
+            FaultFileTask::NAME,
+            static fn(): FaultFileTask => new FaultFileTask(
+                $faultFile,
+                $killsProcess,
+            ),
+        )]);
     }
 
     private function failingAcceptFactory(

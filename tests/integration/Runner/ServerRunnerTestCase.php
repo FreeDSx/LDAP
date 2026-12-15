@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Runner;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\BackgroundTaskTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\ConnectionTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\ReloadTestsTrait;
@@ -28,9 +29,13 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
+use function array_diff;
 use function array_map;
+use function array_values;
+use function escapeshellarg;
 use function exec;
 use function extension_loaded;
+use function sprintf;
 
 /**
  * Behavior that runs against every server runner.
@@ -130,20 +135,30 @@ abstract class ServerRunnerTestCase extends ServerTestCase
     }
 
     /**
+     * The server's child processes, apart from a pool's process for the background tasks.
+     *
      * @return list<int>
      */
     protected function serverChildPids(): array
     {
-        $pids = [];
-        exec(
-            'pgrep -P ' . $this->serverPid(),
-            $pids,
-        );
+        return array_values(array_diff(
+            $this->pidsFrom('pgrep -P ' . $this->serverPid()),
+            $this->taskProcessPids(),
+        ));
+    }
 
-        return array_map(
-            intval(...),
-            $pids,
-        );
+    /**
+     * The pool's process for the background tasks, as a list holding at most that one.
+     *
+     * @return list<int>
+     */
+    protected function taskProcessPids(): array
+    {
+        return $this->pidsFrom(sprintf(
+            'pgrep -P %d -f %s',
+            $this->serverPid(),
+            escapeshellarg(TaskProcess::TITLE),
+        ));
     }
 
     protected function reloadServer(): void
@@ -194,5 +209,22 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         }
 
         return true;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function pidsFrom(string $command): array
+    {
+        $pids = [];
+        exec(
+            $command,
+            $pids,
+        );
+
+        return array_map(
+            intval(...),
+            $pids,
+        );
     }
 }

@@ -522,6 +522,47 @@ final class StoredMetricsRecorderTest extends TestCase
     }
 
     #[DataProvider('stores')]
+    public function test_the_task_process_is_not_counted_as_a_worker(string $storeKind): void
+    {
+        $store = $this->storeOf($storeKind);
+        $this->workerOn(
+            $store,
+            0,
+        );
+        $this->taskProcessOn(
+            $store,
+            1,
+        );
+
+        self::assertSame(
+            1,
+            (new StoredMetricsRecorder($store))->snapshot()->lifecycle->workers,
+        );
+    }
+
+    #[DataProvider('stores')]
+    public function test_a_restarted_task_process_shows_the_tasks_its_predecessor_ran_as_stopped(string $storeKind): void
+    {
+        $store = $this->storeOf($storeKind);
+        $this->taskProcessOn(
+            $store,
+            2,
+        )->record(new TaskObservation(
+            'replica-sync',
+            TaskState::Running,
+            100,
+        ));
+
+        self::assertSame(
+            TaskState::Stopped,
+            $this->taskProcessOn(
+                $store,
+                2,
+            )->snapshot()->tasks['replica-sync']->state ?? null,
+        );
+    }
+
+    #[DataProvider('stores')]
     public function test_a_restarted_worker_does_not_add_to_the_worker_count_twice(string $storeKind): void
     {
         $store = $this->storeOf($storeKind);
@@ -811,6 +852,16 @@ final class StoredMetricsRecorderTest extends TestCase
         $worker->beginWorker($workerId);
 
         return $worker;
+    }
+
+    private function taskProcessOn(
+        MetricsStoreInterface $store,
+        int $processId,
+    ): StoredMetricsRecorder {
+        $taskProcess = new StoredMetricsRecorder($store);
+        $taskProcess->beginTaskProcess($processId);
+
+        return $taskProcess;
     }
 
     private function observe(

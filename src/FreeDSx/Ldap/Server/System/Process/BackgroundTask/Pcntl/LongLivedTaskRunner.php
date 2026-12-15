@@ -52,6 +52,11 @@ class LongLivedTaskRunner
         private readonly ClockInterface $clock = new SystemClock(),
     ) {}
 
+    public function hasTasks(): bool
+    {
+        return $this->tasks !== [];
+    }
+
     public function start(): void
     {
         // A stop handled between two starts would leave the tasks started after it running past shutdown.

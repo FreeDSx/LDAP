@@ -43,6 +43,11 @@ class PeriodicTaskRunner
         private readonly TaskLifecycle $lifecycle,
     ) {}
 
+    public function hasTasks(): bool
+    {
+        return $this->tasks !== [];
+    }
+
     public function tick(): void
     {
         $now = microtime(true);

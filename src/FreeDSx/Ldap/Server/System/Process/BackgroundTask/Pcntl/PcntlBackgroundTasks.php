@@ -44,6 +44,16 @@ class PcntlBackgroundTasks implements BackgroundTasksInterface
         $this->processes->onChildStart($onStart);
     }
 
+    public function hasTasks(): bool
+    {
+        return $this->longLivedTasks->hasTasks() || $this->periodicTasks->hasTasks();
+    }
+
+    public function recordLostProcess(): void
+    {
+        // The parent sees each task's process end as it reaps it, and a lost parent takes the server with it.
+    }
+
     public function start(): void
     {
         if (!$this->ownsTasks()) {
