@@ -1600,17 +1600,11 @@ Use the constants defined on `ServerOptions` to specify mechanisms:
 | `ServerOptions::SASL_EXTERNAL`            | `EXTERNAL`            |
 | `ServerOptions::SASL_CRAM_MD5`            | `CRAM-MD5`            |
 | `ServerOptions::SASL_SCRAM_SHA_1`         | `SCRAM-SHA-1`         |
-| `ServerOptions::SASL_SCRAM_SHA_1_PLUS`    | `SCRAM-SHA-1-PLUS`    |
 | `ServerOptions::SASL_SCRAM_SHA_224`       | `SCRAM-SHA-224`       |
-| `ServerOptions::SASL_SCRAM_SHA_224_PLUS`  | `SCRAM-SHA-224-PLUS`  |
 | `ServerOptions::SASL_SCRAM_SHA_256`       | `SCRAM-SHA-256`       |
-| `ServerOptions::SASL_SCRAM_SHA_256_PLUS`  | `SCRAM-SHA-256-PLUS`  |
 | `ServerOptions::SASL_SCRAM_SHA_384`       | `SCRAM-SHA-384`       |
-| `ServerOptions::SASL_SCRAM_SHA_384_PLUS`  | `SCRAM-SHA-384-PLUS`  |
 | `ServerOptions::SASL_SCRAM_SHA_512`       | `SCRAM-SHA-512`       |
-| `ServerOptions::SASL_SCRAM_SHA_512_PLUS`  | `SCRAM-SHA-512-PLUS`  |
 | `ServerOptions::SASL_SCRAM_SHA3_512`      | `SCRAM-SHA3-512`      |
-| `ServerOptions::SASL_SCRAM_SHA3_512_PLUS` | `SCRAM-SHA3-512-PLUS` |
 
 All mechanisms call `getSaslIdentity()` on `PasswordAuthenticatableInterface`. PLAIN accepts any hash scheme
 supported by `PasswordStorageService`. Challenge mechanisms (CRAM-MD5, SCRAM-*) require a plaintext or recoverable

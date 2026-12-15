@@ -51,44 +51,29 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     public const SASL_SCRAM_SHA_1 = 'SCRAM-SHA-1';
 
-    public const SASL_SCRAM_SHA_1_PLUS = 'SCRAM-SHA-1-PLUS';
-
     public const SASL_SCRAM_SHA_224 = 'SCRAM-SHA-224';
-
-    public const SASL_SCRAM_SHA_224_PLUS = 'SCRAM-SHA-224-PLUS';
 
     public const SASL_SCRAM_SHA_256 = 'SCRAM-SHA-256';
 
-    public const SASL_SCRAM_SHA_256_PLUS = 'SCRAM-SHA-256-PLUS';
-
     public const SASL_SCRAM_SHA_384 = 'SCRAM-SHA-384';
-
-    public const SASL_SCRAM_SHA_384_PLUS = 'SCRAM-SHA-384-PLUS';
 
     public const SASL_SCRAM_SHA_512 = 'SCRAM-SHA-512';
 
-    public const SASL_SCRAM_SHA_512_PLUS = 'SCRAM-SHA-512-PLUS';
-
     public const SASL_SCRAM_SHA3_512 = 'SCRAM-SHA3-512';
 
-    public const SASL_SCRAM_SHA3_512_PLUS = 'SCRAM-SHA3-512-PLUS';
-
+    /**
+     * Channel binding variants are not offered, as PHP exposes neither the tls-unique nor the tls-exporter data.
+     */
     private const SUPPORTED_SASL_MECHANISMS = [
         self::SASL_PLAIN,
         self::SASL_CRAM_MD5,
         self::SASL_EXTERNAL,
         self::SASL_SCRAM_SHA_1,
-        self::SASL_SCRAM_SHA_1_PLUS,
         self::SASL_SCRAM_SHA_224,
-        self::SASL_SCRAM_SHA_224_PLUS,
         self::SASL_SCRAM_SHA_256,
-        self::SASL_SCRAM_SHA_256_PLUS,
         self::SASL_SCRAM_SHA_384,
-        self::SASL_SCRAM_SHA_384_PLUS,
         self::SASL_SCRAM_SHA_512,
-        self::SASL_SCRAM_SHA_512_PLUS,
         self::SASL_SCRAM_SHA3_512,
-        self::SASL_SCRAM_SHA3_512_PLUS,
     ];
 
     private ?string $dseAltServer = null;

@@ -1040,8 +1040,7 @@ deployments ([RFC 7677](https://www.rfc-editor.org/rfc/rfc7677) standardises it 
 | `ServerOptions::SASL_SCRAM_SHA_512`  | `SCRAM-SHA-512`                 |
 | `ServerOptions::SASL_SCRAM_SHA3_512` | `SCRAM-SHA3-512`                |
 
-Channel-binding (`-PLUS`) variants of each are also available (e.g. `SASL_SCRAM_SHA_256_PLUS`) for environments where
-TLS channel binding is required.
+The channel-binding (`-PLUS`) variants are not offered, as PHP exposes no TLS channel binding data to bind them to.
 
 ## StartTLS SSL Certificate Support
 

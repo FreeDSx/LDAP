@@ -587,23 +587,25 @@ final class ServerOptionsTest extends TestCase
             ServerOptions::SASL_PLAIN,
             ServerOptions::SASL_CRAM_MD5,
             ServerOptions::SASL_SCRAM_SHA_1,
-            ServerOptions::SASL_SCRAM_SHA_1_PLUS,
             ServerOptions::SASL_SCRAM_SHA_224,
-            ServerOptions::SASL_SCRAM_SHA_224_PLUS,
             ServerOptions::SASL_SCRAM_SHA_256,
-            ServerOptions::SASL_SCRAM_SHA_256_PLUS,
             ServerOptions::SASL_SCRAM_SHA_384,
-            ServerOptions::SASL_SCRAM_SHA_384_PLUS,
             ServerOptions::SASL_SCRAM_SHA_512,
-            ServerOptions::SASL_SCRAM_SHA_512_PLUS,
             ServerOptions::SASL_SCRAM_SHA3_512,
-            ServerOptions::SASL_SCRAM_SHA3_512_PLUS,
         );
 
         self::assertCount(
-            14,
+            8,
             $this->subject->getSaslMechanisms(),
         );
+    }
+
+    public function test_it_refuses_a_channel_binding_scram_mechanism(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The SASL mechanism "SCRAM-SHA-256-PLUS" is not supported.');
+
+        $this->subject->setSaslMechanisms('SCRAM-SHA-256-PLUS');
     }
 
     public function test_it_refuses_the_digest_md5_mechanism(): void
