@@ -117,3 +117,9 @@ CREATE TABLE IF NOT EXISTS ldap_schema_version (
     version  INT NOT NULL,
     PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ldap_storage_settings (
+    name   VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    value  VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

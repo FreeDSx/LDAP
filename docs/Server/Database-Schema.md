@@ -31,7 +31,7 @@ The schema ships in the package under `resources/pdo-schema`:
   schema changes.
 
 Point your migration tool at these files, or copy them into your project. To get the exact schema your server would
-create, including any substring index tables, as one script:
+create, including any substring index tables and the record of which index it uses, as one script:
 
 ```php
 file_put_contents('schema.sql', $server->schemaDdl());
@@ -84,6 +84,18 @@ changes nothing until one of them is renamed. Every server with its own database
 
 Run it while no other server process writes to the same database. SQLite holds other writers off for the whole run;
 MySQL does not.
+
+## Changing the Substring Index
+
+The database records the [substring index](General-Usage.md#setsubstringindexmode) it uses. To change it:
+
+1. Stop the server.
+2. Run `reindex()` with the new mode configured.
+3. Start the server with that mode.
+
+The old index stays until the run commits, and the run needs free disk about the size of the database. Under automatic
+setup, a database that holds entries but records no index, such as one from an earlier release, needs a `reindex()`
+before it starts. Create a database you manage yourself from `schemaDdl()`, which records the index.
 
 ## Changing the Naming Contexts
 

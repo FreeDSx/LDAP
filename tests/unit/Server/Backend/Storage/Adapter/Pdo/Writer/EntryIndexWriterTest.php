@@ -284,8 +284,10 @@ final class EntryIndexWriterTest extends TestCase
         (new PdoSchema(
             $dialect,
             $errors,
+        ))->apply(
+            $pdo,
             $index,
-        ))->apply($pdo);
+        );
         $pdo->exec("INSERT INTO naming_contexts (lc_suffix, suffix) VALUES ('dc=example,dc=com', 'dc=example,dc=com')");
         $pdo->exec(
             "INSERT INTO entries (entry_id, entry_uuid, lc_dn, dn, lc_parent_dn, naming_context_id, attributes) "

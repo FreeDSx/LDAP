@@ -15,10 +15,11 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnusableSubstringIndexException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
 use PDOException;
@@ -34,7 +35,7 @@ readonly class PdoConnector
 {
     public function __construct(
         private PdoConfig $config,
-        private PdoSchema $schema,
+        private PdoSchemaStartup $schema,
         private PdoErrorFactory $errors,
         private SqliteHeapReading $heapReading,
     ) {}
@@ -44,6 +45,7 @@ readonly class PdoConnector
      *
      * @throws RuntimeException when the driver's extension is not loaded, or SQLite cannot keep to the heap limit
      * @throws UnsupportedSchemaVersionException when the database was written by a newer schema than this build
+     * @throws UnusableSubstringIndexException when the database cannot be served by the substring index chosen for it
      * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
     public function bootstrap(): PDO
@@ -52,12 +54,7 @@ readonly class PdoConnector
 
         try {
             $this->readHeapLimit($pdo);
-
-            if ($this->config->getInitializeSchema()) {
-                $this->schema->apply($pdo);
-            }
-
-            $this->schema->assertCompatible($pdo);
+            $this->schema->prepare($pdo);
 
             return $pdo;
         } catch (PDOException $e) {

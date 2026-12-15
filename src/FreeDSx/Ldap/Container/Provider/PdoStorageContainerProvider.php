@@ -46,6 +46,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextK
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
@@ -70,9 +71,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SidecarFil
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SqlFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SubstringFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexChooser;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexRebuild;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SwooleWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
@@ -86,7 +88,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
-use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -106,7 +107,10 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             PdoErrorFactory::class => fn(Container $container): PdoErrorFactory => new PdoErrorFactory(
                 $this->requirePdoConfig($container)->getDriver(),
             ),
+            SubstringIndexChooser::class => $this->makeSubstringIndexChooser(...),
+            SubstringIndexSelection::class => static fn(): SubstringIndexSelection => new SubstringIndexSelection(),
             SubstringIndexInterface::class => $this->makeSubstringIndex(...),
+            SubstringIndexRebuild::class => $this->makeSubstringIndexRebuild(...),
             SqlFilterDialectInterface::class => $this->makeFilterDialect(...),
             SidecarFilterSql::class => static fn(Container $container): SidecarFilterSql => new SidecarFilterSql(
                 $container->get(PdoDialectInterface::class)->readsSubqueriesWhole(),
@@ -125,6 +129,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             SubstringFilterTranslator::class => $this->makeSubstringFilterTranslator(...),
             FilterTranslatorInterface::class => $this->makeFilterTranslator(...),
             PdoSchema::class => $this->makeSchema(...),
+            PdoSchemaStartup::class => $this->makeSchemaStartup(...),
             PdoConnector::class => $this->makeConnector(...),
             SqliteHeapReading::class => static fn(): SqliteHeapReading => new SqliteHeapReading(),
             WriteScope::class => static fn(): WriteScope => new WriteScope(),
@@ -216,21 +221,42 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         };
     }
 
-    /**
-     * Auto resolves to the best index the driver supports, so a build without FTS5 still gets trigram narrowing.
-     */
-    private function makeSubstringIndex(Container $container): SubstringIndexInterface
+    private function makeSubstringIndexChooser(Container $container): SubstringIndexChooser
     {
         $config = $this->requirePdoConfig($container);
 
-        return match ($config->getSubstringIndexMode()) {
-            SubstringIndexMode::None => new NoSubstringIndex(),
-            SubstringIndexMode::Trigram => new TrigramSubstringIndex(),
-            SubstringIndexMode::Auto => $config->getDriver() === PdoDriver::Sqlite
-                && Fts5SubstringIndex::isSupported()
-                    ? new Fts5SubstringIndex()
-                    : new TrigramSubstringIndex(),
-        };
+        return new SubstringIndexChooser(
+            $config->getSubstringIndexMode(),
+            $config->getDriver(),
+            $config->getInitializeSchema(),
+            $config->getDriver() === PdoDriver::Sqlite && Fts5SubstringIndex::isSupported(),
+        );
+    }
+
+    /**
+     * Opens the connection before reading the choice, since the database's first connection chooses the index.
+     */
+    private function makeSubstringIndex(Container $container): SubstringIndexInterface
+    {
+        $container->get(PdoConnection::class);
+        $selection = $container->get(SubstringIndexSelection::class);
+
+        // A connection handed to the container is never readied by it, leaving the configured index to stand in.
+        return $selection->isSelected()
+            ? $selection->index()
+            : $container->get(SubstringIndexChooser::class)->configured();
+    }
+
+    private function makeSubstringIndexRebuild(Container $container): SubstringIndexRebuild
+    {
+        return new SubstringIndexRebuild(
+            $container->get(PdoConnection::class),
+            $container->get(PdoSchema::class),
+            $container->get(PdoDialectInterface::class),
+            $container->get(SubstringIndexChooser::class),
+            $container->get(SubstringIndexInterface::class),
+            $this->requirePdoConfig($container)->getInitializeSchema(),
+        );
     }
 
     private function makeFilterDialect(Container $container): SqlFilterDialectInterface
@@ -280,7 +306,17 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         return new PdoSchema(
             $container->get(PdoDialectInterface::class),
             $container->get(PdoErrorFactory::class),
-            $container->get(SubstringIndexInterface::class),
+        );
+    }
+
+    private function makeSchemaStartup(Container $container): PdoSchemaStartup
+    {
+        return new PdoSchemaStartup(
+            $container->get(PdoSchema::class),
+            $container->get(SubstringIndexChooser::class),
+            $container->get(SubstringIndexSelection::class),
+            $container->get(PdoErrorFactory::class),
+            $this->requirePdoConfig($container)->getInitializeSchema(),
         );
     }
 
@@ -288,7 +324,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     {
         return new PdoConnector(
             $this->requirePdoConfig($container),
-            $container->get(PdoSchema::class),
+            $container->get(PdoSchemaStartup::class),
             $container->get(PdoErrorFactory::class),
             $container->get(SqliteHeapReading::class),
         );

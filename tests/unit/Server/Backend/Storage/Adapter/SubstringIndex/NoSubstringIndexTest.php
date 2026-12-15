@@ -34,6 +34,26 @@ final class NoSubstringIndexTest extends TestCase
         );
     }
 
+    public function test_it_records_itself_as_none(): void
+    {
+        self::assertSame(
+            'none',
+            $this->subject->name(),
+        );
+    }
+
+    public function test_it_has_nothing_to_detach_drop_or_clear(): void
+    {
+        self::assertSame(
+            [[], [], []],
+            [
+                $this->subject->detachStatements(),
+                $this->subject->dropStatements(),
+                $this->subject->clearStatements(),
+            ],
+        );
+    }
+
     public function test_it_indexes_no_attribute(): void
     {
         self::assertFalse($this->subject->indexes('cn'));

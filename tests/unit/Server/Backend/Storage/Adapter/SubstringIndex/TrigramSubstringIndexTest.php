@@ -14,11 +14,18 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
+use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\SqliteTableNamesTrait;
 
 final class TrigramSubstringIndexTest extends TestCase
 {
+    use SqliteTableNamesTrait;
+
     private const ENTRY_ID = 42;
 
     private const NAMING_CONTEXT_ID = 7;
@@ -314,6 +321,88 @@ final class TrigramSubstringIndexTest extends TestCase
                 $statements,
             ),
         );
+    }
+
+    public function test_it_records_itself_as_trigram(): void
+    {
+        self::assertSame(
+            'trigram',
+            (new TrigramSubstringIndex())->name(),
+        );
+    }
+
+    public function test_detaching_it_runs_nothing_as_the_entry_writer_maintains_it(): void
+    {
+        self::assertSame(
+            [],
+            (new TrigramSubstringIndex())->detachStatements(),
+        );
+    }
+
+    public function test_dropping_it_removes_its_table(): void
+    {
+        $pdo = $this->indexedSqlite();
+
+        $this->runStatements(
+            $pdo,
+            (new TrigramSubstringIndex())->dropStatements(),
+        );
+
+        self::assertNotContains(
+            'entry_attribute_trigrams',
+            $this->tableNames($pdo),
+        );
+    }
+
+    public function test_clearing_it_empties_its_table(): void
+    {
+        $pdo = $this->indexedSqlite();
+        $pdo->exec(<<<SQL
+            INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram, naming_context_id)
+            VALUES (1, 'cn', 'smi', 1)
+            SQL);
+
+        $this->runStatements(
+            $pdo,
+            (new TrigramSubstringIndex())->clearStatements(),
+        );
+
+        $count = $pdo->query('SELECT COUNT(*) FROM entry_attribute_trigrams');
+        self::assertNotFalse($count);
+        self::assertSame(
+            0,
+            $count->fetchColumn(),
+        );
+    }
+
+    private function indexedSqlite(): PDO
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(
+            PDO::ATTR_ERRMODE,
+            PDO::ERRMODE_EXCEPTION,
+        );
+        (new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply(
+            $pdo,
+            new TrigramSubstringIndex(),
+        );
+
+        return $pdo;
+    }
+
+    /**
+     * @param list<string> $statements
+     */
+    private function runStatements(
+        PDO $pdo,
+        array $statements,
+    ): void {
+        foreach ($statements as $statement) {
+            $pdo->exec($statement);
+        }
     }
 
     /**

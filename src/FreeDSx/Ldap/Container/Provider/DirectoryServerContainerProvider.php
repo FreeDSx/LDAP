@@ -62,6 +62,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
@@ -1138,6 +1139,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $instances[EntryLister::class] = $container->get(EntryLister::class);
             $instances[SerializedEntryWriter::class] = $container->get(SerializedEntryWriter::class);
             $instances[NamingContextKeys::class] = $container->get(NamingContextKeys::class);
+            // The substring index is chosen when the storage first connects, which a reloaded generation never does.
+            $instances[SubstringIndexSelection::class] = $container->get(SubstringIndexSelection::class);
         } else {
             // The entries live in this instance, so a reloaded generation must keep it or lose them.
             $instances[InMemoryStorage::class] = $container->get(InMemoryStorage::class);

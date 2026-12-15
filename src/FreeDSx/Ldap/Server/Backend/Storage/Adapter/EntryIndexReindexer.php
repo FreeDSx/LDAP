@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DnKeyRebuilderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\IndexRebuild\IndexRebuildStepsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -44,6 +45,7 @@ final readonly class EntryIndexReindexer
         private TransactionalWriteInterface $transaction,
         private DnKeyRebuilderInterface $dnKeys,
         private NamingContextKeyStoreInterface $contextKeys,
+        private IndexRebuildStepsInterface $steps,
     ) {}
 
     /**
@@ -61,6 +63,7 @@ final readonly class EntryIndexReindexer
             $this->dnKeys->rebuild();
             // Each re-stored entry takes the key of the declared context its DN falls in.
             $this->contextKeys->mint();
+            $this->steps->beforeRestore();
 
             foreach ($this->collectDns() as $dn) {
                 // re-indexing leaves links alone and never has to read them.
@@ -81,6 +84,8 @@ final readonly class EntryIndexReindexer
 
             $this->contextKeys->dropUnused();
         });
+
+        $this->steps->afterCommit();
     }
 
     /**

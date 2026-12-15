@@ -23,9 +23,14 @@ namespace FreeDSx\Ldap\Server\Config\Storage;
 enum SubstringIndexMode
 {
     /**
-     * The best index the driver supports: FTS5 on SQLite where the build provides it, otherwise trigram.
+     * The index the database records, or for a new database the best the driver supports: FTS5 on SQLite where the build provides it, otherwise trigram.
      */
     case Auto;
+
+    /**
+     * The SQLite FTS5 trigram table, where the build provides the trigram tokenizer.
+     */
+    case Fts5;
 
     /**
      * The portable trigram table, supported by every driver.

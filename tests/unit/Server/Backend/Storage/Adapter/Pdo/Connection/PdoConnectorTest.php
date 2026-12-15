@@ -19,17 +19,21 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexChooser;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
+use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 
 final class PdoConnectorTest extends TestCase
 {
-    private PdoSchema $schema;
+    private PdoSchemaStartup $schema;
 
     private PdoErrorFactory $errors;
 
@@ -38,9 +42,20 @@ final class PdoConnectorTest extends TestCase
     protected function setUp(): void
     {
         $this->errors = new PdoErrorFactory(PdoDriver::Sqlite);
-        $this->schema = new PdoSchema(
-            new SqliteDialect(),
+        $this->schema = new PdoSchemaStartup(
+            new PdoSchema(
+                new SqliteDialect(),
+                $this->errors,
+            ),
+            new SubstringIndexChooser(
+                SubstringIndexMode::None,
+                PdoDriver::Sqlite,
+                true,
+                false,
+            ),
+            new SubstringIndexSelection(),
             $this->errors,
+            true,
         );
         $this->databasePath = sys_get_temp_dir() . '/freedsx-schema-' . uniqid() . '.sqlite';
     }

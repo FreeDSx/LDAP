@@ -145,11 +145,10 @@ final class Fts5SubstringIndexTest extends TestCase
 
         $pdo = new PDO('sqlite::memory:');
         foreach ([['cn'], ['sn']] as $attributes) {
-            (new PdoSchema(
-                new SqliteDialect(),
-                new PdoErrorFactory(PdoDriver::Sqlite),
-                new Fts5SubstringIndex($attributes),
-            ))->apply($pdo);
+            $this->applyIndexing(
+                $pdo,
+                $attributes,
+            );
         }
 
         $triggers = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name");
@@ -254,8 +253,10 @@ final class Fts5SubstringIndexTest extends TestCase
         (new PdoSchema(
             new SqliteDialect(),
             new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply(
+            $pdo,
             $index,
-        ))->apply($pdo);
+        );
 
         // Auto resolves to FTS5 on a build that has it, which the skip above has already established.
         $container = KeyedNamingContexts::in(Container::forServer(
@@ -298,6 +299,118 @@ final class Fts5SubstringIndexTest extends TestCase
         );
     }
 
+    public function test_it_records_itself_as_fts5(): void
+    {
+        self::assertSame(
+            'fts5',
+            (new Fts5SubstringIndex())->name(),
+        );
+    }
+
+    public function test_detaching_it_stops_indexing_new_values_and_keeps_what_it_holds(): void
+    {
+        if (!Fts5SubstringIndex::isSupported()) {
+            self::markTestSkipped('This SQLite build lacks the FTS5 trigram tokenizer.');
+        }
+
+        $pdo = $this->sqlite();
+        $this->applyIndexing(
+            $pdo,
+            ['cn'],
+        );
+        $this->storeValue(
+            $pdo,
+            'cn',
+            'goldsmith',
+        );
+
+        $this->runStatements(
+            $pdo,
+            (new Fts5SubstringIndex())->detachStatements(),
+        );
+        $this->storeValue(
+            $pdo,
+            'cn',
+            'whitesmith',
+        );
+
+        self::assertSame(
+            ['goldsmith'],
+            $this->valuesMatching(
+                $pdo,
+                'smith',
+            ),
+        );
+    }
+
+    public function test_dropping_it_removes_its_table_and_triggers(): void
+    {
+        if (!Fts5SubstringIndex::isSupported()) {
+            self::markTestSkipped('This SQLite build lacks the FTS5 trigram tokenizer.');
+        }
+
+        $pdo = $this->sqlite();
+        $this->applyIndexing(
+            $pdo,
+            ['cn'],
+        );
+
+        $this->runStatements(
+            $pdo,
+            (new Fts5SubstringIndex())->dropStatements(),
+        );
+
+        $objects = $pdo->query("SELECT name FROM sqlite_master WHERE name LIKE 'entry_attribute_fts%'");
+        self::assertNotFalse($objects);
+        self::assertSame(
+            [],
+            $objects->fetchAll(PDO::FETCH_COLUMN),
+        );
+    }
+
+    public function test_clearing_it_empties_the_index(): void
+    {
+        if (!Fts5SubstringIndex::isSupported()) {
+            self::markTestSkipped('This SQLite build lacks the FTS5 trigram tokenizer.');
+        }
+
+        $pdo = $this->sqlite();
+        $this->applyIndexing(
+            $pdo,
+            ['cn'],
+        );
+        $this->storeValue(
+            $pdo,
+            'cn',
+            'goldsmith',
+        );
+
+        $this->runStatements(
+            $pdo,
+            (new Fts5SubstringIndex())->clearStatements(),
+        );
+
+        self::assertSame(
+            [],
+            $this->valuesMatching(
+                $pdo,
+                'smith',
+            ),
+        );
+    }
+
+    /**
+     * @param list<string> $statements
+     */
+    private function runStatements(
+        PDO $pdo,
+        array $statements,
+    ): void {
+        foreach ($statements as $statement) {
+            $pdo->exec($statement);
+        }
+    }
+
     private function sqlite(): PDO
     {
         $pdo = new PDO('sqlite::memory:');
@@ -319,8 +432,10 @@ final class Fts5SubstringIndexTest extends TestCase
         (new PdoSchema(
             new SqliteDialect(),
             new PdoErrorFactory(PdoDriver::Sqlite),
+        ))->apply(
+            $pdo,
             new Fts5SubstringIndex($attributes),
-        ))->apply($pdo);
+        );
     }
 
     private function storeValue(

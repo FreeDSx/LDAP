@@ -18,8 +18,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexChooser;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
+use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -31,28 +35,30 @@ final class PdoConnectorTest extends TestCase
 
     private PdoConfig $config;
 
-    private PdoConnector $subject;
-
     protected function setUp(): void
     {
-        $this->config = PdoConfig::forSqlite(':memory:');
-        $errors = new PdoErrorFactory(PdoDriver::Sqlite);
-        $this->subject = new PdoConnector(
-            $this->config,
-            new PdoSchema(
-                new SqliteDialect(),
-                $errors,
-            ),
-            $errors,
-            new SqliteHeapReading(),
-        );
+        $this->config = PdoConfig::forSqlite(':memory:')->setSubstringIndexMode(SubstringIndexMode::Trigram);
     }
 
     public function test_bootstrapping_applies_the_schema(): void
     {
         self::assertContains(
             'entries',
-            $this->tableNames($this->subject->bootstrap()),
+            $this->tableNames($this->connector()->bootstrap()),
+        );
+    }
+
+    public function test_bootstrapping_records_the_substring_index_it_creates(): void
+    {
+        $pdo = $this->connector()->bootstrap();
+
+        self::assertContains(
+            'entry_attribute_trigrams',
+            $this->tableNames($pdo),
+        );
+        self::assertSame(
+            'trigram',
+            $this->schema()->recordedSubstringIndex($pdo),
         );
     }
 
@@ -62,7 +68,7 @@ final class PdoConnectorTest extends TestCase
 
         self::assertSame(
             [],
-            $this->tableNames($this->subject->bootstrap()),
+            $this->tableNames($this->connector()->bootstrap()),
         );
     }
 
@@ -70,7 +76,7 @@ final class PdoConnectorTest extends TestCase
     {
         self::assertSame(
             [],
-            $this->tableNames($this->subject->open()),
+            $this->tableNames($this->connector()->open()),
         );
     }
 
@@ -78,7 +84,7 @@ final class PdoConnectorTest extends TestCase
     {
         $this->config->setPdoOptions([]);
 
-        $statement = $this->subject->open()->query('SELECT 1 AS one');
+        $statement = $this->connector()->open()->query('SELECT 1 AS one');
         self::assertNotFalse($statement);
 
         self::assertSame(
@@ -93,6 +99,37 @@ final class PdoConnectorTest extends TestCase
 
         $this->expectException(PDOException::class);
 
-        $this->subject->open()->exec('NOT SQL');
+        $this->connector()->open()->exec('NOT SQL');
+    }
+
+    private function connector(): PdoConnector
+    {
+        $errors = new PdoErrorFactory(PdoDriver::Sqlite);
+
+        return new PdoConnector(
+            $this->config,
+            new PdoSchemaStartup(
+                $this->schema(),
+                new SubstringIndexChooser(
+                    $this->config->getSubstringIndexMode(),
+                    PdoDriver::Sqlite,
+                    $this->config->getInitializeSchema(),
+                    false,
+                ),
+                new SubstringIndexSelection(),
+                $errors,
+                $this->config->getInitializeSchema(),
+            ),
+            $errors,
+            new SqliteHeapReading(),
+        );
+    }
+
+    private function schema(): PdoSchema
+    {
+        return new PdoSchema(
+            new SqliteDialect(),
+            new PdoErrorFactory(PdoDriver::Sqlite),
+        );
     }
 }

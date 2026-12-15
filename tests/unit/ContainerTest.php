@@ -128,6 +128,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
@@ -766,6 +767,18 @@ class ContainerTest extends TestCase
         self::assertSame(
             $container->get(NamingContextKeys::class),
             $container->get(ListenerContributorInterface::class)->reloadInstances()[NamingContextKeys::class] ?? null,
+        );
+    }
+
+    public function test_a_reload_keeps_the_substring_index_it_chose(): void
+    {
+        $container = Container::forServer(new ServerOptions(TestServerOptions::database(
+            PdoConfig::forSqlite(':memory:'),
+        )));
+
+        self::assertSame(
+            $container->get(SubstringIndexSelection::class),
+            $container->get(ListenerContributorInterface::class)->reloadInstances()[SubstringIndexSelection::class] ?? null,
         );
     }
 

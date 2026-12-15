@@ -37,11 +37,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexRebuild;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DnKeyRebuilderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\IndexRebuild\IndexRebuildStepsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoDeferredLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoDnKeyRebuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\IndexRebuild\NoIndexRebuildSteps;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoNamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
@@ -105,6 +108,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             LinkedChangeReplay::class => $this->makeLinkedChangeReplay(...),
             DnKeyRebuilderInterface::class => $this->makeDnKeyRebuilder(...),
             NamingContextKeyStoreInterface::class => $this->makeNamingContextKeys(...),
+            IndexRebuildStepsInterface::class => $this->makeIndexRebuildSteps(...),
             EntryIndexReindexer::class => $this->makeEntryIndexReindexer(...),
             InMemoryChangeJournal::class => $this->makeInMemoryChangeJournal(...),
             ChangeJournalInterface::class => $this->makeChangeJournal(...),
@@ -232,7 +236,15 @@ final class StorageContainerProvider implements ContainerProviderInterface
             $container->get(TransactionalWriteInterface::class),
             $container->get(DnKeyRebuilderInterface::class),
             $container->get(NamingContextKeyStoreInterface::class),
+            $container->get(IndexRebuildStepsInterface::class),
         );
+    }
+
+    private function makeIndexRebuildSteps(Container $container): IndexRebuildStepsInterface
+    {
+        return $this->isPdo($container)
+            ? $container->get(SubstringIndexRebuild::class)
+            : new NoIndexRebuildSteps();
     }
 
     /**
