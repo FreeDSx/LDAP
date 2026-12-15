@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedRunnableInterface;
 use FreeDSx\Ldap\Server\System\Process\Signals\ShutdownSignalsInterface;
 
 /**
@@ -28,7 +29,7 @@ use FreeDSx\Ldap\Server\System\Process\Signals\ShutdownSignalsInterface;
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class PasswordPolicyForwardWorker
+class PasswordPolicyForwardWorker implements LongLivedRunnableInterface
 {
     public const TASK_NAME = 'password-policy-forward';
 

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -15,10 +17,11 @@ use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FailingAcceptSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\FailingBindSocketServerFactory;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\FaultFileTask;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\FailingChildForker;
 
 /**
- * Forks, accepts and binds that fail on cue, swapped into the server's container.
+ * Forks, accepts, binds and background tasks that fail on cue, swapped into the server's container.
  */
 final class FaultOptionGroup implements OptionGroupInterface
 {
@@ -46,6 +49,13 @@ final class FaultOptionGroup implements OptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Fail every listening socket bind while this file exists, as a worker that cannot start would',
+                '',
+            )
+            ->addOption(
+                'crash-task-when',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Run only a long-lived background task that throws while this file exists',
                 '',
             );
     }
@@ -88,6 +98,17 @@ final class FaultOptionGroup implements OptionGroupInterface
                 $options,
                 $failBindWhen,
             );
+        }
+
+        $crashTaskWhen = $this->getStringOption(
+            $input,
+            'crash-task-when',
+        );
+        if ($crashTaskWhen !== '') {
+            $instances[LongLivedTasks::class] = new LongLivedTasks([new LongLivedTask(
+                FaultFileTask::NAME,
+                static fn(): FaultFileTask => new FaultFileTask($crashTaskWhen),
+            )]);
         }
 
         return $instances;

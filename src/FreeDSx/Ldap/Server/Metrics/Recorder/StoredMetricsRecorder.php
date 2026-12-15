@@ -290,6 +290,12 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
                 $observation->at,
             );
         }
+        if ($observation->isRestart) {
+            $this->store->add(
+                MetricKey::taskRestarts($task),
+                1,
+            );
+        }
 
         $this->store->set(
             MetricKey::taskWorker($task),

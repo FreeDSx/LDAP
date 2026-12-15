@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedRunnableInterface;
 use FreeDSx\Ldap\Server\System\Process\Signals\ShutdownSignalsInterface;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
@@ -44,7 +45,7 @@ use Throwable;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class LdapReplica
+final class LdapReplica implements LongLivedRunnableInterface
 {
     public const TASK_NAME = 'replica-sync';
 

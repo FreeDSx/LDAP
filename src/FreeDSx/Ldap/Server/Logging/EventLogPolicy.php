@@ -120,6 +120,7 @@ final readonly class EventLogPolicy
             ServerEvent::ReplicaForwardFailed,
             ServerEvent::TaskFailed,
             ServerEvent::TaskStarted,
+            ServerEvent::TaskRestarted,
             ServerEvent::TaskStopped,
             ServerEvent::SocketUnusable,
             ServerEvent::ConcurrencyLimited,

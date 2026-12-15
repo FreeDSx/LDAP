@@ -66,6 +66,7 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
@@ -102,6 +103,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             SocketServerFactory::class => $this->makeSocketServerFactory(...),
             ChildForker::class => static fn(): ChildForker => new ChildForker(),
             TaskLifecycle::class => $this->makeTaskLifecycle(...),
+            // A background task that ran a minute before it ended counts as healthy rather than crash-looping.
+            RestartPolicy::class => fn(): RestartPolicy => $this->makeRestartPolicy(earlyEndMilliseconds: 60_000),
             TaskProcesses::class => $this->makeTaskProcesses(...),
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
             SleeperInterface::class => $this->makeSleeper(...),
@@ -149,6 +152,21 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return new TaskLifecycle(
             $this->makeEventLogger($container->get(ServerListenerOptionsInterface::class)),
             $container->get(MetricsRecorderInterface::class),
+        );
+    }
+
+    /**
+     * Waits of 0.5 s doubling to 30 s, without jitter since only one process or task waits on each.
+     */
+    private function makeRestartPolicy(int $earlyEndMilliseconds): RestartPolicy
+    {
+        return new RestartPolicy(
+            new ExponentialBackoff(
+                base: 0.5,
+                max: 30.0,
+                jitter: 0.0,
+            ),
+            $earlyEndMilliseconds,
         );
     }
 
@@ -238,11 +256,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                     ),
                     restartBackoff: new RestartBackoff(
                         new WorkerStarts($workers),
-                        new ExponentialBackoff(
-                            base: 0.5,
-                            max: 30.0,
-                            jitter: 0.0,
-                        ),
+                        $this->makeRestartPolicy(earlyEndMilliseconds: 10_000),
                         new SystemClock(),
                         new CoroutineStoppableSleeper(),
                         $this->makeEventLogger($options),

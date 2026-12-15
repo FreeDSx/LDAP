@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -71,11 +72,13 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
     {
         $options = $container->get(ProxyServerOptions::class);
         $lifecycle = $container->get(TaskLifecycle::class);
+        $restartPolicy = $container->get(RestartPolicy::class);
 
         if ($options->isRunnerMode(RunnerMode::Swoole)) {
             return new SwooleBackgroundTasks(
                 [],
                 [],
+                $restartPolicy,
                 $lifecycle,
             );
         }
@@ -92,6 +95,7 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             new LongLivedTaskRunner(
                 $processes,
                 [],
+                $restartPolicy,
                 $lifecycle,
             ),
         );

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoff;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\WorkerStarts;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
+use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
@@ -49,10 +50,13 @@ final class RestartBackoffTest extends TestCase
         $this->eventLog = new RecordingLogger();
         $this->subject = new RestartBackoff(
             new WorkerStarts(2),
-            new ExponentialBackoff(
-                base: 0.5,
-                max: 30.0,
-                jitter: 0.0,
+            new RestartPolicy(
+                new ExponentialBackoff(
+                    base: 0.5,
+                    max: 30.0,
+                    jitter: 0.0,
+                ),
+                10_000,
             ),
             $this->clock,
             $this->sleeper,

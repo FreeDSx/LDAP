@@ -16,20 +16,18 @@ namespace FreeDSx\Ldap\Server\System\Process\BackgroundTask;
 use Closure;
 
 /**
- * A unit of background work that runs continuously until shutdown.
+ * A unit of background work that runs continuously until shutdown, started again whenever it ends before then.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class LongLivedTask
+readonly class LongLivedTask
 {
     /**
-     * @param Closure(): void $run blocks until shutdown
-     * @param ?Closure(): void $stop optional cooperative stop for a host that shares the task's memory.
+     * @param Closure(): LongLivedRunnableInterface $make Builds a fresh instance for each start, as a crash may break one.
      */
     public function __construct(
         public string $name,
-        public Closure $run,
-        public ?Closure $stop = null,
+        public Closure $make,
     ) {}
 }

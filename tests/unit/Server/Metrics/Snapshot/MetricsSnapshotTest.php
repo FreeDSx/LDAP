@@ -78,8 +78,9 @@ final class MetricsSnapshotTest extends TestCase
             [
                 'replica-sync' => new TaskMetrics(
                     TaskState::Failed,
-                    2,
-                    3_000,
+                    failures: 2,
+                    restarts: 1,
+                    lastFailureAt: 3_000,
                 ),
                 'password-policy-forward' => new TaskMetrics(TaskState::Running),
             ],

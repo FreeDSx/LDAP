@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Metrics\Observation;
 
 /**
- * A long-lived background task that started, failed or stopped.
+ * A long-lived background task that started, restarted, failed or stopped.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -22,10 +22,12 @@ final readonly class TaskObservation implements MetricObservationInterface
 {
     /**
      * @param int $at When it happened (Unix timestamp).
+     * @param bool $isRestart Whether the task started again after it ended.
      */
     public function __construct(
         public string $task,
         public TaskState $state,
         public int $at,
+        public bool $isRestart = false,
     ) {}
 }

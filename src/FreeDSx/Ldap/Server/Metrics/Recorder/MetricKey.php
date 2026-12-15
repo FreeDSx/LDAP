@@ -59,6 +59,8 @@ class MetricKey
 
     public const TASK_FAILURES = 'task.failures.';
 
+    public const TASK_RESTARTS = 'task.restarts.';
+
     public const WORKERS = self::GAUGE . 'worker.';
 
     public const ACTIVE_CONNECTIONS = self::GAUGE . 'conn.';
@@ -213,6 +215,11 @@ class MetricKey
     public static function taskFailures(string $task): string
     {
         return self::TASK_FAILURES . $task;
+    }
+
+    public static function taskRestarts(string $task): string
+    {
+        return self::TASK_RESTARTS . $task;
     }
 
     /**

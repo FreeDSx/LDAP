@@ -17,6 +17,11 @@ use Closure;
 use FreeDSx\Ldap\Exception\ForkFailedException;
 use Throwable;
 
+use function array_diff;
+use function array_filter;
+use function array_values;
+use function is_array;
+use function is_int;
 use function pcntl_fork;
 use function pcntl_get_last_error;
 use function pcntl_sigprocmask;
@@ -59,7 +64,7 @@ class ChildForker
      *
      * @param Closure(): void $inChild must call unblockSignals() once its own handlers are installed.
      * @param Closure(int): void $track records the child, which is killed and reaped when recording it fails.
-     * @param Closure(int): void $inParent runs once the child is tracked, before the signals are unblocked.
+     * @param Closure(int): void $inParent runs once the child is tracked, before the signals are released.
      * @throws ForkFailedException
      */
     public function start(
@@ -67,7 +72,7 @@ class ChildForker
         Closure $track,
         Closure $inParent,
     ): void {
-        $this->blockSignals();
+        $previous = $this->holdSignals();
 
         $pid = @pcntl_fork();
         if ($pid === 0) {
@@ -87,7 +92,25 @@ class ChildForker
             );
             $inParent($pid);
         } finally {
-            $this->unblockSignals();
+            $this->restoreSignals($previous);
+        }
+    }
+
+    /**
+     * Runs the work with the handled signals held, then restores the signal mask it found.
+     *
+     * @template T
+     * @param Closure(): T $work
+     * @return T
+     */
+    public function withSignalsHeld(Closure $work): mixed
+    {
+        $previous = $this->holdSignals();
+
+        try {
+            return $work();
+        } finally {
+            $this->restoreSignals($previous);
         }
     }
 
@@ -110,6 +133,49 @@ class ChildForker
         pcntl_sigprocmask(
             SIG_UNBLOCK,
             self::BLOCKED_SIGNALS,
+        );
+    }
+
+    /**
+     * Blocks the handled signals, returning the signal mask in place before.
+     *
+     * @return array<int>
+     */
+    private function holdSignals(): array
+    {
+        $previous = [];
+        pcntl_sigprocmask(
+            SIG_BLOCK,
+            self::BLOCKED_SIGNALS,
+            $previous,
+        );
+
+        return is_array($previous)
+            ? array_filter(
+                $previous,
+                is_int(...),
+            )
+            : [];
+    }
+
+    /**
+     * Delivers the handled signals the earlier mask did not block, leaving any it did held.
+     *
+     * @param array<int> $previous
+     */
+    private function restoreSignals(array $previous): void
+    {
+        $released = array_values(array_diff(
+            self::BLOCKED_SIGNALS,
+            $previous,
+        ));
+        if ($released === []) {
+            return;
+        }
+
+        pcntl_sigprocmask(
+            SIG_UNBLOCK,
+            $released,
         );
     }
 

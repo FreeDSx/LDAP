@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 use function is_string;
 
 /**
- * Whether a long-lived background task is running, and how often it failed.
+ * Whether a long-lived background task is running, and how often it failed and was started again.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -30,6 +30,7 @@ final readonly class TaskMetrics
     public function __construct(
         public TaskState $state,
         public int $failures = 0,
+        public int $restarts = 0,
         public int $lastFailureAt = 0,
     ) {}
 
@@ -41,6 +42,7 @@ final readonly class TaskMetrics
         return [
             'state' => $this->state->value,
             'failures' => $this->failures,
+            'restarts' => $this->restarts,
             'last_failure_at' => $this->lastFailureAt,
         ];
     }
@@ -64,6 +66,7 @@ final readonly class TaskMetrics
         return new self(
             state: $state,
             failures: SnapshotValue::toInt($data['failures'] ?? null),
+            restarts: SnapshotValue::toInt($data['restarts'] ?? null),
             lastFailureAt: SnapshotValue::toInt($data['last_failure_at'] ?? null),
         );
     }
