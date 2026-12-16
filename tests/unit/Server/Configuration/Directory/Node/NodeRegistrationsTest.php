@@ -33,6 +33,10 @@ final class NodeRegistrationsTest extends TestCase
 
     private const SALTED = '{SSHA}MTIzNDU2Nzg5MDEyMzQ1Njc4OTBzYWx0';
 
+    private const GROUP_DN = 'cn=admins,dc=foo,dc=bar';
+
+    private const SUBTREE_DN = 'ou=site,dc=foo,dc=bar';
+
     private NodeRegistrations $subject;
 
     protected function setUp(): void
@@ -67,6 +71,27 @@ final class NodeRegistrationsTest extends TestCase
                 Change::replace(
                     'description',
                     'the edge',
+                ),
+            ),
+        ];
+        yield 'changing its credential policy' => [
+            Operations::modify(
+                self::NODE_DN,
+                Change::add(
+                    'freeDSxCredentialAllowGroup',
+                    self::GROUP_DN,
+                ),
+                Change::add(
+                    'freeDSxCredentialAllowSubtree',
+                    self::SUBTREE_DN,
+                ),
+                Change::add(
+                    'freeDSxCredentialDenyGroup',
+                    self::GROUP_DN,
+                ),
+                Change::add(
+                    'freeDSxCredentialDenySubtree',
+                    self::SUBTREE_DN,
                 ),
             ),
         ];
@@ -165,6 +190,16 @@ final class NodeRegistrationsTest extends TestCase
         yield 'a read-only node with a salted password' => [['userPassword' => [self::SALTED]]];
         yield 'a node with no password yet' => [[]];
         yield 'a read-write node' => [['freeDSxNodeRole' => ['read-write']]];
+        yield 'a read-only node with a credential policy' => [[
+            'freeDSxCredentialAllowGroup' => [self::GROUP_DN],
+            'freeDSxCredentialAllowSubtree' => [self::SUBTREE_DN, ''],
+            'freeDSxCredentialDenyGroup' => [self::GROUP_DN],
+            'freeDSxCredentialDenySubtree' => [self::SUBTREE_DN],
+        ]];
+        yield 'a read-write node whose credential policy is emptied' => [[
+            'freeDSxNodeRole' => ['read-write'],
+            'freeDSxCredentialDenyGroup' => [],
+        ]];
     }
 
     /**
@@ -211,6 +246,14 @@ final class NodeRegistrationsTest extends TestCase
             [],
             'description=edge1,' . ConfigDn::Nodes->value,
         ];
+        yield 'a credential policy on a read-write node' => [[
+            'freeDSxNodeRole' => ['read-write'],
+            'freeDSxCredentialDenyGroup' => [self::GROUP_DN],
+        ]];
+        yield 'a credential policy under an attribute option' => [[
+            'freeDSxCredentialDenyGroup;x-a' => [self::GROUP_DN],
+        ]];
+        yield 'a credential policy value that is no DN' => [['freeDSxCredentialDenySubtree' => ['admins']]];
     }
 
     public function test_an_entry_that_is_no_node_is_not_held_to_one(): void

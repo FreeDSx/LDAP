@@ -52,6 +52,8 @@ final class NodeRegistryServerTest extends ServerTestCase
 
     private const OTHER_PASSWORD = 'another-node-secret-long-enough-for-a-node';
 
+    private const GROUP_DN = 'cn=admins,dc=foo,dc=bar';
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-server');
@@ -266,6 +268,66 @@ final class NodeRegistryServerTest extends ServerTestCase
                 'read-write',
             ),
         )));
+    }
+
+    public function test_the_manager_sets_the_credential_policy_of_a_read_only_node(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->setPolicy(
+            self::NODE_DN,
+            'freeDSxCredentialDenyGroup',
+        );
+
+        self::assertSame(
+            [self::GROUP_DN],
+            $this->read(self::NODE_DN)?->get('freeDSxCredentialDenyGroup')?->getValues(),
+        );
+    }
+
+    public function test_a_credential_policy_on_a_read_write_node_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('Only a read-only node can hold a credential policy.');
+
+        $this->setPolicy(
+            self::PROVIDER_DN,
+            'freeDSxCredentialAllowGroup',
+        );
+    }
+
+    public function test_a_credential_policy_under_an_attribute_option_is_refused(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('A credential policy attribute cannot carry options.');
+
+        $this->setPolicy(
+            self::NODE_DN,
+            'freeDSxCredentialDenyGroup;x-a',
+        );
+    }
+
+    public function test_a_bound_node_stays_bound_when_its_credential_policy_changes(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->ldapClient()->bind(
+            self::NODE_DN,
+            self::PASSWORD,
+        );
+
+        $this->setPolicy(
+            self::NODE_DN,
+            'freeDSxCredentialAllowSubtree',
+        );
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->ldapClient()->whoami(),
+        );
     }
 
     public function test_the_manager_removes_a_node(): void
@@ -491,6 +553,19 @@ final class NodeRegistryServerTest extends ServerTestCase
             $dn,
             self::PASSWORD,
             $role,
+        )));
+    }
+
+    private function setPolicy(
+        string $dn,
+        string $attribute,
+    ): void {
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            $dn,
+            Change::add(
+                $attribute,
+                self::GROUP_DN,
+            ),
         )));
     }
 

@@ -33,6 +33,16 @@ readonly class NodeEntry
 
     public const ATTRIBUTE_ROLE = 'freeDSxNodeRole';
 
+    /**
+     * The attributes saying whose credentials a read-only node may hold.
+     */
+    public const CREDENTIAL_POLICY = [
+        'freeDSxCredentialAllowGroup',
+        'freeDSxCredentialAllowSubtree',
+        'freeDSxCredentialDenyGroup',
+        'freeDSxCredentialDenySubtree',
+    ];
+
     public static function dnOf(NodeId $id): Dn
     {
         return new Dn('cn=' . $id->toString() . ',' . ConfigDn::Nodes->value);

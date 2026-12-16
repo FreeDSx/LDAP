@@ -1382,7 +1382,8 @@ pre-hashed. Either way the manager needs TLS, StartTLS or a unix socket, as does
 [setRequireConfidentiality](#setrequireconfidentiality-1) is lifted.
 
 `freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
-node is registered only its password and `description` can change; to rename it or give it another role, register it
+node is registered only its password, `description` and credential policy can change; to rename it or give it
+another role, register it
 again. A password is stored hashed at the [minimum hash costs](#passwordconfigsethashlimits). A replica binds to its
 provider as its node with this password. A node cannot write, and is refused once it is removed or its password
 changes. A server also refuses a node holding a password hashed below its own minimum costs, and a replica refuses
@@ -1390,8 +1391,8 @@ every node. Each refusal logs `server.config.node_refused`. The nodes' password 
 like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can never lock out, expire or force
 a change of a node's password, or store with `ssha` or `clear`.
 
-A provider whose id names a `read-only` node takes that entry over as its own and removes its password, logging
-`server.config.node_taken_over`.
+A provider whose id names a `read-only` node takes that entry over as its own and removes its password and
+credential policy, logging `server.config.node_taken_over`.
 
 The same record can be replayed offline with [applyChanges()](General-Usage.md#replaying-ldif-changelogs), once the
 provider has started for the first time, though offline it must carry a cleartext `userPassword` of at least 32
