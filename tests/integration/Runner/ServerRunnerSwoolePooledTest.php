@@ -51,6 +51,13 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
 
     private const WORKERS = 2;
 
+    public function setUp(): void
+    {
+        $this->requireSwoole();
+
+        parent::setUp();
+    }
+
     public function testThePoolMasterWaitsForEveryWorkerToDrainAndStop(): void
     {
         $this->createServerProcess(
