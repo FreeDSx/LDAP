@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 
 use function array_keys;
@@ -48,7 +49,7 @@ final class LinkedAttributes
     public function __construct(private readonly Schema $schema) {}
 
     /**
-     * Whether the attribute is stored as links; an option bearing form is not, since a link keys on the base name.
+     * Whether the attribute is stored as links, which an option bearing form is not.
      */
     public function links(Attribute $attribute): bool
     {
@@ -96,11 +97,16 @@ final class LinkedAttributes
     }
 
     /**
-     * The name a linked attribute or back-link is returned under. This is its type's primary name.
+     * The name a linked attribute or back-link is returned under: its type's primary name, followed by any options.
      */
     public function primaryName(string $name): string
     {
-        return $this->schema->getAttributeType($name)?->primaryName() ?? $name;
+        [$type, $options] = LinkDescription::stored($name);
+
+        return LinkDescription::fromStored(
+            $this->schema->getAttributeType($type)?->primaryName() ?? $type,
+            $options,
+        );
     }
 
     /**
@@ -268,7 +274,7 @@ final class LinkedAttributes
     }
 
     /**
-     * The entry's linked values, keyed by lowercased name.
+     * The entry's linked values, keyed by normalized description.
      *
      * @return array<string, list<string>>
      */
@@ -281,7 +287,7 @@ final class LinkedAttributes
                 continue;
             }
 
-            $values[Attribute::normalizeName($attribute->getName())] = array_values($attribute->getValues());
+            $values[LinkDescription::of($attribute)] = array_values($attribute->getValues());
         }
 
         return $values;

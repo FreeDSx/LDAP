@@ -25,7 +25,7 @@ trait PdoLinkWriteDialectTrait
     public function queryLinkIdsForOwner(): string
     {
         return <<<SQL
-            SELECT attr_name_lower, target_entry_id, target_uid
+            SELECT attr_name_lower, attr_options, target_entry_id, target_uid
             FROM entry_attribute_links
             WHERE owner_entry_id = ?
         SQL;
@@ -52,6 +52,7 @@ trait PdoLinkWriteDialectTrait
             JOIN entry_attribute_links l ON l.owner_entry_id = o.entry_id
             WHERE o.lc_dn = ?
               AND l.attr_name_lower = ?
+              AND l.attr_options = ?
               AND l.target_entry_id IN ($markers)
         SQL;
     }
@@ -60,11 +61,12 @@ trait PdoLinkWriteDialectTrait
     {
         $rows = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?, ?)',
+            '(?, ?, ?, ?, ?)',
         );
 
         return <<<SQL
-            INSERT INTO entry_attribute_links (owner_entry_id, attr_name_lower, target_entry_id, target_uid)
+            INSERT INTO entry_attribute_links
+                (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid)
             VALUES $rows
         SQL;
     }
@@ -73,13 +75,13 @@ trait PdoLinkWriteDialectTrait
     {
         $keys = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?)',
+            '(?, ?, ?, ?)',
         );
 
         return <<<SQL
             DELETE FROM entry_attribute_links
             WHERE owner_entry_id = ?
-              AND (attr_name_lower, target_entry_id, target_uid) IN ($keys)
+              AND (attr_name_lower, attr_options, target_entry_id, target_uid) IN ($keys)
         SQL;
     }
 }

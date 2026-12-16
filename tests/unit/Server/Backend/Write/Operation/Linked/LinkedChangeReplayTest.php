@@ -244,6 +244,19 @@ final class LinkedChangeReplayTest extends TestCase
         ));
     }
 
+    public function test_a_value_held_plainly_can_be_added_under_a_tagged_description(): void
+    {
+        $delta = $this->settle(Change::add(
+            'Member;Lang-EN',
+            self::BOB,
+        ));
+
+        self::assertSame(
+            [self::BOB],
+            $delta->added('member;lang-en'),
+        );
+    }
+
     private static function adding(string ...$members): Change
     {
         return Change::add(

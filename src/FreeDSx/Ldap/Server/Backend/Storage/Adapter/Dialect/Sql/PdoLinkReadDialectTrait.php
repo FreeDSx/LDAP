@@ -28,11 +28,11 @@ trait PdoLinkReadDialectTrait
         $covered = $owners->condition('l.owner_entry_id');
 
         return <<<SQL
-            SELECT l.owner_entry_id AS key_entry_id, l.attr_name_lower, e.dn, l.target_uid
+            SELECT l.owner_entry_id AS key_entry_id, l.attr_name_lower, l.attr_options, e.dn, l.target_uid
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.target_entry_id
             WHERE $covered
-            ORDER BY l.owner_entry_id, l.attr_name_lower, l.target_entry_id, l.target_uid
+            ORDER BY l.owner_entry_id, l.attr_name_lower, l.attr_options, l.target_entry_id, l.target_uid
         SQL;
     }
 
@@ -46,10 +46,10 @@ trait PdoLinkReadDialectTrait
         $covered = $owners->condition('owner_entry_id');
 
         return <<<SQL
-            SELECT owner_entry_id AS key_entry_id, attr_name_lower
+            SELECT owner_entry_id AS key_entry_id, attr_name_lower, attr_options
             FROM entry_attribute_links
             WHERE $covered
-            GROUP BY owner_entry_id, attr_name_lower
+            GROUP BY owner_entry_id, attr_name_lower, attr_options
             HAVING COUNT(*) > ?
         SQL;
     }
@@ -61,16 +61,16 @@ trait PdoLinkReadDialectTrait
         $covered = $owners->condition('l.owner_entry_id');
         $markers = SqlFilterUtility::markers(
             $count,
-            '(?, ?)',
+            '(?, ?, ?)',
         );
 
         return <<<SQL
-            SELECT l.owner_entry_id AS key_entry_id, l.attr_name_lower, e.dn, l.target_uid
+            SELECT l.owner_entry_id AS key_entry_id, l.attr_name_lower, l.attr_options, e.dn, l.target_uid
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.target_entry_id
             WHERE $covered
-              AND (l.owner_entry_id, l.attr_name_lower) NOT IN ($markers)
-            ORDER BY l.owner_entry_id, l.attr_name_lower, l.target_entry_id, l.target_uid
+              AND (l.owner_entry_id, l.attr_name_lower, l.attr_options) NOT IN ($markers)
+            ORDER BY l.owner_entry_id, l.attr_name_lower, l.attr_options, l.target_entry_id, l.target_uid
         SQL;
     }
 
@@ -106,10 +106,10 @@ trait PdoLinkReadDialectTrait
     public function queryLinksForAttribute(): string
     {
         return <<<SQL
-            SELECT l.owner_entry_id AS key_entry_id, l.attr_name_lower, e.dn, l.target_uid
+            SELECT l.owner_entry_id AS key_entry_id, l.attr_name_lower, l.attr_options, e.dn, l.target_uid
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.target_entry_id
-            WHERE l.owner_entry_id = ? AND l.attr_name_lower = ?
+            WHERE l.owner_entry_id = ? AND l.attr_name_lower = ? AND l.attr_options = ?
             ORDER BY l.target_entry_id, l.target_uid
             LIMIT ?
         SQL;

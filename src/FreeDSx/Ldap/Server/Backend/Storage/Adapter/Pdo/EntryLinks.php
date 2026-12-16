@@ -34,6 +34,8 @@ use function array_keys;
 use function array_slice;
 use function count;
 use function is_array;
+use function str_starts_with;
+use function strtolower;
 
 /**
  * The values a linked attribute holds, kept as references to entries and resolved to their current DNs.
@@ -295,8 +297,11 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         string $name,
     ): string {
         foreach (array_keys($links) as $held) {
-            if (Attribute::normalizeName($held) === $name) {
-                return $held;
+            $lower = strtolower((string) $held);
+
+            // A description carrying a tagging option is an attribute of its own, not the one the slice was asked of.
+            if ($lower === $name || str_starts_with($lower, $name . ';range=')) {
+                return (string) $held;
             }
         }
 

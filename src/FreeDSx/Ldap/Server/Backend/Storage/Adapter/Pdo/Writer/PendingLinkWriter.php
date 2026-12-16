@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoPendingLinkD
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\UnresolvedReference;
 use Generator;
@@ -37,9 +38,9 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
     use PdoColumnCastTrait;
 
     /**
-     * Parked values per statement. Five placeholders each, inside the 999 bound older SQLite builds compile in.
+     * Parked values per statement. Six placeholders each, inside the 999 bound older SQLite builds compile in.
      */
-    private const VALUES_PER_STATEMENT = 199;
+    private const VALUES_PER_STATEMENT = 166;
 
     /**
      * Whether parked values wait to be linked until released, whatever lands at the DNs they name meanwhile.
@@ -113,8 +114,10 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
             $params = [];
 
             foreach ($chunk as [$name, $target]) {
+                [$type, $options] = LinkDescription::stored($name);
                 $params[] = $ownerId;
-                $params[] = $name;
+                $params[] = $type;
+                $params[] = $options;
                 $params[] = $target->lcDn;
                 $params[] = $target->name;
                 $params[] = $target->uid;
@@ -157,7 +160,7 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
     }
 
     /**
-     * The attribute names holding a value that named an entry which is not stored.
+     * The attribute descriptions holding a value that named an entry which is not stored.
      *
      * @return list<string>
      */
@@ -171,7 +174,7 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
         $names = [];
 
         foreach ($this->rowsOf($this->dialect->queryPendingNamesForOwner(), [$ownerId]) as $row) {
-            $names[] = $this->stringColumn($row['attr_name_lower'] ?? null);
+            $names[] = $this->descriptionOf($row);
         }
 
         return $names;
@@ -190,11 +193,22 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
         foreach ($rows as $row) {
             return new UnresolvedReference(
                 new Dn($this->stringColumn($row['dn'] ?? null)),
-                $this->stringColumn($row['attr_name_lower'] ?? null),
+                $this->descriptionOf($row),
             );
         }
 
         return null;
+    }
+
+    /**
+     * @param array<array-key, mixed> $row
+     */
+    private function descriptionOf(array $row): string
+    {
+        return LinkDescription::fromStored(
+            $this->stringColumn($row['attr_name_lower'] ?? null),
+            $this->stringColumn($row['attr_options'] ?? null),
+        );
     }
 
     /**

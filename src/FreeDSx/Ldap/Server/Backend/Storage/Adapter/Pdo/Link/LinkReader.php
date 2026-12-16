@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\LinkKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\Backlinks;
@@ -152,7 +153,7 @@ final readonly class LinkReader
     /**
      * One attribute's values from where a slice starts, read one past it to tell whether more are held.
      *
-     * @param string $stored The attribute as the table keys it.
+     * @param string $stored The attribute description as the table keys it.
      *
      * @return list<string>
      */
@@ -163,11 +164,15 @@ final readonly class LinkReader
         int $size,
     ): array {
         $values = [];
+        [$type, $options] = LinkDescription::stored($stored);
         $rows = $this->rowsOf($this->connection->execute(
             $this->attributeFrom,
             [
-                $entryId,
-                $stored,
+                ...$this->keyOf(
+                    $entryId,
+                    $type,
+                    $options,
+                ),
                 // One past the slice, which is what tells the naming whether more are held behind it.
                 $size + 1,
                 $first,
@@ -292,8 +297,7 @@ final readonly class LinkReader
             yield from $this->rowsOf($this->connection->execute(
                 $this->attribute,
                 [
-                    $this->intColumn($pair['key_entry_id'] ?? null),
-                    $this->stringColumn($pair['attr_name_lower'] ?? null),
+                    ...$this->keyOfPair($pair),
                     $cap + 1,
                 ],
             ));
@@ -311,11 +315,40 @@ final readonly class LinkReader
         $params = $keys->params();
 
         foreach ($oversized as $pair) {
-            $params[] = $this->intColumn($pair['key_entry_id'] ?? null);
-            $params[] = $this->stringColumn($pair['attr_name_lower'] ?? null);
+            foreach ($this->keyOfPair($pair) as $param) {
+                $params[] = $param;
+            }
         }
 
         return $params;
+    }
+
+    /**
+     * @param array<array-key, mixed> $pair
+     * @return list<int|string>
+     */
+    private function keyOfPair(array $pair): array
+    {
+        return $this->keyOf(
+            $this->intColumn($pair['key_entry_id'] ?? null),
+            $this->stringColumn($pair['attr_name_lower'] ?? null),
+            $this->stringColumn($pair['attr_options'] ?? null),
+        );
+    }
+
+    /**
+     * An entry's attribute as the table keys it, which for a forward link includes the options.
+     *
+     * @return list<int|string>
+     */
+    private function keyOf(
+        int $entryId,
+        string $type,
+        string $options,
+    ): array {
+        return $this->direction === LinkDirection::Forward
+            ? [$entryId, $type, $options]
+            : [$entryId, $type];
     }
 
     /**
@@ -332,11 +365,15 @@ final readonly class LinkReader
 
         foreach ($rows as $row) {
             $stored = $this->stringColumn($row['attr_name_lower'] ?? null);
+            $options = $this->stringColumn($row['attr_options'] ?? null);
             $entryId = $this->intColumn($row['key_entry_id'] ?? null);
             $value = $this->valueOf($row);
 
             foreach ($this->returnedAs[$stored] ?? [$stored] as $name) {
-                $links[$entryId][$name][] = $value;
+                $links[$entryId][LinkDescription::fromStored(
+                    $name,
+                    $options,
+                )][] = $value;
             }
         }
 

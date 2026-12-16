@@ -51,11 +51,11 @@ trait PdoDeferredLinkDialectTrait
     {
         $rows = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?)',
+            '(?, ?, ?, ?)',
         );
 
         return <<<SQL
-            INSERT INTO entry_link_deferred (owner_entry_id, attr_name_lower, target_value)
+            INSERT INTO entry_link_deferred (owner_entry_id, attr_name_lower, attr_options, target_value)
             VALUES $rows
         SQL;
     }
@@ -78,7 +78,7 @@ trait PdoDeferredLinkDialectTrait
     public function queryDeferredForOwner(): string
     {
         return <<<SQL
-            SELECT attr_name_lower, target_value
+            SELECT attr_name_lower, attr_options, target_value
             FROM entry_link_deferred
             WHERE owner_entry_id = ?
         SQL;

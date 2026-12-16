@@ -30,7 +30,7 @@ interface PdoPendingLinkDialectInterface
     /**
      * INSERT of $count parked values.
      *
-     * Parameters: [owner_entry_id, attr_name_lower, target_lc_dn, target_value, target_uid per value]
+     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_lc_dn, target_value, target_uid per value]
      */
     public function queryInsertPending(int $count): string;
 
@@ -53,14 +53,14 @@ interface PdoPendingLinkDialectInterface
     public function queryDeletePromotedPending(bool $byDn): string;
 
     /**
-     * The attribute names an owner has parked values for.
+     * The attribute names and options an owner has parked values for.
      *
      * Parameters: [owner_entry_id]
      */
     public function queryPendingNamesForOwner(): string;
 
     /**
-     * The owner's stored DN and the attribute name of the first parked value, by the order its owner was stored.
+     * The owner's stored DN and the attribute name and options of the first parked value, by its owner's storage key.
      *
      * Parameters: none
      */

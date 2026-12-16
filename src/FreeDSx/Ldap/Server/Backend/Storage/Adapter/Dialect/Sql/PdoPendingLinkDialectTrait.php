@@ -34,11 +34,12 @@ trait PdoPendingLinkDialectTrait
     {
         $rows = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?, ?, ?)',
+            '(?, ?, ?, ?, ?, ?)',
         );
 
         return <<<SQL
-            INSERT INTO entry_link_pending (owner_entry_id, attr_name_lower, target_lc_dn, target_value, target_uid)
+            INSERT INTO entry_link_pending
+                (owner_entry_id, attr_name_lower, attr_options, target_lc_dn, target_value, target_uid)
             VALUES $rows
         SQL;
     }
@@ -54,14 +55,16 @@ trait PdoPendingLinkDialectTrait
 
         // Two parked values can name one entry once their keys are rebuilt.
         return <<<SQL
-            INSERT INTO entry_attribute_links (owner_entry_id, attr_name_lower, target_entry_id, target_uid)
-            SELECT DISTINCT p.owner_entry_id, p.attr_name_lower, e.entry_id, p.target_uid
+            INSERT INTO entry_attribute_links
+                (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid)
+            SELECT DISTINCT p.owner_entry_id, p.attr_name_lower, p.attr_options, e.entry_id, p.target_uid
             FROM entry_link_pending p
             JOIN entries e ON e.lc_dn = p.target_lc_dn
             WHERE $limit NOT EXISTS (
                 SELECT 1 FROM entry_attribute_links l
                 WHERE l.owner_entry_id = p.owner_entry_id
                   AND l.attr_name_lower = p.attr_name_lower
+                  AND l.attr_options = p.attr_options
                   AND l.target_entry_id = e.entry_id
                   AND l.target_uid = p.target_uid
               )
@@ -83,7 +86,7 @@ trait PdoPendingLinkDialectTrait
     public function queryPendingNamesForOwner(): string
     {
         return <<<SQL
-            SELECT DISTINCT attr_name_lower
+            SELECT DISTINCT attr_name_lower, attr_options
             FROM entry_link_pending
             WHERE owner_entry_id = ?
         SQL;
@@ -92,10 +95,10 @@ trait PdoPendingLinkDialectTrait
     public function queryFirstPending(): string
     {
         return <<<SQL
-            SELECT e.dn, p.attr_name_lower
+            SELECT e.dn, p.attr_name_lower, p.attr_options
             FROM entry_link_pending p
             JOIN entries e ON e.entry_id = p.owner_entry_id
-            ORDER BY p.owner_entry_id, p.attr_name_lower
+            ORDER BY p.owner_entry_id, p.attr_name_lower, p.attr_options
             LIMIT 1
         SQL;
     }
