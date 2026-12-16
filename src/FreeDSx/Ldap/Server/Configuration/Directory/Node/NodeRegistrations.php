@@ -43,6 +43,7 @@ readonly class NodeRegistrations
     private const CHANGEABLE = [
         AttributeTypeOid::NAME_USER_PASSWORD,
         AttributeTypeOid::NAME_DESCRIPTION,
+        ...NodeEntry::CREDENTIAL_POLICY,
     ];
 
     private ?Dn $own;
@@ -100,6 +101,7 @@ readonly class NodeRegistrations
         if (!self::hasRole($entry)) {
             self::refuse('The role of a node must be "read-write" or "read-only".');
         }
+        self::assertUsablePolicy($entry);
     }
 
     /**
@@ -115,7 +117,7 @@ readonly class NodeRegistrations
             }
 
             throw new OperationException(
-                'Only the password and the description of a registered node can be changed.',
+                'Only the password, the description and the credential policy of a registered node can be changed.',
                 ResultCode::UNWILLING_TO_PERFORM,
             );
         }
@@ -123,8 +125,34 @@ readonly class NodeRegistrations
 
     private static function isChangeable(Attribute $attribute): bool
     {
-        foreach (self::CHANGEABLE as $name) {
-            if (strcasecmp($attribute->getName(), $name) === 0) {
+        return self::isAnyOf(
+            $attribute,
+            self::CHANGEABLE,
+        );
+    }
+
+    private static function isPolicy(Attribute $attribute): bool
+    {
+        return self::isAnyOf(
+            $attribute,
+            NodeEntry::CREDENTIAL_POLICY,
+        );
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    private static function isAnyOf(
+        Attribute $attribute,
+        array $names,
+    ): bool {
+        foreach ($names as $name) {
+            $matches = strcasecmp(
+                $attribute->getName(),
+                $name,
+            ) === 0;
+
+            if ($matches) {
                 return true;
             }
         }
@@ -184,6 +212,39 @@ readonly class NodeRegistrations
         // Held to the exact value, so a later check reading the role compares it as stored.
         return $role !== null
             && NodeRole::tryFrom($role) !== null;
+    }
+
+    /**
+     * Checked whatever the schema mode, as a value lost under an option or unreadable as a DN could drop a deny.
+     *
+     * @throws OperationException
+     */
+    private static function assertUsablePolicy(Entry $entry): void
+    {
+        $held = false;
+
+        foreach ($entry->getAttributes() as $attribute) {
+            if (!self::isPolicy($attribute) || $attribute->count() === 0) {
+                continue;
+            }
+            if ($attribute->hasOptions()) {
+                self::refuse('A credential policy attribute cannot carry options.');
+            }
+            foreach ($attribute->getValues() as $value) {
+                if (!Dn::isValid($value)) {
+                    self::refuse('A credential policy value must be a DN.');
+                }
+            }
+            $held = true;
+        }
+        $role = self::soleValue(
+            $entry,
+            NodeEntry::ATTRIBUTE_ROLE,
+        );
+
+        if ($held && $role !== NodeRole::ReadOnly->value) {
+            self::refuse('Only a read-only node can hold a credential policy.');
+        }
     }
 
     /**

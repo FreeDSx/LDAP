@@ -76,7 +76,7 @@ final class OwnNodeInitializerTest extends TestCase
         );
     }
 
-    public function test_a_read_only_node_under_its_id_is_taken_over_without_its_password(): void
+    public function test_a_read_only_node_under_its_id_is_taken_over_without_its_password_or_credential_policy(): void
     {
         $this->storage->store(Entry::fromArray(
             self::OWN_DN,
@@ -87,6 +87,10 @@ final class OwnNodeInitializerTest extends TestCase
                 'description' => ['once a replica'],
                 'userPassword' => ['{SSHA}MTIzNDU2Nzg5MDEyMzQ1Njc4OTBzYWx0'],
                 'userPassword;x-old' => ['{SSHA}MTIzNDU2Nzg5MDEyMzQ1Njc4OTBzYWx0'],
+                'freeDSxCredentialAllowGroup' => ['cn=site,dc=foo,dc=bar'],
+                'freeDSxCredentialAllowSubtree' => ['ou=site,dc=foo,dc=bar'],
+                'freeDSxCredentialDenyGroup' => ['cn=admins,dc=foo,dc=bar'],
+                'freeDSxCredentialDenySubtree;x-old' => ['ou=admins,dc=foo,dc=bar'],
                 'entryUUID' => [self::UUID],
             ],
         ));
@@ -94,12 +98,18 @@ final class OwnNodeInitializerTest extends TestCase
         $this->start(TestServerOptions::providerRole());
 
         self::assertSame(
-            [['read-write'], ['once a replica'], self::UUID, false, [self::OWN_DN]],
+            [['read-write'], ['once a replica'], self::UUID, [false, false, false, false, false], [self::OWN_DN]],
             [
                 $this->node()?->get('freeDSxNodeRole')?->getValues(),
                 $this->node()?->get('description')?->getValues(),
                 $this->node()?->getUuid(),
-                $this->node()?->has('userPassword'),
+                [
+                    $this->node()?->has('userPassword'),
+                    $this->node()?->has('freeDSxCredentialAllowGroup'),
+                    $this->node()?->has('freeDSxCredentialAllowSubtree'),
+                    $this->node()?->has('freeDSxCredentialDenyGroup'),
+                    $this->node()?->has('freeDSxCredentialDenySubtree'),
+                ],
                 $this->takenOver(),
             ],
         );

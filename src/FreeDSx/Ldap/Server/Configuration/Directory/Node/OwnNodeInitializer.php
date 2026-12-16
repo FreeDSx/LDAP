@@ -27,6 +27,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
+use function array_map;
+
 /**
  * Registers a provider as a read-write node on its first start, and keeps it one on every later start.
  *
@@ -82,7 +84,7 @@ readonly class OwnNodeInitializer implements DirectoryInitializerInterface
             return;
         }
 
-        $this->writes->store(self::withoutPasswords($stored)->set(
+        $this->writes->store(self::withoutReadOnlyState($stored)->set(
             NodeEntry::ATTRIBUTE_ROLE,
             NodeRole::ReadWrite->value,
         ));
@@ -93,15 +95,23 @@ readonly class OwnNodeInitializer implements DirectoryInitializerInterface
     }
 
     /**
-     * Removed under every attribute option, as a bind reads the password whatever options it carries.
+     * Drops the password and credential policy under every attribute option.
      */
-    private static function withoutPasswords(Entry $entry): Entry
+    private static function withoutReadOnlyState(Entry $entry): Entry
     {
-        $password = new Attribute(AttributeTypeOid::NAME_USER_PASSWORD);
+        $removed = [
+            new Attribute(AttributeTypeOid::NAME_USER_PASSWORD),
+            ...array_map(
+                static fn(string $name): Attribute => new Attribute($name),
+                NodeEntry::CREDENTIAL_POLICY,
+            ),
+        ];
 
         foreach ($entry->getAttributes() as $attribute) {
-            if ($attribute->equals($password)) {
-                $entry->reset($attribute);
+            foreach ($removed as $name) {
+                if ($attribute->equals($name)) {
+                    $entry->reset($attribute);
+                }
             }
         }
 
