@@ -54,16 +54,23 @@ interface ReplicaPasswordStateStoreInterface
     public function listUnforwarded(int $limit = 100): array;
 
     /**
-     * Advance a subject's forwarded watermark to $sequence, so state no newer than it is no longer pending forward.
+     * Advance a subject's forwarded watermark to $sequence, dropping the state once the sync has applied the primary's entry past $acknowledged.
+     *
+     * @param ?PrimaryPosition $acknowledged Where the primary's journal stood after taking in the forward, or null when its entry will not reflect it.
      */
     public function markForwarded(
         string $uuid,
         int $sequence,
+        ?PrimaryPosition $acknowledged,
     ): void;
 
     /**
-     * Drop a subject's local state once the primary has acknowledged all of it, or when the replicated $authoritative
-     * entry supersedes it.
+     * Record how far the data sync has applied the primary's changes, dropping state the primary has acknowledged up to there.
+     */
+    public function recordSyncedThrough(PrimaryPosition $position): void;
+
+    /**
+     * Drop a subject's local state when the replicated $authoritative entry supersedes it.
      *
      * @param PasswordLockoutRules $lockout The entry's lockout rules, deciding when its lock lapses.
      */

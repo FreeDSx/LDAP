@@ -103,10 +103,25 @@ INSERT OR IGNORE INTO ldap_change_journal_seq (id, seq) VALUES (1, 0);
 CREATE TABLE IF NOT EXISTS ldap_replica_pwpolicy_state (
     entry_uuid     TEXT NOT NULL PRIMARY KEY,
     state          TEXT NOT NULL,
-    seq            INTEGER NOT NULL DEFAULT 0,
-    forwarded_seq  INTEGER NOT NULL DEFAULT 0,
+    seq              INTEGER NOT NULL DEFAULT 0,
+    forwarded_seq    INTEGER NOT NULL DEFAULT 0,
+    acked_origin     TEXT,
+    acked_generation TEXT,
+    acked_seq        INTEGER,
     FOREIGN KEY (entry_uuid) REFERENCES entries(entry_uuid) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_replica_pwpolicy_acked ON ldap_replica_pwpolicy_state (acked_origin, acked_generation, acked_seq);
+
+-- The primary's journal position the replica's data sync has applied through.
+CREATE TABLE IF NOT EXISTS ldap_replica_sync_position (
+    id         INTEGER NOT NULL PRIMARY KEY,
+    origin     TEXT,
+    generation TEXT,
+    seq        INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT OR IGNORE INTO ldap_replica_sync_position (id, seq) VALUES (1, 0);
 
 -- Stamped from PdoStorage::SCHEMA_VERSION on connect, so a database states which schema it holds.
 CREATE TABLE IF NOT EXISTS ldap_schema_version (

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica;
 
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
@@ -133,18 +134,45 @@ final class SerializingReplicaPasswordStateStoreTest extends TestCase
 
     public function test_mark_forwarded_runs_through_the_queue(): void
     {
+        $acknowledged = new PrimaryPosition(
+            'primary',
+            'generation',
+            5,
+        );
         $this->store
             ->expects(self::once())
             ->method('markForwarded')
             ->with(
                 self::UUID,
                 7,
+                $acknowledged,
             );
 
         $this->subject->markForwarded(
             self::UUID,
             7,
+            $acknowledged,
         );
+
+        self::assertSame(
+            1,
+            $this->queue->runs,
+        );
+    }
+
+    public function test_recording_how_far_the_sync_reached_runs_through_the_queue(): void
+    {
+        $position = new PrimaryPosition(
+            'primary',
+            'generation',
+            5,
+        );
+        $this->store
+            ->expects(self::once())
+            ->method('recordSyncedThrough')
+            ->with($position);
+
+        $this->subject->recordSyncedThrough($position);
 
         self::assertSame(
             1,

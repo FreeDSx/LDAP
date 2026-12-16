@@ -30,6 +30,9 @@ use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\ForwardAcknowledgementInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\ForwardOutcome;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\NoForwardAcknowledgement;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -52,6 +55,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         private ForwardedStateRecorder $recorder,
         private NamingContextRegistry $registry,
         private ClockInterface $clock = new SystemClock(),
+        private ForwardAcknowledgementInterface $acknowledgement = new NoForwardAcknowledgement(),
     ) {}
 
     /**
@@ -73,7 +77,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
 
         self::assertForwardedByReplica($token);
         $this->assertTimesArePlausible($request);
-        $this->apply(
+        $outcome = $this->apply(
             $request,
             $token,
         );
@@ -81,8 +85,21 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         return ResponseStream::reply(
             $message,
             OperationOutcomeResult::succeeded(),
-            new ExtendedResponse(new LdapResult(ResultCode::SUCCESS)),
+            new ExtendedResponse(
+                new LdapResult(ResultCode::SUCCESS),
+                responseValue: $this->acknowledgementOf($outcome),
+            ),
         );
+    }
+
+    /**
+     * Read once the merge has committed, which leaves a replica's sync past this position already sent the merged entry.
+     */
+    private function acknowledgementOf(ForwardOutcome $outcome): ?string
+    {
+        return $outcome->isDecidedByEntry()
+            ? $this->acknowledgement->position()
+            : null;
     }
 
     /**
@@ -138,12 +155,12 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
     private function apply(
         ForwardPasswordPolicyStateRequest $request,
         TokenInterface $token,
-    ): void {
+    ): ForwardOutcome {
         $target = $this->entries->findByUuid($request->getEntryUuid());
 
         // A server-owned entry is this server's own, which no replica's state may touch.
         if ($target === null || $this->registry->isWithinServerInternal($target->getDn())) {
-            return;
+            return ForwardOutcome::NotApplied;
         }
 
         // The caller must be able to forward for this entry before anything about it shapes the answer.
@@ -157,14 +174,18 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         // Resolved before the transaction opens to avoid potential write locks in atomic.
         $policy = $this->policyResolver->resolveFor($target);
         if ($policy === null) {
-            return;
+            return ForwardOutcome::NoPolicy;
         }
 
-        $this->recorder->record(
+        $merged = $this->recorder->record(
             $target,
             $policy,
             $request,
             $token,
         );
+
+        return $merged
+            ? ForwardOutcome::Merged
+            : ForwardOutcome::NotApplied;
     }
 }

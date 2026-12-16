@@ -78,6 +78,9 @@ use FreeDSx\Ldap\Server\PasswordModify\Target\TargetAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\ForwardAcknowledgementInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\JournalForwardAcknowledgement;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\NoForwardAcknowledgement;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -247,7 +250,21 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 accountChanges: $context->accountChanges,
             ),
             registry: $container->get(NamingContextRegistry::class),
+            acknowledgement: $this->forwardAcknowledgementFor($container),
         );
+    }
+
+    /**
+     * Only a provider's journal names where a forward was taken in, as a replica syncs from nothing else.
+     */
+    private function forwardAcknowledgementFor(Container $container): ForwardAcknowledgementInterface
+    {
+        $journal = $this->syncJournalFor($container);
+        if ($journal === null) {
+            return new NoForwardAcknowledgement();
+        }
+
+        return new JournalForwardAcknowledgement(new SyncCheckpoints(new ChangeStream($journal)));
     }
 
     private function makeRootDseHandler(Container $container): ServerRootDseHandler

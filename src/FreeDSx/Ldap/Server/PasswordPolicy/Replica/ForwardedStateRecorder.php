@@ -55,6 +55,7 @@ readonly class ForwardedStateRecorder
     /**
      * The write stays a system write, as these attributes are NO-USER-MODIFICATION, with each change it makes authorized.
      *
+     * @return bool whether the forward reached the entry it names, which another entry taking its DN prevents
      * @throws OperationException
      */
     public function record(
@@ -62,8 +63,9 @@ readonly class ForwardedStateRecorder
         PasswordPolicy $policy,
         ForwardPasswordPolicyStateRequest $forward,
         TokenInterface $token,
-    ): void {
+    ): bool {
         $found = AccountState::Active;
+        $merged = false;
         $capture = $this->accountChanges->capture();
 
         $this->writes->handle(
@@ -74,6 +76,7 @@ readonly class ForwardedStateRecorder
                     $forward,
                     $token,
                     $found,
+                    $merged,
                 ),
             ),
             WriteContext::bookkeeping(
@@ -88,6 +91,8 @@ readonly class ForwardedStateRecorder
             $target->getDn(),
             $token,
         );
+
+        return $merged;
     }
 
     /**
@@ -100,10 +105,16 @@ readonly class ForwardedStateRecorder
         ForwardPasswordPolicyStateRequest $forward,
         TokenInterface $token,
         AccountState &$found,
+        bool &$merged,
     ): Closure {
-        return function (Entry $entry) use ($policy, $forward, $token, &$found): array {
+        return function (Entry $entry) use ($policy, $forward, $token, &$found, &$merged): array {
             // The UUID is re-checked as the DN could have been re-occupied between the resolve and the lock.
-            if (!self::isSameEntry($entry, $forward->getEntryUuid())) {
+            $merged = self::isSameEntry(
+                $entry,
+                $forward->getEntryUuid(),
+            );
+
+            if (!$merged) {
                 return [];
             }
 

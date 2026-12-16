@@ -60,11 +60,18 @@ final readonly class SerializingReplicaPasswordStateStore implements ReplicaPass
     public function markForwarded(
         string $uuid,
         int $sequence,
+        ?PrimaryPosition $acknowledged,
     ): void {
         $this->submit(fn() => $this->store->markForwarded(
             $uuid,
             $sequence,
+            $acknowledged,
         ));
+    }
+
+    public function recordSyncedThrough(PrimaryPosition $position): void
+    {
+        $this->submit(fn() => $this->store->recordSyncedThrough($position));
     }
 
     public function discardIfSuperseded(

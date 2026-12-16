@@ -19,8 +19,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoRowLockDiale
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\LockableTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaForwardState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -43,6 +45,10 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
     use PdoColumnCastTrait;
 
     private const TABLE = LockableTable::ReplicaPasswordState->value;
+
+    private const POSITION_TABLE = LockableTable::ReplicaSyncPosition->value;
+
+    private const POSITION_ID = 1;
 
     public function __construct(
         private PdoConnection $connection,
@@ -125,24 +131,73 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
         return $pending;
     }
 
+    /**
+     * The sync position is locked first, as recording it does, which keeps an acknowledgement and the sync from missing each other.
+     */
     public function markForwarded(
         string $uuid,
         int $sequence,
+        ?PrimaryPosition $acknowledged,
     ): void {
-        $table = self::TABLE;
-        $this->connection->execute(
-            <<<SQL
-                UPDATE $table
-                SET forwarded_seq = ?
-                WHERE entry_uuid = ? AND forwarded_seq < ? AND seq >= ?
-                SQL,
-            [
-                $sequence,
-                $uuid,
-                $sequence,
-                $sequence,
-            ],
-        );
+        $this->connection->atomic(function () use ($uuid, $sequence, $acknowledged): void {
+            $synced = $this->lockSyncedPosition();
+
+            $table = self::TABLE;
+            $this->connection->execute(
+                <<<SQL
+                    UPDATE $table
+                    SET forwarded_seq = ?, acked_origin = ?, acked_generation = ?, acked_seq = ?
+                    WHERE entry_uuid = ? AND forwarded_seq < ? AND seq >= ?
+                    SQL,
+                [
+                    $sequence,
+                    $acknowledged?->origin,
+                    $acknowledged?->generation,
+                    $acknowledged?->seq,
+                    $uuid,
+                    $sequence,
+                    $sequence,
+                ],
+            );
+
+            if ($synced !== null) {
+                $this->dropAcknowledgedThrough(
+                    $synced,
+                    [$uuid],
+                );
+            }
+        });
+    }
+
+    public function recordSyncedThrough(PrimaryPosition $position): void
+    {
+        $this->connection->atomic(function () use ($position): void {
+            $previous = $this->lockSyncedPosition();
+
+            $positionTable = self::POSITION_TABLE;
+            $this->connection->execute(
+                <<<SQL
+                    UPDATE $positionTable
+                    SET origin = ?, generation = ?, seq = ?
+                    WHERE id = ?
+                    SQL,
+                [
+                    $position->origin,
+                    $position->generation,
+                    $position->seq,
+                    self::POSITION_ID,
+                ],
+            );
+
+            if ($previous === null || !$previous->isFromSameJournalAs($position)) {
+                $this->reforwardAcknowledgedElsewhere($position);
+            }
+
+            $this->dropAcknowledgedThrough(
+                $position,
+                $this->acknowledgedThrough($position),
+            );
+        });
     }
 
     /**
@@ -159,13 +214,6 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
             $record = $this->recordFor($uuid);
 
             if ($record === null || $record->state->isEmpty()) {
-                return;
-            }
-
-            // The primary has merged all a fully acknowledged row holds: the entry it sends back is its verdict.
-            if ($record->forwarded === $record->sequence) {
-                $this->deleteRow($uuid);
-
                 return;
             }
 
@@ -192,13 +240,140 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
         );
     }
 
+    private function lockSyncedPosition(): ?PrimaryPosition
+    {
+        $this->connection->usingPdo(fn(PDO $pdo): array => $this->dialect->lockRowForWrite(
+            $pdo,
+            LockableTable::ReplicaSyncPosition,
+            [self::POSITION_ID],
+        ));
+
+        $positionTable = self::POSITION_TABLE;
+        $row = $this->connection
+            ->execute(
+                <<<SQL
+                    SELECT origin, generation, seq
+                    FROM $positionTable
+                    WHERE id = ?
+                    SQL,
+                [self::POSITION_ID],
+            )
+            ->fetch();
+
+        return is_array($row)
+            ? $this->positionIn($row)
+            : null;
+    }
+
+    /**
+     * Fully acknowledged rows the position covers, chosen without locks so that only the rows dropped get locked.
+     *
+     * @return list<string>
+     */
+    private function acknowledgedThrough(PrimaryPosition $position): array
+    {
+        $table = self::TABLE;
+
+        return $this->uuidsOf($this->connection->execute(
+            <<<SQL
+                SELECT entry_uuid
+                FROM $table
+                WHERE acked_origin = ? AND acked_generation = ? AND acked_seq <= ? AND forwarded_seq = seq
+                SQL,
+            [
+                $position->origin,
+                $position->generation,
+                $position->seq,
+            ],
+        ));
+    }
+
+    /**
+     * Each row is checked again by key, as an acknowledgement may have changed it since it was chosen.
+     *
+     * @param list<string> $uuids
+     */
+    private function dropAcknowledgedThrough(
+        PrimaryPosition $position,
+        array $uuids,
+    ): void {
+        $table = self::TABLE;
+
+        foreach ($uuids as $uuid) {
+            $this->connection->execute(
+                <<<SQL
+                    DELETE FROM $table
+                    WHERE entry_uuid = ? AND forwarded_seq = seq
+                        AND acked_origin = ? AND acked_generation = ? AND acked_seq <= ?
+                    SQL,
+                [
+                    $uuid,
+                    $position->origin,
+                    $position->generation,
+                    $position->seq,
+                ],
+            );
+        }
+    }
+
+    /**
+     * State another journal acknowledged goes to this one again, as the primary now behind it never took it in.
+     */
+    private function reforwardAcknowledgedElsewhere(PrimaryPosition $position): void
+    {
+        $table = self::TABLE;
+        $elsewhere = 'forwarded_seq = seq AND acked_seq IS NOT NULL AND (acked_origin <> ? OR acked_generation <> ?)';
+        $candidates = $this->uuidsOf($this->connection->execute(
+            <<<SQL
+                SELECT entry_uuid
+                FROM $table
+                WHERE $elsewhere
+                SQL,
+            [
+                $position->origin,
+                $position->generation,
+            ],
+        ));
+
+        foreach ($candidates as $uuid) {
+            $this->connection->execute(
+                <<<SQL
+                    UPDATE $table
+                    SET forwarded_seq = seq - 1, acked_origin = NULL, acked_generation = NULL, acked_seq = NULL
+                    WHERE entry_uuid = ? AND $elsewhere
+                    SQL,
+                [
+                    $uuid,
+                    $position->origin,
+                    $position->generation,
+                ],
+            );
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function uuidsOf(PooledStatement $statement): array
+    {
+        $uuids = [];
+
+        foreach ($statement->rows() as $row) {
+            if (is_array($row)) {
+                $uuids[] = $this->stringColumn($row['entry_uuid']);
+            }
+        }
+
+        return $uuids;
+    }
+
     private function recordFor(string $uuid): ?ReplicaForwardState
     {
         $table = self::TABLE;
         $row = $this->connection
             ->execute(
                 <<<SQL
-                    SELECT e.lc_dn, s.state, s.seq, s.forwarded_seq
+                    SELECT e.lc_dn, s.state, s.seq, s.forwarded_seq, s.acked_origin, s.acked_generation, s.acked_seq
                     FROM entries e
                     LEFT JOIN $table s ON s.entry_uuid = e.entry_uuid
                     WHERE e.entry_uuid = ?
@@ -224,6 +399,33 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
             $this->decode($this->stringColumn($row['state'])),
             $this->intColumn($row['seq']),
             $this->intColumn($row['forwarded_seq']),
+            $this->positionIn(
+                $row,
+                'acked_',
+            ),
+        );
+    }
+
+    /**
+     * The position held in a row's origin, generation and seq columns, or null when any of them is unset.
+     *
+     * @param array<mixed> $row
+     */
+    private function positionIn(
+        array $row,
+        string $prefix = '',
+    ): ?PrimaryPosition {
+        $origin = $row[$prefix . 'origin'] ?? null;
+        $generation = $row[$prefix . 'generation'] ?? null;
+        $seq = $row[$prefix . 'seq'] ?? null;
+        if ($origin === null || $generation === null || $seq === null) {
+            return null;
+        }
+
+        return new PrimaryPosition(
+            $this->stringColumn($origin),
+            $this->stringColumn($generation),
+            $this->intColumn($seq),
         );
     }
 
@@ -233,14 +435,17 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
         $table = self::TABLE;
         $this->connection->execute(
             <<<SQL
-                INSERT INTO $table (entry_uuid, state, seq, forwarded_seq)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO $table (entry_uuid, state, seq, forwarded_seq, acked_origin, acked_generation, acked_seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 SQL,
             [
                 $record->uuid,
                 $this->encode($record->state),
                 $record->sequence,
                 $record->forwarded,
+                $record->acknowledged?->origin,
+                $record->acknowledged?->generation,
+                $record->acknowledged?->seq,
             ],
         );
     }

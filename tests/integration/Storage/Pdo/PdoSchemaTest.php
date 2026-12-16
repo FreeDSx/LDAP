@@ -39,6 +39,7 @@ final class PdoSchemaTest extends TestCase
         'ldap_change_journal',
         'ldap_change_journal_seq',
         'ldap_replica_pwpolicy_state',
+        'ldap_replica_sync_position',
         'ldap_schema_version',
         'ldap_storage_settings',
         'naming_contexts',

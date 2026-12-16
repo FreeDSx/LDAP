@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\ForwardStateSenderInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -163,6 +164,42 @@ final class PasswordPolicyForwarderTest extends TestCase
             [],
             $this->store->listUnforwarded(),
         );
+    }
+
+    public function test_the_position_the_primary_acknowledges_lets_a_sync_past_it_drop_the_state(): void
+    {
+        $this->recordSends(self::position(5));
+        $this->seedFailure('20260520120000Z');
+        $this->subject->forwardOnce();
+
+        $this->store->recordSyncedThrough(self::position(5));
+
+        self::assertTrue($this->store->load(self::UUID)->isEmpty());
+    }
+
+    public function test_a_forward_the_primary_names_no_position_for_stays_when_the_sync_moves_on(): void
+    {
+        $this->recordSends();
+        $this->seedFailure('20260520120000Z');
+        $this->subject->forwardOnce();
+
+        $this->store->recordSyncedThrough(self::position(100));
+
+        self::assertFalse($this->store->load(self::UUID)->isEmpty());
+    }
+
+    public function test_the_state_of_a_server_owned_entry_stays_when_the_sync_moves_on(): void
+    {
+        $this->recordSends(self::position(5));
+        $this->seedFailure(
+            '20260520120000Z',
+            self::SERVER_OWNED_UUID,
+        );
+        $this->subject->forwardOnce();
+
+        $this->store->recordSyncedThrough(self::position(100));
+
+        self::assertFalse($this->store->load(self::SERVER_OWNED_UUID)->isEmpty());
     }
 
     public function test_it_forwards_the_password_version_the_state_was_recorded_against(): void
@@ -371,13 +408,24 @@ final class PasswordPolicyForwarderTest extends TestCase
         return TestServerOptions::sqlite();
     }
 
-    private function recordSends(): void
+    private function recordSends(?PrimaryPosition $acknowledged = null): void
     {
         $this->sender
             ->method('send')
-            ->willReturnCallback(function (ForwardPasswordPolicyStateRequest $request): void {
+            ->willReturnCallback(function (ForwardPasswordPolicyStateRequest $request) use ($acknowledged): ?PrimaryPosition {
                 $this->sent[] = $request;
+
+                return $acknowledged;
             });
+    }
+
+    private static function position(int $seq): PrimaryPosition
+    {
+        return new PrimaryPosition(
+            'primary',
+            'generation',
+            $seq,
+        );
     }
 
     private function seedFailure(

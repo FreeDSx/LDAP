@@ -259,6 +259,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\StoredReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\LdapReplica;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
+use FreeDSx\Ldap\Sync\Consumer\PasswordStateSettlingCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Ldap\Sync\Consumer\ReconcilingChangeApplier;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
@@ -1523,7 +1524,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $container->get(PasswordPolicyResolver::class),
                     $options->getLogger(),
                 ),
-                $config->getCheckpoint(),
+                // The data sync carries the entries forwarded state is decided by, which the shared configuration's does not.
+                new PasswordStateSettlingCheckpoint(
+                    $config->getCheckpoint(),
+                    $container->get(ReplicaPasswordStateStoreInterface::class),
+                    $options->getLogger(),
+                ),
                 $options->getLogger(),
             ),
             backoff: $this->makeBackoffSleeper(
