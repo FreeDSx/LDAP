@@ -552,7 +552,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         }
     }
 
-    public function testListenOnTheSharedConfigurationAsANodeReceivesANodeRegisteredMeanwhile(): void
+    public function testListenOnTheSharedConfigurationAsAReadOnlyNodeGetsANewNodeWithoutItsPassword(): void
     {
         $other = 'cn=edge2,' . ConfigDn::Nodes->value;
         $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
@@ -595,7 +595,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             });
         }
 
-        self::assertTrue($seen?->getEntry()->has('userPassword'));
+        self::assertFalse($seen?->getEntry()->has('userPassword'));
     }
 
     public function testListenFromTheRootAsANodeReceivesNoServerConfiguration(): void

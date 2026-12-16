@@ -39,7 +39,7 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
-use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -94,7 +94,7 @@ final class SyncChangesTest extends TestCase
         $this->token = $this->createMock(TokenInterface::class);
         $this->guard = new SyncAccessGuard(
             NamingContextRegistry::forServer(),
-            new NodeBindState(),
+            new NodeWithholding(),
         );
 
         $this->entries = $this->createMock(ReadEntryInterface::class);

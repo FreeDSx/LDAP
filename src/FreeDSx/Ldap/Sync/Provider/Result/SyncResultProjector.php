@@ -36,7 +36,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Utility\Uuid;
-use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use WeakMap;
 
 /**
@@ -73,7 +73,7 @@ final readonly class SyncResultProjector
         private LinkedLeafWitness $linkedLeaves,
         private EventLogger $eventLogger = new EventLogger(null),
         private LinkedAttributes $linked = new LinkedAttributes(new Schema()),
-        private NodeBindState $nodeBindState = new NodeBindState(),
+        private NodeWithholding $nodeWithholding = new NodeWithholding(),
     ) {
         $this->projections = new WeakMap();
         $this->derivedSelections = new WeakMap();
@@ -108,6 +108,7 @@ final readonly class SyncResultProjector
         return $this->addResult(
             $entry,
             $request,
+            $token,
         );
     }
 
@@ -162,6 +163,7 @@ final readonly class SyncResultProjector
         return $this->addResult(
             $entry,
             $request,
+            $token,
             $isAdded
                 ? SyncStateControl::STATE_ADD
                 : SyncStateControl::STATE_MODIFY,
@@ -238,6 +240,7 @@ final readonly class SyncResultProjector
     private function addResult(
         Entry $entry,
         SearchRequest $request,
+        TokenInterface $token,
         int $state = SyncStateControl::STATE_ADD,
     ): ?SyncResult {
         // Read before projecting: the UUID keys the entry for the consumer, but a selection may exclude it.
@@ -260,6 +263,7 @@ final readonly class SyncResultProjector
             new SearchResultEntry($this->content(
                 $entry,
                 $request,
+                $token,
             )),
             new SyncStateControl(
                 $state,
@@ -274,8 +278,12 @@ final readonly class SyncResultProjector
     private function content(
         Entry $entry,
         SearchRequest $request,
+        TokenInterface $token,
     ): Entry {
-        $projected = $this->nodeBindState->withheldFrom($this->projectionFor($request)->project($entry));
+        $projected = $this->nodeWithholding->withheldFrom(
+            $this->projectionFor($request)->project($entry),
+            $token,
+        );
 
         if (!$this->selectsDerived($request)) {
             return $projected;
