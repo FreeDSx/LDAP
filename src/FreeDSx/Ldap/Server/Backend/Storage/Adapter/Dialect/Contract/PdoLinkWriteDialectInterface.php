@@ -37,21 +37,21 @@ interface PdoLinkWriteDialectInterface
     /**
      * Which of $count resolved targets one owner links under an attribute.
      *
-     * Parameters: [owner lc_dn, attr_name_lower, target_entry_id, ...]
+     * Parameters: [owner lc_dn, attr_name_lower, attr_options, target_entry_id, ...]
      */
     public function queryHeldLinkTargets(int $count): string;
 
     /**
      * INSERT of $count links.
      *
-     * Parameters: [owner_entry_id, attr_name_lower, target_entry_id, target_uid per link]
+     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid per link]
      */
     public function queryInsertLinks(int $count): string;
 
     /**
      * DELETE of $count of one owner's links.
      *
-     * Parameters: [owner_entry_id, then attr_name_lower, target_entry_id, target_uid per link]
+     * Parameters: [owner_entry_id, then attr_name_lower, attr_options, target_entry_id, target_uid per link]
      */
     public function queryDeleteLinks(int $count): string;
 }

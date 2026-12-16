@@ -33,16 +33,16 @@ interface PdoLinkReadDialectInterface
     public function queryLinksForUpTo(LinkKeys $owners): string;
 
     /**
-     * The (owner_entry_id, attr_name_lower) pairs the keys cover holding more than cap links.
+     * The (owner_entry_id, attr_name_lower, attr_options) triples the keys cover holding more than cap links.
      *
      * Parameters: [the keys' parameters, cap]
      */
     public function queryOversizedLinks(LinkKeys $owners): string;
 
     /**
-     * The covered owners' links apart from $count excluded pairs.
+     * The covered owners' links apart from $count excluded triples.
      *
-     * Parameters: [the keys' parameters, then owner_entry_id, attr_name_lower per pair]
+     * Parameters: [the keys' parameters, then owner_entry_id, attr_name_lower, attr_options per triple]
      */
     public function queryLinksForExcept(
         LinkKeys $owners,
@@ -50,7 +50,9 @@ interface PdoLinkReadDialectInterface
     ): string;
 
     /**
-     * One owner's links for one attribute, at most limit rows. Parameters: [owner_entry_id, attr_name_lower, limit]
+     * One owner's links for one attribute description, at most limit rows.
+     *
+     * Parameters: [owner_entry_id, attr_name_lower, attr_options, limit]
      */
     public function queryLinksForAttribute(): string;
 
@@ -62,7 +64,7 @@ interface PdoLinkReadDialectInterface
      *
      * Ordered by the target's id, so appending a value never disturbs a slice already read.
      *
-     * Parameters: [owner_entry_id, attr_name_lower, limit, offset]
+     * Parameters: [owner_entry_id, attr_name_lower, attr_options, limit, offset]
      */
     public function queryLinksForAttributeFrom(): string;
 

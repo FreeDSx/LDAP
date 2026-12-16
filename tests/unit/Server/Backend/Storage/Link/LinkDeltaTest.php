@@ -132,4 +132,24 @@ final class LinkDeltaTest extends TestCase
 
         self::assertTrue($delta->isUntouched());
     }
+
+    public function test_a_tagged_description_changes_apart_from_the_plain_one(): void
+    {
+        $delta = LinkDelta::between(
+            ['seealso' => [self::BOB]],
+            [
+                'seealso' => [self::BOB],
+                'seealso;lang-en' => [self::CAROL],
+            ],
+            $this->linked,
+        );
+
+        self::assertSame(
+            [[self::CAROL], []],
+            [
+                $delta->added('SeeAlso;Lang-EN'),
+                $delta->added('seeAlso'),
+            ],
+        );
+    }
 }

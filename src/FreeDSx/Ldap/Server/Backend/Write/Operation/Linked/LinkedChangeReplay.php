@@ -13,13 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Write\Operation\Linked;
 
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\HeldLinkLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 
@@ -94,7 +94,7 @@ readonly class LinkedChangeReplay
         array $changes,
     ): array {
         foreach ($changes as $change) {
-            $name = Attribute::normalizeName($change->getAttribute()->getName());
+            $name = LinkDescription::of($change->getAttribute());
             $values = array_values($change->getAttribute()->getValues());
 
             $state[$name] = $change->isAdd()
@@ -127,7 +127,7 @@ readonly class LinkedChangeReplay
         $named = [];
 
         foreach ($changes as $change) {
-            $name = Attribute::normalizeName($change->getAttribute()->getName());
+            $name = LinkDescription::of($change->getAttribute());
 
             foreach ($change->getAttribute()->getValues() as $value) {
                 $named[$name][] = $value;

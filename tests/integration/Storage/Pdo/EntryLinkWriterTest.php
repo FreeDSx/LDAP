@@ -16,13 +16,17 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\StoredEntryIds;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class EntryLinkWriterTest extends TestCase
@@ -35,11 +39,17 @@ final class EntryLinkWriterTest extends TestCase
 
     private const ALICE = 'cn=Alice,dc=example,dc=com';
 
+    private const CAROL = 'cn=Carol,dc=example,dc=com';
+
     private EntryLinkWriter $subject;
 
     private WriteEntryInterface $storage;
 
     private LinkedAttributes $linked;
+
+    private PdoConnection $connection;
+
+    private PendingLinkWriter $pending;
 
     protected function setUp(): void
     {
@@ -47,6 +57,8 @@ final class EntryLinkWriterTest extends TestCase
         $this->subject = $container->get(EntryLinkWriter::class);
         $this->storage = $container->get(WriteEntryInterface::class);
         $this->linked = $container->get(LinkedAttributes::class);
+        $this->connection = $container->get(PdoConnection::class);
+        $this->pending = $container->get(PendingLinkWriter::class);
 
         $container->get(LdapImporter::class)->importEntries([
             Entry::fromArray(
@@ -136,6 +148,90 @@ final class EntryLinkWriterTest extends TestCase
         );
     }
 
+    public function test_a_value_linked_under_a_tagged_description_is_held_under_it_alone(): void
+    {
+        $this->subject->restate(
+            $this->entryIdOf(self::ADMINS),
+            [
+                'member' => [self::BOB],
+                'member;lang-en' => [self::ALICE],
+            ],
+        );
+
+        self::assertSame(
+            [[], [self::ALICE]],
+            [
+                $this->heldUnder(
+                    'member',
+                    [self::ALICE],
+                ),
+                $this->heldUnder(
+                    'Member;Lang-EN',
+                    [self::ALICE],
+                ),
+            ],
+        );
+    }
+
+    public function test_restating_without_a_tagged_description_unlinks_only_its_values(): void
+    {
+        $ownerId = $this->entryIdOf(self::ADMINS);
+        $this->subject->restate(
+            $ownerId,
+            [
+                'member' => [self::BOB, self::ALICE],
+                'member;lang-en' => [self::ALICE],
+            ],
+        );
+        $this->subject->restate(
+            $ownerId,
+            ['member' => [self::BOB, self::ALICE]],
+        );
+
+        self::assertSame(
+            [[self::BOB, self::ALICE], []],
+            [
+                $this->heldUnder(
+                    'member',
+                    [self::BOB, self::ALICE],
+                ),
+                $this->heldUnder(
+                    'member;lang-en',
+                    [self::ALICE],
+                ),
+            ],
+        );
+    }
+
+    public function test_a_tagged_value_naming_an_absent_entry_is_linked_under_its_description_once_it_is_stored(): void
+    {
+        $this->subject->restate(
+            $this->entryIdOf(self::ADMINS),
+            ['member;lang-en' => [self::CAROL]],
+        );
+        $unresolved = $this->pending->unresolvedReferences(new Dn(self::ADMINS));
+
+        $this->storage->store(EntryFixture::withUuid(Entry::fromArray(
+            self::CAROL,
+            [
+                'objectClass' => ['person'],
+                'cn' => ['Carol'],
+                'sn' => ['Carol'],
+            ],
+        )));
+
+        self::assertSame(
+            [['member;lang-en'], [self::CAROL]],
+            [
+                $unresolved,
+                $this->heldUnder(
+                    'member;lang-en',
+                    [self::CAROL],
+                ),
+            ],
+        );
+    }
+
     /**
      * @param list<string> $values
      */
@@ -144,6 +240,30 @@ final class EntryLinkWriterTest extends TestCase
         return $this->linked->askedLinks(
             'member',
             $values,
+        );
+    }
+
+    /**
+     * @param list<string> $values
+     *
+     * @return list<string>
+     */
+    private function heldUnder(
+        string $description,
+        array $values,
+    ): array {
+        return $this->subject->heldLinkValues(
+            new Dn(self::ADMINS),
+            $description,
+            $this->askedMembers($values),
+        );
+    }
+
+    private function entryIdOf(string $dn): int
+    {
+        return StoredEntryIds::of(
+            $this->connection,
+            $dn,
         );
     }
 }

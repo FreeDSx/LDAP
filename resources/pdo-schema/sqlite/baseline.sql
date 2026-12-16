@@ -43,13 +43,14 @@ CREATE INDEX IF NOT EXISTS idx_eav_entry ON entry_attribute_values (owner_entry_
 CREATE TABLE IF NOT EXISTS entry_attribute_links (
     owner_entry_id   INTEGER NOT NULL,
     attr_name_lower  TEXT NOT NULL,
+    attr_options     TEXT NOT NULL DEFAULT '',
     target_entry_id  INTEGER NOT NULL,
     target_uid       TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (owner_entry_id)  REFERENCES entries(entry_id) ON DELETE CASCADE,
     FOREIGN KEY (target_entry_id) REFERENCES entries(entry_id) ON DELETE CASCADE
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_link ON entry_attribute_links (owner_entry_id, attr_name_lower, target_entry_id, target_uid);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_link ON entry_attribute_links (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid);
 
 CREATE INDEX IF NOT EXISTS idx_link_target ON entry_attribute_links (target_entry_id, attr_name_lower, owner_entry_id);
 
@@ -57,6 +58,7 @@ CREATE INDEX IF NOT EXISTS idx_link_target ON entry_attribute_links (target_entr
 CREATE TABLE IF NOT EXISTS entry_link_pending (
     owner_entry_id   INTEGER NOT NULL,
     attr_name_lower  TEXT NOT NULL,
+    attr_options     TEXT NOT NULL DEFAULT '',
     target_lc_dn     TEXT NOT NULL,
     target_value     TEXT NOT NULL,
     target_uid       TEXT NOT NULL DEFAULT '',
@@ -71,6 +73,7 @@ CREATE INDEX IF NOT EXISTS idx_pending_owner ON entry_link_pending (owner_entry_
 CREATE TABLE IF NOT EXISTS entry_link_deferred (
     owner_entry_id   INTEGER NOT NULL,
     attr_name_lower  TEXT NOT NULL,
+    attr_options     TEXT NOT NULL DEFAULT '',
     target_value     TEXT NOT NULL,
     FOREIGN KEY (owner_entry_id) REFERENCES entries(entry_id) ON DELETE CASCADE
 );

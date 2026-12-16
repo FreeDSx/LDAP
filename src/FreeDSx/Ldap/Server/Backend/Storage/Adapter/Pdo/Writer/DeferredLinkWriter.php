@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 
 use function array_chunk;
@@ -47,9 +48,9 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
     use PdoColumnCastTrait;
 
     /**
-     * Held back values per statement. Three placeholders each, inside the 999 bound older SQLite builds compile in.
+     * Held back values per statement. Four placeholders each, inside the 999 bound older SQLite builds compile in.
      */
-    private const VALUES_PER_STATEMENT = 300;
+    private const VALUES_PER_STATEMENT = 249;
 
     /**
      * Entries linked per call at most, which lets a caller commit each batch on its own.
@@ -178,8 +179,10 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
             $params = [];
 
             foreach ($chunk as [$name, $value]) {
+                [$type, $options] = LinkDescription::stored($name);
                 $params[] = $ownerId;
-                $params[] = $name;
+                $params[] = $type;
+                $params[] = $options;
                 $params[] = $value;
             }
 
@@ -264,7 +267,7 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
     }
 
     /**
-     * The values held back for the owner, keyed by lowercased attribute name.
+     * The values held back for the owner, keyed by normalized description.
      *
      * @return array<string, list<string>>
      */
@@ -280,7 +283,10 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
             if (!is_array($row)) {
                 continue;
             }
-            $name = $this->stringColumn($row['attr_name_lower'] ?? null);
+            $name = LinkDescription::fromStored(
+                $this->stringColumn($row['attr_name_lower'] ?? null),
+                $this->stringColumn($row['attr_options'] ?? null),
+            );
 
             $values[$name][] = $this->stringColumn($row['target_value'] ?? null);
         }

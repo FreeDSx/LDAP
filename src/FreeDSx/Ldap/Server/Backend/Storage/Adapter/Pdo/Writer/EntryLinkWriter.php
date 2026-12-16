@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer;
 
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -24,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\HeldLinkLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use Generator;
@@ -46,9 +46,9 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
     use PdoColumnCastTrait;
 
     /**
-     * Links per statement. Four placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
+     * Links per statement. Five placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
      */
-    private const LINKS_PER_STATEMENT = 200;
+    private const LINKS_PER_STATEMENT = 199;
 
     /**
      * DNs per resolving statement, one placeholder each.
@@ -113,7 +113,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
     /**
      * Brings the owner's links to exactly the values given, touching only the rows that differ.
      *
-     * @param array<string, list<string>> $values Values keyed by lowercased attribute name.
+     * @param array<string, list<string>> $values Values keyed by normalized description.
      *
      * @throws OperationException when a value carries a uid longer than can be stored
      */
@@ -366,6 +366,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         array $resolved,
     ): array {
         $held = [];
+        [$type, $options] = LinkDescription::stored(LinkDescription::normalized($attribute));
         $chunks = array_chunk(
             array_values($resolved),
             self::DNS_PER_STATEMENT,
@@ -376,7 +377,8 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
                 $this->dialect->queryHeldLinkTargets(count($chunk)),
                 [
                     $owner->normalizedString(),
-                    Attribute::normalizeName($attribute),
+                    $type,
+                    $options,
                     ...$chunk,
                 ],
             );
@@ -436,7 +438,10 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         $links = [];
 
         foreach ($this->rowsOf($this->dialect->queryLinkIdsForOwner(), [$ownerId]) as $row) {
-            $name = $this->stringColumn($row['attr_name_lower'] ?? null);
+            $name = LinkDescription::fromStored(
+                $this->stringColumn($row['attr_name_lower'] ?? null),
+                $this->stringColumn($row['attr_options'] ?? null),
+            );
             $targetId = $this->intColumn($row['target_entry_id'] ?? null);
             $uid = $this->stringColumn($row['target_uid'] ?? null);
 
@@ -465,7 +470,9 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
             $params = [$ownerId];
 
             foreach ($chunk as [$name, $targetId, $uid]) {
-                $params[] = $name;
+                [$type, $options] = LinkDescription::stored($name);
+                $params[] = $type;
+                $params[] = $options;
                 $params[] = $targetId;
                 $params[] = $uid;
             }
@@ -493,8 +500,10 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
             $params = [];
 
             foreach ($chunk as [$name, $targetId, $uid]) {
+                [$type, $options] = LinkDescription::stored($name);
                 $params[] = $ownerId;
-                $params[] = $name;
+                $params[] = $type;
+                $params[] = $options;
                 $params[] = $targetId;
                 $params[] = $uid;
             }

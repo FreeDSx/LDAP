@@ -28,12 +28,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnecti
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\LinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\StoredEntryIds;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
@@ -58,6 +60,8 @@ final class LinkReaderTest extends TestCase
 
     private EntryWriter $storage;
 
+    private EntryLinkWriter $links;
+
     private PdoConnection $connection;
 
     protected function setUp(): void
@@ -73,6 +77,7 @@ final class LinkReaderTest extends TestCase
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($pdo)],
         ));
         $this->storage = $container->get(EntryWriter::class);
+        $this->links = $container->get(EntryLinkWriter::class);
         $this->connection = $container->get(PdoConnection::class);
         $dialect = $container->get(PdoDialectInterface::class);
         $linked = new LinkedAttributes(SchemaResource::Core->load()->addAttributeType(new AttributeType(
@@ -155,6 +160,70 @@ final class LinkReaderTest extends TestCase
             $this->cappedAtOne(
                 $this->backward,
                 self::MEMBER,
+            ),
+        );
+    }
+
+    public function test_a_tagged_description_reads_back_under_its_own_name(): void
+    {
+        $this->links->restate(
+            $this->entryIdOf(self::GROUP),
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::MEMBER],
+            ],
+        );
+
+        self::assertSame(
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::MEMBER],
+            ],
+            $this->forward->forKeys(...$this->keysOf(self::GROUP))[$this->entryIdOf(self::GROUP)] ?? [],
+        );
+    }
+
+    public function test_a_tagged_description_over_the_cap_is_ranged_apart_from_the_plain_one(): void
+    {
+        $this->seedStaff();
+        $this->links->restate(
+            $this->entryIdOf(self::GROUP),
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::MEMBER, self::SECOND_MEMBER],
+            ],
+        );
+
+        self::assertSame(
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en;range=0-0' => [self::MEMBER],
+            ],
+            $this->cappedAtOne(
+                $this->forward,
+                self::GROUP,
+            ),
+        );
+    }
+
+    public function test_a_slice_reads_only_the_values_held_under_the_plain_description(): void
+    {
+        $this->seedStaff();
+        $this->links->restate(
+            $this->entryIdOf(self::GROUP),
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::SECOND_MEMBER],
+            ],
+        );
+
+        self::assertSame(
+            [self::MEMBER],
+            $this->forward->valuesOfSlice(
+                $this->entryIdOf(self::GROUP),
+                'member',
+                0,
+                10,
             ),
         );
     }
@@ -259,19 +328,10 @@ final class LinkReaderTest extends TestCase
 
     private function entryIdOf(string $dn): int
     {
-        $row = $this->connection
-            ->execute(
-                'SELECT entry_id FROM entries WHERE lc_dn = ?',
-                [(new Dn($dn))->normalizedString()],
-            )
-            ->fetch();
-        $id = is_array($row)
-            ? $row['entry_id'] ?? null
-            : null;
-
-        return is_numeric($id)
-            ? (int) $id
-            : 0;
+        return StoredEntryIds::of(
+            $this->connection,
+            $dn,
+        );
     }
 
     private function seed(): void

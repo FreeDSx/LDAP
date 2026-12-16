@@ -223,6 +223,14 @@ final class LinkedAttributesTest extends TestCase
         );
     }
 
+    public function test_a_description_keeps_its_options_after_the_primary_name(): void
+    {
+        self::assertSame(
+            'seeAlso;lang-en',
+            $this->subject->primaryName('seealso;lang-en'),
+        );
+    }
+
     public function test_an_entry_naming_its_links_as_the_schema_does_is_returned_as_is(): void
     {
         $entry = Entry::fromArray(

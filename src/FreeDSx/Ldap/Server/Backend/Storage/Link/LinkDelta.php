@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Link;
 
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 
 use function array_diff_key;
@@ -39,7 +38,7 @@ final readonly class LinkDelta
     private array $removed;
 
     /**
-     * @param array<string, list<string>> $added Values to link, keyed by lowercased attribute name.
+     * @param array<string, list<string>> $added Values to link, keyed by attribute description.
      * @param array<string, list<string>> $removed Values to unlink, keyed the same way.
      */
     public function __construct(
@@ -62,7 +61,7 @@ final readonly class LinkDelta
     /**
      * What turns one set of linked values into another, leaving the stored links untouched when nothing differs.
      *
-     * @param array<string, list<string>> $before Values keyed by lowercased attribute name.
+     * @param array<string, list<string>> $before Values keyed by normalized description.
      * @param array<string, list<string>> $after Values keyed the same way.
      */
     public static function between(
@@ -124,7 +123,7 @@ final readonly class LinkDelta
     }
 
     /**
-     * The attribute names the delta touches, added or removed.
+     * The normalized descriptions the delta touches, added or removed.
      *
      * @return list<string>
      */
@@ -139,17 +138,17 @@ final readonly class LinkDelta
     /**
      * @return list<string>
      */
-    public function added(string $name): array
+    public function added(string $description): array
     {
-        return $this->added[Attribute::normalizeName($name)] ?? [];
+        return $this->added[LinkDescription::normalized($description)] ?? [];
     }
 
     /**
      * @return list<string>
      */
-    public function removed(string $name): array
+    public function removed(string $description): array
     {
-        return $this->removed[Attribute::normalizeName($name)] ?? [];
+        return $this->removed[LinkDescription::normalized($description)] ?? [];
     }
 
     /**
@@ -166,7 +165,7 @@ final readonly class LinkDelta
                 continue;
             }
 
-            $keyed[Attribute::normalizeName($name)] = array_values($attributeValues);
+            $keyed[LinkDescription::normalized($name)] = array_values($attributeValues);
         }
 
         return $keyed;
