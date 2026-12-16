@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaForwardState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -40,6 +41,8 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
     private const UUID = '3f2b9c1e-7a4d-4e8b-9c6f-1d2e3f4a5b6c';
 
     private const OTHER_UUID = '8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d';
+
+    private const OTHER_DN = 'cn=bar,dc=example,dc=com';
 
     private const PASSWORD_ONE = '20260101000000.250000Z';
 
@@ -314,6 +317,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::UUID,
             1,
+            null,
         );
 
         self::assertSame(
@@ -329,6 +333,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::OTHER_UUID,
             1,
+            null,
         );
 
         self::assertCount(
@@ -345,6 +350,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::UUID,
             1,
+            null,
         );
 
         $pending = $this->subject->listUnforwarded();
@@ -434,6 +440,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::UUID,
             1,
+            null,
         );
         $pending = $this->subject->listUnforwarded();
 
@@ -463,6 +470,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::UUID,
             1,
+            null,
         );
 
         self::assertSame(
@@ -474,12 +482,13 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         );
     }
 
-    public function test_a_discard_after_the_forward_was_acknowledged_lets_the_subject_start_afresh(): void
+    public function test_only_a_failure_after_an_acknowledged_forward_was_discarded_is_pending(): void
     {
         $this->applyFailure('20260520120000Z');
         $this->subject->markForwarded(
             self::UUID,
             1,
+            null,
         );
         $this->subject->discardIfSuperseded(
             self::UUID,
@@ -489,32 +498,39 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->applyFailure('20260520120600Z');
 
         self::assertSame(
-            [1],
+            [[2, ['20260520120600Z']]],
             array_map(
-                static fn(ReplicaForwardState $pending): int => $pending->sequence,
+                static fn(ReplicaForwardState $pending): array => [
+                    $pending->sequence,
+                    $pending->state->toArray()[PasswordPolicyOid::NAME_PWD_FAILURE_TIME] ?? [],
+                ],
                 $this->subject->listUnforwarded(),
             ),
         );
     }
 
-    public function test_discard_drops_an_acknowledged_lock_the_entry_does_not_hold(): void
+    public function test_discard_keeps_an_acknowledged_lock_an_entry_read_before_the_merge_does_not_hold(): void
     {
-        $this->applyFailure('20260520120000Z');
-        $this->applyChanges($this->lockAt('20260520120000Z'));
-        $this->subject->markForwarded(
-            self::UUID,
-            2,
-        );
+        $this->forwardLockAcknowledgedAt(self::position(5));
 
         $this->subject->discardIfSuperseded(
             self::UUID,
             new UserPasswordState(),
         );
 
+        self::assertTrue($this->isLocallyLocked());
+    }
+
+    public function test_an_acknowledged_lock_the_primary_does_not_hold_is_dropped_once_the_sync_reaches_the_acknowledgement(): void
+    {
+        $this->forwardLockAcknowledgedAt(self::position(5));
+
+        $this->subject->recordSyncedThrough(self::position(5));
+
         self::assertTrue($this->subject->load(self::UUID)->isEmpty());
     }
 
-    public function test_discard_drops_an_acknowledged_grace_login_the_entry_does_not_hold(): void
+    public function test_an_acknowledged_grace_login_is_dropped_once_the_sync_passes_the_acknowledgement(): void
     {
         $this->applyChanges(OperationalChanges::of(Change::replace(
             PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
@@ -523,14 +539,193 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::UUID,
             1,
+            self::position(5),
         );
 
-        $this->subject->discardIfSuperseded(
-            self::UUID,
-            new UserPasswordState(),
-        );
+        $this->subject->recordSyncedThrough(self::position(9));
 
         self::assertTrue($this->subject->load(self::UUID)->isEmpty());
+    }
+
+    public function test_an_acknowledged_lock_stays_while_the_sync_is_behind_the_acknowledgement(): void
+    {
+        $this->forwardLockAcknowledgedAt(self::position(5));
+
+        $this->subject->recordSyncedThrough(self::position(4));
+
+        self::assertTrue($this->isLocallyLocked());
+    }
+
+    public function test_an_acknowledgement_the_sync_already_passed_drops_the_state_at_once(): void
+    {
+        $this->subject->recordSyncedThrough(self::position(6));
+
+        $this->forwardLockAcknowledgedAt(self::position(5));
+
+        self::assertTrue($this->subject->load(self::UUID)->isEmpty());
+    }
+
+    public function test_an_acknowledgement_the_sync_has_not_reached_keeps_the_state(): void
+    {
+        $this->subject->recordSyncedThrough(self::position(4));
+
+        $this->forwardLockAcknowledgedAt(self::position(5));
+
+        self::assertTrue($this->isLocallyLocked());
+    }
+
+    public function test_an_acknowledgement_from_another_journal_is_never_compared_with_the_sync(): void
+    {
+        $this->subject->recordSyncedThrough(self::position(50));
+
+        $this->forwardLockAcknowledgedAt(self::position(
+            5,
+            'another-generation',
+        ));
+        $this->subject->recordSyncedThrough(self::position(60));
+
+        self::assertTrue($this->isLocallyLocked());
+    }
+
+    public function test_a_forward_acknowledged_without_a_position_is_never_dropped_by_the_sync(): void
+    {
+        $this->forwardLockAcknowledgedAt(null);
+
+        $this->subject->recordSyncedThrough(self::position(100));
+
+        self::assertTrue($this->isLocallyLocked());
+    }
+
+    public function test_an_acknowledgement_without_a_position_replaces_an_earlier_one(): void
+    {
+        $this->applyFailure('20260520120000Z');
+        $this->subject->markForwarded(
+            self::UUID,
+            1,
+            self::position(5),
+        );
+        $this->applyFailure('20260520120500Z');
+        $this->subject->markForwarded(
+            self::UUID,
+            2,
+            null,
+        );
+
+        $this->subject->recordSyncedThrough(self::position(100));
+
+        self::assertFalse($this->subject->load(self::UUID)->isEmpty());
+    }
+
+    public function test_state_written_after_the_acknowledgement_stays_when_the_sync_passes_it(): void
+    {
+        $this->forwardLockAcknowledgedAt(self::position(5));
+        $this->applyFailure('20260520120500Z');
+
+        $this->subject->recordSyncedThrough(self::position(9));
+
+        self::assertTrue($this->isLocallyLocked());
+    }
+
+    public function test_a_late_acknowledgement_after_a_discard_gives_the_row_nothing_the_sync_could_drop(): void
+    {
+        $this->applyFailure('20260520120000Z');
+        $this->subject->discardIfSuperseded(
+            self::UUID,
+            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+        );
+        $this->subject->markForwarded(
+            self::UUID,
+            1,
+            self::position(5),
+        );
+        $this->subject->recordSyncedThrough(self::position(9));
+
+        $this->applyFailure('20260520120600Z');
+
+        self::assertSame(
+            [2],
+            array_map(
+                static fn(ReplicaForwardState $pending): int => $pending->sequence,
+                $this->subject->listUnforwarded(),
+            ),
+        );
+    }
+
+    public function test_a_change_of_journal_sends_state_another_journal_acknowledged_again(): void
+    {
+        $this->subject->recordSyncedThrough(self::position(3));
+        $this->forwardLockAcknowledgedAt(self::position(5));
+
+        $this->subject->recordSyncedThrough(self::position(
+            1,
+            'rebuilt',
+        ));
+
+        self::assertSame(
+            [2],
+            array_map(
+                static fn(ReplicaForwardState $pending): int => $pending->sequence,
+                $this->subject->listUnforwarded(),
+            ),
+        );
+    }
+
+    public function test_the_first_position_recorded_sends_state_another_journal_acknowledged_again(): void
+    {
+        $this->forwardLockAcknowledgedAt(self::position(
+            5,
+            'another-generation',
+        ));
+
+        $this->subject->recordSyncedThrough(self::position(1));
+
+        self::assertSame(
+            [2],
+            array_map(
+                static fn(ReplicaForwardState $pending): int => $pending->sequence,
+                $this->subject->listUnforwarded(),
+            ),
+        );
+    }
+
+    public function test_the_same_journal_leaves_state_another_journal_acknowledged_forwarded(): void
+    {
+        $this->subject->recordSyncedThrough(self::position(3));
+        $this->forwardLockAcknowledgedAt(self::position(
+            5,
+            'another-generation',
+        ));
+
+        $this->subject->recordSyncedThrough(self::position(4));
+
+        self::assertSame(
+            [],
+            $this->subject->listUnforwarded(),
+        );
+        self::assertTrue($this->isLocallyLocked());
+    }
+
+    public function test_an_acknowledgement_drops_only_the_state_it_names(): void
+    {
+        $this->storeEntry(
+            self::OTHER_UUID,
+            self::OTHER_DN,
+        );
+        $this->forwardLockAcknowledgedAt(self::position(5));
+        $this->applyFailure(
+            '20260520120000Z',
+            self::OTHER_UUID,
+        );
+        $this->subject->recordSyncedThrough(self::position(4));
+
+        $this->subject->markForwarded(
+            self::OTHER_UUID,
+            1,
+            self::position(2),
+        );
+
+        self::assertTrue($this->subject->load(self::OTHER_UUID)->isEmpty());
+        self::assertTrue($this->isLocallyLocked());
     }
 
     public function test_discard_keeps_state_written_after_the_acknowledged_forward(): void
@@ -539,6 +734,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::UUID,
             1,
+            null,
         );
         $this->applyFailure('20260520120500Z');
 
@@ -593,6 +789,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->subject->markForwarded(
             self::UUID,
             1,
+            null,
         );
         $this->applyFailure('20260520120500Z');
 
@@ -625,21 +822,58 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         return TestServerOptions::sqlite();
     }
 
-    private function storeEntry(string $uuid): void
+    private static function position(
+        int $seq,
+        string $generation = 'generation',
+    ): PrimaryPosition {
+        return new PrimaryPosition(
+            'primary',
+            $generation,
+            $seq,
+        );
+    }
+
+    private function forwardLockAcknowledgedAt(?PrimaryPosition $acknowledged): void
     {
+        $this->applyFailure('20260520120000Z');
+        $this->applyChanges($this->lockAt('20260520120000Z'));
+        $this->subject->markForwarded(
+            self::UUID,
+            2,
+            $acknowledged,
+        );
+    }
+
+    private function isLocallyLocked(): bool
+    {
+        return $this->subject
+            ->load(self::UUID)
+            ->toUserPasswordState(new Dn(self::DN))
+            ->isLocked();
+    }
+
+    private function storeEntry(
+        string $uuid,
+        string $dn = self::DN,
+    ): void {
         $this->storage->store(new Entry(
-            new Dn(self::DN),
+            new Dn($dn),
             new Attribute('cn', 'foo'),
             new Attribute('entryUUID', $uuid),
         ));
     }
 
-    private function applyFailure(string $time): void
-    {
-        $this->applyChanges(OperationalChanges::of(Change::replace(
-            PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-            $time,
-        )));
+    private function applyFailure(
+        string $time,
+        string $uuid = self::UUID,
+    ): void {
+        $this->applyChanges(
+            OperationalChanges::of(Change::replace(
+                PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+                $time,
+            )),
+            uuid: $uuid,
+        );
     }
 
     private function failureAt(string $time): OperationalChanges
@@ -661,9 +895,10 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
     private function applyChanges(
         OperationalChanges $changes,
         ?DateTimeImmutable $version = null,
+        string $uuid = self::UUID,
     ): void {
         $this->subject->atomicMutate(
-            self::UUID,
+            $uuid,
             $version,
             static fn(): OperationalChanges => $changes,
         );

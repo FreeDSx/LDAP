@@ -62,6 +62,7 @@ class PasswordPolicyForwarder
                 $this->store->markForwarded(
                     $pending->uuid,
                     $pending->sequence,
+                    null,
                 );
 
                 continue;
@@ -76,7 +77,7 @@ class PasswordPolicyForwarder
             }
 
             try {
-                $this->sender->send($this->requestFor($pending));
+                $acknowledged = $this->sender->send($this->requestFor($pending));
             } catch (ForwardStateRejectedException $e) {
                 // One subject the primary refuses must not hold back every other subject behind it.
                 $this->reportRefusal($pending, $previous, $e);
@@ -88,6 +89,7 @@ class PasswordPolicyForwarder
             $this->store->markForwarded(
                 $pending->uuid,
                 $pending->sequence,
+                $acknowledged,
             );
             ++$forwarded;
         }

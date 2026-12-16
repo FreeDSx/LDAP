@@ -25,6 +25,7 @@ final readonly class ReplicaForwardState
     /**
      * @param string $uuid The subject's lowercased entryUUID.
      * @param Dn $dn Where the subject lives now.
+     * @param ?PrimaryPosition $acknowledged Where the primary's journal stood once it took in the last forward.
      */
     public function __construct(
         public string $uuid,
@@ -32,6 +33,7 @@ final readonly class ReplicaForwardState
         public ReplicaPasswordState $state,
         public int $sequence,
         public int $forwarded = 0,
+        public ?PrimaryPosition $acknowledged = null,
     ) {}
 
     public static function initial(
@@ -54,11 +56,12 @@ final readonly class ReplicaForwardState
             $state,
             $this->sequence + 1,
             $this->forwarded,
+            $this->acknowledged,
         );
     }
 
     /**
-     * Emptied with nothing left to forward, keeping the sequence so a later write still numbers past it.
+     * Emptied with nothing left to forward and nothing acknowledged, keeping the sequence so a later write still numbers past it.
      */
     public function discarded(): self
     {

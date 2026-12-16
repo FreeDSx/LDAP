@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -300,6 +301,44 @@ final class ReplicaBindStrategyTest extends TestCase
             PwdPolicyError::ACCOUNT_LOCKED,
             $this->context->getOutcome()?->errorCode,
         );
+    }
+
+    public function test_a_forwarded_local_lock_holds_when_an_entry_written_before_the_primary_had_it_arrives_late(): void
+    {
+        $policy = $this->lockoutPolicy(2);
+        $held = $this->entryWithFailures();
+        $this->serveHeld($held);
+        $this->subject->recordFailure($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $policy,
+        ));
+        $this->subject->recordFailure($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $policy,
+        ));
+        $this->store->markForwarded(
+            self::UUID,
+            $this->store->listUnforwarded()[0]->sequence,
+            new PrimaryPosition(
+                'primary',
+                'generation',
+                5,
+            ),
+        );
+        $held = $this->entryWithFailures($this->localState()->failureTimes[0]);
+
+        $this->store->discardIfSuperseded(
+            self::UUID,
+            UserPasswordState::fromEntry($held),
+            $policy->lockout,
+        );
+
+        $this->expectException(OperationException::class);
+
+        $this->subject->preBind($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $policy,
+        ));
     }
 
     public function test_preBind_denies_a_replicated_entry_lock_with_no_local_state(): void

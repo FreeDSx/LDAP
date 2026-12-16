@@ -105,11 +105,26 @@ INSERT IGNORE INTO ldap_change_journal_seq (id, seq) VALUES (1, 0);
 CREATE TABLE IF NOT EXISTS ldap_replica_pwpolicy_state (
     entry_uuid     VARCHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     state          JSON NOT NULL,
-    seq            BIGINT NOT NULL DEFAULT 0,
-    forwarded_seq  BIGINT NOT NULL DEFAULT 0,
+    seq              BIGINT NOT NULL DEFAULT 0,
+    forwarded_seq    BIGINT NOT NULL DEFAULT 0,
+    acked_origin     VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+    acked_generation VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    acked_seq        BIGINT NULL,
     PRIMARY KEY (entry_uuid),
+    INDEX idx_replica_pwpolicy_acked (acked_origin, acked_generation, acked_seq),
     FOREIGN KEY (entry_uuid) REFERENCES entries(entry_uuid) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The primary's journal position the replica's data sync has applied through.
+CREATE TABLE IF NOT EXISTS ldap_replica_sync_position (
+    id         INT NOT NULL,
+    origin     VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+    generation VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    seq        BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO ldap_replica_sync_position (id, seq) VALUES (1, 0);
 
 -- Stamped from PdoStorage::SCHEMA_VERSION on connect, so a database states which schema it holds.
 CREATE TABLE IF NOT EXISTS ldap_schema_version (

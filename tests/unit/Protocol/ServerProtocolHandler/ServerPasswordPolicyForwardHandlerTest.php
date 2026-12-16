@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
+use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
@@ -44,6 +45,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\ForwardAcknowledgementInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
@@ -71,6 +73,8 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
     private const DN = 'cn=user,dc=foo,dc=bar';
 
     private const UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    private const POSITION = 'the journal position';
 
     private InMemoryStorage $storage;
 
@@ -118,7 +122,133 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
             $this->recorder,
             NamingContextRegistry::forServer(),
             FrozenClock::fromString(self::NOW),
+            $this->acknowledgement(),
         );
+    }
+
+    public function test_a_merged_forward_is_acknowledged_with_the_journal_position(): void
+    {
+        $target = $this->storeTarget(['cn' => ['user']]);
+
+        $this->captureComputedChanges(
+            $this->failureForward(),
+            $target,
+        );
+
+        self::assertSame(
+            self::POSITION,
+            $this->acknowledgedPosition($this->lastStream),
+        );
+    }
+
+    public function test_a_forward_the_entry_already_holds_is_acknowledged_with_the_journal_position(): void
+    {
+        $target = $this->storeTarget([
+            'cn' => ['user'],
+            'pwdFailureTime' => ['20260520115900Z'],
+        ]);
+
+        $changes = $this->captureComputedChanges(
+            $this->failureForward(),
+            $target,
+        );
+
+        self::assertSame(
+            [[], self::POSITION],
+            [
+                $changes,
+                $this->acknowledgedPosition($this->lastStream),
+            ],
+        );
+    }
+
+    public function test_a_server_keeping_no_journal_acknowledges_without_a_position(): void
+    {
+        $this->storeTarget(['cn' => ['user']]);
+        $subject = new ServerPasswordPolicyForwardHandler(
+            $this->storage,
+            $this->resolverWith(null),
+            $this->accessControl,
+            $this->recorder,
+            NamingContextRegistry::forServer(),
+        );
+
+        $stream = $subject->handleRequest(
+            $this->messageFor($this->failureForward()),
+            self::replica(),
+        );
+
+        self::assertNull($this->acknowledgedPosition($stream));
+    }
+
+    public function test_a_forward_whose_dn_another_entry_took_is_acknowledged_without_a_position(): void
+    {
+        $this->storeTarget(['cn' => ['user']]);
+
+        $this->captureComputedChanges(
+            $this->failureForward(),
+            Entry::fromArray(
+                self::DN,
+                [
+                    'cn' => ['user'],
+                    'entryUUID' => ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'],
+                ],
+            ),
+        );
+
+        self::assertNull($this->acknowledgedPosition($this->lastStream));
+    }
+
+    public function test_a_forward_for_an_entry_no_policy_governs_is_acknowledged_with_the_journal_position(): void
+    {
+        $this->storeTarget(['cn' => ['user']]);
+        $subject = new ServerPasswordPolicyForwardHandler(
+            $this->storage,
+            $this->resolverWith(null),
+            $this->accessControl,
+            $this->recorder,
+            NamingContextRegistry::forServer(),
+            FrozenClock::fromString(self::NOW),
+            $this->acknowledgement(),
+        );
+
+        $stream = $subject->handleRequest(
+            $this->messageFor($this->failureForward()),
+            self::replica(),
+        );
+
+        self::assertSame(
+            self::POSITION,
+            $this->acknowledgedPosition($stream),
+        );
+    }
+
+    public function test_a_forward_for_an_entry_this_server_does_not_hold_is_acknowledged_without_a_position(): void
+    {
+        $stream = $this->subject->handleRequest(
+            $this->messageFor($this->failureForward()),
+            self::replica(),
+        );
+
+        self::assertNull($this->acknowledgedPosition($stream));
+    }
+
+    public function test_a_forward_for_a_server_owned_entry_is_acknowledged_without_a_position(): void
+    {
+        $this->storage->store(Entry::fromArray(
+            'cn=server,cn=config',
+            [
+                'cn' => ['server'],
+                'entryUUID' => [self::UUID],
+            ],
+        ));
+
+        $stream = $this->subject->handleRequest(
+            $this->messageFor($this->failureForward()),
+            self::replica(),
+        );
+
+        self::assertNull($this->acknowledgedPosition($stream));
     }
 
     public function test_it_unions_forwarded_grace_logins_into_the_entry(): void
@@ -758,6 +888,43 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         );
 
         return $captured;
+    }
+
+    private function acknowledgement(): ForwardAcknowledgementInterface
+    {
+        $acknowledgement = $this->createStub(ForwardAcknowledgementInterface::class);
+        $acknowledgement
+            ->method('position')
+            ->willReturn(self::POSITION);
+
+        return $acknowledgement;
+    }
+
+    private function failureForward(): ForwardPasswordPolicyStateRequest
+    {
+        return new ForwardPasswordPolicyStateRequest(
+            self::UUID,
+            [new DateTimeImmutable(
+                '2026-05-20 11:59:00',
+                new DateTimeZone('UTC'),
+            )],
+        );
+    }
+
+    private function acknowledgedPosition(ResponseStream $stream): ?string
+    {
+        $message = [...$stream->messages][0] ?? null;
+        self::assertInstanceOf(
+            LdapMessageResponse::class,
+            $message,
+        );
+        $response = $message->getResponse();
+        self::assertInstanceOf(
+            ExtendedResponse::class,
+            $response,
+        );
+
+        return $response->getValue();
     }
 
     private function messageFor(ExtendedRequest $request): LdapMessageRequest

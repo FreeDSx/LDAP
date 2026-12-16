@@ -20,6 +20,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use Throwable;
 
@@ -46,10 +47,12 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
     /**
      * @throws ForwardStateException
      */
-    public function send(ForwardPasswordPolicyStateRequest $request): void
+    public function send(ForwardPasswordPolicyStateRequest $request): ?PrimaryPosition
     {
-        $this->assertAccepted($this->exchange($request));
+        $response = $this->assertAccepted($this->exchange($request));
         $this->accepted = true;
+
+        return PrimaryPosition::fromCookie($response->getValue());
     }
 
     /**
@@ -86,7 +89,7 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
     /**
      * @throws ForwardStateException when the primary rejected the forward.
      */
-    private function assertAccepted(object $response): void
+    private function assertAccepted(object $response): ExtendedResponse
     {
         if (!$response instanceof ExtendedResponse) {
             throw new ForwardStateException('The primary returned an unexpected response to the password-policy forward.');
@@ -94,6 +97,8 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
         if ($response->getResultCode() !== ResultCode::SUCCESS) {
             $this->rejected($response->getResultCode());
         }
+
+        return $response;
     }
 
     /**

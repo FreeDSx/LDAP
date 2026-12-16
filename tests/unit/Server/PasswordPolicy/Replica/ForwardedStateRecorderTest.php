@@ -104,6 +104,36 @@ final class ForwardedStateRecorderTest extends TestCase
         );
     }
 
+    public function test_a_forward_reaching_the_entry_it_names_is_reported_as_merged(): void
+    {
+        $this->computeAgainst($this->target());
+
+        self::assertTrue($this->subject->record(
+            $this->target(),
+            $this->lockoutPolicy(),
+            $this->threeFailures(),
+            BindToken::fromDn(self::REPLICA_DN),
+        ));
+    }
+
+    public function test_a_forward_whose_dn_another_entry_took_is_reported_as_not_merged(): void
+    {
+        $this->computeAgainst(Entry::fromArray(
+            self::DN,
+            [
+                'cn' => ['user'],
+                'entryUUID' => ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'],
+            ],
+        ));
+
+        self::assertFalse($this->subject->record(
+            $this->target(),
+            $this->lockoutPolicy(),
+            $this->threeFailures(),
+            BindToken::fromDn(self::REPLICA_DN),
+        ));
+    }
+
     public function test_a_merge_with_the_account_events_off_keeps_no_capture(): void
     {
         $this->writes
@@ -127,6 +157,15 @@ final class ForwardedStateRecorderTest extends TestCase
             $this->threeFailures(),
             BindToken::fromDn(self::REPLICA_DN),
         );
+    }
+
+    private function computeAgainst(Entry $locked): void
+    {
+        $this->writes
+            ->method('handle')
+            ->willReturnCallback(static function (ComputeUpdateCommand $command) use ($locked): void {
+                ($command->compute)($locked);
+            });
     }
 
     private function target(): Entry

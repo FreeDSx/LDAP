@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 
 /**
  * Delivers a replica's password-policy forward request to the primary over the sync identity connection.
@@ -26,6 +27,8 @@ interface ForwardStateSenderInterface
      * Deliver the request to the primary, throwing when it could not be delivered or the primary rejected it.
      *
      * The caller leaves the subject pending and retries later.
+     *
+     * @return ?PrimaryPosition where the primary's journal stood once it took the forward in, or null when it named none.
      */
-    public function send(ForwardPasswordPolicyStateRequest $request): void;
+    public function send(ForwardPasswordPolicyStateRequest $request): ?PrimaryPosition;
 }

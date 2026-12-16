@@ -21,8 +21,11 @@ use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSender;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
+use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -103,6 +106,61 @@ final class LdapClientForwardStateSenderTest extends TestCase
     {
         yield 'a constraint violation' => [ResultCode::CONSTRAINT_VIOLATION];
         yield 'a protocol error' => [ResultCode::PROTOCOL_ERROR];
+    }
+
+    public function test_it_returns_the_position_the_primary_acknowledged_the_forward_at(): void
+    {
+        $this->connections
+            ->method('connectLdapClient')
+            ->willReturn($this->client);
+        $this->answeringWithValue((new SyncCookie(
+            new ReplicaId('primary'),
+            7,
+            '',
+            'generation',
+        ))->encode());
+
+        self::assertEquals(
+            new PrimaryPosition(
+                'primary',
+                'generation',
+                7,
+            ),
+            $this->subject->send($this->request()),
+        );
+    }
+
+    #[DataProvider('unnamedPositionProvider')]
+    public function test_an_acknowledgement_naming_no_position_returns_none(?string $value): void
+    {
+        $this->connections
+            ->method('connectLdapClient')
+            ->willReturn($this->client);
+        $this->answeringWithValue($value);
+
+        self::assertNull($this->subject->send($this->request()));
+    }
+
+    /**
+     * @return iterable<string, array{?string}>
+     */
+    public static function unnamedPositionProvider(): iterable
+    {
+        yield 'no value' => [null];
+        yield 'a value that is not a position' => ['not a cookie'];
+    }
+
+    private function answeringWithValue(?string $value): void
+    {
+        $this->client
+            ->method('sendAndReceive')
+            ->willReturn(new LdapMessageResponse(
+                1,
+                new ExtendedResponse(
+                    new LdapResult(ResultCode::SUCCESS),
+                    responseValue: $value,
+                ),
+            ));
     }
 
     private function answering(int ...$resultCodes): void
