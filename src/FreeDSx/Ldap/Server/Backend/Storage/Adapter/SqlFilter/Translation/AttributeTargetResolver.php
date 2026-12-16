@@ -80,12 +80,11 @@ final readonly class AttributeTargetResolver
         array $attributes,
         bool $hasOption,
     ): array {
-        if ($hasOption) {
-            return [$attributes, [], []];
-        }
-
         if (count($attributes) === 1) {
-            return $this->partitionSingle($attributes[0]);
+            return $this->partitionSingle(
+                $attributes[0],
+                $hasOption,
+            );
         }
         $sidecar = [];
         $forward = [];
@@ -95,12 +94,12 @@ final readonly class AttributeTargetResolver
             if ($this->linksValuesOf($attribute)) {
                 $forward[] = $attribute;
 
-                // Option-bearing values of linked subtypes live in the sidecar alongside unlinked types.
-                $sidecar[] = $attribute;
-
                 continue;
             }
-            $reversed = $this->reversedBy($attribute);
+            $reversed = $this->reversedBy(
+                $attribute,
+                $hasOption,
+            );
 
             if ($reversed !== null) {
                 $backward[$reversed] = true;
@@ -120,12 +119,17 @@ final readonly class AttributeTargetResolver
     /**
      * @return array{list<string>, list<string>, list<string>}
      */
-    private function partitionSingle(string $attribute): array
-    {
+    private function partitionSingle(
+        string $attribute,
+        bool $hasOption,
+    ): array {
         if ($this->linksValuesOf($attribute)) {
             return [[], [$attribute], []];
         }
-        $reversed = $this->reversedBy($attribute);
+        $reversed = $this->reversedBy(
+            $attribute,
+            $hasOption,
+        );
 
         if ($reversed !== null) {
             return [[], [], [$reversed]];
@@ -139,11 +143,16 @@ final readonly class AttributeTargetResolver
         return $this->linked->links(new Attribute($attributeDescription));
     }
 
-    private function reversedBy(string $attributeDescription): ?string
-    {
+    /**
+     * The linked type a back-link reverses, which no option bearing form of it holds a value of.
+     */
+    private function reversedBy(
+        string $attributeDescription,
+        bool $hasOption,
+    ): ?string {
         $attribute = new Attribute($attributeDescription);
 
-        return $this->linked->isBacklink($attribute)
+        return !$hasOption && $this->linked->isBacklink($attribute)
             ? $this->linked->linkedBy($attribute->getName())
             : null;
     }

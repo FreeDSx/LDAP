@@ -93,6 +93,73 @@ trait LinkedReferenceTestsTrait
         );
     }
 
+    public function testATaggedMemberFollowsARenameOfTheEntryItNames(): void
+    {
+        $member = $this->seedReferencedMember('link-tagged-renamed');
+        $group = $this->seedTaggedGroup(
+            'link-tagged-renamed-group',
+            $member,
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->rename(
+            $member,
+            'cn=link-tagged-renamed-after',
+        ));
+
+        self::assertSame(
+            ['cn=link-tagged-renamed-after,dc=foo,dc=bar'],
+            $this->taggedMembersOf($group),
+        );
+    }
+
+    public function testDeletingTheEntryATaggedMemberNamesDropsIt(): void
+    {
+        $member = $this->seedReferencedMember('link-tagged-deleted');
+        $group = $this->seedTaggedGroup(
+            'link-tagged-deleted-group',
+            $member,
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete($member));
+
+        self::assertSame(
+            [],
+            $this->taggedMembersOf($group),
+        );
+    }
+
+    public function testATaggedMemberNamingAnEntryThatIsNotStoredIsRefused(): void
+    {
+        $group = $this->seedGroup('link-tagged-missing');
+        $this->authenticateAdmin();
+
+        $this->expectOperationCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->ldapClient()->send(Operations::modify(
+            $group,
+            Change::add(
+                'member;lang-en',
+                'cn=nobody,dc=foo,dc=bar',
+            ),
+        ));
+    }
+
+    public function testAMemberWrittenUnderARangeIsRefused(): void
+    {
+        $group = $this->seedGroup('link-ranged-write');
+        $this->authenticateAdmin();
+
+        $this->expectOperationCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->ldapClient()->send(Operations::modify(
+            $group,
+            Change::add(
+                'member;range=0-1',
+                self::LINKED_ADMIN,
+            ),
+        ));
+    }
+
     public function testRenamingAnEntryKeepsItsLinkIntoItsOwnSubtree(): void
     {
         $this->asAdmin(function (LdapClient $admin): void {
@@ -312,6 +379,44 @@ trait LinkedReferenceTestsTrait
             ->read($dn, ['modifyTimestamp'])
             ?->get('modifyTimestamp')
             ?->firstValue();
+    }
+
+    private function seedTaggedGroup(
+        string $cn,
+        string $member,
+    ): string {
+        $dn = "cn={$cn},dc=foo,dc=bar";
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'cn' => $cn,
+                'objectClass' => 'groupOfNames',
+                'member' => self::LINKED_USER,
+                'member;lang-en' => $member,
+            ],
+        )));
+
+        return $dn;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function taggedMembersOf(string $dn): array
+    {
+        return array_values(
+            $this->ldapClient()
+                ->read(
+                    $dn,
+                    ['member;lang-en'],
+                )
+                ?->get(
+                    'member;lang-en',
+                    true,
+                )
+                ?->getValues() ?? [],
+        );
     }
 
     private function seedReferencedMember(string $cn): string

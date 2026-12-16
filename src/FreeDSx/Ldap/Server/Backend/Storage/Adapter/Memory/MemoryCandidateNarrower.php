@@ -192,12 +192,11 @@ readonly class MemoryCandidateNarrower
         if ($owner === null) {
             return [];
         }
-        $primary = $this->linkedAttributes->primaryName($linked);
-        $values = $owner->get(
-            $primary,
-            true,
-        )?->getValues() ?? [];
         $matched = [];
+        $values = $this->linkedAttributes->valuesUnder(
+            $owner,
+            $linked,
+        );
 
         foreach ($values as $value) {
             $targetLcDn = $this->linkedAttributes->targetOf(

@@ -18,9 +18,12 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\LeafRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+
+use function count;
 
 /**
  * Translates presence and equality filters on linked attributes and back-links against `entry_attribute_links`.
@@ -48,6 +51,7 @@ final readonly class LinkedFilterTranslator
         if ($targets->forward !== []) {
             $arms[] = $this->result(
                 $targets->forward,
+                $this->optionPatternsOf($targets),
                 null,
                 [],
             );
@@ -56,6 +60,7 @@ final readonly class LinkedFilterTranslator
         if ($targets->backward !== []) {
             $arms[] = $this->result(
                 $targets->backward,
+                [],
                 null,
                 [],
                 LinkDirection::Backward,
@@ -95,6 +100,7 @@ final readonly class LinkedFilterTranslator
         if ($targets->forward !== []) {
             $arms[] = $this->equality(
                 $targets->forward,
+                $this->optionPatternsOf($targets),
                 $value,
             );
         }
@@ -102,12 +108,25 @@ final readonly class LinkedFilterTranslator
         if ($targets->backward !== []) {
             $arms[] = $this->equality(
                 $targets->backward,
+                [],
                 $value,
                 LinkDirection::Backward,
             );
         }
 
         return $arms;
+    }
+
+    /**
+     * A stored description answers for the asserted one when it holds every asserted option, in any order.
+     *
+     * @return list<string>
+     */
+    private function optionPatternsOf(AttributeTargets $targets): array
+    {
+        return $targets->attribute->hasOption
+            ? LinkDescription::optionPatterns($targets->attribute->raw)
+            : [];
     }
 
     /**
@@ -138,9 +157,11 @@ final readonly class LinkedFilterTranslator
 
     /**
      * @param non-empty-list<string> $attributes
+     * @param list<string> $optionPatterns
      */
     private function equality(
         array $attributes,
+        array $optionPatterns,
         string $value,
         LinkDirection $direction = LinkDirection::Forward,
     ): SqlFilterResult {
@@ -151,6 +172,7 @@ final readonly class LinkedFilterTranslator
         if ($direction === LinkDirection::Backward || !$this->linked->carriesUid($attributes[0])) {
             return $this->result(
                 $attributes,
+                $optionPatterns,
                 "$alias.lc_dn = ?",
                 [Dn::normalized($value)],
                 $direction,
@@ -165,6 +187,7 @@ final readonly class LinkedFilterTranslator
 
         return $this->result(
             $attributes,
+            $optionPatterns,
             't.lc_dn = ? AND l.target_uid = ?',
             [
                 $target->lcDn,
@@ -175,12 +198,14 @@ final readonly class LinkedFilterTranslator
 
     /**
      * @param non-empty-list<string> $attributes
-     * @param list<string> $params
+     * @param list<string> $optionPatterns
+     * @param list<string> $targetParams
      */
     private function result(
         array $attributes,
+        array $optionPatterns,
         ?string $target,
-        array $params,
+        array $targetParams,
         LinkDirection $direction = LinkDirection::Forward,
     ): SqlFilterResult {
         [$selected, $joined, $alias] = match ($direction) {
@@ -190,7 +215,14 @@ final readonly class LinkedFilterTranslator
         $attrCondition = SqlFilterUtility::attributePredicate(
             'l.attr_name_lower',
             $attributes,
+        ) . SqlFilterUtility::optionsPredicate(
+            'l.attr_options',
+            count($optionPatterns),
         );
+        $params = [
+            ...$optionPatterns,
+            ...$targetParams,
+        ];
         $join = $target === null
             ? ''
             : "JOIN entries $alias ON $alias.entry_id = $joined";

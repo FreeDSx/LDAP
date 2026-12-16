@@ -2504,7 +2504,7 @@ final class SqliteFilterTranslatorTest extends TestCase
         self::assertNotNull($result);
         self::assertTrue($result->isExact);
         self::assertStringContainsString(
-            "s.attr_name_lower IN ('distinguishedname', 'member', 'seealso', 'owner', 'roleoccupant')",
+            "s.attr_name_lower = 'distinguishedname'",
             $result->sql,
         );
         self::assertStringContainsString(
@@ -2520,7 +2520,7 @@ final class SqliteFilterTranslatorTest extends TestCase
         );
     }
 
-    public function test_option_bearing_distinguished_name_queries_sidecar_only_and_is_inexact(): void
+    public function test_option_bearing_distinguished_name_queries_tagged_links_and_is_inexact(): void
     {
         $result = $this->translateWith(
             new EqualityFilter(
@@ -2533,12 +2533,61 @@ final class SqliteFilterTranslatorTest extends TestCase
         self::assertNotNull($result);
         self::assertFalse($result->isExact);
         self::assertStringContainsString(
-            'entry_attribute_values',
+            "l.attr_name_lower IN ('member', 'seealso', 'owner', 'roleoccupant') AND l.attr_options LIKE ?",
             $result->sql,
         );
-        self::assertStringNotContainsString(
-            'entry_attribute_links',
+        self::assertSame(
+            [
+                'cn=alice,dc=example,dc=com',
+                '%;lang-en;%',
+                'cn=alice,dc=example,dc=com',
+            ],
+            $result->params,
+        );
+    }
+
+    public function test_option_bearing_linked_equality_matches_each_option_exactly(): void
+    {
+        $result = $this->translateWith(
+            new EqualityFilter(
+                'member;X-Foo;lang-EN',
+                'CN=Alice,DC=example,DC=com',
+            ),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertStringContainsString(
+            "l.attr_name_lower = 'member' AND l.attr_options LIKE ? AND l.attr_options LIKE ? AND t.lc_dn = ?",
             $result->sql,
+        );
+        self::assertSame(
+            [
+                '%;x-foo;%',
+                '%;lang-en;%',
+                'cn=alice,dc=example,dc=com',
+            ],
+            $result->params,
+        );
+    }
+
+    public function test_option_bearing_linked_presence_matches_each_option_exactly(): void
+    {
+        $result = $this->translateWith(
+            new PresentFilter('member;lang-en'),
+            $this->schemaContext,
+        );
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertStringContainsString(
+            "l.attr_name_lower = 'member' AND l.attr_options LIKE ?",
+            $result->sql,
+        );
+        self::assertSame(
+            ['%;lang-en;%'],
+            $result->params,
         );
     }
 

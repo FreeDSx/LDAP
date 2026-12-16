@@ -257,6 +257,43 @@ final class LinkedChangeReplayTest extends TestCase
         );
     }
 
+    public function test_a_value_held_only_under_a_tagged_description_can_be_added_plainly(): void
+    {
+        $delta = $this->taggedOnly()->settle(
+            [self::adding(self::BOB)],
+            new Dn(self::ADMINS),
+        );
+
+        self::assertSame(
+            [self::BOB],
+            $delta->added('member'),
+        );
+    }
+
+    public function test_deleting_plainly_a_value_held_only_under_a_tagged_description_is_answered_as_not_held(): void
+    {
+        $this->expectOperationCode(ResultCode::NO_SUCH_ATTRIBUTE);
+
+        $this->taggedOnly()->settle(
+            [self::deleting(self::BOB)],
+            new Dn(self::ADMINS),
+        );
+    }
+
+    private function taggedOnly(): LinkedChangeReplay
+    {
+        $storage = EntryFixture::inMemoryStorage(Entry::fromArray(
+            self::ADMINS,
+            [
+                'objectClass' => ['groupOfNames'],
+                'cn' => ['Admins'],
+                'member;lang-en' => [self::BOB],
+            ],
+        ));
+
+        return $this->containerFor($storage)->get(LinkedChangeReplay::class);
+    }
+
     private static function adding(string ...$members): Change
     {
         return Change::add(

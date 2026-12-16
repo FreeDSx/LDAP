@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryHeldLinkLookup;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkApplier;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryCandidateNarrower;
@@ -213,7 +214,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
         return new LinkedChangeReplay(
             $this->isPdo($container)
                 ? $container->get(EntryLinkWriter::class)
-                : $container->get(InMemoryStorage::class),
+                : new MemoryHeldLinkLookup($container->get(InMemoryStorage::class)),
             $container->get(LinkedAttributes::class),
         );
     }

@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkWindow;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\StoredEntryIds;
@@ -46,12 +47,15 @@ final class EntryLinksTest extends TestCase
 
     private PdoConnection $connection;
 
+    private LinkedAttributes $linked;
+
     protected function setUp(): void
     {
         $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
         $this->subject = $container->get(EntryLinks::class);
         $this->links = $container->get(EntryLinkWriter::class);
         $this->connection = $container->get(PdoConnection::class);
+        $this->linked = $container->get(LinkedAttributes::class);
 
         $container->get(LdapImporter::class)->importEntries([
             Entry::fromArray(
@@ -124,6 +128,83 @@ final class EntryLinksTest extends TestCase
                 $ownerId,
                 new EntryProjection(windows: ['member' => $window]),
             ),
+        );
+    }
+
+    public function test_a_tagged_description_answers_for_every_description_carrying_its_options(): void
+    {
+        $this->links->restate(
+            StoredEntryIds::of(
+                $this->connection,
+                self::ADMINS,
+            ),
+            [
+                'member' => [self::ALICE],
+                'member;lang-en;x-foo' => [self::BOB],
+            ],
+        );
+        $owner = new Dn(self::ADMINS);
+
+        self::assertSame(
+            [
+                'every value' => [self::BOB],
+                'the values asked' => [self::BOB],
+                'any value' => self::BOB,
+                'another option' => null,
+            ],
+            [
+                'every value' => $this->subject->linkValues(
+                    $owner,
+                    'member;LANG-EN',
+                ),
+                'the values asked' => $this->subject->heldLinkValues(
+                    $owner,
+                    'member;lang-en',
+                    $this->linked->askedLinks(
+                        'member',
+                        [self::ALICE, self::BOB],
+                    ),
+                ),
+                'any value' => $this->subject->anyLinkValue(
+                    $owner,
+                    'member;lang-en',
+                ),
+                'another option' => $this->subject->anyLinkValue(
+                    $owner,
+                    'member;lang-de',
+                ),
+            ],
+        );
+    }
+
+    public function test_a_slice_of_a_tagged_description_is_named_for_it(): void
+    {
+        $ownerId = StoredEntryIds::of(
+            $this->connection,
+            self::ADMINS,
+        );
+        $this->links->restate(
+            $ownerId,
+            [
+                'member' => [self::ALICE],
+                'member;lang-en' => [self::ALICE, self::BOB],
+            ],
+        );
+        $window = LinkWindow::fromOption(new Option('range=0-0'));
+        self::assertNotNull($window);
+
+        $links = $this->subject->forEntry(
+            $ownerId,
+            new EntryProjection(windows: ['member;lang-en' => $window]),
+        );
+        ksort($links);
+
+        self::assertSame(
+            [
+                'member',
+                'member;lang-en;range=0-0',
+            ],
+            array_keys($links),
         );
     }
 

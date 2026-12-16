@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Schema;
@@ -30,7 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use WeakMap;
 
-use function array_diff_key;
+use function array_keys;
 
 /**
  * Puts the linked values a filter asks about onto the entry it is judged against.
@@ -69,7 +70,7 @@ final readonly class LinkedLeafWitness
         [$asserted, $everyValue] = $this->assertedCache[$filter] ??= $this->assertedBy($filter);
 
         if ($withheld !== []) {
-            $asserted = array_diff_key(
+            $asserted = $this->withoutWithheld(
                 $asserted,
                 $withheld,
             );
@@ -84,6 +85,26 @@ final readonly class LinkedLeafWitness
             $asserted,
             $everyValue,
         );
+    }
+
+    /**
+     * Withholding a type withholds every description of it, whatever options each carries.
+     *
+     * @param array<string, AskedLinks> $asserted
+     * @param array<string, true> $withheld
+     * @return array<string, AskedLinks>
+     */
+    private function withoutWithheld(
+        array $asserted,
+        array $withheld,
+    ): array {
+        foreach (array_keys($asserted) as $description) {
+            if (isset($withheld[Attribute::normalizeName($description)])) {
+                unset($asserted[$description]);
+            }
+        }
+
+        return $asserted;
     }
 
     /**
@@ -159,7 +180,7 @@ final readonly class LinkedLeafWitness
         string $name,
     ): array {
         // A read capped short of every value shows the attribute only under a range option.
-        if ($entry->has($name, true)) {
+        if ($entry->has($name, true) && !self::showsARangeOf($entry, $name)) {
             return [];
         }
 
@@ -167,6 +188,30 @@ final readonly class LinkedLeafWitness
             $entry->getDn(),
             $name,
         );
+    }
+
+    /**
+     * Whether some description of the type came back capped, which leaves values of the description asked short too.
+     */
+    private static function showsARangeOf(
+        Entry $entry,
+        string $name,
+    ): bool {
+        $type = Attribute::normalizeName($name);
+
+        foreach ($entry->getAttributes() as $attribute) {
+            if (Attribute::normalizeName($attribute->getName()) !== $type) {
+                continue;
+            }
+
+            foreach ($attribute->getOptions() as $option) {
+                if ($option->isRange()) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -328,7 +373,7 @@ final readonly class LinkedLeafWitness
 
     private function equalityRuleOid(string $attribute): ?string
     {
-        $equality = $this->schema->getEqualityRuleOid($attribute);
+        $equality = $this->schema->getEqualityRuleOid(Attribute::normalizeName($attribute));
 
         return $equality === null
             ? null

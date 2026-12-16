@@ -59,16 +59,15 @@ interface PdoBacklinkReadDialectInterface
     ): string;
 
     /**
-     * The covered targets' back-links apart from $count excluded pairs.
+     * The covered targets' back-links apart from those of the pairs named by more than cap links.
      *
-     * Parameters: [the keys' parameters, then target_entry_id, attr_name_lower per pair]
+     * Parameters: [the keys' parameters, cap, then the keys' parameters again]
      *
      * @param list<string> $names Linked attribute names, pre-validated.
      */
     public function queryBacklinksForExcept(
         array $names,
         LinkKeys $targets,
-        int $count,
     ): string;
 
     /**

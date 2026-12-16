@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 
 use FreeDSx\Asn1\Exception\EncoderException;
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
@@ -110,7 +111,9 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
     ): array {
         $withheld = [];
 
-        foreach ($this->linked->heldApartUnder($attribute) as $type) {
+        foreach ($this->linked->heldApartUnder($attribute) as $description) {
+            $type = Attribute::normalizeName($description);
+
             if (!$scope->isReadableOn($type, $dn)) {
                 $withheld[$type] = true;
             }

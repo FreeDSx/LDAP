@@ -40,14 +40,11 @@ interface PdoLinkReadDialectInterface
     public function queryOversizedLinks(LinkKeys $owners): string;
 
     /**
-     * The covered owners' links apart from $count excluded triples.
+     * The covered owners' links apart from those of the triples holding more than cap links.
      *
-     * Parameters: [the keys' parameters, then owner_entry_id, attr_name_lower, attr_options per triple]
+     * Parameters: [the keys' parameters, cap, then the keys' parameters again]
      */
-    public function queryLinksForExcept(
-        LinkKeys $owners,
-        int $count,
-    ): string;
+    public function queryLinksForExcept(LinkKeys $owners): string;
 
     /**
      * One owner's links for one attribute description, at most limit rows.
@@ -69,23 +66,26 @@ interface PdoLinkReadDialectInterface
     public function queryLinksForAttributeFrom(): string;
 
     /**
-     * Which of $count named DNs an owner links under one attribute.
+     * Which of $count named DNs an owner links under one attribute and any description holding $options options.
      *
-     * Parameters: [owner lc_dn, attr_name_lower, then target lc_dn per name]
+     * Parameters: [owner lc_dn, attr_name_lower, then an options pattern per option, then target lc_dn per name]
      */
-    public function queryHeldLinkValues(int $count): string;
+    public function queryHeldLinkValues(
+        int $count,
+        int $options,
+    ): string;
 
     /**
-     * Every DN an owner links under an attribute.
+     * Every DN an owner links under an attribute and any description holding $options options.
      *
-     * Parameters: [owner lc_dn, attr_name_lower]
+     * Parameters: [owner lc_dn, attr_name_lower, then an options pattern per option]
      */
-    public function queryLinkValues(): string;
+    public function queryLinkValues(int $options): string;
 
     /**
      * Any one DN an owner links under an attribute, for answering whether it holds the attribute at all.
      *
-     * Parameters: [owner lc_dn, attr_name_lower]
+     * Parameters: [owner lc_dn, attr_name_lower, then an options pattern per option]
      */
-    public function queryAnyLinkValue(): string;
+    public function queryAnyLinkValue(int $options): string;
 }

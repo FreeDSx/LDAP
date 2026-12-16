@@ -86,31 +86,59 @@ final class AttributeTargetResolverTest extends TestCase
         );
     }
 
-    public function test_option_bearing_supertype_targets_sidecar_only(): void
+    public function test_option_bearing_supertype_targets_its_linked_subtypes_as_links(): void
     {
         $targets = $this->subject->resolve('distinguishedName;lang-en');
 
         self::assertFalse($targets->isSingle());
-        self::assertTrue($targets->isSidecarOnly());
+        self::assertFalse($targets->isSidecarOnly());
         self::assertTrue($targets->attribute->hasOption);
         self::assertSame(
-            ['distinguishedname', 'member', 'seealso', 'owner', 'roleoccupant'],
+            ['distinguishedname'],
             $targets->sidecar,
         );
         self::assertSame(
-            [],
+            ['member', 'seealso', 'owner', 'roleoccupant'],
             $targets->forward,
         );
     }
 
-    public function test_supertype_with_linked_subtypes_keeps_linked_subtypes_in_both_sidecar_and_forward(): void
+    public function test_option_bearing_linked_attribute_targets_links_only(): void
+    {
+        $targets = $this->subject->resolve('member;lang-en');
+
+        self::assertSame(
+            [],
+            $targets->sidecar,
+        );
+        self::assertSame(
+            ['member'],
+            $targets->forward,
+        );
+    }
+
+    public function test_option_bearing_backlink_targets_no_links(): void
+    {
+        $targets = $this->subject->resolve('memberOf;lang-en');
+
+        self::assertSame(
+            ['memberof'],
+            $targets->sidecar,
+        );
+        self::assertSame(
+            [],
+            $targets->backward,
+        );
+    }
+
+    public function test_supertype_with_linked_subtypes_reads_those_subtypes_from_links_alone(): void
     {
         $targets = $this->subject->resolve('distinguishedName');
 
         self::assertFalse($targets->isSingle());
         self::assertFalse($targets->isSidecarOnly());
         self::assertSame(
-            ['distinguishedname', 'member', 'seealso', 'owner', 'roleoccupant'],
+            ['distinguishedname'],
             $targets->sidecar,
         );
         self::assertSame(

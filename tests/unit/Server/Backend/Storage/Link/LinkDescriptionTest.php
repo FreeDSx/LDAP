@@ -75,4 +75,23 @@ final class LinkDescriptionTest extends TestCase
             ],
         );
     }
+
+    public function test_each_option_is_matched_alone_and_lowercased(): void
+    {
+        self::assertSame(
+            [
+                '%;x-foo;%',
+                '%;lang-en;%',
+            ],
+            LinkDescription::optionPatterns('Member;X-Foo;Lang-EN'),
+        );
+    }
+
+    public function test_a_description_without_options_matches_any_stored_options(): void
+    {
+        self::assertSame(
+            [],
+            LinkDescription::optionPatterns('member'),
+        );
+    }
 }

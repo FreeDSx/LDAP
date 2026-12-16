@@ -228,6 +228,103 @@ final class LinkReaderTest extends TestCase
         );
     }
 
+    public function test_a_slice_of_a_tagged_description_reads_only_its_own_values(): void
+    {
+        $this->seedStaff();
+        $this->links->restate(
+            $this->entryIdOf(self::GROUP),
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::SECOND_MEMBER],
+            ],
+        );
+
+        self::assertSame(
+            [self::SECOND_MEMBER],
+            $this->forward->valuesOfSlice(
+                $this->entryIdOf(self::GROUP),
+                'member;lang-en',
+                0,
+                10,
+            ),
+        );
+    }
+
+    public function test_a_group_naming_an_entry_under_two_descriptions_is_one_backlink_value(): void
+    {
+        $this->links->restate(
+            $this->entryIdOf(self::GROUP),
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::MEMBER],
+            ],
+        );
+
+        self::assertSame(
+            [
+                'memberOf' => [self::GROUP],
+                'isMemberOf' => [self::GROUP],
+            ],
+            $this->backward->forKeys(...$this->keysOf(self::MEMBER))[$this->entryIdOf(self::MEMBER)] ?? [],
+        );
+    }
+
+    public function test_a_group_naming_an_entry_under_two_descriptions_counts_once_against_the_cap(): void
+    {
+        $this->links->restate(
+            $this->entryIdOf(self::GROUP),
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::MEMBER],
+            ],
+        );
+
+        self::assertSame(
+            [
+                'isMemberOf' => [self::GROUP],
+                'memberOf' => [self::GROUP],
+            ],
+            $this->cappedAtOne(
+                $this->backward,
+                self::MEMBER,
+            ),
+        );
+    }
+
+    public function test_a_backlink_slice_lists_a_group_naming_the_entry_twice_once(): void
+    {
+        $this->seedStaff();
+        $this->links->restate(
+            $this->entryIdOf(self::GROUP),
+            [
+                'member' => [self::MEMBER],
+                'member;lang-en' => [self::MEMBER],
+            ],
+        );
+        $id = $this->entryIdOf(self::MEMBER);
+
+        self::assertSame(
+            [
+                [self::GROUP, self::STAFF],
+                [self::STAFF],
+            ],
+            [
+                $this->backward->valuesOfSlice(
+                    $id,
+                    'member',
+                    0,
+                    1,
+                ),
+                $this->backward->valuesOfSlice(
+                    $id,
+                    'member',
+                    1,
+                    1,
+                ),
+            ],
+        );
+    }
+
     public function test_scattered_keys_read_only_the_entries_they_cover(): void
     {
         $people = $this->seedCrowd(5);

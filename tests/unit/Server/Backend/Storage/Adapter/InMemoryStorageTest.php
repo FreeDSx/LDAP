@@ -1131,20 +1131,85 @@ final class InMemoryStorageTest extends TestCase
         );
     }
 
-    public function test_option_bearing_forward_link_is_not_indexed_as_a_backlink(): void
+    public function test_an_owner_naming_a_target_under_two_descriptions_is_a_backlink_once_until_both_are_gone(): void
+    {
+        $subject = $this->fromContainer(InMemoryStorage::class);
+        $group = EntryFixture::withUuid(Entry::fromArray(
+            'cn=admins,dc=ex,dc=com',
+            [
+                'cn' => ['admins'],
+                'member' => ['cn=alice,dc=ex,dc=com'],
+                'member;lang-en' => ['cn=alice,dc=ex,dc=com'],
+            ],
+        ));
+        $subject->store($group);
+        $both = $subject->linkValues(
+            new Dn('cn=alice,dc=ex,dc=com'),
+            'memberOf',
+        );
+
+        $tagged = $group->makeCopy();
+        $tagged->reset('member;lang-en');
+        $subject->store(
+            $tagged,
+            links: new LinkDelta(removed: ['member;lang-en' => ['cn=alice,dc=ex,dc=com']]),
+        );
+        $plain = $subject->linkValues(
+            new Dn('cn=alice,dc=ex,dc=com'),
+            'memberOf',
+        );
+
+        $none = $tagged->makeCopy();
+        $none->reset('member');
+        $subject->store(
+            $none,
+            links: new LinkDelta(removed: ['member' => ['cn=alice,dc=ex,dc=com']]),
+        );
+
+        self::assertSame(
+            [
+                ['cn=admins,dc=ex,dc=com'],
+                ['cn=admins,dc=ex,dc=com'],
+                [],
+            ],
+            [
+                $both,
+                $plain,
+                $subject->linkValues(
+                    new Dn('cn=alice,dc=ex,dc=com'),
+                    'memberOf',
+                ),
+            ],
+        );
+    }
+
+    public function test_a_tagged_description_answers_for_the_values_of_every_description_carrying_its_options(): void
     {
         $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
-            ['cn' => ['admins'], 'member;lang-en' => ['cn=alice,dc=ex,dc=com']],
+            [
+                'cn' => ['admins'],
+                'member' => ['cn=alice,dc=ex,dc=com'],
+                'member;lang-en;x-foo' => ['cn=bob,dc=ex,dc=com'],
+            ],
         )));
 
         self::assertSame(
-            [],
-            $subject->linkValues(
-                new Dn('cn=alice,dc=ex,dc=com'),
-                'memberOf',
-            ),
+            [
+                ['cn=bob,dc=ex,dc=com'],
+                ['cn=alice,dc=ex,dc=com', 'cn=bob,dc=ex,dc=com'],
+            ],
+            [
+                $subject->linkValues(
+                    new Dn('cn=admins,dc=ex,dc=com'),
+                    'member;lang-en',
+                ),
+                $subject->linkValues(
+                    new Dn('cn=admins,dc=ex,dc=com'),
+                    'member',
+                ),
+            ],
         );
     }
 

@@ -84,6 +84,22 @@ class LinkDescription
     }
 
     /**
+     * The patterns a stored options column matches when it holds every option of the description.
+     *
+     * @return list<string>
+     */
+    public static function optionPatterns(string $description): array
+    {
+        $patterns = [];
+
+        foreach ((new Attribute($description))->getOptions() as $option) {
+            $patterns[] = '%;' . $option->toString(true) . ';%';
+        }
+
+        return $patterns;
+    }
+
+    /**
      * The description a stored type and its stored options stand for.
      */
     public static function fromStored(

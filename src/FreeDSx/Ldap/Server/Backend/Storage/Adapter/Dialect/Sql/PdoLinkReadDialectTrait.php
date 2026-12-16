@@ -54,53 +54,63 @@ trait PdoLinkReadDialectTrait
         SQL;
     }
 
-    public function queryLinksForExcept(
-        LinkKeys $owners,
-        int $count,
-    ): string {
+    public function queryLinksForExcept(LinkKeys $owners): string
+    {
         $covered = $owners->condition('l.owner_entry_id');
-        $markers = SqlFilterUtility::markers(
-            $count,
-            '(?, ?, ?)',
-        );
+        $oversized = $this->queryOversizedLinks($owners);
 
         return <<<SQL
             SELECT l.owner_entry_id AS key_entry_id, l.attr_name_lower, l.attr_options, e.dn, l.target_uid
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.target_entry_id
+            LEFT JOIN ($oversized) o
+              ON o.key_entry_id = l.owner_entry_id
+              AND o.attr_name_lower = l.attr_name_lower
+              AND o.attr_options = l.attr_options
             WHERE $covered
-              AND (l.owner_entry_id, l.attr_name_lower, l.attr_options) NOT IN ($markers)
+              AND o.key_entry_id IS NULL
             ORDER BY l.owner_entry_id, l.attr_name_lower, l.attr_options, l.target_entry_id, l.target_uid
         SQL;
     }
 
-    public function queryHeldLinkValues(int $count): string
-    {
+    public function queryHeldLinkValues(
+        int $count,
+        int $options,
+    ): string {
         $markers = SqlFilterUtility::markers($count);
+        $held = SqlFilterUtility::optionsPredicate(
+            'l.attr_options',
+            $options,
+        );
 
         return <<<SQL
             SELECT t.lc_dn, l.target_uid
             FROM entry_attribute_links l
             JOIN entries o ON o.entry_id = l.owner_entry_id
             JOIN entries t ON t.entry_id = l.target_entry_id
-            WHERE o.lc_dn = ? AND l.attr_name_lower = ? AND t.lc_dn IN ($markers)
+            WHERE o.lc_dn = ? AND l.attr_name_lower = ?$held AND t.lc_dn IN ($markers)
         SQL;
     }
 
-    public function queryLinkValues(): string
+    public function queryLinkValues(int $options): string
     {
+        $held = SqlFilterUtility::optionsPredicate(
+            'l.attr_options',
+            $options,
+        );
+
         return <<<SQL
             SELECT t.dn, l.target_uid
             FROM entry_attribute_links l
             JOIN entries o ON o.entry_id = l.owner_entry_id
             JOIN entries t ON t.entry_id = l.target_entry_id
-            WHERE o.lc_dn = ? AND l.attr_name_lower = ?
+            WHERE o.lc_dn = ? AND l.attr_name_lower = ?$held
         SQL;
     }
 
-    public function queryAnyLinkValue(): string
+    public function queryAnyLinkValue(int $options): string
     {
-        return $this->queryLinkValues() . ' LIMIT 1';
+        return $this->queryLinkValues($options) . ' LIMIT 1';
     }
 
     public function queryLinksForAttribute(): string
