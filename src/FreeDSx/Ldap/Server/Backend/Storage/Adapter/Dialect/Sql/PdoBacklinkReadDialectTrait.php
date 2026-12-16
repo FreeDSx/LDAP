@@ -35,8 +35,9 @@ trait PdoBacklinkReadDialectTrait
         $named = $this->namedAttributes($names);
         $covered = $targets->condition('l.target_entry_id');
 
+        // An owner naming the target under several descriptions of the attribute is listed once.
         return <<<SQL
-            SELECT l.target_entry_id AS key_entry_id, l.attr_name_lower, e.dn
+            SELECT DISTINCT l.target_entry_id AS key_entry_id, l.attr_name_lower, l.owner_entry_id, e.dn
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.owner_entry_id
             WHERE $covered
@@ -68,29 +69,31 @@ trait PdoBacklinkReadDialectTrait
             WHERE $covered
               AND attr_name_lower IN ($named)
             GROUP BY target_entry_id, attr_name_lower
-            HAVING COUNT(*) > ?
+            HAVING COUNT(DISTINCT owner_entry_id) > ?
         SQL;
     }
 
     public function queryBacklinksForExcept(
         array $names,
         LinkKeys $targets,
-        int $count,
     ): string {
         $named = $this->namedAttributes($names);
         $covered = $targets->condition('l.target_entry_id');
-        $markers = SqlFilterUtility::markers(
-            $count,
-            '(?, ?)',
+        $oversized = $this->queryOversizedBacklinks(
+            $names,
+            $targets,
         );
 
         return <<<SQL
-            SELECT l.target_entry_id AS key_entry_id, l.attr_name_lower, e.dn
+            SELECT DISTINCT l.target_entry_id AS key_entry_id, l.attr_name_lower, l.owner_entry_id, e.dn
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.owner_entry_id
+            LEFT JOIN ($oversized) o
+              ON o.key_entry_id = l.target_entry_id
+              AND o.attr_name_lower = l.attr_name_lower
             WHERE $covered
               AND l.attr_name_lower IN ($named)
-              AND (l.target_entry_id, l.attr_name_lower) NOT IN ($markers)
+              AND o.key_entry_id IS NULL
             ORDER BY l.target_entry_id, l.attr_name_lower, l.owner_entry_id
         SQL;
     }
@@ -98,7 +101,7 @@ trait PdoBacklinkReadDialectTrait
     public function queryBacklinksForAttribute(): string
     {
         return <<<SQL
-            SELECT l.target_entry_id AS key_entry_id, l.attr_name_lower, e.dn
+            SELECT DISTINCT l.target_entry_id AS key_entry_id, l.attr_name_lower, l.owner_entry_id, e.dn
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.owner_entry_id
             WHERE l.target_entry_id = ? AND l.attr_name_lower = ?

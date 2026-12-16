@@ -269,7 +269,7 @@ final class LinkedLeafWitnessTest extends TestCase
         )->get('member'));
     }
 
-    public function test_an_option_bearing_distinguished_name_assertion_does_not_witness_links(): void
+    public function test_an_option_bearing_distinguished_name_assertion_does_not_witness_untagged_links(): void
     {
         self::assertNull($this->subject->witness(
             $this->group('a'),
@@ -278,6 +278,104 @@ final class LinkedLeafWitnessTest extends TestCase
                 self::ALICE,
             ),
         )->get('member'));
+    }
+
+    public function test_an_option_bearing_assertion_witnesses_the_values_of_a_description_carrying_its_options(): void
+    {
+        $this->storeTaggedGroup();
+
+        self::assertSame(
+            [self::BOB],
+            $this->subject->witness(
+                $this->group('tagged'),
+                Filters::equal(
+                    'member;lang-en',
+                    self::BOB,
+                ),
+            )->get(
+                'member;lang-en',
+                true,
+            )?->getValues(),
+        );
+        self::assertNotContains(
+            self::ALICE,
+            $this->subject->witness(
+                $this->group('tagged'),
+                Filters::equal(
+                    'member;lang-en',
+                    self::ALICE,
+                ),
+            )->get(
+                'member;lang-en',
+                true,
+            )?->getValues() ?? [],
+        );
+    }
+
+    public function test_an_option_bearing_assertion_is_witnessed_with_only_the_value_it_asks_for(): void
+    {
+        $group = $this->group('several');
+        $group->add(new Attribute(
+            'member;lang-en;x-foo',
+            self::ALICE,
+            self::BOB,
+        ));
+        $this->fromContainer(InMemoryStorage::class)->store(EntryFixture::withUuid($group));
+
+        self::assertSame(
+            [self::BOB],
+            $this->subject->witness(
+                $this->group('several'),
+                Filters::equal(
+                    'member;lang-en',
+                    self::BOB,
+                ),
+            )->get(
+                'member;lang-en',
+                true,
+            )?->getValues(),
+        );
+    }
+
+    public function test_withholding_a_type_skips_witnessing_its_tagged_descriptions(): void
+    {
+        $this->storeTaggedGroup();
+
+        self::assertNull($this->subject->witness(
+            $this->group('tagged'),
+            Filters::equal(
+                'member;lang-en',
+                self::BOB,
+            ),
+            ['member' => true],
+        )->get('member'));
+    }
+
+    public function test_an_entry_showing_a_range_of_a_tagged_description_is_handed_every_value(): void
+    {
+        $this->storeTaggedGroup();
+        $shown = $this->group(
+            'tagged',
+            self::ALICE,
+        );
+        $shown->add(new Attribute(
+            'member;lang-en;range=0-0',
+            self::BOB,
+        ));
+
+        self::assertContains(
+            self::BOB,
+            $this->subject->witness(
+                $shown,
+                Filters::greaterThanOrEqual(
+                    'member',
+                    self::ALICE,
+                ),
+            )->get(
+                'member',
+                true,
+            )?->getValues() ?? [],
+        );
     }
 
     #[DataProvider('mismatchedSupertypeFilterProvider')]
@@ -554,6 +652,20 @@ final class LinkedLeafWitnessTest extends TestCase
                 'caseIgnoreMatch',
             ),
         )];
+    }
+
+    private function storeTaggedGroup(): void
+    {
+        $group = $this->group(
+            'tagged',
+            self::ALICE,
+        );
+        $group->add(new Attribute(
+            'member;lang-en;x-foo',
+            self::BOB,
+        ));
+
+        $this->fromContainer(InMemoryStorage::class)->store(EntryFixture::withUuid($group));
     }
 
     private function person(Attribute ...$attributes): Entry

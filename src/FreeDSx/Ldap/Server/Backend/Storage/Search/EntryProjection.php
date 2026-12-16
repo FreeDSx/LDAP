@@ -33,7 +33,7 @@ final readonly class EntryProjection
      * @param list<string>|null $attributes Lowercase base attribute names to materialize, or null for all.
      * @param ?int $linkCap Values read per linked attribute: null for every value, zero for none of them.
      * @param bool $withHasSubordinates Whether a read able to answer hasSubordinates alongside the row should.
-     * @param array<string, LinkWindow> $windows The slice asked for, by lowercased linked attribute name.
+     * @param array<string, LinkWindow> $windows The slice asked for, by normalized linked attribute description.
      * @param list<string> $backlinks Lowercased back-link names to read, which nothing but an explicit ask fills.
      */
     public function __construct(

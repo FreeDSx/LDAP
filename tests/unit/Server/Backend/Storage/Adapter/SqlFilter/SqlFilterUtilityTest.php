@@ -279,4 +279,24 @@ final class SqlFilterUtilityTest extends TestCase
             ),
         );
     }
+
+    public function test_options_predicate_adds_one_condition_per_option_and_none_without_any(): void
+    {
+        self::assertSame(
+            [
+                ' AND l.attr_options LIKE ? AND l.attr_options LIKE ?',
+                '',
+            ],
+            [
+                SqlFilterUtility::optionsPredicate(
+                    'l.attr_options',
+                    2,
+                ),
+                SqlFilterUtility::optionsPredicate(
+                    'l.attr_options',
+                    0,
+                ),
+            ],
+        );
+    }
 }

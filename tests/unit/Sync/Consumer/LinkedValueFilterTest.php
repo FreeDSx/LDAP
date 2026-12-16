@@ -83,6 +83,35 @@ final class LinkedValueFilterTest extends TestCase
         );
     }
 
+    public function test_a_value_left_out_of_a_tagged_description_leaves_the_untagged_one_alone(): void
+    {
+        $entry = $this->group(self::BOB);
+        $entry->add(new Attribute(
+            'uniqueMember;lang-en',
+            'commonName=manager,cn=config',
+            self::BOB,
+        ));
+
+        $stored = $this->subject->storable($entry);
+
+        self::assertSame(
+            [
+                [self::BOB],
+                [self::BOB],
+            ],
+            [
+                $stored->get(
+                    'uniqueMember',
+                    true,
+                )?->getValues(),
+                $stored->get(
+                    'uniqueMember;lang-en',
+                    true,
+                )?->getValues(),
+            ],
+        );
+    }
+
     public function test_values_left_out_for_both_reasons_log_one_warning_each(): void
     {
         $stored = $this->subject->storable($this->group(

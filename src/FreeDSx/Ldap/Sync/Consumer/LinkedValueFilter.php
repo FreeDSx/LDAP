@@ -60,7 +60,7 @@ readonly class LinkedValueFilter
             $filtered ??= $entry->makeCopy();
             $this->keep(
                 $filtered,
-                $attribute->getName(),
+                $attribute->getDescription(),
                 $kept,
             );
         }

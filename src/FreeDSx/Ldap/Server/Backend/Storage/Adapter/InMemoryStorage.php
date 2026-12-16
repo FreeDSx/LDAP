@@ -462,6 +462,24 @@ final class InMemoryStorage implements
         );
     }
 
+    /**
+     * Which of the asked values the entry holds under exactly the description, which is what a write asks.
+     *
+     * @return list<string>
+     */
+    public function heldLinkValuesUnder(
+        Dn $owner,
+        string $description,
+        AskedLinks $asked,
+    ): array {
+        return $this->linkIndex->heldLinkValuesUnder(
+            $owner,
+            $description,
+            $asked,
+            $this->entries,
+        );
+    }
+
     public function anyLinkValue(
         Dn $owner,
         string $attribute,

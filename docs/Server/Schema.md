@@ -374,7 +374,7 @@ leave such a class without an attribute it requires, so the server refuses to st
 | Deleting the target | The reference goes with it, again with no write to the referring entry. |
 | Naming an entry by it | Refused with `namingViolation`. The value follows its target, and an RDN value may not change on its own. |
 | Value order | Not necessarily the order written. RFC 4511 leaves it unconstrained. |
-| An option-bearing form such as `member;lang-en` | Not linked, and kept on the entry as an ordinary value. |
+| An option-bearing form such as `member;lang-en` | Linked the same way, and kept apart from the attribute's other descriptions. |
 
 A replica leaves such a value out and logs a warning.
 

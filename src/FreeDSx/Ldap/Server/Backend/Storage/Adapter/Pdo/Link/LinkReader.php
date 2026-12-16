@@ -240,22 +240,13 @@ final readonly class LinkReader
         };
     }
 
-    /**
-     * Varies with how many pairs are excluded.
-     */
-    private function queryExcept(
-        LinkKeys $keys,
-        int $count,
-    ): string {
+    private function queryExcept(LinkKeys $keys): string
+    {
         return match ($this->direction) {
-            LinkDirection::Forward => $this->dialect->queryLinksForExcept(
-                $keys,
-                $count,
-            ),
+            LinkDirection::Forward => $this->dialect->queryLinksForExcept($keys),
             LinkDirection::Backward => $this->dialect->queryBacklinksForExcept(
                 $this->backlinks->linkedNames(),
                 $keys,
-                $count,
             ),
         };
     }
@@ -280,18 +271,20 @@ final readonly class LinkReader
             false,
         );
 
-        yield from $this->rowsOf($this->connection->execute(
-            $oversized === []
-                ? $this->query($keys)
-                : $this->queryExcept(
-                    $keys,
-                    count($oversized),
-                ),
-            $this->exceptParams(
-                $keys,
-                $oversized,
-            ),
-        ));
+        // A join leaves the oversized attributes out, since listing each could run past a placeholder limit.
+        yield from $this->rowsOf($oversized === []
+            ? $this->connection->execute(
+                $this->query($keys),
+                $keys->params(),
+            )
+            : $this->connection->execute(
+                $this->queryExcept($keys),
+                [
+                    ...$keys->params(),
+                    $cap,
+                    ...$keys->params(),
+                ],
+            ));
 
         foreach ($oversized as $pair) {
             yield from $this->rowsOf($this->connection->execute(
@@ -302,25 +295,6 @@ final readonly class LinkReader
                 ],
             ));
         }
-    }
-
-    /**
-     * @param list<array<array-key, mixed>> $oversized
-     * @return list<int|string>
-     */
-    private function exceptParams(
-        LinkKeys $keys,
-        array $oversized,
-    ): array {
-        $params = $keys->params();
-
-        foreach ($oversized as $pair) {
-            foreach ($this->keyOfPair($pair) as $param) {
-                $params[] = $param;
-            }
-        }
-
-        return $params;
     }
 
     /**

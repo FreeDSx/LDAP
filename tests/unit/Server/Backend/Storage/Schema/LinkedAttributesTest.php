@@ -71,9 +71,14 @@ final class LinkedAttributesTest extends TestCase
         self::assertFalse($this->links('distinguishedName'));
     }
 
-    public function test_an_option_bearing_form_is_not_declared(): void
+    public function test_an_option_bearing_form_is_stored_as_links_too(): void
     {
-        self::assertFalse($this->links('member;lang-en'));
+        self::assertTrue($this->links('member;lang-en'));
+    }
+
+    public function test_a_description_naming_a_range_is_not_stored_as_links(): void
+    {
+        self::assertFalse($this->links('member;lang-en;range=0-1'));
     }
 
     public function test_it_resolves_a_type_named_by_any_of_its_names(): void
@@ -289,11 +294,77 @@ final class LinkedAttributesTest extends TestCase
         );
     }
 
-    public function test_held_apart_under_returns_empty_when_an_option_is_present(): void
+    public function test_held_apart_under_keeps_the_options_on_each_linked_subtype(): void
+    {
+        self::assertEqualsCanonicalizing(
+            [
+                'member;lang-en',
+                'seealso;lang-en',
+                'owner;lang-en',
+                'roleoccupant;lang-en',
+            ],
+            $this->subject->heldApartUnder('distinguishedName;lang-en'),
+        );
+    }
+
+    public function test_held_apart_under_names_the_options_lowercased_and_sorted(): void
+    {
+        self::assertSame(
+            ['member;lang-en;x-foo'],
+            $this->subject->heldApartUnder('Member;X-Foo;Lang-EN'),
+        );
+    }
+
+    public function test_held_apart_under_leaves_out_an_option_bearing_backlink(): void
     {
         self::assertSame(
             [],
-            $this->subject->heldApartUnder('distinguishedName;lang-en'),
+            $this->subject->heldApartUnder('memberOf;lang-en'),
+        );
+    }
+
+    public function test_the_values_under_a_description_include_those_of_every_description_carrying_its_options(): void
+    {
+        $entry = new Entry(
+            'cn=group,dc=example,dc=com',
+            new Attribute(
+                'member',
+                'cn=a,dc=example,dc=com',
+            ),
+            new Attribute(
+                'member;lang-en',
+                'cn=b,dc=example,dc=com',
+            ),
+            new Attribute(
+                'member;x-foo;lang-en',
+                'cn=c,dc=example,dc=com',
+            ),
+            new Attribute(
+                'member;lang-de',
+                'cn=d,dc=example,dc=com',
+            ),
+            new Attribute(
+                'cn',
+                'group',
+            ),
+        );
+
+        self::assertSame(
+            [
+                'cn=b,dc=example,dc=com',
+                'cn=c,dc=example,dc=com',
+            ],
+            $this->subject->valuesUnder(
+                $entry,
+                'member;LANG-EN',
+            ),
+        );
+        self::assertCount(
+            4,
+            $this->subject->valuesUnder(
+                $entry,
+                'member',
+            ),
         );
     }
 

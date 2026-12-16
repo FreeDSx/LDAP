@@ -222,6 +222,63 @@ final class DeferredLinkWriterTest extends TestCase
         self::assertFalse($this->subject->linkDeferred());
     }
 
+    public function test_a_held_tagged_value_is_linked_under_its_own_description(): void
+    {
+        $this->person('alice');
+        $this->person('bob');
+        $this->subject->deferLinks(
+            self::UUID_STAFF,
+            new Entry(
+                'cn=staff,dc=example,dc=com',
+                new Attribute(
+                    'cn',
+                    'staff',
+                ),
+                new Attribute(
+                    'member',
+                    'cn=alice,dc=example,dc=com',
+                ),
+                new Attribute(
+                    'member;lang-en',
+                    'cn=bob,dc=example,dc=com',
+                ),
+                new Attribute(
+                    'entryUUID',
+                    self::UUID_STAFF,
+                ),
+            ),
+            function (
+                Entry $entry,
+                LinkDelta $links,
+            ): void {
+                $this->writer->store(
+                    $entry,
+                    links: $links,
+                );
+            },
+        );
+
+        $this->subject->linkDeferred();
+        $entry = $this->reader->find((new Dn('cn=staff,dc=example,dc=com'))->normalize());
+
+        self::assertSame(
+            [
+                ['cn=alice,dc=example,dc=com'],
+                ['cn=bob,dc=example,dc=com'],
+            ],
+            [
+                array_values($entry?->get(
+                    'member',
+                    true,
+                )?->getValues() ?? []),
+                array_values($entry?->get(
+                    'member;lang-en',
+                    true,
+                )?->getValues() ?? []),
+            ],
+        );
+    }
+
     private function person(string $name): void
     {
         $this->writer->store(new Entry(

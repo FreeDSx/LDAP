@@ -18,7 +18,9 @@ use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -211,6 +213,30 @@ final class StorageListOptionsFactoryTest extends TestCase
             ['memberof'],
             $this->subject->projectionFor($request)->backlinks,
         );
+    }
+
+    public function test_a_range_on_a_tagged_description_is_asked_of_that_description(): void
+    {
+        $request = $this->request->setAttributes(
+            'Member;Lang-EN;range=0-9',
+            'member;range=0-4',
+        );
+
+        self::assertSame(
+            [
+                'member;lang-en',
+                'member',
+            ],
+            array_keys($this->subject->projectionFor($request)->windows),
+        );
+    }
+
+    public function test_a_range_on_a_tagged_backlink_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->subject->projectionFor($this->request->setAttributes('memberOf;lang-en;range=0-1'));
     }
 
     public function test_the_projection_reads_no_backlink_the_request_leaves_out(): void

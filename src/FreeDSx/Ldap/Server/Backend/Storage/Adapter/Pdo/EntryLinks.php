@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -103,10 +104,12 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         Dn $owner,
         string $attribute,
     ): ?string {
+        $patterns = LinkDescription::optionPatterns($attribute);
         $row = $this->valueRows(
             $owner,
             $attribute,
-            $this->dialect->queryAnyLinkValue(),
+            $patterns,
+            $this->dialect->queryAnyLinkValue(count($patterns)),
             $this->dialect->queryAnyBacklinkValue(),
         )->fetch();
 
@@ -123,11 +126,13 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         string $attribute,
     ): array {
         $values = [];
+        $patterns = LinkDescription::optionPatterns($attribute);
 
         $rows = $this->valueRows(
             $owner,
             $attribute,
-            $this->dialect->queryLinkValues(),
+            $patterns,
+            $this->dialect->queryLinkValues(count($patterns)),
             $this->dialect->queryBacklinkValues(),
         );
         foreach ($this->rowsOf($rows) as $row) {
@@ -376,17 +381,24 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         array $normalized,
     ): Generator {
         $reversed = $this->declared->linkedBy($attribute);
+        $patterns = $reversed === null
+            ? LinkDescription::optionPatterns($attribute)
+            : [];
 
         foreach (array_chunk($normalized, self::ENTRIES_PER_FETCH) as $chunk) {
             $params = [
                 $owner->normalizedString(),
                 $reversed ?? Attribute::normalizeName($attribute),
+                ...$patterns,
                 ...$chunk,
             ];
 
             yield from $this->rowsOf($this->connection->execute(
                 $reversed === null
-                    ? $this->dialect->queryHeldLinkValues(count($chunk))
+                    ? $this->dialect->queryHeldLinkValues(
+                        count($chunk),
+                        count($patterns),
+                    )
                     : $this->dialect->queryHeldBacklinkValues(count($chunk)),
                 $params,
             ));
@@ -395,22 +407,34 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
 
     /**
      * The values of one attribute, read from the entry holding them or, for a back-link, from the entries naming it.
+     *
+     * @param list<string> $patterns
      */
     private function valueRows(
         Dn $owner,
         string $attribute,
+        array $patterns,
         string $forward,
         string $backward,
     ): PooledStatement {
         $reversed = $this->declared->linkedBy($attribute);
 
+        if ($reversed !== null) {
+            return $this->connection->execute(
+                $backward,
+                [
+                    $owner->normalizedString(),
+                    $reversed,
+                ],
+            );
+        }
+
         return $this->connection->execute(
-            $reversed === null
-                ? $forward
-                : $backward,
+            $forward,
             [
                 $owner->normalizedString(),
-                $reversed ?? Attribute::normalizeName($attribute),
+                Attribute::normalizeName($attribute),
+                ...$patterns,
             ],
         );
     }

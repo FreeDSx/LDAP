@@ -43,10 +43,7 @@ final class PdoLinkReadDialectTest extends TestCase
 
         foreach (['sqlite' => new SqliteDialect(), 'mysql' => new MysqlDialect()] as $driver => $dialect) {
             yield "$driver: the links of some owners" => [$dialect->queryLinksFor($owners)];
-            yield "$driver: the links of some owners but a few attributes" => [$dialect->queryLinksForExcept(
-                $owners,
-                1,
-            )];
+            yield "$driver: the links of some owners but a few attributes" => [$dialect->queryLinksForExcept($owners)];
             yield "$driver: one slice of an attribute" => [$dialect->queryLinksForAttributeFrom()];
         }
     }

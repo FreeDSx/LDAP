@@ -25,6 +25,7 @@ use function explode;
 use function implode;
 use function sprintf;
 use function str_contains;
+use function str_repeat;
 use function strtolower;
 
 /**
@@ -247,6 +248,19 @@ final class SqlFilterUtility
         );
 
         return "$column IN ($quoted)";
+    }
+
+    /**
+     * Conditions on a stored options column, one placeholder per option pattern it must match.
+     */
+    public static function optionsPredicate(
+        string $column,
+        int $count,
+    ): string {
+        return str_repeat(
+            " AND $column LIKE ?",
+            $count,
+        );
     }
 
     private static function prep(): StringPrep

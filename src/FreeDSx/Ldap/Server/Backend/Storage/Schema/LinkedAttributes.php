@@ -49,15 +49,13 @@ final class LinkedAttributes
     public function __construct(private readonly Schema $schema) {}
 
     /**
-     * Whether the attribute is stored as links, which an option bearing form is not.
+     * Whether the attribute is stored as links, each description apart from the others of its type.
      */
     public function links(Attribute $attribute): bool
     {
-        if ($attribute->hasOptions()) {
-            return false;
-        }
-
-        return isset($this->resolved()[Attribute::normalizeName($attribute->getName())]);
+        // A range names part of a read, never a description values are kept under.
+        return isset($this->resolved()[Attribute::normalizeName($attribute->getName())])
+            && !self::isRanged($attribute);
     }
 
     /**
@@ -164,7 +162,7 @@ final class LinkedAttributes
     }
 
     /**
-     * Lowercased linked and back-link types covered by an optionless attribute description.
+     * Normalized linked and back-link descriptions covered by an attribute description, each carrying its options.
      *
      * @return list<string>
      */
@@ -174,10 +172,9 @@ final class LinkedAttributes
             return [];
         }
         $attribute = new Attribute($attributeDescription);
-
-        if ($attribute->hasOptions()) {
-            return [];
-        }
+        $options = $attribute->hasOptions()
+            ? ';' . $attribute->getOptions()->toString(true)
+            : '';
         $candidates = $this->schema->typeAndSubtypePrimaryNames($attribute->getName());
 
         if ($candidates === []) {
@@ -186,8 +183,8 @@ final class LinkedAttributes
         $held = [];
 
         foreach ($candidates as $candidate) {
-            if ($this->heldApart(new Attribute($candidate))) {
-                $held[$candidate] = true;
+            if ($this->heldApart(new Attribute($candidate . $options))) {
+                $held[$candidate . $options] = true;
             }
         }
 
@@ -294,6 +291,32 @@ final class LinkedAttributes
     }
 
     /**
+     * The entry's values under every description of the linked type that carries each option the one named does.
+     *
+     * @return list<string>
+     */
+    public function valuesUnder(
+        Entry $entry,
+        string $description,
+    ): array {
+        $wanted = new Attribute($description);
+        $type = $this->primaryType($wanted->getName());
+        $values = [];
+
+        foreach ($entry->getAttributes() as $attribute) {
+            if ($this->primaryType($attribute->getName()) !== $type || !self::carriesEachOption($attribute, $wanted)) {
+                continue;
+            }
+
+            foreach ($attribute->getValues() as $value) {
+                $values[] = $value;
+            }
+        }
+
+        return $values;
+    }
+
+    /**
      * The entry with its linked attributes under their schema names, copied only when one is spelled otherwise.
      */
     public function withSchemaNames(Entry $entry): Entry
@@ -305,6 +328,39 @@ final class LinkedAttributes
         }
 
         return $entry;
+    }
+
+    private function primaryType(string $name): string
+    {
+        return Attribute::normalizeName($this->primaryName(Attribute::normalizeName($name)));
+    }
+
+    private static function isRanged(Attribute $attribute): bool
+    {
+        if (!$attribute->hasOptions()) {
+            return false;
+        }
+
+        foreach ($attribute->getOptions() as $option) {
+            if ($option->isRange()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function carriesEachOption(
+        Attribute $attribute,
+        Attribute $wanted,
+    ): bool {
+        foreach ($wanted->getOptions() as $option) {
+            if (!$attribute->getOptions()->has($option)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function isSpelledOtherwise(Attribute $attribute): bool

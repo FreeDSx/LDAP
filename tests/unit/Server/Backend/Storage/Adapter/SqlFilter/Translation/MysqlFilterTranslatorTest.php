@@ -1069,7 +1069,7 @@ final class MysqlFilterTranslatorTest extends TestCase
         self::assertNotNull($result);
         self::assertTrue($result->isExact);
         self::assertStringContainsString(
-            "s.attr_name_lower IN ('distinguishedname', 'member', 'seealso', 'owner', 'roleoccupant')",
+            "s.attr_name_lower = 'distinguishedname'",
             $result->sql,
         );
         self::assertStringContainsString(

@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 
 use function array_keys;
 use function array_values;
+use function strtolower;
 
 /**
  * The entries naming each target through a linked attribute some back-link reverses, kept as an in-memory store writes.
@@ -33,7 +34,8 @@ use function array_values;
 class MemoryLinkIndex
 {
     /**
-     * @var array<string, array<string, array<string, true>>> owner DNs keyed by primary forward attribute and target
+     * @var array<string, array<string, array<string, array<string, true>>>> the descriptions each owner DN names a
+     *     target under, keyed by primary forward attribute and target
      */
     private array $linksByTarget = [];
 
@@ -82,13 +84,10 @@ class MemoryLinkIndex
         string $ownerLcDn,
         Entry $entry,
     ): void {
-        foreach (array_keys($this->reversedPrimaries()) as $primary) {
+        foreach ($this->reversedValuesOf($entry) as $description => $values) {
             $this->unlinkAll(
-                $primary,
-                $this->valuesOn(
-                    $entry,
-                    $primary,
-                ),
+                $description,
+                $values,
                 $ownerLcDn,
             );
         }
@@ -119,20 +118,17 @@ class MemoryLinkIndex
         string $ownerLcDn,
         Entry $entry,
     ): void {
-        foreach (array_keys($this->reversedPrimaries()) as $primary) {
+        foreach ($this->reversedValuesOf($entry) as $description => $values) {
             $this->linkAll(
-                $primary,
-                $this->valuesOn(
-                    $entry,
-                    $primary,
-                ),
+                $description,
+                $values,
                 $ownerLcDn,
             );
         }
     }
 
     /**
-     * Which of the asked values the entry holds, matched by the entry each names and the uid it carries.
+     * Which of the asked values the entry holds under any description carrying the options of the one named.
      *
      * @param array<string, Entry> $entries
      * @return list<string>
@@ -143,29 +139,39 @@ class MemoryLinkIndex
         AskedLinks $asked,
         array $entries,
     ): array {
-        $found = [];
-        $heldValues = $this->linkValues(
-            $owner,
-            $attribute,
-            $entries,
-        );
-
-        foreach ($heldValues as $held) {
-            $target = $this->linkedAttributes->targetOf(
+        return $this->askedAmong(
+            $this->linkValues(
+                $owner,
                 $attribute,
-                $held,
-            );
-            $value = $asked->valueOf(
-                $target->lcDn,
-                $target->uid,
-            );
+                $entries,
+            ),
+            $attribute,
+            $asked,
+        );
+    }
 
-            if ($value !== null) {
-                $found[] = $value;
-            }
-        }
+    /**
+     * Which of the asked values the entry holds under exactly the description, as a write tells descriptions apart.
+     *
+     * @param array<string, Entry> $entries
+     * @return list<string>
+     */
+    public function heldLinkValuesUnder(
+        Dn $owner,
+        string $description,
+        AskedLinks $asked,
+        array $entries,
+    ): array {
+        $entry = $entries[$owner->normalizedString()] ?? null;
 
-        return $found;
+        return $this->askedAmong(
+            array_values($entry?->get(
+                $this->linkedAttributes->primaryName($description),
+                true,
+            )?->getValues() ?? []),
+            $description,
+            $asked,
+        );
     }
 
     /**
@@ -188,12 +194,11 @@ class MemoryLinkIndex
             );
         }
 
-        return ($entries[$owner->normalizedString()] ?? null)
-            ?->get(
-                $this->linkedAttributes->primaryName($attribute),
-                true,
-            )
-            ?->firstValue();
+        return $this->linkValues(
+            $owner,
+            $attribute,
+            $entries,
+        )[0] ?? null;
     }
 
     /**
@@ -217,14 +222,14 @@ class MemoryLinkIndex
             );
         }
 
-        return array_values(
-            ($entries[$owner->normalizedString()] ?? null)
-                ?->get(
-                    $this->linkedAttributes->primaryName($attribute),
-                    true,
-                )
-                ?->getValues() ?? [],
-        );
+        $entry = $entries[$owner->normalizedString()] ?? null;
+
+        return $entry === null
+            ? []
+            : $this->linkedAttributes->valuesUnder(
+                $entry,
+                $attribute,
+            );
     }
 
     /**
@@ -249,6 +254,37 @@ class MemoryLinkIndex
         }
 
         return $ownerDns;
+    }
+
+    /**
+     * The asked values among those held, matched by the entry each names and the uid it carries.
+     *
+     * @param list<string> $heldValues
+     * @return list<string>
+     */
+    private function askedAmong(
+        array $heldValues,
+        string $attribute,
+        AskedLinks $asked,
+    ): array {
+        $found = [];
+
+        foreach ($heldValues as $held) {
+            $target = $this->linkedAttributes->targetOf(
+                $attribute,
+                $held,
+            );
+            $value = $asked->valueOf(
+                $target->lcDn,
+                $target->uid,
+            );
+
+            if ($value !== null) {
+                $found[] = $value;
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -306,17 +342,16 @@ class MemoryLinkIndex
         $reversed = $this->reversedPrimaries();
 
         foreach ($links->names() as $name) {
-            $primary = $this->primaryKey($name);
-            if (!isset($reversed[$primary])) {
+            if (!isset($reversed[$this->primaryKey($name)])) {
                 continue;
             }
             $this->unlinkAll(
-                $primary,
+                $name,
                 $links->removed($name),
                 $ownerLcDn,
             );
             $this->linkAll(
-                $primary,
+                $name,
                 $links->added($name),
                 $ownerLcDn,
             );
@@ -327,19 +362,19 @@ class MemoryLinkIndex
      * @param list<string> $values
      */
     private function linkAll(
-        string $primary,
+        string $description,
         array $values,
         string $ownerLcDn,
     ): void {
+        $primary = $this->primaryKey($description);
+        $described = $this->descriptionKey($description);
+
         foreach ($values as $value) {
-            $this->link(
+            $targetLcDn = $this->targetLcDn(
                 $primary,
-                $this->targetLcDn(
-                    $primary,
-                    $value,
-                ),
-                $ownerLcDn,
+                $value,
             );
+            $this->linksByTarget[$primary][$targetLcDn][$ownerLcDn][$described] = true;
         }
     }
 
@@ -347,10 +382,13 @@ class MemoryLinkIndex
      * @param list<string> $values
      */
     private function unlinkAll(
-        string $primary,
+        string $description,
         array $values,
         string $ownerLcDn,
     ): void {
+        $primary = $this->primaryKey($description);
+        $described = $this->descriptionKey($description);
+
         foreach ($values as $value) {
             $this->unlink(
                 $primary,
@@ -359,28 +397,28 @@ class MemoryLinkIndex
                     $value,
                 ),
                 $ownerLcDn,
+                $described,
             );
         }
     }
 
-    private function link(
-        string $linked,
-        string $targetLcDn,
-        string $ownerLcDn,
-    ): void {
-        $this->linksByTarget[$linked][$targetLcDn][$ownerLcDn] = true;
-    }
-
+    /**
+     * The owner stops naming the target only once no description of the attribute still names it.
+     */
     private function unlink(
         string $linked,
         string $targetLcDn,
         string $ownerLcDn,
+        string $description,
     ): void {
-        if (!isset($this->linksByTarget[$linked][$targetLcDn][$ownerLcDn])) {
+        if (!isset($this->linksByTarget[$linked][$targetLcDn][$ownerLcDn][$description])) {
             return;
         }
-        unset($this->linksByTarget[$linked][$targetLcDn][$ownerLcDn]);
+        unset($this->linksByTarget[$linked][$targetLcDn][$ownerLcDn][$description]);
 
+        if ($this->linksByTarget[$linked][$targetLcDn][$ownerLcDn] === []) {
+            unset($this->linksByTarget[$linked][$targetLcDn][$ownerLcDn]);
+        }
         if ($this->linksByTarget[$linked][$targetLcDn] === []) {
             unset($this->linksByTarget[$linked][$targetLcDn]);
         }
@@ -400,18 +438,31 @@ class MemoryLinkIndex
     }
 
     /**
-     * @return list<string>
+     * The entry's values of the linked attributes some back-link reverses, keyed by description.
+     *
+     * @return array<string, list<string>>
      */
-    private function valuesOn(
-        Entry $entry,
-        string $attribute,
-    ): array {
-        return array_values(
-            $entry->get(
-                $attribute,
-                true,
-            )?->getValues() ?? [],
-        );
+    private function reversedValuesOf(Entry $entry): array
+    {
+        $reversed = $this->reversedPrimaries();
+
+        if ($reversed === []) {
+            return [];
+        }
+        $values = [];
+
+        foreach ($this->linkedAttributes->valuesOf($entry) as $description => $held) {
+            if (isset($reversed[$this->primaryKey($description)])) {
+                $values[$description] = $held;
+            }
+        }
+
+        return $values;
+    }
+
+    private function descriptionKey(string $description): string
+    {
+        return strtolower($this->linkedAttributes->primaryName($description));
     }
 
     /**

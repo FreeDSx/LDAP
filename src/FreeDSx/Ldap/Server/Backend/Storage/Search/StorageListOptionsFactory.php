@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Search\Filter\FilterAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkWindow;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
@@ -170,7 +171,7 @@ final readonly class StorageListOptionsFactory
                 if ($window === null) {
                     continue;
                 }
-                $name = Attribute::normalizeName($attribute->getName());
+                $name = self::slicedDescriptionOf($attribute);
 
                 // Only values held apart from the entry can be handed over a slice at a time.
                 if (!$this->linked->heldApart(new Attribute($name))) {
@@ -185,6 +186,22 @@ final readonly class StorageListOptionsFactory
         }
 
         return $windows;
+    }
+
+    /**
+     * The description a slice is asked of, which is the requested one without the range naming the slice.
+     */
+    private static function slicedDescriptionOf(Attribute $attribute): string
+    {
+        $described = new Attribute($attribute->getName());
+
+        foreach ($attribute->getOptions() as $option) {
+            if (!$option->isRange()) {
+                $described->getOptions()->add($option);
+            }
+        }
+
+        return LinkDescription::of($described);
     }
 
     /**
