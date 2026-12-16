@@ -103,4 +103,15 @@ interface ReadBackendInterface
         EqualityFilter $filter,
         array $withheld = [],
     ): bool;
+
+    /**
+     * Whether the member is in the group regardless of access control, nested through a back-linked attribute.
+     *
+     * @throws OperationException
+     */
+    public function isGroupMember(
+        Dn $member,
+        Entry $group,
+        string $memberAttribute,
+    ): bool;
 }

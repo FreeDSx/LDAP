@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -47,12 +48,73 @@ final class GroupSubjectMatcherTest extends TestCase
         $this->targetDn = new Dn('dc=foo,dc=bar');
         $this->spelling = new AttributeTypeSpelling(SchemaResource::Core->load());
 
-        // Only the group read is stood in for; membership is decided by the real comparison.
+        // Membership is stood in for by the real comparison against the read group's own values.
         $comparing = $this->backendFor(EntryFixture::inMemoryStorage());
 
         $this->mockBackend
-            ->method('compare')
-            ->willReturnCallback($comparing->compare(...));
+            ->method('isGroupMember')
+            ->willReturnCallback(static fn(
+                Dn $member,
+                Entry $group,
+                string $memberAttribute,
+            ): bool => $comparing->compare(
+                $group,
+                Filters::equal(
+                    $memberAttribute,
+                    $member->toString(),
+                ),
+            ));
+    }
+
+    public function test_it_should_decide_a_member_once_per_cache_lifetime(): void
+    {
+        $backend = $this->createMock(ReadBackendInterface::class);
+        $backend
+            ->method('get')
+            ->willReturn(Entry::create('cn=admins,dc=foo,dc=bar'));
+        $backend
+            ->expects(self::once())
+            ->method('isGroupMember')
+            ->willReturn(true);
+
+        $subject = new GroupSubjectMatcher('cn=admins,dc=foo,dc=bar');
+        $subject->setBackend($backend);
+        $token = BindToken::fromDn('cn=admin,dc=foo,dc=bar');
+
+        for ($check = 0; $check < 3; $check++) {
+            $subject->matches(
+                $token,
+                $this->targetDn,
+            );
+        }
+    }
+
+    public function test_it_should_match_a_member_of_a_group_nested_in_the_group(): void
+    {
+        $subject = new GroupSubjectMatcher('cn=admins,dc=foo,dc=bar');
+        $subject->setBackend($this->backendFor(EntryFixture::inMemoryStorage(
+            Entry::create(
+                'dc=foo,dc=bar',
+                ['objectClass' => ['domain'], 'dc' => ['foo']],
+            ),
+            Entry::create(
+                'cn=admin,dc=foo,dc=bar',
+                ['objectClass' => ['person'], 'cn' => ['admin'], 'sn' => ['admin']],
+            ),
+            Entry::create(
+                'cn=db-admins,dc=foo,dc=bar',
+                ['objectClass' => ['groupOfNames'], 'cn' => ['db-admins'], 'member' => ['cn=admin,dc=foo,dc=bar']],
+            ),
+            Entry::create(
+                'cn=admins,dc=foo,dc=bar',
+                ['objectClass' => ['groupOfNames'], 'cn' => ['admins'], 'member' => ['cn=db-admins,dc=foo,dc=bar']],
+            ),
+        )));
+
+        self::assertTrue($subject->matches(
+            BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+            $this->targetDn,
+        ));
     }
 
     #[DataProvider('otherSpellingProvider')]

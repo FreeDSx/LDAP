@@ -90,6 +90,24 @@ title: title-secret
 street: street-secret
 postalCode: postal-secret
 l: locality-secret
+physicalDeliveryOfficeName: nested-secret
+
+# Holds cn=user three groups below cn=nested-outer, which is itself nested back in the innermost group.
+dn: cn=nested-inner,dc=foo,dc=bar
+objectClass: groupOfNames
+cn: nested-inner
+member: cn=user,dc=foo,dc=bar
+member: cn=nested-outer,dc=foo,dc=bar
+
+dn: cn=nested-middle,dc=foo,dc=bar
+objectClass: groupOfNames
+cn: nested-middle
+member: cn=nested-inner,dc=foo,dc=bar
+
+dn: cn=nested-outer,dc=foo,dc=bar
+objectClass: groupOfNames
+cn: nested-outer
+member: cn=nested-middle,dc=foo,dc=bar
 
 # Carries one attribute per rule whose configured names are spelled another way: postalCode and st are allowed only to
 # cn=user's group, the rest are denied to cn=user.

@@ -67,6 +67,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
@@ -78,6 +79,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\GroupMembership;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
@@ -455,6 +457,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ]),
             StorageReadBackend::class => $this->makeBackend(...),
             CompareEvaluator::class => $this->makeCompareEvaluator(...),
+            GroupMembership::class => $this->makeGroupMembership(...),
             ReadBackendInterface::class => static fn(Container $c): ReadBackendInterface => $c->get(StorageReadBackend::class),
             WriteRequestReplayer::class => $this->makeWriteRequestReplayer(...),
             ReplayedPasswordResetHandler::class => $this->makeReplayedPasswordResetHandler(...),
@@ -715,6 +718,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             listOptions: $container->get(StorageListOptionsFactory::class),
             locator: $container->get(EntryLocator::class),
             comparer: $container->get(CompareEvaluator::class),
+            membership: $container->get(GroupMembership::class),
+        );
+    }
+
+    private function makeGroupMembership(Container $container): GroupMembership
+    {
+        return new GroupMembership(
+            $container->get(LinkedValueLookupInterface::class),
+            $container->get(LinkedAttributes::class)->backlinks(),
+            $container->get(CompareEvaluator::class),
         );
     }
 

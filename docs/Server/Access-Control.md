@@ -402,7 +402,7 @@ Use the `Subject` factory to build subject matchers.
 | `Subject::self()`                                                                                    | A client whose bound DN equals the target entry DN (case-insensitive) |
 | `Subject::dn(string $dn)`                                                                            | A client bound as the specific DN (case-insensitive)                  |
 | `Subject::dnSubtree(string $dn)`                                                                     | A client whose bound DN is within the given subtree                   |
-| `Subject::group(string $groupDn, string $memberAttribute = 'member', int $cacheTtl = 5)`             | A client whose bound DN appears in the group entry's member attribute |
+| `Subject::group(string $groupDn, string $memberAttribute = 'member', int $cacheTtl = 5)`             | A member of the group, directly or through any group nested in it     |
 | `Subject::replicaNodes()`                                                                            | Any [registered](Configuration.md#registered-nodes) read-only node    |
 | `Subject::node(string $id)`                                                                          | The registered node with the given id (case-insensitive)              |
 | `Subject::callback(Closure $fn)`                                                                     | Delegates to `fn(TokenInterface $token, Dn $targetDn): bool`          |

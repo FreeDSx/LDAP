@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\CompareEvaluator;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\GroupMembership;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchStreamBuilder;
@@ -51,6 +52,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         private StorageListOptionsFactory $listOptions,
         private EntryLocator $locator,
         private CompareEvaluator $comparer,
+        private GroupMembership $membership,
     ) {}
 
     public function get(
@@ -90,6 +92,21 @@ final readonly class StorageReadBackend implements ReadBackendInterface
             $entry,
             $filter,
             $withheld,
+        );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    public function isGroupMember(
+        Dn $member,
+        Entry $group,
+        string $memberAttribute,
+    ): bool {
+        return $this->membership->isMember(
+            $member,
+            $group,
+            $memberAttribute,
         );
     }
 

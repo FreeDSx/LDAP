@@ -801,6 +801,35 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
+    public function testAReadDenyAppliesToAMemberOfGroupsNestedInEachOther(): void
+    {
+        $this->authenticateAdmin();
+        $nestedBack = $this->readSpelledTarget(
+            'memberOf',
+            LdapAclCommand::NESTED_GROUP_DN,
+        );
+
+        $this->ldapClient()->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+
+        self::assertSame(
+            ['cn=nested-inner,dc=foo,dc=bar', null],
+            [$nestedBack, $this->readSpelledTarget('physicalDeliveryOfficeName')],
+        );
+    }
+
+    public function testANestedGroupReadDenyDoesNotReachAnIdentityOutsideItsGroups(): void
+    {
+        $this->bindDelegate();
+
+        self::assertSame(
+            'nested-secret',
+            $this->readSpelledTarget('physicalDeliveryOfficeName'),
+        );
+    }
+
     #[DataProvider('configuredSpellingProvider')]
     public function testAReadDenyAppliesWhenAConfiguredDnNamesATypeByAnAliasOrOid(string $attribute): void
     {
