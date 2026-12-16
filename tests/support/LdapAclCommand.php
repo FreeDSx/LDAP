@@ -110,6 +110,11 @@ class LdapAclCommand extends Command
     public const LATE_MEMBER_GROUP_DN = 'cn=blocked-late,dc=foo,dc=bar';
 
     /**
+     * Holds cn=user only through groups nested in it, one of them nested back in the group.
+     */
+    public const NESTED_GROUP_DN = 'cn=nested-outer,dc=foo,dc=bar';
+
+    /**
      * Holds the nicknamed entry, whose memberOf no one may read, beside two members whose memberOf is readable.
      */
     public const QUIET_GROUP_DN = 'cn=quiet-members,dc=foo,dc=bar';
@@ -251,6 +256,11 @@ class LdapAclCommand extends Command
                                 Subject::group(self::LATE_MEMBER_GROUP_DN),
                                 Target::dn(self::SPELLED_TARGET_DN),
                                 'street',
+                            )->forRead(),
+                            AttributeRule::deny(
+                                Subject::group(self::NESTED_GROUP_DN),
+                                Target::dn(self::SPELLED_TARGET_DN),
+                                'physicalDeliveryOfficeName',
                             )->forRead(),
                             AttributeRule::deny(
                                 Subject::group(

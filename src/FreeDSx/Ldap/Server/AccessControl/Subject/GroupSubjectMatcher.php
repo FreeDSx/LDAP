@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\DnSpellableInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -32,7 +31,7 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 use LogicException;
 
 /**
- * Matches when the bound DN is a member of the given LDAP group entry.
+ * Matches when the bound DN is a member of the given LDAP group entry, directly or through a group nested in it.
  *
  * The read and the membership it decides are both held for a short lifetime. A dropped member keeps matching until
  * that passes.
@@ -123,7 +122,7 @@ final class GroupSubjectMatcher implements SubjectMatcherInterface, BackendAware
     }
 
     /**
-     * The membership question answered the way a filter would answer it, which is what reaches past a bounded read.
+     * Asked of storage rather than the read group entry, as that read is bounded and holds no nested groups.
      *
      * @throws SubjectEvaluationException when the member attribute has no equality rule to decide it by
      */
@@ -132,12 +131,10 @@ final class GroupSubjectMatcher implements SubjectMatcherInterface, BackendAware
         Dn $memberDn,
     ): bool {
         try {
-            return $this->backend()->compare(
+            return $this->backend()->isGroupMember(
+                $memberDn,
                 $entry,
-                Filters::equal(
-                    $this->memberAttribute,
-                    $memberDn->toString(),
-                ),
+                $this->memberAttribute,
             );
         } catch (OperationException $e) {
             throw new SubjectEvaluationException(

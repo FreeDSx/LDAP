@@ -95,7 +95,7 @@ final class Subject
     }
 
     /**
-     * Matches when the bound DN is a member of the given LDAP group entry.
+     * Matches when the bound DN is a member of the given LDAP group entry, directly or through a group nested in it.
      *
      * The backend is injected by the framework at server-start time.
      *
