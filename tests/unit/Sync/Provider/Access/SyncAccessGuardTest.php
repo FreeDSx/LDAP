@@ -20,9 +20,10 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -36,7 +37,7 @@ final class SyncAccessGuardTest extends TestCase
     {
         $this->subject = new SyncAccessGuard(
             NamingContextRegistry::forServer(),
-            new NodeBindState(),
+            new NodeWithholding(),
         );
     }
 
@@ -78,6 +79,39 @@ final class SyncAccessGuardTest extends TestCase
         $this->assertServedTo(
             ConfigDn::Shared->value,
             NodeFixture::token(NodeFixture::entry()),
+            $filter,
+        );
+    }
+
+    #[DataProvider('credentialFilters')]
+    public function test_a_read_only_node_cannot_filter_the_shared_configuration_on_credentials(
+        FilterInterface $filter,
+    ): void {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+        self::expectExceptionMessage(
+            'The filter is not supported for content synchronization of the server configuration.',
+        );
+
+        $this->assertServedTo(
+            ConfigDn::Shared->value,
+            NodeFixture::token(NodeFixture::entry()),
+            $filter,
+        );
+    }
+
+    #[DataProvider('credentialFilters')]
+    public function test_a_read_write_node_may_filter_the_shared_configuration_on_credentials(
+        FilterInterface $filter,
+    ): void {
+        $this->expectNotToPerformAssertions();
+
+        $this->assertServedTo(
+            ConfigDn::Shared->value,
+            NodeFixture::token(NodeFixture::entry(
+                'edge1',
+                NodeRole::ReadWrite,
+            )),
             $filter,
         );
     }
@@ -209,6 +243,22 @@ final class SyncAccessGuardTest extends TestCase
             Filters::present('PWDFAILURETIME'),
         )];
         yield 'an attribute with an option' => [Filters::present('pwdLastSuccess;x-a')];
+    }
+
+    /**
+     * @return iterable<string, array{FilterInterface}>
+     */
+    public static function credentialFilters(): iterable
+    {
+        yield 'a password' => [Filters::equal(
+            'userPassword',
+            NodeFixture::PASSWORD_HASH,
+        )];
+        yield 'a password with an option' => [Filters::present('USERPASSWORD;x-a')];
+        yield 'password history within a disjunction' => [Filters::or(
+            Filters::present('objectClass'),
+            Filters::present('pwdHistory'),
+        )];
     }
 
     private function assertServedTo(

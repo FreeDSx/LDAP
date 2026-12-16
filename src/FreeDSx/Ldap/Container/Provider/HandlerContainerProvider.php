@@ -86,7 +86,7 @@ use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
 use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
@@ -114,10 +114,10 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             WithheldAttributePolicy::class => $this->makeWithheldAttributePolicy(...),
             WithheldSortKeyFilter::class => $this->makeWithheldSortKeyFilter(...),
             ValueTargetValidator::class => $this->makeValueTargetValidator(...),
-            NodeBindState::class => static fn(): NodeBindState => new NodeBindState(),
+            NodeWithholding::class => static fn(): NodeWithholding => new NodeWithholding(),
             SyncAccessGuard::class => static fn(Container $c): SyncAccessGuard => new SyncAccessGuard(
                 $c->get(NamingContextRegistry::class),
-                $c->get(NodeBindState::class),
+                $c->get(NodeWithholding::class),
             ),
         ];
     }
@@ -291,7 +291,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             linkedLeaves: $container->get(LinkedLeafWitness::class),
             eventLogger: $context->eventLogger,
             linked: $container->get(LinkedAttributes::class),
-            nodeBindState: $container->get(NodeBindState::class),
+            nodeWithholding: $container->get(NodeWithholding::class),
         );
 
         $changes = new SyncChanges(

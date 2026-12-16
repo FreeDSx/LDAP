@@ -290,7 +290,7 @@ entryUUID, and replace every entry on their next full refresh from a provider wi
 
 A second sync, on its own connection, mirrors the whole of `cn=shared` (the stored settings and the registered nodes)
 whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A replica refuses every node's bind, as
-nodes bind only to their provider.
+nodes bind only to their provider, and is not sent the nodes' passwords.
 
 The replica serves the provider's [stored settings](Configuration.md#directory-stored-configuration) in place of its
 own options. Until it can adopt them all, it answers `unavailable` to all but the rootDSE, `cn=monitor` and the

@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -39,6 +40,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class SyncResultProjectorTest extends TestCase
@@ -250,7 +252,10 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            $this->token,
+            NodeFixture::token(NodeFixture::entry(
+                'edge1',
+                NodeRole::ReadWrite,
+            )),
         );
 
         self::assertSame(
@@ -275,7 +280,10 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            $this->token,
+            NodeFixture::token(NodeFixture::entry(
+                'edge1',
+                NodeRole::ReadWrite,
+            )),
         );
 
         self::assertSame(
@@ -283,6 +291,51 @@ final class SyncResultProjectorTest extends TestCase
                 'cn',
                 'entryUUID',
                 'userPassword',
+                'pwdChangedTime',
+            ],
+            $this->attributeNamesOf($result),
+        );
+    }
+
+    public function test_a_searched_node_is_sent_to_a_read_only_node_without_its_password(): void
+    {
+        $result = $this->subject->projectSearched(
+            $this->nodeWithBindState(),
+            $this->request(
+                '*',
+                '+',
+            ),
+            NodeFixture::token(NodeFixture::entry()),
+        );
+
+        self::assertSame(
+            [
+                'cn',
+                'entryUUID',
+                'pwdChangedTime',
+            ],
+            $this->attributeNamesOf($result),
+        );
+    }
+
+    public function test_a_fetched_node_is_sent_to_a_read_only_node_without_its_password(): void
+    {
+        $result = $this->subject->projectFetched(
+            $this->nodeWithBindState(),
+            self::UUID,
+            false,
+            new Dn(self::NODE),
+            $this->request(
+                '*',
+                '+',
+            ),
+            NodeFixture::token(NodeFixture::entry()),
+        );
+
+        self::assertSame(
+            [
+                'cn',
+                'entryUUID',
                 'pwdChangedTime',
             ],
             $this->attributeNamesOf($result),

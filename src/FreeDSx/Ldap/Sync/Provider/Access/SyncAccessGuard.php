@@ -34,7 +34,7 @@ readonly class SyncAccessGuard
 {
     public function __construct(
         private NamingContextRegistry $namingContexts,
-        private NodeBindState $nodeBindState,
+        private NodeWithholding $nodeWithholding,
     ) {}
 
     /**
@@ -54,7 +54,7 @@ readonly class SyncAccessGuard
     }
 
     /**
-     * Refuses a sync of a base the identity is not served, or a filter on state each server keeps for itself.
+     * Refuses a sync of a base the identity is not served, or a filter on what the identity is not sent.
      *
      * @throws OperationException
      */
@@ -74,8 +74,13 @@ readonly class SyncAccessGuard
             );
         }
 
-        // Each server keeps its own, which a filter would read even where results leave it out.
-        if ($this->nodeBindState->isNamedBy($request->getFilter())) {
+        // A filter would read what results leave out.
+        $namesWithheld = $this->nodeWithholding->isNamedBy(
+            $request->getFilter(),
+            $token,
+        );
+
+        if ($namesWithheld) {
             throw new OperationException(
                 'The filter is not supported for content synchronization of the server configuration.',
                 ResultCode::UNWILLING_TO_PERFORM,

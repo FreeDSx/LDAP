@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -136,7 +137,7 @@ final class ConfigurationSyncServerTest extends ServerTestCase
         );
     }
 
-    public function test_a_registered_node_syncs_the_shared_configuration_with_the_node_passwords(): void
+    public function test_a_read_only_node_syncs_the_shared_configuration_without_the_node_passwords(): void
     {
         $this->registerNode();
 
@@ -144,6 +145,7 @@ final class ConfigurationSyncServerTest extends ServerTestCase
             $this->asNode(),
             ConfigDn::Shared->value,
         );
+        $node = $entries[self::NODE_DN] ?? null;
 
         self::assertSame(
             [
@@ -151,6 +153,7 @@ final class ConfigurationSyncServerTest extends ServerTestCase
                 true,
                 true,
                 true,
+                false,
             ],
             [
                 array_values(array_filter(
@@ -159,7 +162,89 @@ final class ConfigurationSyncServerTest extends ServerTestCase
                 )),
                 isset($entries[strtolower(ConfigDn::Limits->value)]),
                 isset($entries[strtolower(ConfigDn::Nodes->value)]),
-                isset($entries[self::NODE_DN]) && $entries[self::NODE_DN]->getEntry()->has('userPassword'),
+                $node !== null,
+                $node?->getEntry()->has('userPassword'),
+            ],
+        );
+    }
+
+    public function test_a_read_write_node_syncs_the_shared_configuration_with_the_node_passwords(): void
+    {
+        $this->registerNode(NodeRole::ReadWrite);
+
+        $node = $this->synced(
+            $this->asNode(),
+            ConfigDn::Shared->value,
+        )[self::NODE_DN] ?? null;
+
+        self::assertSame(
+            [
+                true,
+                true,
+            ],
+            [
+                $node !== null,
+                $node?->getEntry()->has('userPassword'),
+            ],
+        );
+    }
+
+    public function test_a_read_only_node_cannot_select_the_shared_configuration_by_password(): void
+    {
+        $this->registerNode();
+        $node = $this->asNode();
+        $password = Filters::present('userPassword');
+
+        self::assertSame(
+            [
+                [],
+                true,
+            ],
+            [
+                $this->synced(
+                    $node,
+                    ConfigDn::Shared->value,
+                    filter: $password,
+                ),
+                isset($this->synced(
+                    $node,
+                    ConfigDn::Shared->value,
+                    filter: Filters::not($password),
+                )[self::NODE_DN]),
+            ],
+        );
+    }
+
+    public function test_a_node_password_changed_since_is_resumed_without_the_password(): void
+    {
+        $this->registerNode();
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            self::OTHER_NODE_DN,
+            self::NODE_PASSWORD,
+        )));
+        $node = $this->asNode();
+        $cookie = $this->cookieAfterRefresh($node);
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::OTHER_NODE_DN,
+            Change::replace(
+                'userPassword',
+                'another-node-secret-long-enough-for-a-node',
+            ),
+        )));
+        $changed = $this->synced(
+            $node,
+            ConfigDn::Shared->value,
+            cookie: $cookie,
+        );
+
+        self::assertSame(
+            [
+                [self::OTHER_NODE_DN],
+                false,
+            ],
+            [
+                array_keys($changed),
+                ($changed[self::OTHER_NODE_DN] ?? null)?->getEntry()->has('userPassword'),
             ],
         );
     }
@@ -517,11 +602,12 @@ final class ConfigurationSyncServerTest extends ServerTestCase
         );
     }
 
-    private function registerNode(): void
+    private function registerNode(NodeRole $role = NodeRole::ReadOnly): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             self::NODE_DN,
             self::NODE_PASSWORD,
+            $role->value,
         )));
     }
 }

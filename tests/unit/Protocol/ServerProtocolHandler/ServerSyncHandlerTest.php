@@ -58,7 +58,7 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use FreeDSx\Ldap\Sync\Provider\Access\NodeBindState;
+use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
@@ -201,7 +201,7 @@ final class ServerSyncHandlerTest extends TestCase
         $this->subject = new ServerSyncHandler(
             access: new SyncAccessGuard(
                 $this->fromContainer(NamingContextRegistry::class),
-                new NodeBindState(),
+                new NodeWithholding(),
             ),
             refresher: new SyncRefresher(
                 $this->backend,
