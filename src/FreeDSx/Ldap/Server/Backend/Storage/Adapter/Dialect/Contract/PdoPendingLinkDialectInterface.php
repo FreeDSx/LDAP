@@ -30,9 +30,17 @@ interface PdoPendingLinkDialectInterface
     /**
      * INSERT of $count parked values.
      *
-     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_lc_dn, target_value, target_uid per value]
+     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_lc_dn, target_value, target_uid, backlinked
+     * per value]
      */
     public function queryInsertPending(int $count): string;
+
+    /**
+     * Sets which of one owner's parked values back-links will count, those under any of $count attribute names.
+     *
+     * Parameters: [attr_name_lower per name, then owner_entry_id]
+     */
+    public function queryRestampPending(int $count): string;
 
     /**
      * Links every parked value whose target is now stored, skipping any that is already linked.

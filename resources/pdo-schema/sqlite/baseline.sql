@@ -46,13 +46,14 @@ CREATE TABLE IF NOT EXISTS entry_attribute_links (
     attr_options     TEXT NOT NULL DEFAULT '',
     target_entry_id  INTEGER NOT NULL,
     target_uid       TEXT NOT NULL DEFAULT '',
+    backlinked       INTEGER NOT NULL,
     FOREIGN KEY (owner_entry_id)  REFERENCES entries(entry_id) ON DELETE CASCADE,
     FOREIGN KEY (target_entry_id) REFERENCES entries(entry_id) ON DELETE CASCADE
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_link ON entry_attribute_links (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid);
 
-CREATE INDEX IF NOT EXISTS idx_link_target ON entry_attribute_links (target_entry_id, attr_name_lower, owner_entry_id);
+CREATE INDEX IF NOT EXISTS idx_link_target ON entry_attribute_links (target_entry_id, attr_name_lower, backlinked, owner_entry_id);
 
 -- Values naming an entry that is not stored yet: invisible to reads until the target arrives.
 CREATE TABLE IF NOT EXISTS entry_link_pending (
@@ -62,6 +63,7 @@ CREATE TABLE IF NOT EXISTS entry_link_pending (
     target_lc_dn     TEXT NOT NULL,
     target_value     TEXT NOT NULL,
     target_uid       TEXT NOT NULL DEFAULT '',
+    backlinked       INTEGER NOT NULL,
     FOREIGN KEY (owner_entry_id) REFERENCES entries(entry_id) ON DELETE CASCADE
 );
 
@@ -75,6 +77,7 @@ CREATE TABLE IF NOT EXISTS entry_link_deferred (
     attr_name_lower  TEXT NOT NULL,
     attr_options     TEXT NOT NULL DEFAULT '',
     target_value     TEXT NOT NULL,
+    backlinked       INTEGER NOT NULL,
     FOREIGN KEY (owner_entry_id) REFERENCES entries(entry_id) ON DELETE CASCADE
 );
 

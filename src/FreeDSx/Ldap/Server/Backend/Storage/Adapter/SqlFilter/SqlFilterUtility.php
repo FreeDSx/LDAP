@@ -78,6 +78,24 @@ final class SqlFilterUtility
     }
 
     /**
+     * One where the column holds any of $count bound values and zero otherwise, as an expression to set a flag from.
+     */
+    public static function isAmong(
+        string $column,
+        int $count,
+    ): string {
+        if ($count === 0) {
+            return '0';
+        }
+
+        return sprintf(
+            'CASE WHEN %s IN (%s) THEN 1 ELSE 0 END',
+            $column,
+            self::markers($count),
+        );
+    }
+
+    /**
      * Parenthesized parts joined by the operator in nested groups that keep a wide filter's parse tree shallow.
      *
      * @param list<string> $parts

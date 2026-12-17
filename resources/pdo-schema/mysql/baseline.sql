@@ -48,8 +48,9 @@ CREATE TABLE IF NOT EXISTS entry_attribute_links (
     attr_options     VARCHAR(256) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     target_entry_id  BIGINT NOT NULL,
     target_uid       VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+    backlinked       TINYINT NOT NULL,
     UNIQUE KEY uq_link (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid),
-    INDEX idx_link_target (target_entry_id, attr_name_lower, owner_entry_id),
+    INDEX idx_link_target (target_entry_id, attr_name_lower, backlinked, owner_entry_id),
     CONSTRAINT fk_link_owner FOREIGN KEY (owner_entry_id)
         REFERENCES entries(entry_id) ON DELETE CASCADE,
     CONSTRAINT fk_link_target FOREIGN KEY (target_entry_id)
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS entry_link_pending (
     target_lc_dn     VARBINARY(3072) NOT NULL,
     target_value     TEXT COLLATE utf8mb4_bin NOT NULL,
     target_uid       VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+    backlinked       TINYINT NOT NULL,
     INDEX idx_pending_target (target_lc_dn),
     INDEX idx_pending_owner (owner_entry_id, attr_name_lower),
     CONSTRAINT fk_pending_owner FOREIGN KEY (owner_entry_id)
@@ -76,6 +78,7 @@ CREATE TABLE IF NOT EXISTS entry_link_deferred (
     attr_name_lower  VARCHAR(256) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     attr_options     VARCHAR(256) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     target_value     TEXT COLLATE utf8mb4_bin NOT NULL,
+    backlinked       TINYINT NOT NULL,
     INDEX idx_deferred_owner (owner_entry_id),
     CONSTRAINT fk_deferred_owner FOREIGN KEY (owner_entry_id)
         REFERENCES entries(entry_id) ON DELETE CASCADE

@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use Generator;
 
 use function array_keys;
 use function array_values;
@@ -243,14 +244,15 @@ class MemoryLinkIndex
         string $targetLcDn,
         array $entries,
     ): array {
-        $primary = $this->primaryKey($linked);
         $ownerDns = [];
+        $owners = $this->countedOwnersOf(
+            $linked,
+            $targetLcDn,
+            $entries,
+        );
 
-        foreach (array_keys($this->linksByTarget[$primary][$targetLcDn] ?? []) as $ownerLcDn) {
-            $owner = $entries[(string) $ownerLcDn] ?? null;
-            if ($owner !== null) {
-                $ownerDns[] = $owner->getDn()->toString();
-            }
+        foreach ($owners as $owner) {
+            $ownerDns[] = $owner->getDn()->toString();
         }
 
         return $ownerDns;
@@ -295,16 +297,39 @@ class MemoryLinkIndex
         string $targetLcDn,
         array $entries,
     ): ?string {
+        $owners = $this->countedOwnersOf(
+            $linked,
+            $targetLcDn,
+            $entries,
+        );
+
+        foreach ($owners as $owner) {
+            return $owner->getDn()->toString();
+        }
+
+        return null;
+    }
+
+    /**
+     * Each stored entry naming the target that the target's back-link counts, decided by what the entry is now.
+     *
+     * @param array<string, Entry> $entries
+     * @return Generator<int, Entry>
+     */
+    private function countedOwnersOf(
+        string $linked,
+        string $targetLcDn,
+        array $entries,
+    ): Generator {
         $primary = $this->primaryKey($linked);
 
         foreach (array_keys($this->linksByTarget[$primary][$targetLcDn] ?? []) as $ownerLcDn) {
             $owner = $entries[(string) $ownerLcDn] ?? null;
-            if ($owner !== null) {
-                return $owner->getDn()->toString();
+
+            if ($owner !== null && $this->linkedAttributes->isBacklinkedBy($owner, $primary)) {
+                yield $owner;
             }
         }
-
-        return null;
     }
 
     private function rewriteOwner(

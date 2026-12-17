@@ -566,6 +566,51 @@ trait BacklinkAttributeTestsTrait
         );
     }
 
+    public function testEveryReadOfABacklinkIgnoresAHolderThatIsNotAGroup(): void
+    {
+        [$member, $group] = $this->seedBacklinkPair('backlink-person-holder');
+        $holder = $this->seedNonGroupHolder(
+            'backlink-person-holder-person',
+            $member,
+        );
+        $loner = $this->seedBacklinkMember('backlink-person-holder-loner');
+        $this->seedNonGroupHolder(
+            'backlink-person-holder-other',
+            $loner,
+        );
+
+        self::assertSame(
+            [
+                [$group],
+                ['memberOf'],
+                false,
+                [],
+                false,
+            ],
+            [
+                $this->memberOfValues($member),
+                $this->backlinkNamesOf($this->ldapClient()->read(
+                    $member,
+                    ['memberOf;range=0-0'],
+                )),
+                $this->ldapClient()->compare(
+                    $member,
+                    'memberOf',
+                    $holder,
+                ),
+                $this->searchDns(Filters::equal(
+                    'memberOf',
+                    $holder,
+                )),
+                in_array(
+                    $loner,
+                    $this->searchDns(Filters::present('memberOf')),
+                    true,
+                ),
+            ],
+        );
+    }
+
     public function testWritingABacklinkIsRefused(): void
     {
         $member = $this->seedBacklinkMember('backlink-written');
@@ -765,6 +810,28 @@ trait BacklinkAttributeTestsTrait
                 'objectClass' => 'inetOrgPerson',
                 'sn' => $name,
                 'userPassword' => 'secret',
+            ],
+        )));
+
+        return $dn;
+    }
+
+    /**
+     * A person naming the member from the member attribute it holds through extensibleObject.
+     */
+    private function seedNonGroupHolder(
+        string $name,
+        string $member,
+    ): string {
+        $dn = "cn={$name},dc=foo,dc=bar";
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            $dn,
+            [
+                'cn' => $name,
+                'objectClass' => ['inetOrgPerson', 'extensibleObject'],
+                'sn' => $name,
+                'member' => [$member],
             ],
         )));
 

@@ -830,6 +830,49 @@ final class AclIntegrationTest extends ServerTestCase
         );
     }
 
+    public function testAGroupMemberNamingAnotherIdentityFromItsOwnEntryDoesNotPassOnTheGroupsRights(): void
+    {
+        $this->bindDelegate();
+        $delegateWrites = $this->writesStaffNotes();
+        $this->ldapClient()->send(Operations::modify(
+            LdapAclCommand::DELEGATE_DN,
+            Change::add(
+                'objectClass',
+                'extensibleObject',
+            ),
+            Change::add(
+                'member',
+                'cn=user,dc=foo,dc=bar',
+            ),
+        ));
+
+        try {
+            $this->ldapClient()->bind(
+                'cn=user,dc=foo,dc=bar',
+                '12345',
+            );
+            $userWrites = $this->writesStaffNotes();
+        } finally {
+            $this->authenticateAdmin();
+            $this->ldapClient()->send(Operations::modify(
+                LdapAclCommand::DELEGATE_DN,
+                Change::delete(
+                    'member',
+                    'cn=user,dc=foo,dc=bar',
+                ),
+                Change::delete(
+                    'objectClass',
+                    'extensibleObject',
+                ),
+            ));
+        }
+
+        self::assertSame(
+            [true, false],
+            [$delegateWrites, $userWrites],
+        );
+    }
+
     #[DataProvider('configuredSpellingProvider')]
     public function testAReadDenyAppliesWhenAConfiguredDnNamesATypeByAnAliasOrOid(string $attribute): void
     {
@@ -1997,6 +2040,27 @@ final class AclIntegrationTest extends ServerTestCase
         self::assertNotNull($entry);
 
         return $entry->get($attribute)?->firstValue();
+    }
+
+    private function writesStaffNotes(): bool
+    {
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                LdapAclCommand::STAFF_NOTES_DN,
+                Change::replace(
+                    'description',
+                    'changed',
+                ),
+            ));
+        } catch (OperationException $e) {
+            if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS) {
+                throw $e;
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     private static function alicePasswordHash(): string

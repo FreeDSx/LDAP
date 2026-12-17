@@ -38,9 +38,9 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
     use PdoColumnCastTrait;
 
     /**
-     * Parked values per statement. Six placeholders each, inside the 999 bound older SQLite builds compile in.
+     * Parked values per statement. Seven placeholders each, inside the 999 bound older SQLite builds compile in.
      */
-    private const VALUES_PER_STATEMENT = 166;
+    private const VALUES_PER_STATEMENT = 142;
 
     /**
      * Whether parked values wait to be linked until released, whatever lands at the DNs they name meanwhile.
@@ -81,15 +81,35 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
     }
 
     /**
+     * Marks which of the owner's parked values back-links will count, those under the linked types named.
+     *
+     * @param list<string> $backlinked
+     */
+    public function restamp(
+        int $ownerId,
+        array $backlinked,
+    ): void {
+        $this->connection->execute(
+            $this->dialect->queryRestampPending(count($backlinked)),
+            [
+                ...$backlinked,
+                $ownerId,
+            ],
+        );
+    }
+
+    /**
      * Parks the targets naming an entry that is not stored, with the uid each was written with.
      *
      * @param array<string, list<LinkTarget>> $targets
      * @param array<string, int> $resolved Ids of the DNs that did resolve, keyed by their normalised form.
+     * @param array<string, true> $backlinked The linked types whose values the owner's targets count as back-links.
      */
     public function park(
         int $ownerId,
         array $targets,
         array $resolved,
+        array $backlinked,
     ): void {
         $pending = [];
 
@@ -121,6 +141,7 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
                 $params[] = $target->lcDn;
                 $params[] = $target->name;
                 $params[] = $target->uid;
+                $params[] = isset($backlinked[$type]) ? 1 : 0;
             }
 
             $this->connection->execute(

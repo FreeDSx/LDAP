@@ -42,6 +42,7 @@ trait PdoBacklinkReadDialectTrait
             JOIN entries e ON e.entry_id = l.owner_entry_id
             WHERE $covered
               AND l.attr_name_lower IN ($named)
+              AND l.backlinked = 1
             ORDER BY l.target_entry_id, l.attr_name_lower, l.owner_entry_id
         SQL;
     }
@@ -68,6 +69,7 @@ trait PdoBacklinkReadDialectTrait
             FROM entry_attribute_links
             WHERE $covered
               AND attr_name_lower IN ($named)
+              AND backlinked = 1
             GROUP BY target_entry_id, attr_name_lower
             HAVING COUNT(DISTINCT owner_entry_id) > ?
         SQL;
@@ -93,6 +95,7 @@ trait PdoBacklinkReadDialectTrait
               AND o.attr_name_lower = l.attr_name_lower
             WHERE $covered
               AND l.attr_name_lower IN ($named)
+              AND l.backlinked = 1
               AND o.key_entry_id IS NULL
             ORDER BY l.target_entry_id, l.attr_name_lower, l.owner_entry_id
         SQL;
@@ -104,7 +107,7 @@ trait PdoBacklinkReadDialectTrait
             SELECT DISTINCT l.target_entry_id AS key_entry_id, l.attr_name_lower, l.owner_entry_id, e.dn
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.owner_entry_id
-            WHERE l.target_entry_id = ? AND l.attr_name_lower = ?
+            WHERE l.target_entry_id = ? AND l.attr_name_lower = ? AND l.backlinked = 1
             ORDER BY l.owner_entry_id
             LIMIT ?
         SQL;
@@ -124,7 +127,7 @@ trait PdoBacklinkReadDialectTrait
             FROM entry_attribute_links l
             JOIN entries t ON t.entry_id = l.target_entry_id
             JOIN entries o ON o.entry_id = l.owner_entry_id
-            WHERE t.lc_dn = ? AND l.attr_name_lower = ? AND o.lc_dn IN ($markers)
+            WHERE t.lc_dn = ? AND l.attr_name_lower = ? AND l.backlinked = 1 AND o.lc_dn IN ($markers)
         SQL;
     }
 
@@ -135,7 +138,7 @@ trait PdoBacklinkReadDialectTrait
             FROM entry_attribute_links l
             JOIN entries t ON t.entry_id = l.target_entry_id
             JOIN entries o ON o.entry_id = l.owner_entry_id
-            WHERE t.lc_dn = ? AND l.attr_name_lower = ?
+            WHERE t.lc_dn = ? AND l.attr_name_lower = ? AND l.backlinked = 1
         SQL;
     }
 

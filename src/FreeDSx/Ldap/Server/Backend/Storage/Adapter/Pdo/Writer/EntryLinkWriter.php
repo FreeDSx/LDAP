@@ -46,9 +46,9 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
     use PdoColumnCastTrait;
 
     /**
-     * Links per statement. Five placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
+     * Links per statement. Six placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
      */
-    private const LINKS_PER_STATEMENT = 199;
+    private const LINKS_PER_STATEMENT = 166;
 
     /**
      * DNs per resolving statement, one placeholder each.
@@ -78,6 +78,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         $this->restate(
             $ownerId,
             $this->linked->valuesOf($entry),
+            $this->linked->backlinkedTypes($entry),
         );
     }
 
@@ -105,6 +106,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         $this->restate(
             $ownerId,
             $values,
+            $this->linked->backlinkedTypes($entry),
         );
 
         return true;
@@ -114,12 +116,14 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
      * Brings the owner's links to exactly the values given, touching only the rows that differ.
      *
      * @param array<string, list<string>> $values Values keyed by normalized description.
+     * @param array<string, true> $backlinked The linked types whose values the owner's targets count as back-links.
      *
      * @throws OperationException when a value carries a uid longer than can be stored
      */
     public function restate(
         int $ownerId,
         array $values,
+        array $backlinked,
     ): void {
         $targets = $this->storableTargetsOf($values);
         $resolved = $this->resolve(self::flattened($targets));
@@ -136,12 +140,47 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         $this->insertLinks(
             $ownerId,
             array_diff_key($wanted, $held),
+            $backlinked,
         );
         $this->pending->clearFor($ownerId);
         $this->pending->park(
             $ownerId,
             $targets,
             $resolved,
+            $backlinked,
+        );
+    }
+
+    /**
+     * Marks which of the owner's links its targets' back-links count, when the write changed that or it is not known.
+     *
+     * @param Entry|null $previous The owner as stored before the write, or null when it was not read.
+     */
+    public function restamp(
+        int $ownerId,
+        Entry $entry,
+        ?Entry $previous,
+    ): void {
+        if ($this->linked->isEmpty()) {
+            return;
+        }
+        $backlinkedTypes = $this->linked->backlinkedTypes($entry);
+
+        if ($previous !== null && $this->linked->backlinkedTypes($previous) === $backlinkedTypes) {
+            return;
+        }
+        $typeNames = array_keys($backlinkedTypes);
+
+        $this->connection->execute(
+            $this->dialect->queryRestampLinks(count($typeNames)),
+            [
+                ...$typeNames,
+                $ownerId,
+            ],
+        );
+        $this->pending->restamp(
+            $ownerId,
+            $typeNames,
         );
     }
 
@@ -164,6 +203,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         }
         $targets = $this->storableTargetsOf($values);
         $resolved = $this->resolve(self::flattened($targets));
+        $backlinked = $this->linked->backlinkedTypes($entry);
 
         $this->insertLinks(
             $ownerId,
@@ -171,22 +211,27 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
                 $targets,
                 $resolved,
             ),
+            $backlinked,
         );
         $this->pending->park(
             $ownerId,
             $targets,
             $resolved,
+            $backlinked,
         );
     }
 
     /**
      * Applies only the values the delta names, leaving whatever else the attribute links untouched.
      *
+     * @param Entry $entry The owner as written, which decides whether its targets' back-links count what it adds.
+     *
      * @throws OperationException when an added value carries a uid longer than can be stored
      */
     public function apply(
         int $ownerId,
         LinkDelta $delta,
+        Entry $entry,
     ): void {
         $added = [];
         $removed = [];
@@ -211,17 +256,20 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
                 $resolved,
             ),
         );
+        $backlinked = $this->linked->backlinkedTypes($entry);
         $this->insertLinks(
             $ownerId,
             $this->wantedLinks(
                 $added,
                 $resolved,
             ),
+            $backlinked,
         );
         $this->pending->park(
             $ownerId,
             $added,
             $resolved,
+            $backlinked,
         );
     }
 
@@ -486,10 +534,12 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
 
     /**
      * @param array<string, array{string, int, string}> $links
+     * @param array<string, true> $backlinked
      */
     private function insertLinks(
         int $ownerId,
         array $links,
+        array $backlinked,
     ): void {
         if ($links === []) {
             return;
@@ -506,6 +556,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
                 $params[] = $options;
                 $params[] = $targetId;
                 $params[] = $uid;
+                $params[] = isset($backlinked[$type]) ? 1 : 0;
             }
 
             $this->connection->execute(

@@ -44,9 +44,16 @@ interface PdoLinkWriteDialectInterface
     /**
      * INSERT of $count links.
      *
-     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid per link]
+     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid, backlinked per link]
      */
     public function queryInsertLinks(int $count): string;
+
+    /**
+     * Sets which of one owner's links back-links count, those under any of $count attribute names.
+     *
+     * Parameters: [attr_name_lower per name, then owner_entry_id]
+     */
+    public function queryRestampLinks(int $count): string;
 
     /**
      * DELETE of $count of one owner's links.

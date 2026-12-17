@@ -19,6 +19,8 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\ObjectClass;
+use FreeDSx\Ldap\Schema\Definition\ObjectClassType;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filters;
@@ -38,6 +40,7 @@ use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\BacklinkHolderStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -50,6 +53,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
 
 final class InMemoryStorageTest extends TestCase
 {
+    use BacklinkHolderStorageContractTests;
     use ChildDnsStorageContractTests;
     use EntriesAtStorageContractTests;
     use EntryIdentityStorageContractTests;
@@ -254,7 +258,7 @@ final class InMemoryStorageTest extends TestCase
         $this->subject->store(
             EntryFixture::withUuid(Entry::fromArray(
                 'cn=admins,dc=ex,dc=com',
-                ['cn' => ['admins']],
+                ['objectClass' => ['groupOfNames'], 'cn' => ['admins']],
             )),
             links: new LinkDelta(removed: ['member' => ['CN=Bob, DC=ex, DC=com']]),
         );
@@ -397,7 +401,7 @@ final class InMemoryStorageTest extends TestCase
         foreach ($groups as $group => $member) {
             $subject->store(EntryFixture::withUuid(Entry::fromArray(
                 "cn={$group},dc=ex,dc=com",
-                ['cn' => [$group], 'member' => [$member]],
+                ['objectClass' => ['groupOfNames'], 'cn' => [$group], 'member' => [$member]],
             )));
         }
 
@@ -864,7 +868,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_multiple_backlinks_reversing_aliases_of_the_same_forward_attribute_both_resolve(): void
     {
-        $subject = $this->storageWithTypes(
+        $subject = $this->storageWithTeams(
             new AttributeType(
                 '1.500.10',
                 ['teamMember', 'teamMemberAlias'],
@@ -888,7 +892,7 @@ final class InMemoryStorageTest extends TestCase
         );
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=team,dc=ex,dc=com',
-            ['cn' => ['team'], 'teamMember' => ['cn=alice,dc=ex,dc=com']],
+            ['objectClass' => ['team'], 'cn' => ['team'], 'teamMember' => ['cn=alice,dc=ex,dc=com']],
         )));
 
         self::assertSame(
@@ -911,7 +915,7 @@ final class InMemoryStorageTest extends TestCase
 
     public function test_delta_targeting_a_forward_attribute_alias_updates_existing_values_and_backlinks(): void
     {
-        $subject = $this->storageWithTypes(
+        $subject = $this->storageWithTeams(
             new AttributeType(
                 '1.500.20',
                 ['teamMember', 'teamMemberAlias'],
@@ -928,13 +932,13 @@ final class InMemoryStorageTest extends TestCase
         );
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=team,dc=ex,dc=com',
-            ['cn' => ['team'], 'teamMember' => ['cn=alice,dc=ex,dc=com']],
+            ['objectClass' => ['team'], 'cn' => ['team'], 'teamMember' => ['cn=alice,dc=ex,dc=com']],
         )));
 
         $subject->store(
             EntryFixture::withUuid(Entry::fromArray(
                 'cn=team,dc=ex,dc=com',
-                ['cn' => ['team']],
+                ['objectClass' => ['team'], 'cn' => ['team']],
             )),
             links: new LinkDelta(added: ['teamMemberAlias' => ['cn=bob,dc=ex,dc=com']]),
         );
@@ -971,6 +975,7 @@ final class InMemoryStorageTest extends TestCase
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             [
+                'objectClass' => ['groupOfNames'],
                 'cn' => ['admins'],
                 'member' => ['cn=alice,dc=ex,dc=com'],
                 'owner' => ['cn=boss,dc=ex,dc=com'],
@@ -980,7 +985,7 @@ final class InMemoryStorageTest extends TestCase
         $subject->store(
             EntryFixture::withUuid(Entry::fromArray(
                 'cn=admins,dc=ex,dc=com',
-                ['cn' => ['admins']],
+                ['objectClass' => ['groupOfNames'], 'cn' => ['admins']],
             )),
             links: new LinkDelta(added: ['member' => ['cn=bob,dc=ex,dc=com']]),
         );
@@ -1009,13 +1014,13 @@ final class InMemoryStorageTest extends TestCase
         $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
-            ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
+            ['objectClass' => ['groupOfNames'], 'cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
         )));
 
         $subject->store(
             EntryFixture::withUuid(Entry::fromArray(
                 'cn=admins,dc=ex,dc=com',
-                ['cn' => ['admins']],
+                ['objectClass' => ['groupOfNames'], 'cn' => ['admins']],
             )),
             links: new LinkDelta(
                 added: ['member' => ['cn=bob,dc=ex,dc=com']],
@@ -1051,7 +1056,7 @@ final class InMemoryStorageTest extends TestCase
         $subject = $this->fromContainer(InMemoryStorage::class);
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
-            ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
+            ['objectClass' => ['groupOfNames'], 'cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
         )));
 
         try {
@@ -1059,7 +1064,7 @@ final class InMemoryStorageTest extends TestCase
                 $subject->store(
                     EntryFixture::withUuid(Entry::fromArray(
                         'cn=admins,dc=ex,dc=com',
-                        ['cn' => ['admins']],
+                        ['objectClass' => ['groupOfNames'], 'cn' => ['admins']],
                     )),
                     links: new LinkDelta(
                         added: ['member' => ['cn=bob,dc=ex,dc=com']],
@@ -1103,7 +1108,7 @@ final class InMemoryStorageTest extends TestCase
         )));
         $subject->store(EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,ou=groups,dc=ex,dc=com',
-            ['cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
+            ['objectClass' => ['groupOfNames'], 'cn' => ['admins'], 'member' => ['cn=alice,dc=ex,dc=com']],
         )));
 
         $subject->renameSubtree(
@@ -1137,6 +1142,7 @@ final class InMemoryStorageTest extends TestCase
         $group = EntryFixture::withUuid(Entry::fromArray(
             'cn=admins,dc=ex,dc=com',
             [
+                'objectClass' => ['groupOfNames'],
                 'cn' => ['admins'],
                 'member' => ['cn=alice,dc=ex,dc=com'],
                 'member;lang-en' => ['cn=alice,dc=ex,dc=com'],
@@ -1464,6 +1470,11 @@ final class InMemoryStorageTest extends TestCase
         return new InMemoryStorageConfig();
     }
 
+    protected function backlinkHolderStorage(): StorageConfigInterface
+    {
+        return new InMemoryStorageConfig();
+    }
+
     /**
      * @return list<string>
      */
@@ -1509,6 +1520,32 @@ final class InMemoryStorageTest extends TestCase
             'cn=alice,dc=ex,dc=com',
             ['cn' => ['alice'], 'uid' => [$uid]],
         )));
+    }
+
+    /**
+     * A structural team class allows the team member type the given types define.
+     */
+    private function storageWithTeams(AttributeType ...$types): InMemoryStorage
+    {
+        return $this->fromContainer(
+            InMemoryStorage::class,
+            options: TestServerOptions::unvalidated(
+                SchemaResource::Core,
+                FixedSchemaSource::withObjectClasses(
+                    [
+                        new ObjectClass(
+                            '1.500.1',
+                            ['team'],
+                            ObjectClassType::StructuralClass,
+                            ['2.5.6.0'],
+                            must: ['cn'],
+                            may: ['teamMember'],
+                        ),
+                    ],
+                    ...$types,
+                ),
+            ),
+        );
     }
 
     private function storageWithTypes(AttributeType ...$types): InMemoryStorage

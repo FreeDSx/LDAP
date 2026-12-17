@@ -409,6 +409,9 @@ time would mean one backend read per entry.
 The cache lifetime is also the revocation window: removing someone from a group takes effect within `$cacheTtl`
 seconds rather than immediately.
 
+**Nested groups**: Membership is followed upward through `memberOf`, which lists only holders whose structural class
+allows the member attribute (see [Back-Links](Schema.md#back-links)).
+
 **Group rename**: If a referenced group entry is renamed or deleted, the rule fails closed (access denied). Protect
 ACL group entries with their own rules to prevent unauthorized `ModifyDn` on them:
 

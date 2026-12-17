@@ -156,6 +156,7 @@ final class EntryLinkWriterTest extends TestCase
                 'member' => [self::BOB],
                 'member;lang-en' => [self::ALICE],
             ],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -182,10 +183,12 @@ final class EntryLinkWriterTest extends TestCase
                 'member' => [self::BOB, self::ALICE],
                 'member;lang-en' => [self::ALICE],
             ],
+            ['member' => true],
         );
         $this->subject->restate(
             $ownerId,
             ['member' => [self::BOB, self::ALICE]],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -208,6 +211,7 @@ final class EntryLinkWriterTest extends TestCase
         $this->subject->restate(
             $this->entryIdOf(self::ADMINS),
             ['member;lang-en' => [self::CAROL]],
+            ['member' => true],
         );
         $unresolved = $this->pending->unresolvedReferences(new Dn(self::ADMINS));
 

@@ -16,15 +16,23 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Schema;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Schema\Definition\AttributeUsage;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Schema\Validation\ObjectClassChain;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\AskedLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
 
+use function array_fill_keys;
 use function array_keys;
+use function array_map;
 use function array_values;
+use function count;
+use function implode;
+use function sort;
 use function sprintf;
+use function strtolower;
 
 /**
  * The attribute types whose values name entries, which a store keeps as links rather than in the entry itself.
@@ -36,6 +44,11 @@ use function sprintf;
 final class LinkedAttributes
 {
     /**
+     * Distinct object class sets remembered at once, which bounds what holders with arbitrary classes can grow.
+     */
+    private const MAX_MEMOIZED_CLASS_SETS = 512;
+
+    /**
      * Lowercased names, each mapped to whether its values carry an optional uid.
      *
      * Note: resolved on first use since the schema is fixed after startup.
@@ -45,6 +58,13 @@ final class LinkedAttributes
     private ?array $names = null;
 
     private ?Backlinks $reversed = null;
+
+    /**
+     * The types a back-link counts, keyed by the holder's sorted lowercased object classes.
+     *
+     * @var array<string, array<string, true>>
+     */
+    private array $backlinkedByClasses = [];
 
     public function __construct(private readonly Schema $schema) {}
 
@@ -92,6 +112,45 @@ final class LinkedAttributes
     public function backlinks(): Backlinks
     {
         return $this->reversed ??= $this->resolveBacklinks();
+    }
+
+    /**
+     * The lowercased names of the linked types whose values in the holder its targets' back-links count.
+     *
+     * @return array<string, true>
+     */
+    public function backlinkedTypes(Entry $holder): array
+    {
+        if ($this->isEmpty()) {
+            return [];
+        }
+        $classes = array_map(
+            strtolower(...),
+            $holder->get('objectClass')?->getValues() ?? [],
+        );
+        sort($classes);
+        $key = implode(
+            "\0",
+            $classes,
+        );
+
+        if (count($this->backlinkedByClasses) >= self::MAX_MEMOIZED_CLASS_SETS) {
+            $this->backlinkedByClasses = [];
+        }
+
+        return $this->backlinkedByClasses[$key] ??= $this->resolveBacklinkedTypes($holder);
+    }
+
+    /**
+     * Whether the holder's values under the description are counted by the back-links of the entries they name.
+     */
+    public function isBacklinkedBy(
+        Entry $holder,
+        string $description,
+    ): bool {
+        [$type] = LinkDescription::stored(LinkDescription::normalized($description));
+
+        return isset($this->backlinkedTypes($holder)[$type]);
     }
 
     /**
@@ -381,6 +440,60 @@ final class LinkedAttributes
         }
 
         return $respelled;
+    }
+
+    /**
+     * A type counts when the holder's structural class allows it or it is operational, which keeps an auxiliary class
+     * such as extensibleObject from making an entry a group.
+     *
+     * @return array<string, true>
+     */
+    private function resolveBacklinkedTypes(Entry $holder): array
+    {
+        $allowed = $this->allowedByStructuralClass($holder);
+        $types = [];
+
+        foreach ($this->schema->getAttributeTypes() as $type) {
+            if (!$type->isLinked()) {
+                continue;
+            }
+            $isAllowed = $type->usage !== AttributeUsage::UserApplications
+                || isset($allowed[strtolower($type->names[0] ?? $type->oid)]);
+
+            if (!$isAllowed) {
+                continue;
+            }
+
+            foreach ($type->names !== [] ? $type->names : [$type->oid] as $name) {
+                $types[Attribute::normalizeName($name)] = true;
+            }
+        }
+
+        return $types;
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function allowedByStructuralClass(Entry $holder): array
+    {
+        $head = ObjectClassChain::forEntry(
+            $this->schema,
+            $holder,
+        )->structuralHead;
+
+        if ($head === null) {
+            return [];
+        }
+        $chain = new ObjectClassChain(
+            $this->schema,
+            [$head],
+        );
+
+        return array_fill_keys(
+            [...$chain->must, ...$chain->may],
+            true,
+        );
     }
 
     private function resolveBacklinks(): Backlinks

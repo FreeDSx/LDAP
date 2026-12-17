@@ -109,6 +109,17 @@ objectClass: groupOfNames
 cn: nested-outer
 member: cn=nested-middle,dc=foo,dc=bar
 
+# Holds cn=delegate, the only identity granted a write of cn=staff-notes.
+dn: cn=note-writers,dc=foo,dc=bar
+objectClass: groupOfNames
+cn: note-writers
+member: cn=delegate,dc=foo,dc=bar
+
+dn: cn=staff-notes,dc=foo,dc=bar
+objectClass: device
+cn: staff-notes
+description: unchanged
+
 # Carries one attribute per rule whose configured names are spelled another way: postalCode and st are allowed only to
 # cn=user's group, the rest are denied to cn=user.
 dn: cn=configured-spelling,dc=foo,dc=bar
