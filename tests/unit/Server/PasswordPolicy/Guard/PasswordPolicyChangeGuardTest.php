@@ -287,6 +287,75 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         );
     }
 
+    public function test_a_removal_under_no_policy_records_nothing(): void
+    {
+        $decision = $this->guard(null)->recordRemoval($this->entry([
+            'userPassword' => '{SSHA}removed',
+        ]));
+
+        self::assertTrue($decision->changes->isEmpty());
+    }
+
+    public function test_a_removal_records_the_untagged_values_the_entry_held_in_history(): void
+    {
+        $decision = $this->guard(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 3),
+        ))->recordRemoval($this->entry([
+            'userPassword' => '{SSHA}removed',
+            'userPassword;x-tagged' => '{SSHA}tagged',
+        ]));
+
+        self::assertSame(
+            ['{SSHA}removed'],
+            array_map(
+                static fn(string $value): string => HistoryEntry::decode($value)->data,
+                $this->historyWrittenBy($decision->changes->changes),
+            ),
+        );
+    }
+
+    public function test_a_removal_warns_of_history_values_it_cannot_read(): void
+    {
+        $guard = $this->guard(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 3),
+        ));
+        $decision = $guard->recordRemoval($this->entry([
+            'userPassword' => '{SSHA}removed',
+            PasswordPolicyOid::NAME_PWD_HISTORY => self::UNREADABLE_HISTORY,
+        ]));
+
+        $guard->reportStored(
+            $decision,
+            new Dn(self::DN),
+        );
+
+        self::assertContains(
+            ServerEvent::PasswordPolicyHistoryUnreadable->value,
+            $this->recordedEvents(),
+        );
+    }
+
+    public function test_a_removal_from_an_entry_holding_no_password_does_not_warn_of_its_history(): void
+    {
+        $guard = $this->guard(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 3),
+        ));
+        $decision = $guard->recordRemoval($this->entry([
+            PasswordPolicyOid::NAME_PWD_HISTORY => self::UNREADABLE_HISTORY,
+        ]));
+
+        $guard->reportStored(
+            $decision,
+            new Dn(self::DN),
+        );
+
+        self::assertTrue($decision->changes->isEmpty());
+        self::assertNotContains(
+            ServerEvent::PasswordPolicyHistoryUnreadable->value,
+            $this->recordedEvents(),
+        );
+    }
+
     public function test_a_wrong_safe_modify_password_is_counted_and_answered_before_a_history_violation(): void
     {
         $this->assertWrongPassword(fn(): mixed => $this->guard(new PasswordPolicy(

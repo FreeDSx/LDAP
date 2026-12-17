@@ -230,7 +230,8 @@ map to `CONSTRAINT_VIOLATION`. A password Password Modify generates is 16 charac
 
 With `pwdInHistory` set, the server retains that many superseded values in `pwdHistory` and rejects a new password that
 matches any of them, or the current password, with `passwordInHistory` (`CONSTRAINT_VIOLATION`). The value recorded is
-the one being replaced, so the window is the current password plus that many previous ones.
+the one being replaced, so the window is the current password plus that many previous ones. A Modify that removes the
+password without setting another records the removed value too, so it cannot be added back straight after.
 
 History is checked only when users change their own password, as section 3 of the draft lets administrators be exempt.
 A reset of another entry's password is not checked, though the value it replaces is still recorded.

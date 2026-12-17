@@ -49,7 +49,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
     ) {}
 
     /**
-     * Anything not setting a password, or deleting one by value as self, is nothing this has an opinion about.
+     * Anything neither setting nor removing a password is nothing this has an opinion about.
      *
      * @throws OperationException
      */
@@ -118,7 +118,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
     ): void {
         $newPasswords = $this->userPasswordValues($request, self::SET_TYPES);
 
-        if ($newPasswords === [] && !$this->verifiesOldPassword($request, $context)) {
+        if ($newPasswords === [] && !$this->removesPassword($request)) {
             $this->writes->handle(
                 $request,
                 $context,
@@ -139,7 +139,7 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         }
 
         if ($newPasswords === []) {
-            $this->writeCountingGuesses(
+            $this->removePassword(
                 $request,
                 $entry,
                 $context,
@@ -153,6 +153,34 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
             $entry,
             $newPasswords,
             $context,
+        );
+    }
+
+    /**
+     * Stores the removed values in history with the removal, so setting one again straight after is refused as reuse.
+     *
+     * @throws OperationException
+     */
+    private function removePassword(
+        UpdateCommand $request,
+        Entry $entry,
+        WriteContext $context,
+    ): void {
+        $decision = $this->changeGuard->recordRemoval($entry);
+
+        $this->write(
+            new UpdateCommand(
+                $request->dn,
+                $request->changes,
+                [...$request->systemChanges, ...$decision->changes->changes],
+            ),
+            $entry,
+            $context,
+        );
+
+        $this->changeGuard->reportStored(
+            $decision,
+            $entry->getDn(),
         );
     }
 
@@ -337,6 +365,26 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         }
 
         return $values;
+    }
+
+    /**
+     * A delete, or a replace with no values, takes away password values without setting any.
+     */
+    private function removesPassword(UpdateCommand $request): bool
+    {
+        foreach ($request->changes as $change) {
+            if (!$this->isUserPasswordChange($change)) {
+                continue;
+            }
+            if ($change->getType() === Change::TYPE_DELETE) {
+                return true;
+            }
+            if ($change->isReplace() && $change->getAttribute()->getValues() === []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isUserPasswordChange(Change $change): bool
