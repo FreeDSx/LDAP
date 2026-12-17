@@ -63,6 +63,18 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         );
     }
 
+    public function authorizeModify(
+        TokenInterface $token,
+        Dn $dn,
+        array $attributes,
+    ): void {
+        $this->inner->authorizeModify(
+            $token,
+            $dn,
+            $attributes,
+        );
+    }
+
     public function authorizeRelocation(
         TokenInterface $token,
         Dn $container,

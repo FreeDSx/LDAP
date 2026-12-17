@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
@@ -88,6 +89,31 @@ final class AclRuleNamesTest extends TestCase
         );
     }
 
+    public function test_attribute_modify_rule_names_are_spelled_by_their_primary_name_keeping_the_effect(): void
+    {
+        $rule = $this->subject->canonicalize(AclRules::fromEmpty(operations: [
+            AttributeModifyRule::deny(
+                new AnySubjectMatcher(),
+                new AnyTargetMatcher(),
+                '2.5.4.35',
+                'surname',
+            ),
+        ]))->operations[0];
+
+        self::assertInstanceOf(
+            AttributeModifyRule::class,
+            $rule,
+        );
+        self::assertSame(
+            ['userpassword', 'sn'],
+            $rule->attributes,
+        );
+        self::assertSame(
+            Effect::Deny,
+            $rule->effect,
+        );
+    }
+
     public function test_an_attribute_rule_keeps_its_effect_and_access(): void
     {
         $rule = $this->subject->canonicalize($this->rules)->attributes[0];
@@ -139,7 +165,7 @@ final class AclRuleNamesTest extends TestCase
     }
 
     /**
-     * @param Closure(AclRules): (OperationRule|AttributeRule|ControlRule|ExtendedOperationRule|ConfidentialAccessRule|RelocationRule|FilterAccessRule) $rule
+     * @param Closure(AclRules): (OperationRule|AttributeModifyRule|AttributeRule|ControlRule|ExtendedOperationRule|ConfidentialAccessRule|RelocationRule|FilterAccessRule) $rule
      */
     #[DataProvider('subjectRuleProvider')]
     public function test_a_subject_dn_naming_a_type_another_way_is_spelled_by_primary_names(
@@ -161,7 +187,15 @@ final class AclRuleNamesTest extends TestCase
 
         yield 'an operation rule' => [
             AclRules::fromEmpty(operations: [OperationRule::allow($user)]),
-            static fn(AclRules $rules): OperationRule => $rules->operations[0],
+            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
+        ];
+        yield 'an attribute modify rule' => [
+            AclRules::fromEmpty(operations: [AttributeModifyRule::allow(
+                $user,
+                new AnyTargetMatcher(),
+                'title',
+            )]),
+            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
         ];
         yield 'an attribute rule' => [
             AclRules::fromEmpty(attributes: [AttributeRule::allow($user)]),
@@ -190,7 +224,7 @@ final class AclRuleNamesTest extends TestCase
     }
 
     /**
-     * @param Closure(AclRules): (OperationRule|AttributeRule|ControlRule|RelocationRule) $rule
+     * @param Closure(AclRules): (OperationRule|AttributeModifyRule|AttributeRule|ControlRule|RelocationRule) $rule
      */
     #[DataProvider('targetRuleProvider')]
     public function test_a_target_dn_naming_a_type_another_way_is_spelled_by_primary_names(
@@ -215,7 +249,15 @@ final class AclRuleNamesTest extends TestCase
                 $anyone,
                 $entry,
             )]),
-            static fn(AclRules $rules): OperationRule => $rules->operations[0],
+            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
+        ];
+        yield 'an attribute modify rule' => [
+            AclRules::fromEmpty(operations: [AttributeModifyRule::allow(
+                $anyone,
+                $entry,
+                'title',
+            )]),
+            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
         ];
         yield 'an attribute rule' => [
             AclRules::fromEmpty(attributes: [AttributeRule::allow(

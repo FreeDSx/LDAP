@@ -56,6 +56,22 @@ final readonly class PrivilegedBypassAccessControl implements AccessControlInter
         );
     }
 
+    public function authorizeModify(
+        TokenInterface $token,
+        Dn $dn,
+        array $attributes,
+    ): void {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return;
+        }
+
+        $this->inner->authorizeModify(
+            $token,
+            $dn,
+            $attributes,
+        );
+    }
+
     public function authorizeRelocation(
         TokenInterface $token,
         Dn $container,

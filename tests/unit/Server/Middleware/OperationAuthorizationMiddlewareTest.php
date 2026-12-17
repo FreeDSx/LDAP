@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Controls;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -25,6 +26,7 @@ use FreeDSx\Ldap\Operation\Request\DeleteRequest;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
+use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -373,6 +375,70 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
             $this->contextFor(new ModifyDnRequest('cn=foo,ou=here,dc=bar', 'cn=baz', true, 'ou=there,dc=bar')),
             $this->next,
         );
+    }
+
+    public function test_dispatch_route_authorizes_a_modify_by_every_attribute_it_changes(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->expects(self::never())
+            ->method('authorizeOperation');
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeModify')
+            ->with(
+                self::anything(),
+                new Dn('cn=foo,dc=bar'),
+                ['title', 'userPassword', 'description'],
+            );
+
+        $this->subject->process(
+            $this->contextFor(new ModifyRequest(
+                'cn=foo,dc=bar',
+                Change::replace(
+                    'title',
+                    'x',
+                ),
+                Change::delete(
+                    'userPassword',
+                    'old',
+                ),
+                Change::add(
+                    'description',
+                    'y',
+                ),
+            )),
+            $this->next,
+        );
+    }
+
+    public function test_dispatch_route_modify_denial_blocks_dispatch(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->method('authorizeModify')
+            ->willThrowException($this->denied());
+
+        try {
+            $this->subject->process(
+                $this->contextFor(new ModifyRequest(
+                    'cn=foo,dc=bar',
+                    Change::replace(
+                        'title',
+                        'x',
+                    ),
+                )),
+                $this->next,
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNull($this->next->received);
     }
 
     public function test_dispatch_route_add_attribute_denial_blocks_dispatch(): void

@@ -55,18 +55,29 @@ final readonly class ReservedContextAccessControl implements AccessControlInterf
         TokenInterface $token,
         Dn $dn,
     ): void {
-        // The manager bypasses this wrapper above it, so only an identity bound by the rules reaches here.
-        if ($this->registry->isWithinServerInternal($dn)) {
-            throw new OperationException(
-                'Access to a server-owned naming context is not permitted.',
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-            );
-        }
+        $this->assertNotServerInternal($dn);
 
         $this->inner->authorizeOperation(
             $operation,
             $token,
             $dn,
+        );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    public function authorizeModify(
+        TokenInterface $token,
+        Dn $dn,
+        array $attributes,
+    ): void {
+        $this->assertNotServerInternal($dn);
+
+        $this->inner->authorizeModify(
+            $token,
+            $dn,
+            $attributes,
         );
     }
 
@@ -186,5 +197,21 @@ final readonly class ReservedContextAccessControl implements AccessControlInterf
     ): bool {
         return $token instanceof NodeToken
             && ConfigDn::Shared->contains($dn);
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function assertNotServerInternal(Dn $dn): void
+    {
+        // The manager bypasses this wrapper above it, so only an identity bound by the rules reaches here.
+        if (!$this->registry->isWithinServerInternal($dn)) {
+            return;
+        }
+
+        throw new OperationException(
+            'Access to a server-owned naming context is not permitted.',
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+        );
     }
 }

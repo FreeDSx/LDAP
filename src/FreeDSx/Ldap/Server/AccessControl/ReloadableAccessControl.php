@@ -100,6 +100,18 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         );
     }
 
+    public function authorizeModify(
+        TokenInterface $token,
+        Dn $dn,
+        array $attributes,
+    ): void {
+        $this->current->authorizeModify(
+            $token,
+            $dn,
+            $attributes,
+        );
+    }
+
     public function authorizeAttribute(
         TokenInterface $token,
         Dn $dn,

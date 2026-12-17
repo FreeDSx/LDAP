@@ -63,6 +63,43 @@ final class ReservedContextAccessControlTest extends TestCase
         );
     }
 
+    public function test_a_modify_within_a_reserved_context_is_refused_without_reaching_the_inner_policy(): void
+    {
+        $this->inner
+            ->expects(self::never())
+            ->method('authorizeModify');
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->authorizeModify(
+            BindToken::fromDn('cn=user,dc=foo,dc=bar'),
+            new Dn('cn=server,cn=config'),
+            ['description'],
+        );
+    }
+
+    public function test_a_modify_outside_a_reserved_context_is_delegated(): void
+    {
+        $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
+        $dn = new Dn('cn=user,dc=foo,dc=bar');
+
+        $this->inner
+            ->expects(self::once())
+            ->method('authorizeModify')
+            ->with(
+                $token,
+                $dn,
+                ['description'],
+            );
+
+        $this->subject->authorizeModify(
+            $token,
+            $dn,
+            ['description'],
+        );
+    }
+
     public function test_an_operation_outside_a_reserved_context_is_delegated(): void
     {
         $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
