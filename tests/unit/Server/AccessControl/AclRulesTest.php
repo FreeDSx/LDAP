@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
@@ -238,6 +239,47 @@ final class AclRulesTest extends TestCase
         self::assertSame(
             [],
             $rules->confidential,
+        );
+    }
+
+    public function test_withCredentialProtection_lets_self_change_its_password_by_modify_on_an_empty_policy(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection());
+
+        $acl->authorizeOperation(
+            OperationType::Modify,
+            $this->user(),
+            new Dn(self::USER_DN),
+        );
+        $acl->authorizeAttribute(
+            $this->user(),
+            new Dn(self::USER_DN),
+            'userPassword',
+            AttributeAccess::Write,
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_withCredentialProtection_keeps_an_earlier_modify_deny(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty(
+            operations: [
+                OperationRule::deny(
+                    Subject::dn(self::USER_DN),
+                    Target::any(),
+                    OperationType::Modify,
+                ),
+            ],
+        )->withCredentialProtection());
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeOperation(
+            OperationType::Modify,
+            $this->user(),
+            new Dn(self::USER_DN),
         );
     }
 
@@ -687,9 +729,22 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_secureDefault_allows_self_service_on_personal_attributes(): void
+    public function test_secureDefault_denies_self_service_on_personal_attributes(): void
     {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
         $this->subject->authorizeAttribute(
+            $this->user(),
+            new Dn(self::USER_DN),
+            'displayName',
+            AttributeAccess::Write,
+        );
+    }
+
+    public function test_withSelfServiceWrites_allows_self_service_on_personal_attributes(): void
+    {
+        $this->selfService()->authorizeAttribute(
             $this->user(),
             new Dn(self::USER_DN),
             'displayName',
@@ -699,12 +754,12 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_secureDefault_denies_self_service_on_anything_else(): void
+    public function test_withSelfServiceWrites_denies_self_service_on_anything_else(): void
     {
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
 
-        $this->subject->authorizeAttribute(
+        $this->selfService()->authorizeAttribute(
             $this->user(),
             new Dn(self::USER_DN),
             'mail',
@@ -712,14 +767,9 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_secureDefault_honors_an_overridden_self_writable_attribute_set(): void
+    public function test_withSelfServiceWrites_honors_a_given_attribute_set(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::secureDefault(
-            Subject::dn(self::ADMIN_DN),
-            ['mail'],
-        ));
-
-        $acl->authorizeAttribute(
+        $this->selfService(['mail'])->authorizeAttribute(
             $this->user(),
             new Dn(self::USER_DN),
             'mail',
@@ -729,17 +779,12 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_secureDefault_denies_a_default_attribute_when_the_set_is_overridden(): void
+    public function test_withSelfServiceWrites_denies_a_shipped_attribute_left_out_of_a_given_set(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::secureDefault(
-            Subject::dn(self::ADMIN_DN),
-            ['mail'],
-        ));
-
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
 
-        $acl->authorizeAttribute(
+        $this->selfService(['mail'])->authorizeAttribute(
             $this->user(),
             new Dn(self::USER_DN),
             'displayName',
@@ -747,20 +792,12 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    /**
-     * An AttributeRule naming no attributes matches every attribute, so an empty set must grant nothing.
-     */
-    public function test_secureDefault_with_an_empty_self_writable_set_grants_no_self_write(): void
+    public function test_withSelfServiceWrites_with_an_empty_set_grants_no_self_write(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::secureDefault(
-            Subject::dn(self::ADMIN_DN),
-            [],
-        ));
-
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
 
-        $acl->authorizeAttribute(
+        $this->selfService([])->authorizeAttribute(
             $this->user(),
             new Dn(self::USER_DN),
             'displayName',
@@ -768,12 +805,9 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_secureDefault_with_an_empty_self_writable_set_still_denies_sensitive_attributes(): void
+    public function test_withSelfServiceWrites_with_an_empty_set_still_denies_sensitive_attributes(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::secureDefault(
-            Subject::dn(self::ADMIN_DN),
-            [],
-        ));
+        $acl = $this->selfService([]);
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -1094,6 +1128,16 @@ final class AclRulesTest extends TestCase
     private function admin(): TokenInterface
     {
         return BindToken::fromDn(self::ADMIN_DN);
+    }
+
+    /**
+     * @param list<string> $attributes
+     */
+    private function selfService(array $attributes = AclRules::SELF_WRITABLE_ATTRIBUTES): RuleBasedAccessControl
+    {
+        return new RuleBasedAccessControl(
+            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withSelfServiceWrites($attributes),
+        );
     }
 
     private function helpdesk(): TokenInterface

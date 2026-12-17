@@ -536,6 +536,29 @@ trait DefaultAclTestsTrait
         );
     }
 
+    public function testSelfCannotModifyItsOwnPersonalAttributesUnderTheDefaultAcl(): void
+    {
+        $this->authenticateUser();
+
+        $code = null;
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                'cn=user,dc=foo,dc=bar',
+                Change::replace(
+                    'description',
+                    'self-service',
+                ),
+            ));
+        } catch (OperationException $e) {
+            $code = $e->getCode();
+        }
+
+        self::assertSame(
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            $code,
+        );
+    }
+
     public function testSelfMayMakeAValueLevelModifyOfItsOwnWithheldAttribute(): void
     {
         // cn=user can write but not read its own userPassword; a value assertion on its own entry is allowed

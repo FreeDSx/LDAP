@@ -428,17 +428,13 @@ final readonly class AclRules
     /**
      * The secure default, where reads are open to authenticated identities and writes require a grant.
      *
-     * @param list<string> $selfWritableAttributes Attributes an identity may change on its own entry.
-     *
      * @see self::withSelfServiceWrites()
      * @see self::withMonitorAccess()
      * @see self::withCredentialProtection()
      * @see self::withReplicaGrants()
      */
-    public static function secureDefault(
-        ?SubjectMatcherInterface $administrators = null,
-        array $selfWritableAttributes = self::SELF_WRITABLE_ATTRIBUTES,
-    ): self {
+    public static function secureDefault(?SubjectMatcherInterface $administrators = null): self
+    {
         $anyTarget = new AnyTargetMatcher();
 
         $rules = self::fromEmpty(
@@ -450,7 +446,7 @@ final readonly class AclRules
                     OperationType::Compare,
                 ),
             ],
-        )->withSelfServiceWrites($selfWritableAttributes);
+        );
 
         if ($administrators !== null) {
             $rules = $rules->withFullAccess($administrators);
@@ -610,6 +606,7 @@ final readonly class AclRules
      * Prepend the credential-protection rules to this rule set so they take precedence (first match wins):
      *
      * - userPassword is writable by self and the administrator, and readable by no one.
+     * - Modify on one's own entry is permitted for a password change, appended so an earlier Modify deny still holds.
      * - pwdAccountLockedTime, which locks and unlocks an account, is writable by the administrator only.
      * - pwdHistory, which holds prior passwords, is readable by no one.
      * - The password policy state attributes are readable by the administrator only.
@@ -679,6 +676,11 @@ final readonly class AclRules
 
         return $this
             ->prependOperationRules(...$passwordModify)
+            ->appendOperationRules(OperationRule::allow(
+                Subject::self(),
+                $anyTarget,
+                OperationType::Modify,
+            ))
             ->prependAttributeRules(...$credentials)
             ->prependControlRules(...$controls)
             ->prependExtendedOperationRules(...$extendedOps)

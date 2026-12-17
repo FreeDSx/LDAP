@@ -284,13 +284,14 @@ replacing them, so they compose on `secureDefault()` or on a policy built from `
 |-----------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `withFullAccess($subject, $target = new AnyTargetMatcher())`   | Every operation, every attribute write, and relocation over the target            |
 | `withSelfServiceWrites($attributes = AclRules::SELF_WRITABLE_ATTRIBUTES)` | Modify on an identity's own entry, limited to the given attributes |
-| `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, plus privileged controls, extended operations and the password policy state for the administrator |
+| `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, Modify on an identity's own entry to change its password, plus privileged controls, extended operations and the password policy state for the administrator |
 | `withReplicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `withPasswordPolicyStateAccess($subject)`                 | Reading the password policy state attributes, alongside any grant already made    |
 | `withAccountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target, and reading `pwdAccountLockedTime` on any entry |
 
-`AclRules::secureDefault()` is built from the first four. `withFullAccess()` is what it applies to the configured
-[administrator](#administrators), so reaching for it directly is how you grant a second identity the same rights.
+`AclRules::secureDefault()` is built from `withFullAccess()` for the administrator, `withCredentialProtection()` and
+`withReplicaGrants()`. `withFullAccess()` is what it applies to the configured [administrator](#administrators), so
+reaching for it directly is how you grant a second identity the same rights.
 
 It covers operations, attribute writes, and [relocation](#relocation-rules) only. Controls, extended operations, and
 confidential attributes are gated separately, which is why an administrator gets those from
@@ -311,10 +312,8 @@ AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
 Rule order still applies. These helpers append, so a grant added this way is reached only after the rules already in
 the set. A `deny` sitting earlier continues to win.
 
-`withCredentialProtection()` is the exception, and puts its rules first. `withReplicaGrants()` and `withAccountUnlock()`
-put their `pwdAccountLockedTime` write first as well, to get ahead of its deny on the lock. On a policy built from
-`fromEmpty()`, call them after `withCredentialProtection()`. `secureDefault()` already applies the credential
-protection.
+`withCredentialProtection()` puts its rules first, as do the `pwdAccountLockedTime` writes of `withReplicaGrants()` and
+`withAccountUnlock()`. Apply those two after it.
 
 ### Server-Generated Entries
 
@@ -365,25 +364,21 @@ asks servers to support.
 
 ### Self-Service Attributes
 
-The secure default lets an identity change a small set of personal attributes on its own entry, listed in
-`AclRules::SELF_WRITABLE_ATTRIBUTES`. Attributes carrying authorization, identity, or account recovery are left out,
-because self-service on those is a route to privilege escalation or account takeover.
+The secure default lets an identity change only its own password. To also let it change a small set of personal
+attributes on its own entry, listed in `AclRules::SELF_WRITABLE_ATTRIBUTES`, add `withSelfServiceWrites()`. Attributes
+carrying authorization, identity, or account recovery are left out of that set, because self-service on those is a route
+to privilege escalation or account takeover.
 
-Pass a second argument to `secureDefault()` to change the set without rebuilding the policy. Spread the constant to
-keep the defaults and add to them.
+Pass a list to change the set. Spread the constant to keep the shipped set and add to it.
 
 ```php
-// The shipped set, plus one more.
-AclRules::secureDefault(
-    Subject::group('cn=admins,ou=groups,dc=example,dc=com'),
-    [...AclRules::SELF_WRITABLE_ATTRIBUTES, 'preferredLanguage'],
-);
+// The shipped set.
+AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+    ->withSelfServiceWrites();
 
-// Self-service on nothing but the password, which withCredentialProtection still allows.
-AclRules::secureDefault(
-    Subject::group('cn=admins,ou=groups,dc=example,dc=com'),
-    [],
-);
+// The shipped set, plus one more.
+AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+    ->withSelfServiceWrites([...AclRules::SELF_WRITABLE_ATTRIBUTES, 'preferredLanguage']);
 ```
 
 Widen the set with care. Granting `member` lets an identity add itself to a group, and granting `objectClass` lets it
