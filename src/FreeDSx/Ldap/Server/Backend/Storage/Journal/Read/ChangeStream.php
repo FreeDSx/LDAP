@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 
 /**
@@ -72,13 +73,23 @@ final readonly class ChangeStream
     }
 
     /**
-     * The highest seq currently in the journal; the high-water mark a consumer cookie advances to.
+     * The highest seq currently in the journal with its token; the position a consumer cookie advances to.
      *
      * @api
      */
-    public function latestSeq(): int
+    public function head(): JournalPosition
     {
-        return $this->journal->latestSeq();
+        return $this->journal->head();
+    }
+
+    /**
+     * Whether a consumer that read up to the position shares this journal's history.
+     *
+     * @api
+     */
+    public function recognizes(JournalPosition $position): bool
+    {
+        return $this->journal->recognizes($position);
     }
 
     /**

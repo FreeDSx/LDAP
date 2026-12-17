@@ -15,7 +15,11 @@ namespace FreeDSx\Ldap\Sync\Provider\Cookie;
 
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Exception\MalformedSyncCookieException;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 
 use function hash_equals;
 
@@ -28,19 +32,39 @@ use function hash_equals;
  */
 readonly class SyncCheckpoints
 {
-    public function __construct(private ChangeStream $stream) {}
+    public function __construct(
+        private ChangeStream $stream,
+        private EventLogger $eventLogger = new EventLogger(null),
+    ) {}
 
-    public function latestSeq(): int
+    /**
+     * The journal's latest position.
+     */
+    public function head(): JournalPosition
     {
-        return $this->stream->latestSeq();
+        return $this->stream->head();
     }
 
     /**
-     * Whether the journal still holds every change after the seq.
+     * Whether a consumer at the position can be sent only what followed it, logging a history a restore took away.
      */
-    public function retainsSince(int $seq): bool
+    public function canResumeFrom(JournalPosition $position): bool
     {
-        return $this->stream->retainsSince($seq);
+        if ($this->stream->recognizes($position)) {
+            return $this->stream->retainsSince($position->seq);
+        }
+
+        // Asked after the miss, a prune that took the position in between is not mistaken for a restore.
+        if (!$this->stream->retainsSince($position->seq)) {
+            return false;
+        }
+
+        $this->eventLogger->record(
+            ServerEvent::SyncHistoryDiverged,
+            [EventContext::SEQ => $position->seq],
+        );
+
+        return false;
     }
 
     /**
@@ -49,7 +73,6 @@ readonly class SyncCheckpoints
     public function resumeFrom(
         SyncRequestControl $control,
         string $contentKey,
-        int $latestSeq,
     ): ?int {
         $cookie = $control->getCookie();
 
@@ -63,7 +86,7 @@ readonly class SyncCheckpoints
             return null;
         }
 
-        if (!$decoded->origin->equals($this->stream->origin()) || $decoded->seq > $latestSeq) {
+        if (!$decoded->origin->equals($this->stream->origin())) {
             return null;
         }
 
@@ -77,8 +100,8 @@ readonly class SyncCheckpoints
             return null;
         }
 
-        // A cookie lapsed past the trim horizon would miss pruned changes and gets a full refresh.
-        if (!$this->stream->retainsSince($decoded->seq)) {
+        // A cookie past the trim horizon, or from a history a restore took away, gets a full refresh.
+        if (!$this->canResumeFrom($decoded->position())) {
             return null;
         }
 
@@ -86,17 +109,18 @@ readonly class SyncCheckpoints
     }
 
     /**
-     * The encoded cookie for the content sent through the seq.
+     * The encoded cookie for the content sent through the position.
      */
     public function cookieAt(
-        int $seq,
+        JournalPosition $position,
         string $contentKey,
     ): string {
         return (new SyncCookie(
             $this->stream->origin(),
-            $seq,
+            $position->seq,
             $contentKey,
             $this->stream->generation(),
+            $position->token,
         ))->encode();
     }
 }

@@ -29,7 +29,7 @@ class JournalForwardAcknowledgement implements ForwardAcknowledgementInterface
     public function position(): string
     {
         return $this->checkpoints->cookieAt(
-            $this->checkpoints->latestSeq(),
+            $this->checkpoints->head(),
             '',
         );
     }

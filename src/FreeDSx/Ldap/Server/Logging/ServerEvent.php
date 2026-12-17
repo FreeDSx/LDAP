@@ -54,6 +54,7 @@ enum ServerEvent: string
     case OperationRefused               = 'ldap.operation.refused';
     case SchemaViolation                = 'ldap.schema.violation';
     case SyncEntrySkipped               = 'ldap.sync.entry_skipped';
+    case SyncHistoryDiverged            = 'ldap.sync.history_diverged';
     case PagingSessionEvicted           = 'ldap.paging.session_evicted';
     case MessageDecodeFailed            = 'ldap.message.decode_failed';
     case NoticeOfDisconnectSent         = 'ldap.session.disconnect_notice';
@@ -131,6 +132,7 @@ enum ServerEvent: string
             self::PasswordPolicyAccountLocked,
             self::StartTlsBufferDiscarded,
             self::SyncEntrySkipped,
+            self::SyncHistoryDiverged,
             self::BulkImportFailed,
             self::JournalPruneFailed,
             self::ShutdownForced,
@@ -216,6 +218,7 @@ enum ServerEvent: string
             self::OperationRefused => 'An operation was refused before it was processed.',
             self::SchemaViolation => 'An add or modify violated the schema.',
             self::SyncEntrySkipped => 'An entry was left out of a content synchronization.',
+            self::SyncHistoryDiverged => 'A sync consumer read changes this server no longer has and is sent a full refresh.',
             self::PagingSessionEvicted => 'The least recently started paged search was discarded to make room for another.',
             self::MessageDecodeFailed => 'A message could not be decoded.',
             self::NoticeOfDisconnectSent => 'A notice of disconnection was sent to the client.',

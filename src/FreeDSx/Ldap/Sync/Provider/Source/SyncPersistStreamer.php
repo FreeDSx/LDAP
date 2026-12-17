@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -55,14 +56,14 @@ final readonly class SyncPersistStreamer
      * @throws OperationException when the identity the search runs as is revoked.
      */
     public function stream(
-        int $startSeq,
+        JournalPosition $start,
         ChangeScope $scope,
         SearchRequest $request,
         TokenInterface $token,
         int $messageId,
         Cancellation $cancellation,
     ): Generator {
-        $lastSeq = $startSeq;
+        $position = $start;
         $contentKey = SyncCookie::contentKey($request);
 
         while (true) {
@@ -72,21 +73,21 @@ final readonly class SyncPersistStreamer
                     ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
                 );
             }
-            $latestSeq = $this->checkpoints->latestSeq();
+            $head = $this->checkpoints->head();
 
-            // A trim past the consumer's position would silently drop changes: force a full re-sync instead.
-            if ($latestSeq > $lastSeq && !$this->checkpoints->retainsSince($lastSeq)) {
-                yield SyncEnding::refreshRequired($messageId);
+            if (!$head->equals($position)) {
+                // A trim past the consumer's position, or a restore that took its history away, needs a full re-sync.
+                if (!$this->checkpoints->canResumeFrom($position)) {
+                    yield SyncEnding::refreshRequired($messageId);
 
-                return;
-            }
+                    return;
+                }
 
-            if ($latestSeq > $lastSeq) {
                 try {
                     yield from $this->batcher->batch(
                         $this->changes->since(
-                            $lastSeq,
-                            $latestSeq,
+                            $position->seq,
+                            $head->seq,
                             $scope,
                             $request,
                             $token,
@@ -99,10 +100,10 @@ final readonly class SyncPersistStreamer
 
                     return;
                 }
-                $lastSeq = $latestSeq;
+                $position = $head;
             }
             $cookie = $this->checkpoints->cookieAt(
-                $lastSeq,
+                $position,
                 $contentKey,
             );
 

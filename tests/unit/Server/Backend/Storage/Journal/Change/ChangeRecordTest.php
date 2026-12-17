@@ -44,6 +44,7 @@ final class ChangeRecordTest extends TestCase
                     new Attribute('userPassword', 'secret'),
                 ),
             ),
+            token: 'a-token',
         );
 
         self::assertSame(

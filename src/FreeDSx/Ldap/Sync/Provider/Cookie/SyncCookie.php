@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Sync\Provider\Cookie;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Exception\MalformedSyncCookieException;
 use JsonException;
@@ -34,15 +35,30 @@ final readonly class SyncCookie
      */
     private const VERSION = 1;
 
+    /**
+     * @param string $token The token of the journal record at the seq, which tells a reissued seq apart.
+     */
     public function __construct(
         public ReplicaId $origin,
         public int $seq,
         public string $content = '',
         public string $generation = '',
+        public string $token = '',
     ) {
         if ($this->seq < 0) {
             throw new InvalidArgumentException('A sync cookie seq cannot be negative.');
         }
+    }
+
+    /**
+     * The journal position the consumer has read up to.
+     */
+    public function position(): JournalPosition
+    {
+        return new JournalPosition(
+            $this->seq,
+            $this->token,
+        );
     }
 
     /**
@@ -78,6 +94,7 @@ final readonly class SyncCookie
                 'seq' => $this->seq,
                 'content' => $this->content,
                 'generation' => $this->generation,
+                'token' => $this->token,
             ],
             JSON_THROW_ON_ERROR,
         ));
@@ -115,6 +132,7 @@ final readonly class SyncCookie
         $seq = $data['seq'] ?? null;
         $content = $data['content'] ?? null;
         $generation = $data['generation'] ?? null;
+        $token = $data['token'] ?? null;
 
         if (!is_string($origin) || $origin === '' || !is_int($seq) || $seq < 0) {
             throw new MalformedSyncCookieException('The sync cookie is missing a valid origin or seq.');
@@ -128,11 +146,16 @@ final readonly class SyncCookie
             throw new MalformedSyncCookieException('The sync cookie is missing its generation.');
         }
 
+        if (!is_string($token)) {
+            throw new MalformedSyncCookieException('The sync cookie is missing its token.');
+        }
+
         return new self(
             new ReplicaId($origin),
             $seq,
             $content,
             $generation,
+            $token,
         );
     }
 }

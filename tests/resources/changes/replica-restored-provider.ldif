@@ -1,0 +1,20 @@
+version: 1
+
+# Changes a provider restored from a copy takes on the seqs it first gave to the changes the restore rolled back.
+dn: cn=restored-first,ou=people,dc=foo,dc=bar
+changetype: add
+objectClass: inetOrgPerson
+cn: restored-first
+sn: Restored
+
+dn: cn=restored-second,ou=people,dc=foo,dc=bar
+changetype: add
+objectClass: inetOrgPerson
+cn: restored-second
+sn: Restored
+
+dn: cn=restored-third,ou=people,dc=foo,dc=bar
+changetype: add
+objectClass: inetOrgPerson
+cn: restored-third
+sn: Restored

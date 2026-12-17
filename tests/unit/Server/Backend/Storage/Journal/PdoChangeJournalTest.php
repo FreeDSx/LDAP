@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\PdoChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\PdoJournalGeneration;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
@@ -47,11 +48,24 @@ final class PdoChangeJournalTest extends TestCase
 
     private PDO $pdo;
 
+    private ?string $databaseFile = null;
+
+    private ?string $copyFile = null;
+
     protected function setUp(): void
     {
         $this->clock = FrozenClock::fromString('2025-05-15T12:00:00');
         $this->pdo = new PDO('sqlite::memory:');
         $this->subject = $this->journalOn($this->pdo);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ([$this->databaseFile, $this->copyFile] as $file) {
+            if ($file !== null) {
+                @unlink($file);
+            }
+        }
     }
 
     public function test_it_allocates_strictly_increasing_seq_numbers(): void
@@ -391,6 +405,135 @@ final class PdoChangeJournalTest extends TestCase
 
         self::assertFalse($this->subject->retainsSince(1));
         self::assertTrue($this->subject->retainsSince(2));
+    }
+
+    public function test_the_head_is_the_start_until_anything_is_appended(): void
+    {
+        self::assertEquals(
+            JournalPosition::start(),
+            $this->subject->head(),
+        );
+    }
+
+    public function test_the_head_carries_the_token_of_the_newest_record(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+        $newest = $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+
+        self::assertEquals(
+            new JournalPosition(
+                2,
+                $newest->token,
+            ),
+            $this->subject->head(),
+        );
+    }
+
+    public function test_it_reads_back_the_token_each_record_was_stamped_with(): void
+    {
+        $appended = $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+
+        self::assertSame(
+            [$appended->token],
+            array_map(
+                static fn(ChangeRecord $record): string => $record->token,
+                iterator_to_array($this->subject->read()),
+            ),
+        );
+    }
+
+    public function test_it_recognizes_every_position_it_gave_out(): void
+    {
+        $positions = [$this->subject->head()];
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->subject->append($this->change("cn={$i},dc=example,dc=com"));
+            $positions[] = $this->subject->head();
+        }
+
+        foreach ($positions as $position) {
+            self::assertTrue($this->subject->recognizes($position));
+        }
+    }
+
+    public function test_it_does_not_recognize_a_seq_with_another_token(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+
+        self::assertFalse($this->subject->recognizes(new JournalPosition(
+            1,
+            'another-token',
+        )));
+    }
+
+    public function test_it_does_not_recognize_a_position_past_its_head(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+
+        self::assertFalse($this->subject->recognizes(new JournalPosition(
+            2,
+            'a-token',
+        )));
+    }
+
+    public function test_it_recognizes_the_newest_pruned_record_but_not_one_before_it(): void
+    {
+        $positions = [];
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->subject->append($this->change("cn={$i},dc=example,dc=com"));
+            $positions[] = $this->subject->head();
+        }
+        $this->subject->prune(new RetentionPolicy(maxRecords: 2));
+
+        self::assertTrue($this->subject->recognizes($positions[2]));
+        self::assertFalse($this->subject->recognizes($positions[1]));
+    }
+
+    public function test_a_fully_pruned_journal_still_recognizes_its_head(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+        $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+        $head = $this->subject->head();
+        $this->clock->setTo($this->clock->now()->modify('+10 seconds'));
+        $this->subject->prune(new RetentionPolicy(maxAgeSeconds: 5));
+
+        self::assertEquals(
+            $head,
+            $this->subject->head(),
+        );
+        self::assertTrue($this->subject->recognizes($head));
+    }
+
+    public function test_a_database_restored_from_a_copy_does_not_recognize_the_history_it_lost(): void
+    {
+        $this->databaseFile = (string) tempnam(
+            sys_get_temp_dir(),
+            'journal',
+        );
+        $this->copyFile = $this->databaseFile . '.copy';
+        $journal = $this->journalOn(new PDO('sqlite:' . $this->databaseFile));
+        $generation = $journal->generation();
+        $journal->append($this->change('cn=a,dc=example,dc=com'));
+        copy(
+            $this->databaseFile,
+            $this->copyFile,
+        );
+        $journal->append($this->change('cn=lost,dc=example,dc=com'));
+        $lost = $journal->head();
+
+        $restored = $this->journalOn(new PDO('sqlite:' . $this->copyFile));
+        $restored->append($this->change('cn=after-the-restore,dc=example,dc=com'));
+
+        self::assertSame(
+            $lost->seq,
+            $restored->head()->seq,
+        );
+        self::assertSame(
+            $generation,
+            $restored->generation(),
+        );
+        self::assertFalse($restored->recognizes($lost));
     }
 
     public function test_appending_within_an_open_transaction_does_not_nest_a_savepoint(): void

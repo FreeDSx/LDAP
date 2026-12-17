@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use PHPUnit\Framework\TestCase;
@@ -361,6 +362,129 @@ final class InMemoryChangeJournalTest extends TestCase
 
         self::assertFalse($this->subject->retainsSince(1));
         self::assertTrue($this->subject->retainsSince(2));
+    }
+
+    public function test_the_age_window_keeps_a_record_a_lower_seq_outlived(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+        $this->clock->setTo($this->clock->now()->modify('+10 seconds'));
+        $this->subject->append($this->change('cn=late-stamp,dc=example,dc=com'));
+        $this->clock->setTo($this->clock->now()->modify('-10 seconds'));
+        $this->subject->append($this->change('cn=older-than-its-predecessor,dc=example,dc=com'));
+        $this->clock->setTo($this->clock->now()->modify('+10 seconds'));
+        $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+
+        $this->subject->prune(new RetentionPolicy(maxAgeSeconds: 5));
+
+        self::assertSame(
+            [2, 3, 4],
+            $this->seqsOf($this->subject->read()),
+        );
+    }
+
+    public function test_the_head_is_the_start_until_anything_is_appended(): void
+    {
+        self::assertEquals(
+            JournalPosition::start(),
+            $this->subject->head(),
+        );
+    }
+
+    public function test_the_head_carries_the_token_of_the_newest_record(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+        $newest = $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+
+        self::assertEquals(
+            new JournalPosition(
+                2,
+                $newest->token,
+            ),
+            $this->subject->head(),
+        );
+    }
+
+    public function test_a_rolled_back_append_leaves_the_head_where_it_was(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+        $head = $this->subject->head();
+
+        try {
+            $this->storage->atomic(function (): void {
+                $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+
+                throw new RuntimeException('rollback');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertEquals(
+            $head,
+            $this->subject->head(),
+        );
+    }
+
+    public function test_it_recognizes_every_position_it_gave_out(): void
+    {
+        $positions = [$this->subject->head()];
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->subject->append($this->change("cn={$i},dc=example,dc=com"));
+            $positions[] = $this->subject->head();
+        }
+
+        foreach ($positions as $position) {
+            self::assertTrue($this->subject->recognizes($position));
+        }
+    }
+
+    public function test_it_does_not_recognize_a_seq_with_another_token(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+
+        self::assertFalse($this->subject->recognizes(new JournalPosition(
+            1,
+            'another-token',
+        )));
+    }
+
+    public function test_it_does_not_recognize_a_position_past_its_head(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+
+        self::assertFalse($this->subject->recognizes(new JournalPosition(
+            2,
+            'a-token',
+        )));
+    }
+
+    public function test_it_recognizes_the_newest_pruned_record_but_not_one_before_it(): void
+    {
+        $positions = [];
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->subject->append($this->change("cn={$i},dc=example,dc=com"));
+            $positions[] = $this->subject->head();
+        }
+        $this->subject->prune(new RetentionPolicy(maxRecords: 2));
+
+        self::assertTrue($this->subject->recognizes($positions[2]));
+        self::assertFalse($this->subject->recognizes($positions[1]));
+    }
+
+    public function test_a_fully_pruned_journal_still_recognizes_its_head(): void
+    {
+        $this->subject->append($this->change('cn=a,dc=example,dc=com'));
+        $this->subject->append($this->change('cn=b,dc=example,dc=com'));
+        $head = $this->subject->head();
+        $this->clock->setTo($this->clock->now()->modify('+10 seconds'));
+        $this->subject->prune(new RetentionPolicy(maxAgeSeconds: 5));
+
+        self::assertEquals(
+            $head,
+            $this->subject->head(),
+        );
+        self::assertTrue($this->subject->recognizes($head));
     }
 
     /**

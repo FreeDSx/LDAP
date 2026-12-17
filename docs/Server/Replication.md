@@ -19,6 +19,16 @@ Sync is off by default.
 * [Origin and Cookies](#origin-and-cookies)
 * [Operational Notes](#operational-notes)
 * [Read-Only Replica](#read-only-replica)
+    * [Requirements](#requirements)
+    * [How It Works](#how-it-works-1)
+    * [Shared Configuration](#shared-configuration)
+    * [Before the First Refresh](#before-the-first-refresh)
+    * [When a Sync Halts](#when-a-sync-halts)
+    * [Restoring the Provider](#restoring-the-provider)
+    * [Monitoring a Replica](#monitoring-a-replica)
+    * [Writes Are Refused](#writes-are-refused)
+    * [Security: Two Gates, and ACLs Do Not Replicate](#security-two-gates-and-acls-do-not-replicate)
+    * [Password Policy](#password-policy)
 
 ## Quick Start
 
@@ -318,6 +328,14 @@ hold:
   not a registered node.
 
 The other sync keeps running, and the replica keeps serving what it holds.
+
+### Restoring the Provider
+
+A provider may be restored from a copy of its database, such as a SQLite file or a MySQL snapshot. A replica that had
+read changes the restore lost is sent a full refresh, which removes them, and the provider logs
+`ldap.sync.history_diverged`. A replica can hold a few changes past the checkpoint it saved, and those are kept if the
+copy was taken just before them. To be sure after a restore, or whenever a replica may have diverged, stop the replica
+and delete its checkpoint file: it starts over with a full refresh.
 
 ### Monitoring a Replica
 

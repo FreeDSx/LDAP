@@ -526,6 +526,69 @@ final class ServerSyncHandlerTest extends TestCase
         self::assertFalse($this->doneControl()->getRefreshDeletes());
     }
 
+    public function test_a_cookie_whose_seq_now_names_another_change_gets_a_present_phase_full_refresh(): void
+    {
+        $this->appendEntryA(ChangeType::Add);
+        $this->searchEntries = [$this->entryA()];
+
+        $this->handle($this->cookieAt(
+            1,
+            'a-token-from-a-history-this-journal-lost',
+        ));
+
+        self::assertSame(
+            [[SyncStateControl::STATE_ADD, self::UUID_A]],
+            $this->states(),
+        );
+        self::assertFalse($this->doneControl()->getRefreshDeletes());
+    }
+
+    public function test_a_cookie_past_the_head_gets_a_present_phase_full_refresh(): void
+    {
+        $this->appendEntryA(ChangeType::Add);
+        $this->searchEntries = [$this->entryA()];
+
+        $this->handle($this->cookieAt(
+            5,
+            'a-token-from-a-history-this-journal-lost',
+        ));
+
+        self::assertFalse($this->doneControl()->getRefreshDeletes());
+    }
+
+    public function test_a_cookie_at_the_newest_pruned_change_resumes_incrementally(): void
+    {
+        $this->appendEntryA(ChangeType::Add);
+        $this->appendEntryA(ChangeType::Modify);
+        $pruned = $this->journal->head();
+        $this->appendEntryA(ChangeType::Modify);
+        $this->journal->prune(new RetentionPolicy(maxRecords: 1));
+        $this->liveEntries['cn=a,dc=example,dc=com'] = $this->entryA();
+
+        $this->handle($this->cookieAt(
+            $pruned->seq,
+            $pruned->token,
+        ));
+
+        self::assertSame(
+            [[SyncStateControl::STATE_ADD, self::UUID_A]],
+            $this->states(),
+        );
+        self::assertTrue($this->doneControl()->getRefreshDeletes());
+    }
+
+    public function test_the_done_cookie_carries_the_head_of_the_journal(): void
+    {
+        $this->appendEntryA(ChangeType::Add);
+
+        $this->handle(null);
+
+        self::assertEquals(
+            $this->journal->head(),
+            $this->doneCookie()->position(),
+        );
+    }
+
     public function test_a_full_refresh_skips_an_entry_with_a_malformed_uuid_without_aborting(): void
     {
         $this->searchEntries = [
@@ -768,13 +831,16 @@ final class ServerSyncHandlerTest extends TestCase
         );
     }
 
-    private function cookieAt(int $seq): string
-    {
+    private function cookieAt(
+        int $seq,
+        string $token = '',
+    ): string {
         return (new SyncCookie(
             new ReplicaId(self::ORIGIN),
             $seq,
             SyncCookie::contentKey(self::searchRequest()),
             $this->journal->generation(),
+            $token,
         ))->encode();
     }
 
@@ -791,6 +857,23 @@ final class ServerSyncHandlerTest extends TestCase
             authzId: AuthzId::anonymous(),
             preImage: $preImage,
         ));
+    }
+
+    private function appendEntryA(ChangeType $type): void
+    {
+        $this->append(
+            $type,
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        );
+    }
+
+    private function entryA(): Entry
+    {
+        return $this->entry(
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        );
     }
 
     private function appendChangesToThreeEntries(): void

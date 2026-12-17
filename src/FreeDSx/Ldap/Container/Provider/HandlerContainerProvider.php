@@ -317,7 +317,10 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             stream: $stream,
             linked: $container->get(LinkedAttributes::class),
         );
-        $checkpoints = new SyncCheckpoints($stream);
+        $checkpoints = new SyncCheckpoints(
+            $stream,
+            $context->eventLogger,
+        );
 
         return new ServerSyncHandler(
             access: $container->get(SyncAccessGuard::class),

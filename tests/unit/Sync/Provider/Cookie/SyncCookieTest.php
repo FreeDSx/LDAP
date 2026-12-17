@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Cookie;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Exception\MalformedSyncCookieException;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
@@ -101,6 +102,42 @@ final class SyncCookieTest extends TestCase
         self::expectException(MalformedSyncCookieException::class);
 
         SyncCookie::decode($legacy);
+    }
+
+    public function test_encode_decode_preserves_the_journal_position(): void
+    {
+        $decoded = SyncCookie::decode(
+            (new SyncCookie(
+                new ReplicaId('node-a'),
+                7,
+                'abc123',
+                'a-generation',
+                'a-token',
+            ))->encode(),
+        );
+
+        self::assertEquals(
+            new JournalPosition(
+                7,
+                'a-token',
+            ),
+            $decoded->position(),
+        );
+    }
+
+    public function test_decode_rejects_a_cookie_without_a_token(): void
+    {
+        $tokenless = base64_encode((string) json_encode([
+            'v' => 1,
+            'origin' => 'node-a',
+            'seq' => 1,
+            'content' => 'abc123',
+            'generation' => 'a-generation',
+        ]));
+
+        self::expectException(MalformedSyncCookieException::class);
+
+        SyncCookie::decode($tokenless);
     }
 
     public function test_the_content_key_changes_with_each_content_controlling_parameter(): void

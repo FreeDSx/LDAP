@@ -66,6 +66,20 @@ interface ChangeJournalInterface
     public function latestSeq(): int;
 
     /**
+     * The highest allocated seq with the token of its record.
+     *
+     * @api
+     */
+    public function head(): JournalPosition;
+
+    /**
+     * Whether the position is one this journal passed through, which the changes after it continue from.
+     *
+     * @api
+     */
+    public function recognizes(JournalPosition $position): bool;
+
+    /**
      * Whether every record after $afterSeq is still retained, so an incremental sync from it cannot miss a
      * pruned change; false means the cookie lapsed past the trim horizon and the consumer needs a full refresh.
      *
