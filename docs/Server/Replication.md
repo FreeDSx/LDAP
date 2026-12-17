@@ -296,6 +296,16 @@ The replica serves the provider's [stored settings](Configuration.md#directory-s
 own options. Until it can adopt them all, it answers `unavailable` to all but the rootDSE, `cn=monitor` and the
 manager, and logs `server.config.not_adopted`.
 
+### Before the First Refresh
+
+Until its data sync completes a refresh, a replica answers `unavailable` to every bind but an anonymous one and the
+manager's, and to any request carrying Proxied Authorization. It does so again after a restart that changes the sync's
+base or filter, and an upgraded replica does so until its next refresh.
+
+Once ready, a replica stays ready through later refreshes, including the full one each restart runs on the default
+in-memory checkpoint. Changes made on the provider meanwhile, removals from groups and deletions included, apply only
+once that refresh completes. A file checkpoint lets a restart resume instead.
+
 ### When a Sync Halts
 
 A sync stops until a restart, logged as `server.replica.sync_halted`, when the provider sends what the replica cannot

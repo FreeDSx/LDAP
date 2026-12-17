@@ -16,6 +16,8 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarker;
 
 use function microtime;
 use function usleep;
@@ -37,6 +39,24 @@ trait ReplicaServingTrait
             }
 
             usleep(20_000);
+        }
+    }
+
+    /**
+     * Waits for the replica's data sync to complete a refresh, before which it answers an account's bind unavailable.
+     */
+    protected function waitForReplicaReady(float $timeoutSeconds = 15.0): void
+    {
+        $isReady = $this->pollUntil(
+            fn(): bool => $this->asManager(static fn(LdapClient $manager): bool => $manager->read(
+                ConfigDn::DataSync->value,
+                [DataSyncMarker::BASE],
+            )?->has(DataSyncMarker::BASE) === true),
+            $timeoutSeconds,
+        );
+
+        if (!$isReady) {
+            self::fail('The replica did not complete a refresh of its data in time.');
         }
     }
 

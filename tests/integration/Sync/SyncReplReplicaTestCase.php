@@ -34,6 +34,7 @@ use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DataSyncRefusedScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\OutsideSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PresentThenDeletePhasesScenario;
@@ -80,6 +81,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 
         parent::setUp();
         $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
     }
 
     public function test_seeded_entries_replicate_to_the_replica(): void
@@ -142,6 +144,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
             ],
         );
         $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
         $node = 'cn=edge-late,' . ConfigDn::Nodes->value;
         $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             $node,
@@ -305,6 +308,54 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                     'description',
                     SharedConfigurationResumeScenario::RESUMED,
                 ),
+            ],
+        );
+    }
+
+    public function test_a_replica_answers_an_accounts_bind_unavailable_until_its_data_sync_completes(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . DataSyncRefusedScenario::class,
+            ],
+        );
+        $this->waitForReplicaServing();
+        $refused = $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        ));
+        $manager = $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+            AuthOptionGroup::MANAGER_DN,
+            AuthOptionGroup::MANAGER_PASSWORD,
+        ));
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . SilentAfterRefreshScenario::class,
+                '--keep-db',
+            ],
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+
+        // Once ready, the bind is decided, and refused as an unknown name, as the scripted provider holds no accounts.
+        self::assertSame(
+            [
+                ResultCode::UNAVAILABLE,
+                ResultCode::SUCCESS,
+                ResultCode::INVALID_CREDENTIALS,
+            ],
+            [
+                $refused,
+                $manager,
+                $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+                    'cn=user,dc=foo,dc=bar',
+                    '12345',
+                )),
             ],
         );
     }
@@ -1247,7 +1298,13 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         $this->waitForReplicaMonitor(self::replicaStateIs('stopped'));
         // Long enough for a daemon that retried, or ended, to show it in the log.
         usleep(1_500_000);
-        $replicated = $this->tryReadFromReplica('dc=foo,dc=bar');
+        $replicated = $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read('dc=foo,dc=bar'));
+
+        // The sync halted during its first refresh, which never completed.
+        $bind = $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        ));
 
         $this->sendServerSignal(SIGTERM);
         $output = $this->waitForServerExit(10.0);
@@ -1255,12 +1312,14 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         self::assertSame(
             [
                 true,
+                ResultCode::UNAVAILABLE,
                 true,
                 false,
                 false,
             ],
             [
                 $replicated !== null,
+                $bind,
                 // The halt itself may be logged before the ready marker, whose output the harness discards.
                 substr_count(
                     $output,

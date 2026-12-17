@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Container\OfflineWrites;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
@@ -263,6 +264,11 @@ use FreeDSx\Ldap\Sync\Consumer\LdapReplica;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use FreeDSx\Ldap\Sync\Consumer\PasswordStateSettlingCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncCompletionApplier;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarker;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarkerInitializer;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncScope;
 use FreeDSx\Ldap\Sync\Consumer\ReconcilingChangeApplier;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
@@ -369,6 +375,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
             SeededEntryInitializer::class => $this->makeSeededEntryInitializer(...),
             OwnNodeInitializer::class => $this->makeOwnNodeInitializer(...),
+            DataSyncMarker::class => static fn(Container $c): DataSyncMarker => new DataSyncMarker(
+                $c->get(ReadEntryInterface::class),
+                $c->get(WriteEntryInterface::class),
+            ),
+            DataSyncReadiness::class => $this->makeDataSyncReadiness(...),
+            DataSyncMarkerInitializer::class => $this->makeDataSyncMarkerInitializer(...),
             EntryLocator::class => static fn(Container $c): EntryLocator => new EntryLocator(
                 $c->get(ReadEntryInterface::class),
                 $c->get(NamingContextRegistry::class),
@@ -889,6 +901,31 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    /**
+     * Built from the options the server started with, which are the ones its data sync keeps through any reload.
+     */
+    private function makeDataSyncReadiness(Container $container): DataSyncReadiness
+    {
+        $config = $container->get(ServerOptions::class)->getConsumerConfig()
+            ?? throw new RuntimeException('Only a replica has a data sync to be ready.');
+
+        return new DataSyncReadiness(
+            $container->get(DataSyncMarker::class),
+            DataSyncScope::of(
+                $config,
+                $container->get(AttributeTypeSpelling::class),
+            ),
+        );
+    }
+
+    private function makeDataSyncMarkerInitializer(Container $container): DataSyncMarkerInitializer
+    {
+        return new DataSyncMarkerInitializer(
+            $container->get(DataSyncMarker::class),
+            $container->get(ServerOptions::class)->getReplicationConfig(),
+        );
+    }
+
     private function makeOwnNodeInitializer(Container $container): OwnNodeInitializer
     {
         $options = $container->get(ServerOptions::class);
@@ -1171,6 +1208,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         // Each generation reads how the options it serves were adopted from the record the reload wrote.
         $instances[SharedConfigAdoptions::class] = $container->get(SharedConfigAdoptions::class);
 
+        // Kept so a reload never moves the scope a replica's data sync is checked against, as the sync keeps its own.
+        if ($container->get(ServerOptions::class)->getConsumerConfig() !== null) {
+            $instances[DataSyncReadiness::class] = $container->get(DataSyncReadiness::class);
+        }
+
         return new DirectoryListenerContributor(
             $resettable,
             $instances,
@@ -1258,6 +1300,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container->get(ConfigContextInitializer::class),
                 $container->get(SeededEntryInitializer::class),
                 $container->get(OwnNodeInitializer::class),
+                $container->get(DataSyncMarkerInitializer::class),
             ],
             $container->get(StartupTaskRunnerInterface::class),
         );
@@ -1532,7 +1575,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             consumer: new ReplicaConsumer(
                 // Pair reconciliation with forwarding: the store drops forwarded state once the primary's entry replicates back.
                 new ReconcilingChangeApplier(
-                    $applier,
+                    new DataSyncCompletionApplier(
+                        $applier,
+                        $container->get(DataSyncReadiness::class),
+                    ),
                     $container->get(ReplicaPasswordStateStoreInterface::class),
                     $container->get(PasswordPolicyResolver::class),
                     $options->getLogger(),

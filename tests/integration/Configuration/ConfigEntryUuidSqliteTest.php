@@ -30,6 +30,7 @@ use function array_filter;
 use function array_map;
 use function array_values;
 use function file_exists;
+use function in_array;
 use function sys_get_temp_dir;
 use function tempnam;
 use function unlink;
@@ -126,12 +127,19 @@ final class ConfigEntryUuidSqliteTest extends TestCase
      */
     private function storedUuids(): array
     {
-        // Only a replica's sync creates its checkpoint entry.
+        // Only a replica's syncs create their checkpoint and completion entries.
         return array_map(
             fn(ConfigDn $dn): ?string => $this->stored($dn->value)->getUuid(),
             array_values(array_filter(
                 ConfigDn::cases(),
-                static fn(ConfigDn $dn): bool => $dn !== ConfigDn::Sync,
+                static fn(ConfigDn $dn): bool => !in_array(
+                    $dn,
+                    [
+                        ConfigDn::Sync,
+                        ConfigDn::DataSync,
+                    ],
+                    true,
+                ),
             )),
         );
     }

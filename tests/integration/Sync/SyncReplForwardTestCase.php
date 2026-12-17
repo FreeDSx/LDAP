@@ -76,6 +76,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         parent::setUp();
         $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
     }
 
     public function test_replica_bind_failures_roll_up_to_a_global_lock_on_the_provider(): void

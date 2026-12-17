@@ -85,6 +85,7 @@ use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ConfigChangeReloadMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
+use FreeDSx\Ldap\Server\Middleware\DataSyncGateMiddleware;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
 use FreeDSx\Ldap\Server\Middleware\NodeSessionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuditMiddleware;
@@ -120,6 +121,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordResetGate;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\SaslOptions;
 use FreeDSx\Sasl\Sasl;
@@ -200,6 +202,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ),
             ConfigChangeReloadMiddleware::class => $this->makeConfigChangeReloadMiddleware(...),
             SharedConfigGateMiddleware::class => $this->makeSharedConfigGateMiddleware(...),
+            DataSyncGateMiddleware::class => $this->makeDataSyncGateMiddleware(...),
             ResponseWriterMiddleware::class => $this->makeResponseWriterMiddleware(...),
             NodeSessionMiddleware::class => $this->makeNodeSessionMiddleware(...),
             MiddlewareChain::class => $this->makeMiddlewareChain(...),
@@ -577,6 +580,14 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         );
     }
 
+    private function makeDataSyncGateMiddleware(Container $container): DataSyncGateMiddleware
+    {
+        return new DataSyncGateMiddleware(
+            $container->get(DataSyncReadiness::class),
+            $container->get(ManagerElevation::class),
+        );
+    }
+
     private function makeConfigChangeReloadMiddleware(Container $container): ConfigChangeReloadMiddleware
     {
         return new ConfigChangeReloadMiddleware(
@@ -610,6 +621,10 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 // Replica only: ahead of the bind, which must not run under settings the topology did not choose.
                 ...($isReplica
                     ? [$container->get(SharedConfigGateMiddleware::class)]
+                    : []),
+                // Replica only: ahead of the bind, which must not be decided against a tree still being filled.
+                ...($isReplica
+                    ? [$container->get(DataSyncGateMiddleware::class)]
                     : []),
                 // Bind and password-change refusals answer outside this pipeline and are checked ahead of the bind.
                 $container->get(PasswordPolicyRequestMiddleware::class),

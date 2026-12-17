@@ -200,6 +200,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use FreeDSx\Socket\Socket;
@@ -779,6 +780,31 @@ class ContainerTest extends TestCase
         self::assertSame(
             $container->get(SubstringIndexSelection::class),
             $container->get(ListenerContributorInterface::class)->reloadInstances()[SubstringIndexSelection::class] ?? null,
+        );
+    }
+
+    public function test_a_replica_reload_carries_its_data_sync_readiness(): void
+    {
+        $container = Container::forServer((new ServerOptions(TestServerOptions::database(
+            PdoConfig::forSqlite(':memory:'),
+        )))->setReplicationConfig(ReplicationConfig::forReplica(
+            new NodeId('replica'),
+            new ConsumerConfig(new ClientOptions()),
+        )));
+
+        self::assertSame(
+            $container->get(DataSyncReadiness::class),
+            $container->get(ListenerContributorInterface::class)->reloadInstances()[DataSyncReadiness::class] ?? null,
+        );
+    }
+
+    public function test_a_reload_carries_no_data_sync_readiness_for_a_server_that_is_not_a_replica(): void
+    {
+        $container = Container::forServer(new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())));
+
+        self::assertArrayNotHasKey(
+            DataSyncReadiness::class,
+            $container->get(ListenerContributorInterface::class)->reloadInstances(),
         );
     }
 
