@@ -61,13 +61,27 @@ trait PdoLinkWriteDialectTrait
     {
         $rows = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?, ?, ?)',
+            '(?, ?, ?, ?, ?, ?)',
         );
 
         return <<<SQL
             INSERT INTO entry_attribute_links
-                (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid)
+                (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid, backlinked)
             VALUES $rows
+        SQL;
+    }
+
+    public function queryRestampLinks(int $count): string
+    {
+        $backlinked = SqlFilterUtility::isAmong(
+            'attr_name_lower',
+            $count,
+        );
+
+        return <<<SQL
+            UPDATE entry_attribute_links
+            SET backlinked = $backlinked
+            WHERE owner_entry_id = ?
         SQL;
     }
 

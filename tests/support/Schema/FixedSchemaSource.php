@@ -15,6 +15,7 @@ namespace Tests\Support\FreeDSx\Ldap\Schema;
 
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRule;
+use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 
@@ -37,6 +38,24 @@ final class FixedSchemaSource implements SchemaSourceInterface
         }
 
         return new self($schema);
+    }
+
+    /**
+     * Object classes a test defines, with the types they name.
+     *
+     * @param list<ObjectClass> $classes
+     */
+    public static function withObjectClasses(
+        array $classes,
+        AttributeType ...$types,
+    ): self {
+        $source = self::withAttributeTypes(...$types);
+
+        foreach ($classes as $class) {
+            $source->schema->addObjectClass($class);
+        }
+
+        return $source;
     }
 
     /**

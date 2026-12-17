@@ -687,6 +687,10 @@ final class LinkedLeafWitnessTest extends TestCase
         $group = new Entry(
             new Dn("cn=group-{$name},dc=example,dc=com"),
             new Attribute(
+                'objectClass',
+                'groupOfNames',
+            ),
+            new Attribute(
                 'cn',
                 "group-{$name}",
             ),

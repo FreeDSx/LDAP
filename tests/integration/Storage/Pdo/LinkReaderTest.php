@@ -172,6 +172,7 @@ final class LinkReaderTest extends TestCase
                 'member' => [self::MEMBER],
                 'member;lang-en' => [self::MEMBER],
             ],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -192,6 +193,7 @@ final class LinkReaderTest extends TestCase
                 'member' => [self::MEMBER],
                 'member;lang-en' => [self::MEMBER, self::SECOND_MEMBER],
             ],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -215,6 +217,7 @@ final class LinkReaderTest extends TestCase
                 'member' => [self::MEMBER],
                 'member;lang-en' => [self::SECOND_MEMBER],
             ],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -237,6 +240,7 @@ final class LinkReaderTest extends TestCase
                 'member' => [self::MEMBER],
                 'member;lang-en' => [self::SECOND_MEMBER],
             ],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -258,6 +262,7 @@ final class LinkReaderTest extends TestCase
                 'member' => [self::MEMBER],
                 'member;lang-en' => [self::MEMBER],
             ],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -277,6 +282,7 @@ final class LinkReaderTest extends TestCase
                 'member' => [self::MEMBER],
                 'member;lang-en' => [self::MEMBER],
             ],
+            ['member' => true],
         );
 
         self::assertSame(
@@ -300,6 +306,7 @@ final class LinkReaderTest extends TestCase
                 'member' => [self::MEMBER],
                 'member;lang-en' => [self::MEMBER],
             ],
+            ['member' => true],
         );
         $id = $this->entryIdOf(self::MEMBER);
 
@@ -443,6 +450,10 @@ final class LinkReaderTest extends TestCase
         )));
         $this->storage->store(EntryFixture::withUuid(new Entry(
             new Dn(self::GROUP),
+            new Attribute(
+                'objectClass',
+                'groupOfNames',
+            ),
             new Attribute('cn', 'admins'),
             new Attribute('member', self::MEMBER),
             new Attribute('seealso', self::MEMBER),
@@ -471,6 +482,10 @@ final class LinkReaderTest extends TestCase
         $this->storage->store(EntryFixture::withUuid(new Entry(
             new Dn(self::CROWD),
             new Attribute(
+                'objectClass',
+                'groupOfNames',
+            ),
+            new Attribute(
                 'cn',
                 'crowd',
             ),
@@ -492,6 +507,10 @@ final class LinkReaderTest extends TestCase
         )));
         $this->storage->store(EntryFixture::withUuid(new Entry(
             new Dn(self::STAFF),
+            new Attribute(
+                'objectClass',
+                'groupOfNames',
+            ),
             new Attribute('cn', 'staff'),
             new Attribute('member', self::MEMBER, self::SECOND_MEMBER),
             new Attribute('seealso', self::MEMBER, self::SECOND_MEMBER),

@@ -48,9 +48,9 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
     use PdoColumnCastTrait;
 
     /**
-     * Held back values per statement. Four placeholders each, inside the 999 bound older SQLite builds compile in.
+     * Held back values per statement. Five placeholders each, inside the 999 bound older SQLite builds compile in.
      */
-    private const VALUES_PER_STATEMENT = 249;
+    private const VALUES_PER_STATEMENT = 199;
 
     /**
      * Entries linked per call at most, which lets a caller commit each batch on its own.
@@ -108,6 +108,7 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
                 $entry->getDn(),
             ),
             $values,
+            $this->linked->backlinkedTypes($entry),
         );
     }
 
@@ -120,9 +121,12 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
         }
 
         foreach ($owners as $ownerId) {
+            [$values, $backlinked] = $this->heldFor($ownerId);
+
             $this->links->restate(
                 $ownerId,
-                $this->heldFor($ownerId),
+                $values,
+                $backlinked,
             );
         }
         $this->connection->execute(
@@ -142,10 +146,12 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
      * Replaces what the entry held back before, since each write restates all of its linked values.
      *
      * @param array<string, list<string>> $values
+     * @param array<string, true> $backlinked
      */
     private function hold(
         int $ownerId,
         array $values,
+        array $backlinked,
     ): void {
         $this->connection->execute(
             $this->dialect->queryDeleteDeferredForOwner(),
@@ -154,15 +160,18 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
         $this->insertHeld(
             $ownerId,
             $values,
+            $backlinked,
         );
     }
 
     /**
      * @param array<string, list<string>> $values
+     * @param array<string, true> $backlinked
      */
     private function insertHeld(
         int $ownerId,
         array $values,
+        array $backlinked,
     ): void {
         $rows = [];
 
@@ -184,6 +193,7 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
                 $params[] = $type;
                 $params[] = $options;
                 $params[] = $value;
+                $params[] = isset($backlinked[$type]) ? 1 : 0;
             }
 
             $this->connection->execute(
@@ -267,9 +277,9 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
     }
 
     /**
-     * The values held back for the owner, keyed by normalized description.
+     * The values held back for the owner keyed by normalized description, with the linked types back-links count.
      *
-     * @return array<string, list<string>>
+     * @return array{array<string, list<string>>, array<string, true>}
      */
     private function heldFor(int $ownerId): array
     {
@@ -278,20 +288,29 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
             [$ownerId],
         );
         $values = [];
+        $backlinked = [];
 
         while (($row = $statement->fetch()) !== false) {
             if (!is_array($row)) {
                 continue;
             }
+            $type = $this->stringColumn($row['attr_name_lower'] ?? null);
             $name = LinkDescription::fromStored(
-                $this->stringColumn($row['attr_name_lower'] ?? null),
+                $type,
                 $this->stringColumn($row['attr_options'] ?? null),
             );
 
             $values[$name][] = $this->stringColumn($row['target_value'] ?? null);
+
+            if ($this->intColumn($row['backlinked'] ?? null) === 1) {
+                $backlinked[$type] = true;
+            }
         }
 
-        return $values;
+        return [
+            $values,
+            $backlinked,
+        ];
     }
 
     private function withoutLinks(Entry $entry): Entry

@@ -415,6 +415,12 @@ The shipped schema declares `memberOf` as the reverse of `member`, so an entry r
 than one back-link may reverse the same attribute, which is how a directory can serve two client populations that
 know the membership by different names.
 
+A holder counts only when its structural object class allows the attribute it holds the value under. A `groupOfNames`
+naming an entry is listed in that entry's `memberOf`. A person holding `member` through `extensibleObject` keeps the
+value but is not listed. Operational linked attributes count whatever class the holder has. Strict validation refuses a
+change of structural class unless the Relax Rules control is sent. Under Lenient or Off, or with that control, a writer
+that replaces an entry's structural class with a group class makes the entry count.
+
 A back-link is operational, so it is returned only when asked for by name or through the `+` shorthand, never under
 `*`. That is deliberate: deriving it costs a lookup, and an ordinary search should not pay for one it did not ask for.
 It is filterable, so `(memberOf=cn=admins,dc=example,dc=com)` finds the members of a group, and it can be sliced with

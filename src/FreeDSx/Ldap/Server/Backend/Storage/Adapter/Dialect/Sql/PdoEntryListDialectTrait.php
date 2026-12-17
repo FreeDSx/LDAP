@@ -268,7 +268,8 @@ trait PdoEntryListDialectTrait
                 (SELECT MIN((SELECT o.lc_dn FROM entries o WHERE o.entry_id = l.owner_entry_id))
                  FROM entry_attribute_links l
                  WHERE l.target_entry_id = {$entryId}
-                   AND l.attr_name_lower = ?)
+                   AND l.attr_name_lower = ?
+                   AND l.backlinked = 1)
                 SQL,
         };
     }

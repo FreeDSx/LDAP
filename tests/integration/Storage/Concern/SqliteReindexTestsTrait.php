@@ -62,6 +62,43 @@ trait SqliteReindexTestsTrait
     }
 
     /**
+     * A schema change can alter which holders a back-link counts, which links written before it do not record.
+     */
+    public function test_reindex_restores_which_links_count_toward_a_back_link(): void
+    {
+        $this->withServer(function (
+            LdapServer $server,
+            Container $container,
+        ): void {
+            $assertion = Filters::equal(
+                'memberOf',
+                'cn=admins,dc=foo,dc=bar',
+            );
+            $this->pdo()->exec('UPDATE entry_attribute_links SET backlinked = 0');
+            $stale = $this->dnsMatching(
+                $container,
+                $assertion,
+            );
+
+            $server->reindex();
+
+            self::assertSame(
+                [
+                    [],
+                    ['cn=admin,dc=foo,dc=bar'],
+                ],
+                [
+                    $stale,
+                    $this->dnsMatching(
+                        $container,
+                        $assertion,
+                    ),
+                ],
+            );
+        });
+    }
+
+    /**
      * The case of a directory that grew before substring indexing was enabled.
      */
     public function test_reindex_repopulates_the_substring_index(): void
@@ -334,8 +371,8 @@ trait SqliteReindexTestsTrait
     ): void {
         $this->pdo()
             ->prepare(<<<SQL
-                INSERT INTO entry_link_pending (owner_entry_id, attr_name_lower, target_lc_dn, target_value)
-                SELECT entry_id, 'member', ?, ? FROM entries WHERE lc_dn = 'cn=admins,dc=foo,dc=bar'
+                INSERT INTO entry_link_pending (owner_entry_id, attr_name_lower, target_lc_dn, target_value, backlinked)
+                SELECT entry_id, 'member', ?, ?, 1 FROM entries WHERE lc_dn = 'cn=admins,dc=foo,dc=bar'
                 SQL)
             ->execute([
                 $targetLcDn,

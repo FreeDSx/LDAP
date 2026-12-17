@@ -377,6 +377,10 @@ final class DirectoryDumperTest extends TestCase
             new Entry(
                 new Dn('cn=staff,dc=foo,dc=bar'),
                 new Attribute(
+                    'objectClass',
+                    'groupOfNames',
+                ),
+                new Attribute(
                     'cn',
                     'staff',
                 ),

@@ -29,8 +29,8 @@ trait EntryLinkFixtureTrait
         string $targetLcDn,
     ): void {
         $pdo->prepare(
-            'INSERT INTO entry_attribute_links (owner_entry_id, attr_name_lower, target_entry_id, target_uid)
-             SELECT o.entry_id, ?, t.entry_id, \'\'
+            'INSERT INTO entry_attribute_links (owner_entry_id, attr_name_lower, target_entry_id, target_uid, backlinked)
+             SELECT o.entry_id, ?, t.entry_id, \'\', 1
              FROM entries o, entries t
              WHERE o.lc_dn = ? AND t.lc_dn = ?',
         )->execute([

@@ -118,6 +118,7 @@ final class EntryLinksTest extends TestCase
         $this->links->restate(
             $ownerId,
             ['member;lang-en' => [self::ALICE]],
+            ['member' => true],
         );
         $window = LinkWindow::fromOption(new Option('range=0-0'));
         self::assertNotNull($window);
@@ -142,6 +143,7 @@ final class EntryLinksTest extends TestCase
                 'member' => [self::ALICE],
                 'member;lang-en;x-foo' => [self::BOB],
             ],
+            ['member' => true],
         );
         $owner = new Dn(self::ADMINS);
 
@@ -189,6 +191,7 @@ final class EntryLinksTest extends TestCase
                 'member' => [self::ALICE],
                 'member;lang-en' => [self::ALICE, self::BOB],
             ],
+            ['member' => true],
         );
         $window = LinkWindow::fromOption(new Option('range=0-0'));
         self::assertNotNull($window);

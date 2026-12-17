@@ -514,6 +514,84 @@ final class LdapRelaxControlTest extends ServerTestCase
         );
     }
 
+    public function test_a_relaxed_structural_class_change_decides_whether_its_members_count_it_as_a_group(): void
+    {
+        $joiner = 'cn=relax-joiner,dc=foo,dc=bar';
+        $newcomer = 'cn=relax-newcomer,dc=foo,dc=bar';
+        $team = 'cn=relax-team,dc=foo,dc=bar';
+        $this->asAdmin(function (LdapClient $admin) use ($joiner, $team): void {
+            foreach (['relax-joiner', 'relax-newcomer'] as $name) {
+                $admin->create(Entry::fromArray(
+                    "cn={$name},dc=foo,dc=bar",
+                    [
+                        'cn' => $name,
+                        'sn' => 'Drift',
+                        'objectClass' => 'person',
+                    ],
+                ));
+            }
+            $admin->create(Entry::fromArray(
+                $team,
+                [
+                    'cn' => 'relax-team',
+                    'objectClass' => ['device', 'extensibleObject'],
+                    'member' => $joiner,
+                ],
+            ));
+        });
+        $asDevice = $this->memberOfEach(
+            $joiner,
+            $newcomer,
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->send(
+            Operations::modify(
+                $team,
+                Change::replace(
+                    'objectClass',
+                    'groupOfNames',
+                ),
+                Change::add(
+                    'member',
+                    $newcomer,
+                ),
+            ),
+            Controls::relaxRules(),
+        ));
+        $asGroup = $this->memberOfEach(
+            $joiner,
+            $newcomer,
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->send(
+            Operations::modify(
+                $team,
+                Change::replace(
+                    'objectClass',
+                    'device',
+                    'extensibleObject',
+                ),
+            ),
+            Controls::relaxRules(),
+        ));
+
+        self::assertSame(
+            [
+                [[], []],
+                [[$team], [$team]],
+                [[], []],
+            ],
+            [
+                $asDevice,
+                $asGroup,
+                $this->memberOfEach(
+                    $joiner,
+                    $newcomer,
+                ),
+            ],
+        );
+    }
+
     public function test_relax_control_does_not_bypass_the_attribute_value_limit(): void
     {
         $this->authenticateAdmin();
@@ -559,6 +637,22 @@ final class LdapRelaxControlTest extends ServerTestCase
         }
 
         return $values;
+    }
+
+    /**
+     * @return list<list<string>>
+     */
+    private function memberOfEach(string ...$dns): array
+    {
+        return array_map(
+            fn(string $dn): array => array_values(
+                $this->ldapClient()->read(
+                    $dn,
+                    ['memberOf'],
+                )?->get('memberOf')?->getValues() ?? [],
+            ),
+            array_values($dns),
+        );
     }
 
     private function structuralObjectClassOf(string $dn): ?string

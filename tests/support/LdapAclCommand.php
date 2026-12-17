@@ -115,6 +115,13 @@ class LdapAclCommand extends Command
     public const NESTED_GROUP_DN = 'cn=nested-outer,dc=foo,dc=bar';
 
     /**
+     * Holds cn=delegate, the only identity granted a write of the staff notes.
+     */
+    public const NOTE_WRITERS_GROUP_DN = 'cn=note-writers,dc=foo,dc=bar';
+
+    public const STAFF_NOTES_DN = 'cn=staff-notes,dc=foo,dc=bar';
+
+    /**
      * Holds the nicknamed entry, whose memberOf no one may read, beside two members whose memberOf is readable.
      */
     public const QUIET_GROUP_DN = 'cn=quiet-members,dc=foo,dc=bar';
@@ -236,6 +243,11 @@ class LdapAclCommand extends Command
                             OperationRule::allow(
                                 Subject::self(),
                                 Target::any(),
+                                OperationType::Modify,
+                            ),
+                            OperationRule::allow(
+                                Subject::group(self::NOTE_WRITERS_GROUP_DN),
+                                Target::dn(self::STAFF_NOTES_DN),
                                 OperationType::Modify,
                             ),
                             OperationRule::deny(Subject::anyone()),
@@ -390,6 +402,11 @@ class LdapAclCommand extends Command
                             AttributeRule::allow(
                                 Subject::dn(self::DELEGATE_DN),
                                 Target::subtree('ou=people,dc=foo,dc=bar'),
+                            )->forWrite(),
+                            AttributeRule::allow(
+                                Subject::group(self::NOTE_WRITERS_GROUP_DN),
+                                Target::dn(self::STAFF_NOTES_DN),
+                                'description',
                             )->forWrite(),
                         )
                         // Reading userPassword or the password policy state needs a confidential grant.

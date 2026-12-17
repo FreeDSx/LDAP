@@ -219,6 +219,10 @@ final readonly class LinkedFilterTranslator
             'l.attr_options',
             count($optionPatterns),
         );
+
+        if ($direction === LinkDirection::Backward) {
+            $attrCondition .= ' AND l.backlinked = 1';
+        }
         $params = [
             ...$optionPatterns,
             ...$targetParams,

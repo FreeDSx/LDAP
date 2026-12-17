@@ -44,7 +44,7 @@ interface PdoDeferredLinkDialectInterface
     /**
      * INSERT of $count held back values.
      *
-     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_value per value]
+     * Parameters: [owner_entry_id, attr_name_lower, attr_options, target_value, backlinked per value]
      */
     public function queryInsertDeferred(int $count): string;
 

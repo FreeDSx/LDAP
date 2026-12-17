@@ -34,13 +34,27 @@ trait PdoPendingLinkDialectTrait
     {
         $rows = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?, ?, ?, ?)',
+            '(?, ?, ?, ?, ?, ?, ?)',
         );
 
         return <<<SQL
             INSERT INTO entry_link_pending
-                (owner_entry_id, attr_name_lower, attr_options, target_lc_dn, target_value, target_uid)
+                (owner_entry_id, attr_name_lower, attr_options, target_lc_dn, target_value, target_uid, backlinked)
             VALUES $rows
+        SQL;
+    }
+
+    public function queryRestampPending(int $count): string
+    {
+        $backlinked = SqlFilterUtility::isAmong(
+            'attr_name_lower',
+            $count,
+        );
+
+        return <<<SQL
+            UPDATE entry_link_pending
+            SET backlinked = $backlinked
+            WHERE owner_entry_id = ?
         SQL;
     }
 
@@ -56,8 +70,8 @@ trait PdoPendingLinkDialectTrait
         // Two parked values can name one entry once their keys are rebuilt.
         return <<<SQL
             INSERT INTO entry_attribute_links
-                (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid)
-            SELECT DISTINCT p.owner_entry_id, p.attr_name_lower, p.attr_options, e.entry_id, p.target_uid
+                (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid, backlinked)
+            SELECT DISTINCT p.owner_entry_id, p.attr_name_lower, p.attr_options, e.entry_id, p.target_uid, p.backlinked
             FROM entry_link_pending p
             JOIN entries e ON e.lc_dn = p.target_lc_dn
             WHERE $limit NOT EXISTS (

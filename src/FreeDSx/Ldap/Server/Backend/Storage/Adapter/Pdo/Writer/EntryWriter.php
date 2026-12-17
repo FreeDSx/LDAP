@@ -177,6 +177,14 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
                 isNew: !$held,
             );
 
+            if ($held) {
+                $this->links->restamp(
+                    $entryId,
+                    $entry,
+                    $current,
+                );
+            }
+
             // The write may be what puts the entry there, so it can settle what others were waiting on.
             $this->pending->promote($stored->normalized);
         });
@@ -431,11 +439,18 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
             isNew: false,
         );
 
-        return $this->storeTargetLinks(
+        $restated = $this->storeTargetLinks(
             $target,
             $entry,
             $links,
         );
+        $this->links->restamp(
+            $target->entryId,
+            $entry,
+            $target->entry,
+        );
+
+        return $restated;
     }
 
     private function storeTargetLinks(
@@ -713,7 +728,11 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
         }
 
         if (!$links->isEmpty()) {
-            $this->links->apply($entryId, $links);
+            $this->links->apply(
+                $entryId,
+                $links,
+                $entry,
+            );
 
             return;
         }

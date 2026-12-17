@@ -52,6 +52,7 @@ use Tests\Support\FreeDSx\Ldap\Pdo\EntryLinkFixtureTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteSidecarTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\BacklinkHolderStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -63,6 +64,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
 
 final class EntryWriterTest extends TestCase
 {
+    use BacklinkHolderStorageContractTests;
     use ChildDnsStorageContractTests;
     use EntriesAtStorageContractTests;
     use EntryIdentityStorageContractTests;
@@ -1341,6 +1343,11 @@ final class EntryWriterTest extends TestCase
     }
 
     protected function uidLinkStorage(): StorageConfigInterface
+    {
+        return PdoConfig::forSqlite(':memory:');
+    }
+
+    protected function backlinkHolderStorage(): StorageConfigInterface
     {
         return PdoConfig::forSqlite(':memory:');
     }

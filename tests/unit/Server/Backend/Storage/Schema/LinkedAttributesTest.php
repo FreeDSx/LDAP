@@ -633,6 +633,98 @@ final class LinkedAttributesTest extends TestCase
         );
     }
 
+    public function test_a_group_class_counts_the_member_attribute_it_allows_toward_back_links(): void
+    {
+        self::assertSame(
+            [true, true],
+            [
+                $this->subject->isBacklinkedBy(
+                    $this->holder('groupOfNames'),
+                    'member',
+                ),
+                $this->subject->isBacklinkedBy(
+                    $this->holder('groupOfUniqueNames'),
+                    'uniqueMember',
+                ),
+            ],
+        );
+    }
+
+    public function test_an_auxiliary_class_allowing_the_member_attribute_does_not_count_it_toward_back_links(): void
+    {
+        self::assertFalse($this->subject->isBacklinkedBy(
+            $this->holder(
+                'person',
+                'extensibleObject',
+            ),
+            'member',
+        ));
+    }
+
+    public function test_unrelated_structural_classes_count_no_member_attribute_toward_back_links(): void
+    {
+        self::assertFalse($this->subject->isBacklinkedBy(
+            $this->holder(
+                'person',
+                'groupOfNames',
+            ),
+            'member',
+        ));
+    }
+
+    public function test_an_operational_linked_attribute_counts_toward_back_links_whatever_its_holder_is(): void
+    {
+        self::assertTrue($this->subject->isBacklinkedBy(
+            $this->holder('person'),
+            'pwdPolicySubentry',
+        ));
+    }
+
+    public function test_a_structural_class_counts_the_member_attribute_its_superclass_allows_toward_back_links(): void
+    {
+        $subject = new LinkedAttributes(
+            SchemaResource::Core->load()->addObjectClass(new ObjectClass(
+                '1.300',
+                ['team'],
+                superClassOids: ['2.5.6.9'],
+            )),
+        );
+
+        self::assertTrue($subject->isBacklinkedBy(
+            $this->holder('team'),
+            'member',
+        ));
+    }
+
+    public function test_a_holder_without_a_known_structural_class_counts_only_operational_linked_attributes(): void
+    {
+        self::assertSame(
+            [false, false, true],
+            [
+                $this->subject->isBacklinkedBy(
+                    $this->holder(),
+                    'member',
+                ),
+                $this->subject->isBacklinkedBy(
+                    $this->holder('undefinedClass'),
+                    'member',
+                ),
+                $this->subject->isBacklinkedBy(
+                    $this->holder('undefinedClass'),
+                    'pwdPolicySubentry',
+                ),
+            ],
+        );
+    }
+
+    private function holder(string ...$classes): Entry
+    {
+        return Entry::fromArray(
+            'cn=holder,dc=example,dc=com',
+            ['objectClass' => $classes],
+        );
+    }
+
     private function derivableFor(
         string $name,
         string $reverses,
