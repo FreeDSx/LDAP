@@ -901,6 +901,106 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testAnUnlockGrantLendsNoModifyToAnotherAttributeABroaderAllowCovers(): void
+    {
+        self::assertSame(
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            $this->modifyCode(
+                $this->asHelpdesk(),
+                [
+                    Change::replace(
+                        'title',
+                        'promoted',
+                    ),
+                ],
+            ),
+        );
+    }
+
+    public function testTheSelfGrantsLendNoModifyToAnotherAttributeABroaderAllowCovers(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            $this->modifyCode(
+                $client,
+                [
+                    Change::replace(
+                        'title',
+                        'promoted',
+                    ),
+                ],
+            ),
+        );
+    }
+
+    public function testASelfModifyOfAPersonalAttributeAndThePasswordTogetherSucceeds(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->modifyCode(
+                $client,
+                [
+                    Change::replace(
+                        'displayName',
+                        'User',
+                    ),
+                    Change::replace(
+                        'userPassword',
+                        self::NEW_PASSWORD,
+                    ),
+                ],
+            ),
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                self::NEW_PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testASelfPasswordChangeNamingThePasswordByOidSucceeds(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::USER_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->modifyCode(
+                $client,
+                [
+                    Change::replace(
+                        '2.5.4.35',
+                        self::NEW_PASSWORD,
+                    ),
+                ],
+            ),
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::USER_DN,
+                self::NEW_PASSWORD,
+            )[0],
+        );
+    }
+
     public function testAnUnlockGrantShowsWhetherAnAccountIsLocked(): void
     {
         $this->lockUser();

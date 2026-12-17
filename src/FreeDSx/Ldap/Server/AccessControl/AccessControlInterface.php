@@ -43,6 +43,19 @@ interface AccessControlInterface
     ): void;
 
     /**
+     * Assert that $token may Modify $dn, changing the named attributes.
+     *
+     * @param list<string> $attributes
+     *
+     * @throws OperationException with ResultCode::INSUFFICIENT_ACCESS_RIGHTS on denial
+     */
+    public function authorizeModify(
+        TokenInterface $token,
+        Dn $dn,
+        array $attributes,
+    ): void;
+
+    /**
      * Assert that $token may access $attribute on $dn for the given direction (Add and Modify are writes, Compare reads).
      *
      * @throws OperationException with ResultCode::INSUFFICIENT_ACCESS_RIGHTS on denial

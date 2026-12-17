@@ -531,6 +531,15 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
             return;
         }
 
+        if ($request instanceof ModifyRequest) {
+            $this->authorizeModify(
+                $request,
+                $token,
+            );
+
+            return;
+        }
+
         $operationType = OperationType::fromRequest($request);
 
         if ($operationType === null || $operationType === OperationType::Search) {
@@ -547,6 +556,28 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
             $operationType,
             $token,
             $dn,
+        );
+    }
+
+    /**
+     * A Modify is decided per attribute it changes, as a rule may grant the Modify of some attributes only.
+     *
+     * @throws OperationException
+     */
+    private function authorizeModify(
+        ModifyRequest $request,
+        TokenInterface $token,
+    ): void {
+        $attributes = [];
+
+        foreach ($request->getChanges() as $change) {
+            $attributes[] = $change->getAttribute()->getName();
+        }
+
+        $this->accessControl->authorizeModify(
+            $token,
+            $request->getDn(),
+            $attributes,
         );
     }
 

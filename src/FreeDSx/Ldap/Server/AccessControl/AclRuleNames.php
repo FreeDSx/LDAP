@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
@@ -114,8 +115,12 @@ readonly class AclRuleNames
             : $target;
     }
 
-    private function operationRule(OperationRule $rule): OperationRule
+    private function operationRule(OperationRule|AttributeModifyRule $rule): OperationRule|AttributeModifyRule
     {
+        if ($rule instanceof AttributeModifyRule) {
+            return $this->attributeModifyRule($rule);
+        }
+
         $subject = $this->subject($rule->subject);
         $target = $this->target($rule->target);
 
@@ -128,6 +133,16 @@ readonly class AclRuleNames
             $subject,
             $target,
             $rule->operations,
+        );
+    }
+
+    private function attributeModifyRule(AttributeModifyRule $rule): AttributeModifyRule
+    {
+        return new AttributeModifyRule(
+            $rule->effect,
+            $this->subject($rule->subject),
+            $this->target($rule->target),
+            $this->names($rule->attributes),
         );
     }
 

@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerMonitorHandler;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
@@ -44,6 +45,7 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class AclRulesTest extends TestCase
@@ -246,10 +248,10 @@ final class AclRulesTest extends TestCase
     {
         $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection());
 
-        $acl->authorizeOperation(
-            OperationType::Modify,
+        $acl->authorizeModify(
             $this->user(),
             new Dn(self::USER_DN),
+            ['userPassword'],
         );
         $acl->authorizeAttribute(
             $this->user(),
@@ -276,10 +278,214 @@ final class AclRulesTest extends TestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
 
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            ['userPassword'],
+        );
+    }
+
+    public function test_withCredentialProtection_grants_no_self_modify_of_another_attribute_an_allow_covers(): void
+    {
+        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withCredentialProtection());
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            ['title'],
+        );
+    }
+
+    public function test_withCredentialProtection_lets_self_change_its_password_named_with_an_option(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection());
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            ['userPassword;x-tagged'],
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_a_modify_changing_nothing_is_refused_under_attribute_modify_grants_alone(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection());
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            [],
+        );
+    }
+
+    public function test_a_self_modify_of_a_personal_attribute_and_the_password_passes_with_both_grants(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()
+            ->withCredentialProtection()
+            ->withSelfServiceWrites());
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            ['displayName', 'userPassword'],
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_an_attribute_modify_deny_ahead_of_an_operation_allow_refuses_a_modify_changing_it(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty(operations: [
+            AttributeModifyRule::deny(
+                Subject::anyone(),
+                Target::any(),
+                'title',
+            ),
+            OperationRule::allow(
+                Subject::anyone(),
+                Target::any(),
+                OperationType::Modify,
+            ),
+        ]));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::OTHER_DN),
+            ['description', 'title'],
+        );
+    }
+
+    public function test_an_attribute_modify_deny_ahead_of_an_operation_allow_leaves_other_attributes_allowed(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty(operations: [
+            AttributeModifyRule::deny(
+                Subject::anyone(),
+                Target::any(),
+                'title',
+            ),
+            OperationRule::allow(
+                Subject::anyone(),
+                Target::any(),
+                OperationType::Modify,
+            ),
+        ]));
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::OTHER_DN),
+            ['description'],
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_an_operation_deny_after_an_attribute_modify_allow_refuses_only_the_attributes_left_undecided(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty(operations: [
+            AttributeModifyRule::allow(
+                Subject::anyone(),
+                Target::any(),
+                'title',
+            ),
+            OperationRule::deny(
+                Subject::anyone(),
+                Target::any(),
+                OperationType::Modify,
+            ),
+        ]));
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::OTHER_DN),
+            ['title'],
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::OTHER_DN),
+            ['title', 'sn'],
+        );
+    }
+
+    public function test_an_attribute_modify_deny_whose_subject_cannot_be_decided_refuses_a_modify_changing_it(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty(operations: [
+            AttributeModifyRule::deny(
+                Subject::callback(static fn(): bool => throw new RuntimeException('Unavailable.')),
+                Target::any(),
+                'title',
+            ),
+            OperationRule::allow(
+                Subject::anyone(),
+                Target::any(),
+                OperationType::Modify,
+            ),
+        ]));
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::OTHER_DN),
+            ['description'],
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::OTHER_DN),
+            ['title'],
+        );
+    }
+
+    public function test_an_attribute_modify_rule_decides_no_other_operation(): void
+    {
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty(operations: [
+            AttributeModifyRule::allow(
+                Subject::anyone(),
+                Target::any(),
+                'title',
+            ),
+        ]));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
         $acl->authorizeOperation(
             OperationType::Modify,
             $this->user(),
-            new Dn(self::USER_DN),
+            new Dn(self::OTHER_DN),
+        );
+    }
+
+    public function test_an_attribute_modify_rule_naming_no_attribute_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        AttributeModifyRule::allow(Subject::self());
+    }
+
+    public function test_an_attribute_modify_rule_naming_an_empty_attribute_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        AttributeModifyRule::allow(
+            Subject::self(),
+            Target::any(),
+            'title',
+            ';x-tag',
         );
     }
 
@@ -643,10 +849,10 @@ final class AclRulesTest extends TestCase
     {
         $accessControl = $this->unlockGrantedOverUser();
 
-        $accessControl->authorizeOperation(
-            OperationType::Modify,
+        $accessControl->authorizeModify(
             $this->helpdesk(),
             new Dn(self::USER_DN),
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
         );
         $accessControl->authorizeAttribute(
             $this->helpdesk(),
@@ -656,6 +862,23 @@ final class AclRulesTest extends TestCase
         );
 
         $this->addToAssertionCount(1);
+    }
+
+    public function test_withAccountUnlock_grants_no_modify_of_another_attribute_an_allow_covers(): void
+    {
+        $accessControl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withAccountUnlock(
+            Subject::dn(self::HELPDESK_DN),
+            Target::dn(self::USER_DN),
+        ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $accessControl->authorizeModify(
+            $this->helpdesk(),
+            new Dn(self::USER_DN),
+            ['title'],
+        );
     }
 
     public function test_withAccountUnlock_does_not_reach_the_lock_outside_its_target(): void
@@ -733,15 +956,27 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_secureDefault_allows_an_identity_to_modify_its_own_entry(): void
+    public function test_secureDefault_allows_an_identity_to_modify_its_own_password(): void
     {
-        $this->subject->authorizeOperation(
-            OperationType::Modify,
+        $this->subject->authorizeModify(
             $this->user(),
             new Dn(self::USER_DN),
+            ['userPassword'],
         );
 
         $this->addToAssertionCount(1);
+    }
+
+    public function test_secureDefault_denies_an_identity_a_modify_of_anything_else_on_its_own_entry(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            ['displayName'],
+        );
     }
 
     public function test_secureDefault_denies_modifying_another_entry(): void
@@ -832,6 +1067,34 @@ final class AclRulesTest extends TestCase
             new Dn(self::USER_DN),
             'displayName',
             AttributeAccess::Write,
+        );
+    }
+
+    public function test_withSelfServiceWrites_grants_no_self_modify_of_another_attribute_an_allow_covers(): void
+    {
+        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withSelfServiceWrites());
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            ['title'],
+        );
+    }
+
+    public function test_withSelfServiceWrites_with_an_empty_set_grants_no_self_modify(): void
+    {
+        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withSelfServiceWrites([]));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $acl->authorizeModify(
+            $this->user(),
+            new Dn(self::USER_DN),
+            ['title'],
         );
     }
 
@@ -1181,6 +1444,20 @@ final class AclRulesTest extends TestCase
         return new RuleBasedAccessControl(
             AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withSelfServiceWrites($attributes),
         );
+    }
+
+    /**
+     * Any authenticated identity may write title, wherever an operation rule lets it Modify.
+     */
+    private function authenticatedMayWriteTitle(): AclRules
+    {
+        return AclRules::fromEmpty(attributes: [
+            AttributeRule::allow(
+                Subject::authenticated(),
+                Target::any(),
+                'title',
+            )->forWrite(),
+        ]);
     }
 
     private function helpdesk(): TokenInterface

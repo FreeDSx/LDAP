@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\RuleReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
@@ -96,6 +97,35 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Dn $dn,
     ): void {
         if (!$this->isAllowed($operation, $token, $dn)) {
+            $this->deny();
+        }
+    }
+
+    /**
+     * @throws OperationException
+     */
+    public function authorizeModify(
+        TokenInterface $token,
+        Dn $dn,
+        array $attributes,
+    ): void {
+        $undecided = array_values(array_unique(array_map(
+            Attribute::normalizeName(...),
+            $attributes,
+        )));
+
+        // With nothing changed only a rule covering every attribute can decide, as for any other operation.
+        if ($undecided === []) {
+            $this->authorizeOperation(
+                OperationType::Modify,
+                $token,
+                $dn,
+            );
+
+            return;
+        }
+
+        if (!$this->isModifyAllowed($undecided, $token, $dn)) {
             $this->deny();
         }
     }
@@ -273,6 +303,46 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         return $access === AttributeAccess::Write
             ? Effect::Deny
             : Effect::Allow;
+    }
+
+    /**
+     * Each attribute is decided by the first Modify rule covering it whose target and subject match; any deny refuses.
+     *
+     * @param non-empty-list<string> $undecided
+     */
+    private function isModifyAllowed(
+        array $undecided,
+        TokenInterface $token,
+        Dn $dn,
+    ): bool {
+        foreach ($this->index->modifyRules() as $rule) {
+            $covered = $rule instanceof AttributeModifyRule
+                ? $rule->covering($undecided)
+                : $undecided;
+
+            if ($covered === [] || !$rule->target->matches($dn)) {
+                continue;
+            }
+
+            if (!$this->subjectMatches($rule->subject, $rule->effect, $token, $dn)) {
+                continue;
+            }
+
+            if ($rule->effect === Effect::Deny) {
+                return false;
+            }
+
+            $undecided = array_values(array_diff(
+                $undecided,
+                $covered,
+            ));
+
+            if ($undecided === []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

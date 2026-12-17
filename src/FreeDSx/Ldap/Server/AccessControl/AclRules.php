@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
@@ -83,7 +84,7 @@ final readonly class AclRules
     ];
 
     /**
-     * @param OperationRule[] $operations Evaluated in order; first match wins.
+     * @param array<OperationRule|AttributeModifyRule> $operations Evaluated in order; first match wins.
      * @param AttributeRule[] $attributes Evaluated per attribute in order; first match wins.
      * @param ControlRule[] $controls Evaluated per control in order; first match wins.
      * @param ExtendedOperationRule[] $extendedOps Evaluated per extended operation in order; first match wins.
@@ -108,7 +109,7 @@ final readonly class AclRules
      *
      * Unlike secureDefault() it adds no credential protection, so any userPassword rule is yours to add.
      *
-     * @param OperationRule[] $operations
+     * @param array<OperationRule|AttributeModifyRule> $operations
      * @param AttributeRule[] $attributes
      * @param ControlRule[] $controls
      * @param ExtendedOperationRule[] $extendedOps
@@ -139,7 +140,7 @@ final readonly class AclRules
     /**
      * Discards every operation rule already present, including any the secure default installed.
      */
-    public function replaceOperationRules(OperationRule ...$operations): self
+    public function replaceOperationRules(OperationRule|AttributeModifyRule ...$operations): self
     {
         return new self(
             $operations,
@@ -283,7 +284,7 @@ final readonly class AclRules
     /**
      * Append operation rules, so anything already present matches first.
      */
-    public function appendOperationRules(OperationRule ...$operations): self
+    public function appendOperationRules(OperationRule|AttributeModifyRule ...$operations): self
     {
         return $this->replaceOperationRules(
             ...$this->operations,
@@ -360,7 +361,7 @@ final readonly class AclRules
     /**
      * Prepend operation rules, so these match ahead of anything already present.
      */
-    public function prependOperationRules(OperationRule ...$operations): self
+    public function prependOperationRules(OperationRule|AttributeModifyRule ...$operations): self
     {
         return $this->replaceOperationRules(
             ...$operations,
@@ -530,17 +531,17 @@ final readonly class AclRules
     }
 
     /**
-     * Let $subject lock and unlock the accounts in $target, and read the lock on any entry to find the locked ones.
+     * Let $subject lock and unlock the accounts in $target by a Modify of the lock alone, and read the lock on any entry.
      */
     public function withAccountUnlock(
         SubjectMatcherInterface $subject,
         TargetMatcherInterface $target = new AnyTargetMatcher(),
     ): self {
         return $this
-            ->appendOperationRules(OperationRule::allow(
+            ->appendOperationRules(AttributeModifyRule::allow(
                 $subject,
                 $target,
-                OperationType::Modify,
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
             ))
             // Ahead of the credential protection's deny on the lock.
             ->prependAttributeRules(AttributeRule::allow(
@@ -601,42 +602,40 @@ final readonly class AclRules
     }
 
     /**
-     * Append the self-service rules to this rule set, letting an identity modify its own entry.
+     * Append the self-service rules to this rule set, letting an identity modify the given attributes of its own entry.
      *
      * The default set leaves out anything carrying authorization, identity, or account recovery, since self-service
      * on those is a route to escalation or account takeover. Widen it only with that in mind.
      *
-     * @param list<string> $attributes Attributes writable on one's own entry; an empty list grants no attribute write.
+     * @param list<string> $attributes Attributes writable on one's own entry; an empty list grants nothing.
      */
     public function withSelfServiceWrites(array $attributes = self::SELF_WRITABLE_ATTRIBUTES): self
     {
+        // An AttributeRule with no attributes named matches every attribute, so an empty list must add no rule at all.
+        if ($attributes === []) {
+            return $this;
+        }
+
         $anyTarget = new AnyTargetMatcher();
 
-        // An AttributeRule with no attributes named matches every attribute, so an empty list must add no rule at all.
-        $selfWrites = $attributes === []
-            ? []
-            : [
-                AttributeRule::allow(
-                    Subject::self(),
-                    $anyTarget,
-                    ...$attributes,
-                )->forWrite(),
-            ];
-
         return $this
-            ->appendOperationRules(OperationRule::allow(
+            ->appendOperationRules(AttributeModifyRule::allow(
                 Subject::self(),
                 $anyTarget,
-                OperationType::Modify,
+                ...$attributes,
             ))
-            ->appendAttributeRules(...$selfWrites);
+            ->appendAttributeRules(AttributeRule::allow(
+                Subject::self(),
+                $anyTarget,
+                ...$attributes,
+            )->forWrite());
     }
 
     /**
      * Prepend the credential-protection rules to this rule set so they take precedence (first match wins):
      *
      * - userPassword is writable by self and the administrator, and readable by no one.
-     * - Modify on one's own entry is permitted for a password change, appended so an earlier Modify deny still holds.
+     * - Modify of one's own userPassword is permitted, appended so an earlier Modify deny still holds.
      * - pwdAccountLockedTime, which locks and unlocks an account, is writable by the administrator only.
      * - pwdHistory, which holds prior passwords, is readable by no one.
      * - The password policy state attributes are readable by the administrator only.
@@ -709,10 +708,10 @@ final readonly class AclRules
 
         return $this
             ->prependOperationRules(...$passwordModify)
-            ->appendOperationRules(OperationRule::allow(
+            ->appendOperationRules(AttributeModifyRule::allow(
                 Subject::self(),
                 $anyTarget,
-                OperationType::Modify,
+                'userPassword',
             ))
             ->prependAttributeRules(...$credentials)
             ->prependControlRules(...$controls)

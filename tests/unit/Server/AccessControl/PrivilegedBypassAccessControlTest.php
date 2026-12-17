@@ -61,12 +61,20 @@ final class PrivilegedBypassAccessControlTest extends TestCase
         $this->inner
             ->expects(self::never())
             ->method('authorizeRelocation');
+        $this->inner
+            ->expects(self::never())
+            ->method('authorizeModify');
 
         $dn = new Dn('cn=other,dc=foo,dc=bar');
         $this->subject->authorizeOperation(
             OperationType::Modify,
             $this->manager,
             $dn,
+        );
+        $this->subject->authorizeModify(
+            $this->manager,
+            $dn,
+            ['userPassword'],
         );
         $this->subject->authorizeAttribute(
             $this->manager,
@@ -164,6 +172,26 @@ final class PrivilegedBypassAccessControlTest extends TestCase
         $this->subject->authorizeExtendedOperation(
             $this->user,
             '1.2.3.4',
+        );
+    }
+
+    public function test_a_non_privileged_modify_delegates_to_the_inner_policy(): void
+    {
+        $dn = new Dn('cn=other,dc=foo,dc=bar');
+
+        $this->inner
+            ->expects(self::once())
+            ->method('authorizeModify')
+            ->with(
+                $this->user,
+                $dn,
+                ['title'],
+            );
+
+        $this->subject->authorizeModify(
+            $this->user,
+            $dn,
+            ['title'],
         );
     }
 

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -20,9 +21,11 @@ use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
@@ -59,6 +62,25 @@ final class ReloadableAccessControlTest extends TestCase
         $this->subject->authorizeExtendedOperation(
             BindToken::fromDn('cn=user,dc=foo,dc=bar'),
             self::OID,
+        );
+    }
+
+    public function test_a_modify_after_a_replace_is_decided_by_the_new_policy(): void
+    {
+        $this->subject->replace(new RuleBasedAccessControl(AclRules::fromEmpty(operations: [
+            AttributeModifyRule::allow(
+                Subject::anyone(),
+                new AnyTargetMatcher(),
+                'title',
+            ),
+        ])));
+
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->authorizeModify(
+            BindToken::fromDn('cn=user,dc=foo,dc=bar'),
+            new Dn('cn=other,dc=foo,dc=bar'),
+            ['title'],
         );
     }
 

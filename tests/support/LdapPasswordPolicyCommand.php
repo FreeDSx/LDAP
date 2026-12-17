@@ -7,6 +7,7 @@ namespace Tests\Support\FreeDSx\Ldap;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
@@ -195,7 +196,13 @@ final class LdapPasswordPolicyCommand extends Command
             ->withAccountUnlock(
                 Subject::dn(self::HELPDESK_DN),
                 Target::dn(self::USER_DN),
-            ));
+            )
+            // Reaches an entry only where an operation rule grants its Modify, which the self and unlock grants do not.
+            ->appendAttributeRules(AttributeRule::allow(
+                Subject::authenticated(),
+                Target::any(),
+                'title',
+            )->forWrite()));
 
         // Left unset for the subentry run, so any enforcement observed can only come from the DIT.
         if (!$useSubentries) {

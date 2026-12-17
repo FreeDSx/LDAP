@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 
@@ -33,11 +34,13 @@ readonly class AclRuleIndex
      * @param array<string, array<string, list<AttributeRule>>> $namedAttributeRules Keyed by access case, then name.
      * @param array<string, list<AttributeRule>> $anyAttributeRules Rules naming no attribute, keyed by access case.
      * @param array<string, list<OperationRule>> $operationRules Keyed by operation type.
+     * @param list<OperationRule|AttributeModifyRule> $modifyRules The rules that could decide a Modify, in order.
      */
     private function __construct(
         private array $namedAttributeRules,
         private array $anyAttributeRules,
         private array $operationRules,
+        private array $modifyRules,
     ) {}
 
     public static function of(AclRules $rules): self
@@ -45,6 +48,7 @@ readonly class AclRuleIndex
         $named = [];
         $any = [];
         $operations = [];
+        $modify = [];
 
         foreach (AttributeAccess::cases() as $access) {
             $applicable = array_values(array_filter(
@@ -61,16 +65,34 @@ readonly class AclRuleIndex
         foreach (OperationType::cases() as $operation) {
             $operations[$operation->value] = array_values(array_filter(
                 $rules->operations,
-                static fn(OperationRule $rule): bool => $rule->operations === []
-                    || in_array($operation, $rule->operations, true),
+                static fn(OperationRule|AttributeModifyRule $rule): bool => $rule instanceof OperationRule
+                    && self::covers(
+                        $rule,
+                        $operation,
+                    ),
             ));
+        }
+
+        foreach ($rules->operations as $rule) {
+            if ($rule instanceof AttributeModifyRule || self::covers($rule, OperationType::Modify)) {
+                $modify[] = $rule;
+            }
         }
 
         return new self(
             $named,
             $any,
             $operations,
+            $modify,
         );
+    }
+
+    /**
+     * @return list<OperationRule|AttributeModifyRule>
+     */
+    public function modifyRules(): array
+    {
+        return $this->modifyRules;
     }
 
     /**
@@ -92,6 +114,18 @@ readonly class AclRuleIndex
     public function operationRules(OperationType $operation): array
     {
         return $this->operationRules[$operation->value];
+    }
+
+    private static function covers(
+        OperationRule $rule,
+        OperationType $operation,
+    ): bool {
+        return $rule->operations === []
+            || in_array(
+                $operation,
+                $rule->operations,
+                true,
+            );
     }
 
     /**

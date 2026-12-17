@@ -14,6 +14,7 @@ Access Control
 * [Subject Reference](#subject-reference)
 * [Target Reference](#target-reference)
 * [Attribute Rules](#attribute-rules)
+    * [Attribute Modify Rules](#attribute-modify-rules)
 * [Filter Rules](#filter-rules)
 * [Confidential Attributes](#confidential-attributes)
 * [Control Rules](#control-rules)
@@ -244,6 +245,9 @@ If no rule matches, the [default effect](#default-effect) is applied.
 For attribute rules the same logic applies per attribute, but the fallback differs by direction. An attribute write
 that matches no rule is denied. An attribute read that matches no rule is kept.
 
+A Modify is decided per attribute it changes, so an [attribute modify rule](#attribute-modify-rules) among the
+operation rules decides only the attributes it names, and the rules after it decide the rest.
+
 ### Default Effect
 
 The defaults are fixed rather than configurable:
@@ -283,11 +287,11 @@ replacing them, so they compose on `secureDefault()` or on a policy built from `
 | Method                                                    | Grants                                                                            |
 |-----------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `withFullAccess($subject, $target = new AnyTargetMatcher())`   | Every operation, every attribute write, and relocation over the target            |
-| `withSelfServiceWrites($attributes = AclRules::SELF_WRITABLE_ATTRIBUTES)` | Modify on an identity's own entry, limited to the given attributes |
-| `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, Modify on an identity's own entry to change its password, plus privileged controls, extended operations and the password policy state for the administrator |
+| `withSelfServiceWrites($attributes = AclRules::SELF_WRITABLE_ATTRIBUTES)` | Modify of the given attributes on an identity's own entry |
+| `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
 | `withReplicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `withPasswordPolicyStateAccess($subject)`                 | Reading the password policy state attributes, alongside any grant already made    |
-| `withAccountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target, and reading `pwdAccountLockedTime` on any entry |
+| `withAccountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target by a Modify of the lock alone, and reading `pwdAccountLockedTime` on any entry |
 
 `AclRules::secureDefault()` is built from `withFullAccess()` for the administrator, `withCredentialProtection()` and
 `withReplicaGrants()`. `withFullAccess()` is what it applies to the configured [administrator](#administrators), so
@@ -471,6 +475,36 @@ AclRules::fromEmpty()->replaceAttributeRules(
     ),
 )
 ```
+
+### Attribute Modify Rules
+
+An `OperationRule` allowing `Modify` lets the identity change any attribute its attribute rules allow on the entry. An
+`AttributeModifyRule` grants or denies the Modify only for the attributes it names. It sits in the same ordered list as
+the operation rules, and each attribute a Modify changes is decided by the first rule that covers it. It must name at
+least one attribute. The attribute rules still have to allow each write.
+
+```php
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
+
+AclRules::fromEmpty()
+    ->replaceOperationRules(
+        // A help desk may change only a user's phone number, even where its attribute rules allow more.
+        AttributeModifyRule::allow(
+            Subject::group('cn=helpdesk,dc=example,dc=com'),
+            Target::subtree('ou=people,dc=example,dc=com'),
+            'telephoneNumber',
+        ),
+    )
+    ->replaceAttributeRules(
+        AttributeRule::allow(
+            Subject::group('cn=helpdesk,dc=example,dc=com'),
+            Target::subtree('ou=people,dc=example,dc=com'),
+        )->forWrite(),
+    )
+```
+
+The self grants of `withCredentialProtection()` and `withSelfServiceWrites()`, and the grant of `withAccountUnlock()`,
+are attribute modify rules, so a broader attribute rule never reaches an entry through them.
 
 ## Filter Rules
 
