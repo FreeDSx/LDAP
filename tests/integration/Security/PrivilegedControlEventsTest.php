@@ -134,7 +134,7 @@ final class PrivilegedControlEventsTest extends TestCase
     {
         return TestServerOptions::defaults()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::secureDefault());
+            ->setAclRules(AclRules::secureDefault()->withSelfServiceWrites());
     }
 
     private function authorizeOwnModify(Control $control): void

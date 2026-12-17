@@ -190,6 +190,8 @@ final class LdapPasswordPolicyCommand extends Command
                 Control::OID_PROXY_AUTHORIZATION,
             ))
             ->withFullAccess(Subject::dn(self::WRITER_DN))
+            // The policy tests use a self write of a personal attribute as an ordinary, non-password write.
+            ->withSelfServiceWrites()
             ->withAccountUnlock(
                 Subject::dn(self::HELPDESK_DN),
                 Target::dn(self::USER_DN),
