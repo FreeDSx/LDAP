@@ -94,18 +94,28 @@ CREATE TABLE IF NOT EXISTS ldap_change_journal (
     authz_id     TEXT NOT NULL,
     previous_dn  TEXT COLLATE utf8mb4_bin,
     pre_image    LONGBLOB,
+    token        VARCHAR(64) NOT NULL,
     PRIMARY KEY (seq),
     INDEX idx_journal_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS ldap_change_journal_seq (
-    id         INT NOT NULL,
-    seq        BIGINT NOT NULL DEFAULT 0,
-    generation VARCHAR(64) NOT NULL DEFAULT '',
+    id          INT NOT NULL,
+    seq         BIGINT NOT NULL DEFAULT 0,
+    generation  VARCHAR(64) NOT NULL DEFAULT '',
     PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 INSERT IGNORE INTO ldap_change_journal_seq (id, seq) VALUES (1, 0);
+
+CREATE TABLE IF NOT EXISTS ldap_change_journal_floor (
+    id    INT NOT NULL,
+    seq   BIGINT NOT NULL DEFAULT 0,
+    token VARCHAR(64) NOT NULL DEFAULT '',
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO ldap_change_journal_floor (id, seq) VALUES (1, 0);
 
 -- Keyed by entry_uuid so the state survives a rename and goes with the entry it describes.
 CREATE TABLE IF NOT EXISTS ldap_replica_pwpolicy_state (

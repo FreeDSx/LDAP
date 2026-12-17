@@ -75,6 +75,17 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         ConfigDn::Nodes,
     ];
 
+    private const RESTORED_PROVIDER_CHANGES = __DIR__ . '/../../resources/changes/replica-restored-provider.ldif';
+
+    /**
+     * The provider's database file, with the files SQLite keeps beside it in WAL mode.
+     */
+    private const PROVIDER_DATABASE_FILES = [
+        'server.sqlite',
+        'server.sqlite-wal',
+        'server.sqlite-shm',
+    ];
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-replica');
@@ -1238,6 +1249,58 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_replica_down_while_its_provider_is_restored_from_a_copy_drops_what_the_restore_lost(): void
+    {
+        $checkpoint = TestWorker::path('replica.cookie');
+        if (file_exists($checkpoint)) {
+            unlink($checkpoint);
+        }
+
+        try {
+            $this->runReplicaWithCheckpoint($checkpoint);
+            $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
+            $this->stopServer();
+            $this->copyProviderDatabase();
+
+            $this->runReplicaWithCheckpoint(
+                $checkpoint,
+                [
+                    '--keep-db',
+                    '--keep-provider-db',
+                ],
+            );
+            $this->writeToProvider(static function (LdapClient $provider): void {
+                $provider->create(Entry::fromArray(
+                    'cn=lost,ou=people,dc=foo,dc=bar',
+                    [
+                        'objectClass' => 'inetOrgPerson',
+                        'cn' => 'lost',
+                        'sn' => 'Lost',
+                    ],
+                ));
+            });
+            self::assertNotNull($this->waitForReplica('cn=lost,ou=people,dc=foo,dc=bar'));
+            $this->stopServer();
+            $this->restoreProviderDatabase();
+
+            $this->runReplicaWithCheckpoint(
+                $checkpoint,
+                [
+                    '--keep-db',
+                    '--keep-provider-db',
+                    '--provider-changes=' . self::RESTORED_PROVIDER_CHANGES,
+                ],
+            );
+
+            self::assertNotNull($this->waitForReplica('cn=restored-first,ou=people,dc=foo,dc=bar'));
+            self::assertNull($this->waitForReplicaGone('cn=lost,ou=people,dc=foo,dc=bar'));
+        } finally {
+            if (file_exists($checkpoint)) {
+                unlink($checkpoint);
+            }
+        }
+    }
+
     public function test_a_present_phase_then_a_delete_phase_removes_what_the_present_phase_left_out(): void
     {
         $this->resumeFromScriptedProvider(PresentThenDeletePhasesScenario::class);
@@ -1657,6 +1720,56 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         } while (microtime(true) < $deadline);
 
         return $held;
+    }
+
+    /**
+     * @param list<string> $args
+     */
+    private function runReplicaWithCheckpoint(
+        string $checkpoint,
+        array $args = [],
+    ): void {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--monitor',
+                '--checkpoint=' . $checkpoint,
+                ...$args,
+            ],
+        );
+    }
+
+    private function copyProviderDatabase(): void
+    {
+        foreach (self::PROVIDER_DATABASE_FILES as $file) {
+            $backup = TestWorker::path('backup-' . $file);
+            if (file_exists($backup)) {
+                unlink($backup);
+            }
+            if (file_exists(TestWorker::path($file))) {
+                copy(
+                    TestWorker::path($file),
+                    $backup,
+                );
+            }
+        }
+    }
+
+    private function restoreProviderDatabase(): void
+    {
+        foreach (self::PROVIDER_DATABASE_FILES as $file) {
+            $backup = TestWorker::path('backup-' . $file);
+            if (file_exists(TestWorker::path($file))) {
+                unlink(TestWorker::path($file));
+            }
+            if (file_exists($backup)) {
+                rename(
+                    $backup,
+                    TestWorker::path($file),
+                );
+            }
+        }
     }
 
     /**

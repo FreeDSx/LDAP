@@ -145,6 +145,7 @@ final class JsonLinesAuditSinkTest extends TestCase
                 authzId: AuthzId::fromDn(new Dn('cn=admin,dc=example,dc=com')),
                 preImage: $preImage,
             ),
+            token: 'a-token',
         );
     }
 }

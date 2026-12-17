@@ -129,8 +129,8 @@ outright. The table is there for bulk loads and replication, where entries can a
 ## The Change Journal Tables
 
 When [directory synchronization](Replication.md) is enabled, the schema also includes the change journal tables
-(`ldap_change_journal` and `ldap_change_journal_seq`). They are versioned and migrated the same way as the rest of the
-schema.
+(`ldap_change_journal`, `ldap_change_journal_seq` and `ldap_change_journal_floor`). They are versioned and migrated
+the same way as the rest of the schema.
 
 The journal has two roles: a replication window that consumers read, and, when configured, a durable audit record of
 changes. A replication consumer can always recover by doing a full refresh, but the audit record cannot be recovered

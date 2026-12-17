@@ -48,6 +48,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
@@ -248,23 +249,77 @@ final class SyncPersistStreamerTest extends TestCase
 
     public function test_a_trim_past_the_consumer_position_ends_with_refresh_required(): void
     {
-        $journal = $this->createMock(ChangeJournalInterface::class);
-        $journal
-            ->method('latestSeq')
-            ->willReturn(5);
-        $journal
-            ->method('retainsSince')
-            ->willReturn(false);
-        $journal
-            ->method('origin')
-            ->willReturn(new ReplicaId(self::ORIGIN));
-
-        $this->drive($this->streamerOver(new ChangeStream($journal)));
+        $this->drive($this->streamerOver($this->journalAt(
+            new JournalPosition(
+                5,
+                'a-token',
+            ),
+            retained: false,
+        )));
 
         self::assertSame(
             ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
             $this->doneCode(),
         );
+    }
+
+    public function test_a_journal_whose_head_went_back_past_the_consumer_ends_with_refresh_required(): void
+    {
+        $this->drive(
+            $this->streamerOver($this->journalAt(new JournalPosition(
+                3,
+                'restored-token',
+            ))),
+            new JournalPosition(
+                5,
+                'lost-token',
+            ),
+        );
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
+    }
+
+    public function test_a_journal_that_gave_the_consumer_seq_to_another_change_ends_with_refresh_required(): void
+    {
+        $this->drive(
+            $this->streamerOver($this->journalAt(new JournalPosition(
+                5,
+                'restored-token',
+            ))),
+            new JournalPosition(
+                5,
+                'lost-token',
+            ),
+        );
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
+    }
+
+    public function test_a_consumer_at_the_head_is_only_sent_a_cookie(): void
+    {
+        $this->append(
+            self::ENTRY_DN,
+            self::ENTRY_UUID,
+        );
+        $this->cancelSignals = [$this->signal(new CancelRequest(5))];
+
+        $this->drive(
+            $this->subject,
+            $this->journal->head(),
+        );
+
+        self::assertNull($this->firstSent(
+            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
+        ));
+        self::assertNotNull($this->firstSent(
+            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SyncNewCookie,
+        ));
     }
 
     public function test_a_journal_trimmed_while_changes_are_read_ends_the_stream_with_refresh_required(): void
@@ -387,14 +442,43 @@ final class SyncPersistStreamerTest extends TestCase
     }
 
     /**
+     * A journal at the head given, that recognizes no other position.
+     */
+    private function journalAt(
+        JournalPosition $head,
+        bool $retained = true,
+    ): ChangeStream {
+        $journal = $this->createMock(ChangeJournalInterface::class);
+        $journal
+            ->method('head')
+            ->willReturn($head);
+        $journal
+            ->method('retainsSince')
+            ->willReturn($retained);
+        $journal
+            ->method('recognizes')
+            ->willReturnCallback(fn(JournalPosition $position): bool => $position->equals($head));
+        $journal
+            ->method('origin')
+            ->willReturn(new ReplicaId(self::ORIGIN));
+
+        return new ChangeStream($journal);
+    }
+
+    /**
      * Drives the persist generator through the writer, which polls the queue and feeds the cancellation token.
      */
-    private function drive(SyncPersistStreamer $subject): void
-    {
+    private function drive(
+        SyncPersistStreamer $subject,
+        JournalPosition $start = new JournalPosition(
+            0,
+            '',
+        ),
+    ): void {
         $cancellation = new Cancellation();
         $stream = ResponseStream::streaming(
             $subject->stream(
-                0,
+                $start,
                 ChangeScope::wholeSubtree(new Dn(self::BASE)),
                 $this->request(),
                 $this->token,

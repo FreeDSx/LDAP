@@ -83,12 +83,11 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         );
         $scope = $this->access->scopeFor($request);
         $messageId = $message->getMessageId();
-        $latestSeq = $this->checkpoints->latestSeq();
+        $head = $this->checkpoints->head();
         $contentKey = SyncCookie::contentKey($request);
         $sinceSeq = $this->checkpoints->resumeFrom(
             $control,
             $contentKey,
-            $latestSeq,
         );
         $state = new SearchResultState();
 
@@ -101,7 +100,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 )
                 : $this->refresher->refreshSince(
                     $sinceSeq,
-                    $latestSeq,
+                    $head->seq,
                     $scope,
                     $request,
                     $token,
@@ -110,7 +109,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $state,
         );
         $cookie = $this->checkpoints->cookieAt(
-            $latestSeq,
+            $head,
             $contentKey,
         );
         $outcome = fn(): SearchOperationResult => SearchOperationResult::success(
@@ -139,7 +138,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                             $boundary,
                         ),
                         $this->streamer->stream(
-                            $latestSeq,
+                            $head,
                             $scope,
                             $request,
                             $token,

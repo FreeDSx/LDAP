@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -90,6 +91,16 @@ readonly class AuditingChangeJournal implements ChangeJournalInterface
     public function latestSeq(): int
     {
         return $this->journal->latestSeq();
+    }
+
+    public function head(): JournalPosition
+    {
+        return $this->journal->head();
+    }
+
+    public function recognizes(JournalPosition $position): bool
+    {
+        return $this->journal->recognizes($position);
     }
 
     public function retainsSince(int $afterSeq): bool

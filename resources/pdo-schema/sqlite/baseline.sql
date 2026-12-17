@@ -92,18 +92,27 @@ CREATE TABLE IF NOT EXISTS ldap_change_journal (
     entry_uuid   TEXT NOT NULL,
     authz_id     TEXT NOT NULL,
     previous_dn  TEXT,
-    pre_image    BLOB
+    pre_image    BLOB,
+    token        TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_journal_created_at ON ldap_change_journal (created_at);
 
 CREATE TABLE IF NOT EXISTS ldap_change_journal_seq (
-    id         INTEGER NOT NULL PRIMARY KEY,
-    seq        INTEGER NOT NULL DEFAULT 0,
-    generation TEXT NOT NULL DEFAULT ''
+    id          INTEGER NOT NULL PRIMARY KEY,
+    seq         INTEGER NOT NULL DEFAULT 0,
+    generation  TEXT NOT NULL DEFAULT ''
 );
 
 INSERT OR IGNORE INTO ldap_change_journal_seq (id, seq) VALUES (1, 0);
+
+CREATE TABLE IF NOT EXISTS ldap_change_journal_floor (
+    id    INTEGER NOT NULL PRIMARY KEY,
+    seq   INTEGER NOT NULL DEFAULT 0,
+    token TEXT NOT NULL DEFAULT ''
+);
+
+INSERT OR IGNORE INTO ldap_change_journal_floor (id, seq) VALUES (1, 0);
 
 -- Keyed by entry_uuid so the state survives a rename and goes with the entry it describes.
 CREATE TABLE IF NOT EXISTS ldap_replica_pwpolicy_state (

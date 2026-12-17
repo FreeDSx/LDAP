@@ -197,7 +197,7 @@ final class ConvergenceProvider
      */
     public function latestSeq(): int
     {
-        return $this->journal->latestSeq();
+        return $this->journal->head()->seq;
     }
 
     /**

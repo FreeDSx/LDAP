@@ -22,7 +22,7 @@ interface PdoJournalDialectInterface
 {
     /**
      * Inserts $count journal records. Parameters per record: [seq, origin, created_at, change_type, dn, entry_uuid,
-     * authz_id, previous_dn, pre_image]
+     * authz_id, previous_dn, pre_image, token]
      */
     public function queryJournalInsert(int $count): string;
 
@@ -35,6 +35,26 @@ interface PdoJournalDialectInterface
      * `SELECT seq FROM ldap_change_journal_seq WHERE id = 1` — the high-water seq.
      */
     public function queryJournalSeqRead(): string;
+
+    /**
+     * The high-water seq and the token of its record, or of the floor when that record was pruned, as `seq`, `token`.
+     */
+    public function queryJournalHead(): string;
+
+    /**
+     * The token of the record at a seq, or of the floor when it sits at that seq, or NULL. Parameters: [seq, seq]
+     */
+    public function queryJournalTokenAt(): string;
+
+    /**
+     * The newest record below a seq, as `seq`, `token`. Parameters: [seq]
+     */
+    public function queryJournalNewestBelow(): string;
+
+    /**
+     * Records the newest pruned record, in a row appends never lock. Parameters: [floorSeq, floorToken]
+     */
+    public function queryJournalFloorUpdate(): string;
 
     /**
      * Journal records with seq after the first bound and through the second, ascending, at most the third.

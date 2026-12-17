@@ -36,7 +36,7 @@ use Generator;
 final readonly class PdoChangeJournal implements ChangeJournalInterface
 {
     /**
-     * Records per insert. Nine placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
+     * Records per insert. Ten placeholders each, inside the 999 bound SQLite builds before 3.32 compile in.
      */
     private const RECORDS_PER_STATEMENT = 90;
 
@@ -102,6 +102,47 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
         return $this->connection
             ->execute($this->dialect->queryJournalSeqRead())
             ->fetchIntColumn() ?? 0;
+    }
+
+    public function head(): JournalPosition
+    {
+        $row = $this->connection
+            ->execute($this->dialect->queryJournalHead())
+            ->fetch();
+
+        if (!is_array($row)) {
+            return JournalPosition::start();
+        }
+
+        return new JournalPosition(
+            $this->intColumn(
+                $row,
+                'seq',
+            ),
+            $this->stringColumn(
+                $row,
+                'token',
+            ),
+        );
+    }
+
+    public function recognizes(JournalPosition $position): bool
+    {
+        $token = $this->connection
+            ->execute(
+                $this->dialect->queryJournalTokenAt(),
+                [
+                    $position->seq,
+                    $position->seq,
+                ],
+            )
+            ->fetchStringColumn();
+
+        return $token !== null
+            && hash_equals(
+                $token,
+                $position->token,
+            );
     }
 
     public function retainsSince(int $afterSeq): bool
@@ -170,6 +211,7 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
                 origin: $this->origin,
                 createdAt: $createdAt,
                 change: $change,
+                token: JournalPosition::newToken(),
             );
         }
 
@@ -199,6 +241,7 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
                 $change->authzId->toString(),
                 $change->previousDn?->toString(),
                 $this->encodePreImage($change->preImage),
+                $record->token,
             );
         }
 
@@ -218,12 +261,7 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
             return 0;
         }
 
-        return $this->connection
-            ->execute(
-                $this->dialect->queryJournalDeleteBelow(),
-                [$keepFrom],
-            )
-            ->rowCount();
+        return $this->deleteBelow($keepFrom);
     }
 
     /**
@@ -239,10 +277,43 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
             )
             ->fetchIntColumn();
 
+        return $this->deleteBelow($keepFrom ?? $this->latestSeq() + 1);
+    }
+
+    /**
+     * Keeps the newest record removed as the floor, where a consumer that read up to it is still recognized.
+     */
+    private function deleteBelow(int $keepFrom): int
+    {
+        $newest = $this->connection
+            ->execute(
+                $this->dialect->queryJournalNewestBelow(),
+                [$keepFrom],
+            )
+            ->fetch();
+
+        if (!is_array($newest)) {
+            return 0;
+        }
+
+        $this->connection->execute(
+            $this->dialect->queryJournalFloorUpdate(),
+            [
+                $this->intColumn(
+                    $newest,
+                    'seq',
+                ),
+                $this->stringColumn(
+                    $newest,
+                    'token',
+                ),
+            ],
+        );
+
         return $this->connection
             ->execute(
                 $this->dialect->queryJournalDeleteBelow(),
-                [$keepFrom ?? $this->latestSeq() + 1],
+                [$keepFrom],
             )
             ->rowCount();
     }
@@ -268,6 +339,10 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
                 authzId: AuthzId::fromString($this->stringColumn($row, 'authz_id')),
                 previousDn: $previousDn,
                 preImage: $this->decodePreImage($row['pre_image'] ?? null, $dn),
+            ),
+            token: $this->stringColumn(
+                $row,
+                'token',
             ),
         );
     }

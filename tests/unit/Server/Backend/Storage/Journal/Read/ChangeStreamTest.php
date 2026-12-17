@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
@@ -221,11 +222,11 @@ final class ChangeStreamTest extends TestCase
         );
     }
 
-    public function test_latest_seq_reflects_the_journal_high_water_mark(): void
+    public function test_head_reflects_the_journal_high_water_mark(): void
     {
         self::assertSame(
             0,
-            $this->subject->latestSeq(),
+            $this->subject->head()->seq,
         );
 
         $this->append('cn=a,dc=example,dc=com');
@@ -233,8 +234,21 @@ final class ChangeStreamTest extends TestCase
 
         self::assertSame(
             2,
-            $this->subject->latestSeq(),
+            $this->subject->head()->seq,
         );
+    }
+
+    public function test_recognizes_a_position_the_journal_passed_through(): void
+    {
+        $this->append('cn=a,dc=example,dc=com');
+        $passed = $this->subject->head();
+        $this->append('cn=b,dc=example,dc=com');
+
+        self::assertTrue($this->subject->recognizes($passed));
+        self::assertFalse($this->subject->recognizes(new JournalPosition(
+            $passed->seq,
+            'another-token',
+        )));
     }
 
     public function test_retains_since_reflects_the_journal_window(): void

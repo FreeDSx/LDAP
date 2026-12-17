@@ -43,12 +43,18 @@ final class InMemoryChangeJournal implements ChangeJournalInterface, Transaction
 
     private readonly string $generation;
 
+    /**
+     * The newest record pruned, kept so a consumer that read up to it can still be recognized.
+     */
+    private JournalPosition $floor;
+
     public function __construct(
         private readonly ReplicaId $origin = new ReplicaId(),
         private readonly ClockInterface $clock = new SystemClock(),
         private readonly TransactionListenersInterface $transactions = new NoTransactionListeners(),
     ) {
         $this->generation = Uuid::v4();
+        $this->floor = JournalPosition::start();
     }
 
     public function append(PendingChange $change): ChangeRecord
@@ -60,6 +66,7 @@ final class InMemoryChangeJournal implements ChangeJournalInterface, Transaction
             origin: $this->origin,
             createdAt: $this->clock->now(),
             change: $change,
+            token: JournalPosition::newToken(),
         );
         $this->records[] = $record;
 
@@ -103,6 +110,32 @@ final class InMemoryChangeJournal implements ChangeJournalInterface, Transaction
     public function latestSeq(): int
     {
         return $this->seq;
+    }
+
+    public function head(): JournalPosition
+    {
+        $last = $this->records[count($this->records) - 1] ?? null;
+
+        return $last === null
+            ? $this->floor
+            : new JournalPosition(
+                $last->seq,
+                $last->token,
+            );
+    }
+
+    public function recognizes(JournalPosition $position): bool
+    {
+        if ($position->seq === $this->floor->seq) {
+            return $position->equals($this->floor);
+        }
+        $record = $this->records[$this->firstAfter($position->seq - 1)] ?? null;
+
+        return $record !== null
+            && $position->equals(new JournalPosition(
+                $record->seq,
+                $record->token,
+            ));
     }
 
     public function retainsSince(int $afterSeq): bool
@@ -152,27 +185,61 @@ final class InMemoryChangeJournal implements ChangeJournalInterface, Transaction
 
     public function prune(RetentionPolicy $policy): int
     {
-        $before = count($this->records);
-        $records = $this->records;
+        $removed = max(
+            $this->overRecordCap($policy->maxRecords),
+            $this->pastAgeWindow($policy->maxAgeSeconds),
+        );
 
-        if ($policy->maxRecords !== null && count($records) > $policy->maxRecords) {
-            $records = array_slice(
-                $records,
-                count($records) - $policy->maxRecords,
-            );
+        if ($removed === 0) {
+            return 0;
+        }
+        $newestRemoved = $this->records[$removed - 1];
+        $this->floor = new JournalPosition(
+            $newestRemoved->seq,
+            $newestRemoved->token,
+        );
+        $this->records = array_slice(
+            $this->records,
+            $removed,
+        );
+
+        return $removed;
+    }
+
+    /**
+     * @return int<0, max>
+     */
+    private function overRecordCap(?int $maxRecords): int
+    {
+        if ($maxRecords === null) {
+            return 0;
         }
 
-        if ($policy->maxAgeSeconds !== null) {
-            $oldest = $this->clock->now()->getTimestamp() - $policy->maxAgeSeconds;
-            $records = array_filter(
-                $records,
-                static fn(ChangeRecord $record): bool => $record->createdAt->getTimestamp() >= $oldest,
-            );
+        return max(
+            0,
+            count($this->records) - $maxRecords,
+        );
+    }
+
+    /**
+     * Counts up to the first record inside the window, which removes only a prefix as the PDO journal does.
+     *
+     * @return int<0, max>
+     */
+    private function pastAgeWindow(?int $maxAgeSeconds): int
+    {
+        if ($maxAgeSeconds === null) {
+            return 0;
+        }
+        $oldest = $this->clock->now()->getTimestamp() - $maxAgeSeconds;
+
+        foreach ($this->records as $index => $record) {
+            if ($record->createdAt->getTimestamp() >= $oldest) {
+                return $index;
+            }
         }
 
-        $this->records = array_values($records);
-
-        return $before - count($this->records);
+        return count($this->records);
     }
 
     private function joinTransaction(): void

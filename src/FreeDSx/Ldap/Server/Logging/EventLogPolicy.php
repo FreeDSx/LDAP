@@ -66,6 +66,7 @@ final readonly class EventLogPolicy
             ServerEvent::CriticalControlRejected,
             ServerEvent::SchemaViolation,
             ServerEvent::SyncEntrySkipped,
+            ServerEvent::SyncHistoryDiverged,
             ServerEvent::PagingSessionEvicted,
             ServerEvent::SubtreeDeleted,
             ServerEvent::JournalPruned,

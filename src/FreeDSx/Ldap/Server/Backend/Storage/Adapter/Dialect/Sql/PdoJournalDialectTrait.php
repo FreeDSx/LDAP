@@ -26,12 +26,12 @@ trait PdoJournalDialectTrait
     {
         $rows = SqlFilterUtility::markers(
             $count,
-            '(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         );
 
         return <<<SQL
             INSERT INTO ldap_change_journal
-                (seq, origin, created_at, change_type, dn, entry_uuid, authz_id, previous_dn, pre_image)
+                (seq, origin, created_at, change_type, dn, entry_uuid, authz_id, previous_dn, pre_image, token)
             VALUES $rows
         SQL;
     }
@@ -54,10 +54,53 @@ trait PdoJournalDialectTrait
         SQL;
     }
 
+    public function queryJournalHead(): string
+    {
+        return <<<SQL
+            SELECT
+                s.seq AS seq,
+                COALESCE(j.token, CASE WHEN f.seq = s.seq THEN f.token END) AS token
+            FROM ldap_change_journal_seq s
+            LEFT JOIN ldap_change_journal j ON j.seq = s.seq
+            LEFT JOIN ldap_change_journal_floor f ON f.id = 1
+            WHERE s.id = 1
+        SQL;
+    }
+
+    public function queryJournalTokenAt(): string
+    {
+        return <<<SQL
+            SELECT COALESCE(
+                (SELECT token FROM ldap_change_journal WHERE seq = ?),
+                (SELECT token FROM ldap_change_journal_floor WHERE id = 1 AND seq = ?)
+            )
+        SQL;
+    }
+
+    public function queryJournalNewestBelow(): string
+    {
+        return <<<SQL
+            SELECT seq, token
+            FROM ldap_change_journal
+            WHERE seq < ?
+            ORDER BY seq DESC
+            LIMIT 1
+        SQL;
+    }
+
+    public function queryJournalFloorUpdate(): string
+    {
+        return <<<SQL
+            UPDATE ldap_change_journal_floor
+            SET seq = ?, token = ?
+            WHERE id = 1
+        SQL;
+    }
+
     public function queryJournalReadRange(): string
     {
         return <<<SQL
-            SELECT seq, origin, created_at, change_type, dn, entry_uuid, authz_id, previous_dn, pre_image
+            SELECT seq, origin, created_at, change_type, dn, entry_uuid, authz_id, previous_dn, pre_image, token
             FROM ldap_change_journal
             WHERE seq > ? AND seq <= ?
             ORDER BY seq ASC

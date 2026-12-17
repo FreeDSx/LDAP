@@ -29,6 +29,7 @@ final readonly class ChangeRecord
         public ReplicaId $origin,
         public DateTimeImmutable $createdAt,
         public PendingChange $change,
+        public string $token,
     ) {}
 
     /**

@@ -20,7 +20,11 @@ use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\InMemoryReplicationCheckpoint;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\ReplicationCheckpointInterface;
 use RuntimeException;
 use Symfony\Component\Console\Command\Command;
 use Throwable;
@@ -147,6 +151,13 @@ final class LdapReplicaCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'The least bcrypt cost the provider accepts for a node, which the replica keeps at the default.',
+                '',
+            )
+            ->addOption(
+                'checkpoint',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'A file the replica keeps its cookie in across restarts; empty keeps it in memory.',
                 '',
             );
 
@@ -285,6 +296,7 @@ final class LdapReplicaCommand extends Command
                     $input,
                     'sync-base',
                 )),
+            $this->checkpoint($input),
         );
         $consumerConfig->setBind(Operations::bind(
             SyncOptionGroup::REPLICA_DN,
@@ -308,6 +320,18 @@ final class LdapReplicaCommand extends Command
         );
 
         return $consumerConfig;
+    }
+
+    private function checkpoint(InputInterface $input): ReplicationCheckpointInterface
+    {
+        $path = $this->getStringOption(
+            $input,
+            'checkpoint',
+        );
+
+        return $path === ''
+            ? new InMemoryReplicationCheckpoint()
+            : new FileReplicationCheckpoint(AtomicFile::fromPath($path));
     }
 
     private function applyReconnectBackoff(
