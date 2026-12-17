@@ -573,6 +573,49 @@ final class AclRulesTest extends TestCase
         );
     }
 
+    public function test_withCredentialProtection_records_each_administrator_it_is_given(): void
+    {
+        $admin = Subject::dn(self::ADMIN_DN);
+        $helpdesk = Subject::dn(self::HELPDESK_DN);
+
+        $rules = AclRules::fromEmpty()
+            ->withCredentialProtection($admin)
+            ->withCredentialProtection($helpdesk);
+
+        self::assertSame(
+            [$admin, $helpdesk],
+            $rules->administrators,
+        );
+    }
+
+    public function test_withCredentialProtection_without_an_administrator_records_none(): void
+    {
+        self::assertSame(
+            [],
+            AclRules::secureDefault()->administrators,
+        );
+    }
+
+    public function test_the_recorded_administrators_outlast_replacing_every_rule(): void
+    {
+        $admin = Subject::dn(self::ADMIN_DN);
+
+        $rules = AclRules::secureDefault($admin)
+            ->replaceOperationRules()
+            ->replaceAttributeRules()
+            ->replaceControlRules()
+            ->replaceExtendedOperationRules()
+            ->replaceConfidentialAccess()
+            ->replaceRelocationRules()
+            ->replaceFilterAccess()
+            ->appendOperationRules(OperationRule::allow(Subject::anyone()));
+
+        self::assertSame(
+            [$admin],
+            $rules->administrators,
+        );
+    }
+
     public function test_full_access_does_not_extend_to_the_lock(): void
     {
         $accessControl = new RuleBasedAccessControl(

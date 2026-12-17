@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
@@ -59,6 +60,29 @@ final class ReloadableAccessControlTest extends TestCase
             BindToken::fromDn('cn=user,dc=foo,dc=bar'),
             self::OID,
         );
+    }
+
+    public function test_the_administrators_come_from_the_policy_installed_now(): void
+    {
+        $administrators = Subject::dn('cn=admin,dc=foo,dc=bar');
+
+        $this->subject->replace(new RuleBasedAccessControl(
+            AclRules::fromEmpty()->withCredentialProtection($administrators),
+        ));
+
+        self::assertSame(
+            [$administrators],
+            $this->subject->administrators(),
+        );
+    }
+
+    public function test_the_administrators_cannot_be_read_from_a_policy_that_is_not_rule_based(): void
+    {
+        $this->subject->replace($this->createMock(AccessControlInterface::class));
+
+        $this->expectException(SubjectEvaluationException::class);
+
+        $this->subject->administrators();
     }
 
     public function test_a_read_scope_stops_being_current_once_the_policy_is_replaced(): void

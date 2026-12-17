@@ -62,12 +62,29 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
             ...$this->rules->relocations,
             ...$this->rules->filters,
         ];
+        $subjects = $this->rules->administrators;
 
         foreach ($allRules as $rule) {
-            if ($rule->subject instanceof BackendAwareInterface) {
-                $rule->subject->setBackend($backend);
+            $subjects[] = $rule->subject;
+        }
+
+        foreach ($subjects as $subject) {
+            if ($subject instanceof BackendAwareInterface) {
+                $subject->setBackend($backend);
             }
         }
+    }
+
+    /**
+     * The administrators the credential protection was given, which a read-only node never admits.
+     *
+     * @internal
+     *
+     * @return list<SubjectMatcherInterface>
+     */
+    public function administrators(): array
+    {
+        return $this->rules->administrators;
     }
 
     /**

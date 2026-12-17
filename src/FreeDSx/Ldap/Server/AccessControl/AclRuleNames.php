@@ -81,6 +81,10 @@ readonly class AclRuleNames
             ->replaceFilterAccess(...array_map(
                 $this->filterRule(...),
                 $rules->filters,
+            ))
+            ->replaceAdministrators(...array_map(
+                $this->subject(...),
+                $rules->administrators,
             ));
     }
 

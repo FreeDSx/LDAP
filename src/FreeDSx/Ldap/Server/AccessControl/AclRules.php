@@ -34,6 +34,8 @@ use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\DnTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 
+use function array_values;
+
 /**
  * The rule sets and defaults that configure {@see RuleBasedAccessControl}.
  *
@@ -88,6 +90,7 @@ final readonly class AclRules
      * @param ConfidentialAccessRule[] $confidential Evaluated per confidential attribute in order; first match wins.
      * @param RelocationRule[] $relocations Evaluated per container and direction in order; first match wins.
      * @param FilterAccessRule[] $filters Evaluated per filter attribute in order; first match wins.
+     * @param list<SubjectMatcherInterface> $administrators The administrators the credential protection was given.
      */
     private function __construct(
         public array $operations = [],
@@ -97,6 +100,7 @@ final readonly class AclRules
         public array $confidential = [],
         public array $relocations = [],
         public array $filters = [],
+        public array $administrators = [],
     ) {}
 
     /**
@@ -145,6 +149,7 @@ final readonly class AclRules
             $this->confidential,
             $this->relocations,
             $this->filters,
+            $this->administrators,
         );
     }
 
@@ -161,6 +166,7 @@ final readonly class AclRules
             $this->confidential,
             $this->relocations,
             $this->filters,
+            $this->administrators,
         );
     }
 
@@ -177,6 +183,7 @@ final readonly class AclRules
             $this->confidential,
             $this->relocations,
             $this->filters,
+            $this->administrators,
         );
     }
 
@@ -193,6 +200,7 @@ final readonly class AclRules
             $this->confidential,
             $this->relocations,
             $this->filters,
+            $this->administrators,
         );
     }
 
@@ -211,6 +219,7 @@ final readonly class AclRules
             $confidential,
             $this->relocations,
             $this->filters,
+            $this->administrators,
         );
     }
 
@@ -229,6 +238,7 @@ final readonly class AclRules
             $this->confidential,
             $relocations,
             $this->filters,
+            $this->administrators,
         );
     }
 
@@ -247,6 +257,26 @@ final readonly class AclRules
             $this->confidential,
             $this->relocations,
             $filters,
+            $this->administrators,
+        );
+    }
+
+    /**
+     * Discards the administrators recorded so far, for respelling them alongside the rules.
+     *
+     * @internal
+     */
+    public function replaceAdministrators(SubjectMatcherInterface ...$administrators): self
+    {
+        return new self(
+            $this->operations,
+            $this->attributes,
+            $this->controls,
+            $this->extendedOps,
+            $this->confidential,
+            $this->relocations,
+            $this->filters,
+            array_values($administrators),
         );
     }
 
@@ -613,6 +643,7 @@ final readonly class AclRules
      * - PasswordModify is permitted for self and the administrator, denied to everyone else.
      * - Privileged controls are allowed to the administrator (otherwise the default deny applies).
      * - Privileged extended operations are allowed to the administrator (otherwise the default deny applies).
+     * - The administrator is recorded, as a read-only node never admits one.
      */
     public function withCredentialProtection(?SubjectMatcherInterface $administrators = null): self
     {
@@ -635,8 +666,10 @@ final readonly class AclRules
         $controls = [];
         $extendedOps = [];
         $confidential = [];
+        $recorded = $this->administrators;
 
         if ($administrators !== null) {
+            $recorded[] = $administrators;
             $passwordModify[] = OperationRule::allow(
                 $administrators,
                 $anyTarget,
@@ -684,7 +717,8 @@ final readonly class AclRules
             ->prependAttributeRules(...$credentials)
             ->prependControlRules(...$controls)
             ->prependExtendedOperationRules(...$extendedOps)
-            ->prependConfidentialAccess(...$confidential);
+            ->prependConfidentialAccess(...$confidential)
+            ->replaceAdministrators(...$recorded);
     }
 
     /**

@@ -929,6 +929,44 @@ final class RuleBasedAccessControlTest extends TestCase
         $subject->setBackend($mockBackend);
     }
 
+    public function test_set_backend_reaches_a_recorded_administrator_no_rule_names(): void
+    {
+        $mockBackend = $this->createMock(ReadBackendInterface::class);
+
+        /** @var SubjectMatcherInterface&BackendAwareInterface&MockObject $mockBackendAwareSubject */
+        $mockBackendAwareSubject = $this->createMockForIntersectionOfInterfaces([
+            SubjectMatcherInterface::class,
+            BackendAwareInterface::class,
+        ]);
+
+        $mockBackendAwareSubject
+            ->expects(self::once())
+            ->method('setBackend')
+            ->with($mockBackend);
+
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty()
+            ->withCredentialProtection($mockBackendAwareSubject)
+            ->replaceOperationRules()
+            ->replaceAttributeRules()
+            ->replaceControlRules()
+            ->replaceExtendedOperationRules()
+            ->replaceConfidentialAccess());
+
+        $subject->setBackend($mockBackend);
+    }
+
+    public function test_the_administrators_are_those_its_rules_recorded(): void
+    {
+        $administrators = new AnySubjectMatcher();
+
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection($administrators));
+
+        self::assertSame(
+            [$administrators],
+            $subject->administrators(),
+        );
+    }
+
     public function test_confidential_access_is_denied_when_no_rule_grants_it(): void
     {
         $subject = new RuleBasedAccessControl(AclRules::fromEmpty());

@@ -33,14 +33,22 @@ readonly class NodeEntry
 
     public const ATTRIBUTE_ROLE = 'freeDSxNodeRole';
 
+    public const ATTRIBUTE_ALLOW_GROUP = 'freeDSxCredentialAllowGroup';
+
+    public const ATTRIBUTE_ALLOW_SUBTREE = 'freeDSxCredentialAllowSubtree';
+
+    public const ATTRIBUTE_DENY_GROUP = 'freeDSxCredentialDenyGroup';
+
+    public const ATTRIBUTE_DENY_SUBTREE = 'freeDSxCredentialDenySubtree';
+
     /**
      * The attributes saying whose credentials a read-only node may hold.
      */
     public const CREDENTIAL_POLICY = [
-        'freeDSxCredentialAllowGroup',
-        'freeDSxCredentialAllowSubtree',
-        'freeDSxCredentialDenyGroup',
-        'freeDSxCredentialDenySubtree',
+        self::ATTRIBUTE_ALLOW_GROUP,
+        self::ATTRIBUTE_ALLOW_SUBTREE,
+        self::ATTRIBUTE_DENY_GROUP,
+        self::ATTRIBUTE_DENY_SUBTREE,
     ];
 
     public static function dnOf(NodeId $id): Dn
