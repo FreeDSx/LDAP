@@ -244,6 +244,77 @@ final class PasswordChangeRecorderTest extends TestCase
         );
     }
 
+    public function test_a_removal_rotates_the_removed_values_into_trimmed_history_and_changes_nothing_else(): void
+    {
+        $changes = $this->subject->recordRemoval(
+            ['{BCRYPT}removed'],
+            new UserPasswordState(
+                failureTimes: [$this->minutesAgo(2)],
+                mustChange: true,
+                history: [
+                    $this->historyEntry(
+                        $this->minutesAgo(60),
+                        '{BCRYPT}old2',
+                    ),
+                    $this->historyEntry(
+                        $this->minutesAgo(180),
+                        '{BCRYPT}old1',
+                    ),
+                ],
+            ),
+            new PasswordPolicy(
+                quality: new PasswordQualityRules(inHistory: 2),
+            ),
+        );
+
+        self::assertSame(
+            [PasswordPolicyOid::NAME_PWD_HISTORY],
+            array_map(
+                static fn(Change $change): string => $change->getAttribute()->getName(),
+                $changes->changes,
+            ),
+        );
+        self::assertSame(
+            [
+                '{BCRYPT}removed',
+                '{BCRYPT}old2',
+            ],
+            array_map(
+                static fn(string $value): string => HistoryEntry::decode($value)->data,
+                $changes->changes[0]->getAttribute()->getValues(),
+            ),
+        );
+    }
+
+    public function test_a_removal_records_nothing_without_history(): void
+    {
+        $changes = $this->subject->recordRemoval(
+            ['{BCRYPT}removed'],
+            new UserPasswordState(),
+            new PasswordPolicy(
+                quality: new PasswordQualityRules(inHistory: 0),
+            ),
+        );
+
+        self::assertTrue($changes->isEmpty());
+    }
+
+    public function test_a_removal_of_nothing_records_nothing(): void
+    {
+        $changes = $this->subject->recordRemoval(
+            [],
+            new UserPasswordState(history: [$this->historyEntry(
+                $this->minutesAgo(60),
+                '{BCRYPT}old1',
+            )]),
+            new PasswordPolicy(
+                quality: new PasswordQualityRules(inHistory: 2),
+            ),
+        );
+
+        self::assertTrue($changes->isEmpty());
+    }
+
     private function minutesAgo(int $minutes): DateTimeImmutable
     {
         return $this->clock

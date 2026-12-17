@@ -58,6 +58,8 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const RESET_DN = 'cn=reset-user,dc=foo,dc=bar';
 
+    private const RESET_HISTORY_DN = 'cn=reset-history-user,dc=foo,dc=bar';
+
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
     private const WRITER_DN = 'cn=writer,dc=foo,dc=bar';
@@ -973,6 +975,10 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 userIdentity: self::UNUSABLE_POLICY_DN,
                 newPassword: 'a-fresh-password',
             ),
+            Operations::modify(
+                self::UNUSABLE_POLICY_DN,
+                Change::replace('userPassword'),
+            ),
         ];
 
         foreach ($writes as $write) {
@@ -1108,6 +1114,188 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 $e->getCode(),
             );
         }
+    }
+
+    /**
+     * @return array<string, array{Change}>
+     */
+    public static function passwordRemovalProvider(): array
+    {
+        return [
+            'a delete of every value' => [Change::reset('userPassword')],
+            'a delete naming the password in cleartext' => [
+                Change::delete(
+                    'userPassword',
+                    self::PASSWORD,
+                ),
+            ],
+            'a replace with no values' => [Change::replace('userPassword')],
+        ];
+    }
+
+    #[DataProvider('passwordRemovalProvider')]
+    public function testARemovedPasswordCannotBeAddedBackByItsOwner(Change $removal): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::HISTORY_DN,
+            self::PASSWORD,
+        );
+        $client->send(Operations::modify(
+            self::HISTORY_DN,
+            $removal,
+        ));
+
+        try {
+            $client->send(Operations::modify(
+                self::HISTORY_DN,
+                Change::add(
+                    'userPassword',
+                    self::PASSWORD,
+                ),
+            ));
+            $this->fail('Expected the removed password to be refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testARemovedPasswordCannotBeSetAgainThroughPasswordModify(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::HISTORY_DN,
+            self::PASSWORD,
+        );
+        $client->send(Operations::modify(
+            self::HISTORY_DN,
+            Change::reset('userPassword'),
+        ));
+
+        try {
+            $client->send(new PasswordModifyRequest(
+                null,
+                null,
+                self::PASSWORD,
+            ));
+            $this->fail('Expected the removed password to be refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testANewPasswordAddedAfterARemovalBinds(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::HISTORY_DN,
+            self::PASSWORD,
+        );
+        $client->send(Operations::modify(
+            self::HISTORY_DN,
+            Change::reset('userPassword'),
+        ));
+        $client->send(Operations::modify(
+            self::HISTORY_DN,
+            Change::add(
+                'userPassword',
+                self::NEW_PASSWORD,
+            ),
+        ));
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::HISTORY_DN,
+                self::NEW_PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testAPasswordAnAdministratorRemovedCannotBeSetAgainByItsOwner(): void
+    {
+        $admin = $this->asAdministrator();
+        $admin->send(Operations::modify(
+            self::HISTORY_DN,
+            Change::replace('userPassword'),
+        ));
+        $admin->send(Operations::modify(
+            self::HISTORY_DN,
+            Change::replace(
+                'userPassword',
+                self::NEW_PASSWORD,
+            ),
+        ));
+        $client = $this->ldapClient();
+        $client->bind(
+            self::HISTORY_DN,
+            self::NEW_PASSWORD,
+        );
+
+        try {
+            $client->send(Operations::modify(
+                self::HISTORY_DN,
+                Change::replace(
+                    'userPassword',
+                    self::PASSWORD,
+                ),
+            ));
+            $this->fail('Expected the removed password to be refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testAUserResetByAnAdministratorCannotKeepTheTemporaryPasswordByRemovingIt(): void
+    {
+        $this->asAdministrator()->send(Operations::modify(
+            self::RESET_HISTORY_DN,
+            Change::replace(
+                'userPassword',
+                'temporary-pass',
+            ),
+        ));
+        $client = $this->ldapClient();
+        $client->bind(
+            self::RESET_HISTORY_DN,
+            'temporary-pass',
+        );
+        $client->send(Operations::modify(
+            self::RESET_HISTORY_DN,
+            Change::reset('userPassword'),
+        ));
+
+        try {
+            $client->send(Operations::modify(
+                self::RESET_HISTORY_DN,
+                Change::add(
+                    'userPassword',
+                    'temporary-pass',
+                ),
+            ));
+            $this->fail('Expected the temporary password to be refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+        self::assertSame(
+            'TRUE',
+            $this->asAdministrator()->readOrFail(
+                self::RESET_HISTORY_DN,
+                [PasswordPolicyOid::NAME_PWD_RESET],
+            )->get(PasswordPolicyOid::NAME_PWD_RESET)?->firstValue(),
+        );
     }
 
     /**

@@ -533,6 +533,105 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
         }
     }
 
+    public function test_a_removed_password_cannot_be_set_again_straight_after(): void
+    {
+        $handler = $this->handler(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 5),
+        ));
+        $handler->handle(
+            $this->modify(Change::reset('userPassword')),
+            $this->writeContext(),
+        );
+
+        try {
+            $handler->handle(
+                $this->modify(Change::add(
+                    'userPassword',
+                    'original-pass',
+                )),
+                $this->writeContext(),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::CONSTRAINT_VIOLATION,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            PwdPolicyError::PASSWORD_IN_HISTORY,
+            $this->context->getOutcome()?->errorCode,
+        );
+    }
+
+    public function test_a_password_removal_and_its_history_are_dispatched_as_one_command(): void
+    {
+        $dispatched = [];
+        $writes = $this->createMock(WriteHandlerInterface::class);
+        $writes->expects($this->once())
+            ->method('handle')
+            ->willReturnCallback(static function (WriteRequestInterface $request) use (&$dispatched): void {
+                $dispatched[] = $request;
+            });
+        $handler = $this->handler(
+            new PasswordPolicy(quality: new PasswordQualityRules(inHistory: 3)),
+            writes: $writes,
+        );
+
+        $handler->handle(
+            $this->modify(Change::replace('userPassword')),
+            $this->writeContext(BindToken::fromDn('cn=admin,dc=foo,dc=bar')),
+        );
+
+        $command = $dispatched[0] ?? null;
+        self::assertInstanceOf(
+            UpdateCommand::class,
+            $command,
+        );
+        self::assertSame(
+            [PasswordPolicyOid::NAME_PWD_HISTORY],
+            array_map(
+                static fn(Change $change): string => $change->getAttribute()->getName(),
+                $command->systemChanges,
+            ),
+        );
+    }
+
+    public function test_a_self_password_delete_by_value_records_the_removed_password_in_history(): void
+    {
+        $handler = $this->handler(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 5),
+        ));
+
+        $handler->handle(
+            $this->passwordDelete('original-pass'),
+            $this->writeContext(),
+        );
+
+        self::assertSame(
+            ['original-pass'],
+            $this->historyData(),
+        );
+    }
+
+    public function test_a_refused_password_delete_records_no_history(): void
+    {
+        $handler = $this->handler(new PasswordPolicy(
+            quality: new PasswordQualityRules(inHistory: 5),
+        ));
+
+        $this->assertNoSuchAttribute(
+            $handler,
+            $this->passwordDelete('wrong-guess'),
+        );
+
+        self::assertSame(
+            [],
+            $this->historyData(),
+        );
+    }
+
     public function test_without_a_policy_it_writes_without_bookkeeping(): void
     {
         $handler = $this->handler(null);
@@ -700,6 +799,19 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
         return array_values($this->backend->get(new Dn(self::USER_DN))
             ?->get(PasswordPolicyOid::NAME_PWD_FAILURE_TIME)
             ?->getValues() ?? []);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function historyData(): array
+    {
+        return array_map(
+            static fn(string $value): string => HistoryEntry::decode($value)->data,
+            array_values($this->backend->get(new Dn(self::USER_DN))
+                ?->get(PasswordPolicyOid::NAME_PWD_HISTORY)
+                ?->getValues() ?? []),
+        );
     }
 
     private function writeContext(?BindToken $token = null): WriteContext

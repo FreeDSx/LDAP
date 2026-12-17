@@ -76,6 +76,32 @@ readonly class PasswordChangeRecorder
     }
 
     /**
+     * Rotates removed passwords into pwdHistory, leaving the rest of the account's state as it was.
+     *
+     * @param list<string> $removedPasswords stored values the entry held before the removal
+     */
+    public function recordRemoval(
+        array $removedPasswords,
+        UserPasswordState $state,
+        PasswordPolicy $policy,
+    ): OperationalChanges {
+        if ($removedPasswords === []) {
+            return OperationalChanges::none();
+        }
+
+        $historyChange = $this->buildHistoryChange(
+            $removedPasswords,
+            $state,
+            $policy,
+            $this->clock->now(),
+        );
+
+        return $historyChange === null
+            ? OperationalChanges::none()
+            : OperationalChanges::of($historyChange);
+    }
+
+    /**
      * The failures, lockout and grace logins the old password carried, all cleared by the change, though never a disable.
      *
      * @return list<Change>

@@ -129,6 +129,33 @@ final readonly class PasswordPolicyChangeGuard
     }
 
     /**
+     * The history a removal of the password stores with it, so the removed value cannot be set again straight after.
+     */
+    public function recordRemoval(Entry $target): PasswordChangeDecision
+    {
+        $policy = $this->resolver->resolveFor($target);
+
+        if ($policy === null) {
+            return PasswordChangeDecision::none();
+        }
+
+        $state = UserPasswordState::fromEntry($target);
+        $changes = $this->changeRecorder->recordRemoval(
+            self::untaggedValues(
+                $target,
+                $policy->pwdAttribute,
+            ),
+            $state,
+            $policy,
+        );
+
+        return new PasswordChangeDecision(
+            $changes,
+            !$changes->isEmpty() && $state->unreadableHistoryValues > 0,
+        );
+    }
+
+    /**
      * Refuses a session that must change its own password from targeting another entry (draft-behera-10 §8.1.2).
      *
      * @throws OperationException
