@@ -15,11 +15,13 @@ namespace FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReloadableReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -57,6 +59,24 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
     public function generation(): int
     {
         return $this->generation;
+    }
+
+    /**
+     * The administrators of the policy installed now, read on every call so a reload applies at once.
+     *
+     * @internal
+     *
+     * @return list<SubjectMatcherInterface>
+     *
+     * @throws SubjectEvaluationException when the installed policy is not rule based and names no administrators
+     */
+    public function administrators(): array
+    {
+        if (!$this->current instanceof RuleBasedAccessControl) {
+            throw new SubjectEvaluationException('The installed access control names no administrators.');
+        }
+
+        return $this->current->administrators();
     }
 
     public function setBackend(ReadBackendInterface $backend): void

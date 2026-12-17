@@ -259,6 +259,21 @@ final class AclRuleNamesTest extends TestCase
         );
     }
 
+    public function test_a_recorded_administrator_is_spelled_to_the_matcher_its_rules_share(): void
+    {
+        $admins = Subject::group('commonName=admins,dc=foo,dc=bar');
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->withCredentialProtection($admins));
+
+        self::assertSame(
+            [$this->subject->subject($admins)],
+            $rules->administrators,
+        );
+        self::assertNotSame(
+            $admins,
+            $rules->administrators[0],
+        );
+    }
+
     public function test_a_subject_using_primary_names_is_not_kept_alive_by_its_spelling(): void
     {
         $admins = Subject::group('cn=admins,dc=foo,dc=bar');

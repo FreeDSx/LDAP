@@ -1,0 +1,623 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
+
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
+use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
+use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+
+final class CredentialPolicyEvaluatorTest extends TestCase
+{
+    use ServerContainerTrait;
+
+    private const BASE = 'dc=foo,dc=bar';
+
+    private const ALICE = 'cn=alice,ou=people,dc=foo,dc=bar';
+
+    private const BOB = 'cn=bob,ou=people,dc=foo,dc=bar';
+
+    private const CAROL = 'cn=carol,ou=contractors,dc=foo,dc=bar';
+
+    private const GHOST = 'cn=ghost,ou=people,dc=foo,dc=bar';
+
+    private const ADMINS = 'cn=admins,dc=foo,dc=bar';
+
+    private const DB_ADMINS = 'cn=db-admins,dc=foo,dc=bar';
+
+    private const SITE = 'cn=site,dc=foo,dc=bar';
+
+    private ReadBackendInterface $backend;
+
+    protected function setUp(): void
+    {
+        $this->backend = $this->backendFor(EntryFixture::inMemoryStorage(
+            Entry::create(
+                self::BASE,
+                ['objectClass' => ['domain'], 'dc' => ['foo']],
+            ),
+            Entry::create(
+                'ou=people,dc=foo,dc=bar',
+                ['objectClass' => ['organizationalUnit'], 'ou' => ['people']],
+            ),
+            Entry::create(
+                'ou=contractors,dc=foo,dc=bar',
+                ['objectClass' => ['organizationalUnit'], 'ou' => ['contractors']],
+            ),
+            Entry::create(
+                self::ALICE,
+                ['objectClass' => ['person'], 'cn' => ['alice'], 'sn' => ['alice']],
+            ),
+            Entry::create(
+                self::BOB,
+                ['objectClass' => ['person'], 'cn' => ['bob'], 'sn' => ['bob']],
+            ),
+            Entry::create(
+                self::CAROL,
+                ['objectClass' => ['person'], 'cn' => ['carol'], 'sn' => ['carol']],
+            ),
+            Entry::create(
+                self::DB_ADMINS,
+                ['objectClass' => ['groupOfNames'], 'cn' => ['db-admins'], 'member' => [self::BOB]],
+            ),
+            Entry::create(
+                self::ADMINS,
+                ['objectClass' => ['groupOfNames'], 'cn' => ['admins'], 'member' => [self::DB_ADMINS]],
+            ),
+            Entry::create(
+                self::SITE,
+                ['objectClass' => ['groupOfNames'], 'cn' => ['site'], 'member' => [self::ALICE]],
+            ),
+            Entry::create(
+                'cn=site-alias,dc=foo,dc=bar',
+                [
+                    'objectClass' => ['alias', 'extensibleObject'],
+                    'cn' => ['site-alias'],
+                    'aliasedObjectName' => [self::SITE],
+                    'member' => [self::ALICE],
+                ],
+            ),
+        ));
+    }
+
+    public function test_no_policy_allows_an_account(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(self::ALICE),
+        );
+    }
+
+    #[DataProvider('reservedAccountProvider')]
+    public function test_an_account_in_a_reserved_context_is_refused(string $account): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::ReservedContext),
+            $this->decide($account),
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function reservedAccountProvider(): array
+    {
+        return [
+            'the manager' => ['cn=manager,cn=config'],
+            'a registered node' => ['cn=site-a,cn=nodes,cn=shared'],
+        ];
+    }
+
+    public function test_a_nested_administrator_is_refused_without_a_policy(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::Administrator),
+            $this->decide(
+                self::BOB,
+                administrators: Subject::group(self::ADMINS),
+            ),
+        );
+    }
+
+    public function test_an_administrator_named_by_dn_is_refused(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::Administrator),
+            $this->decide(
+                self::ALICE,
+                administrators: Subject::dn(self::ALICE),
+            ),
+        );
+    }
+
+    public function test_an_administrators_matcher_that_throws_refuses(): void
+    {
+        $administrators = $this->createMock(SubjectMatcherInterface::class);
+        $administrators
+            ->method('matches')
+            ->willThrowException(new RuntimeException());
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
+            $this->decide(
+                self::ALICE,
+                administrators: $administrators,
+            ),
+        );
+    }
+
+    public function test_an_access_control_naming_no_administrators_refuses(): void
+    {
+        $subject = $this->evaluator(new ReloadableAccessControl($this->createMock(AccessControlInterface::class)));
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
+            $this->decideBy(
+                $subject,
+                self::ALICE,
+            ),
+        );
+    }
+
+    public function test_a_reload_hands_its_administrators_to_the_next_decision(): void
+    {
+        $accessControl = $this->accessControl(AclRules::fromEmpty());
+        $subject = $this->evaluator($accessControl);
+        $before = $this->decideBy(
+            $subject,
+            self::BOB,
+        );
+        $reloaded = (clone $this->serverOptions())->setAclRules(
+            AclRules::fromEmpty()->withCredentialProtection(Subject::group(self::ADMINS)),
+        );
+
+        (new AccessControlReloader($accessControl))->apply($reloaded);
+
+        self::assertSame(
+            [CredentialPolicyReason::Allowed, CredentialPolicyReason::Administrator],
+            [
+                $before->reason,
+                $this->decideBy(
+                    $subject,
+                    self::BOB,
+                )->reason,
+            ],
+        );
+    }
+
+    public function test_an_account_held_nowhere_here_is_refused_as_an_administrator_a_later_matcher_names(): void
+    {
+        $rules = AclRules::fromEmpty()
+            ->withCredentialProtection(Subject::group(self::ADMINS))
+            ->withCredentialProtection(Subject::dn(self::GHOST));
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::Administrator),
+            $this->decideBy(
+                $this->evaluator($this->accessControl($rules)),
+                self::GHOST,
+            ),
+        );
+    }
+
+    public function test_an_account_held_nowhere_here_is_refused_when_a_deny_group_applies(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AccountNotLocal),
+            $this->decide(
+                self::GHOST,
+                new CredentialPolicy(denyGroups: [new Dn(self::ADMINS)]),
+            ),
+        );
+    }
+
+    public function test_an_account_held_nowhere_here_is_refused_when_the_administrators_need_the_directory(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AccountNotLocal),
+            $this->decide(
+                self::GHOST,
+                administrators: Subject::group(self::ADMINS),
+            ),
+        );
+    }
+
+    public function test_an_account_held_nowhere_here_is_allowed_when_the_token_alone_decides(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(
+                self::GHOST,
+                administrators: Subject::dn(self::ALICE),
+            ),
+        );
+    }
+
+    public function test_an_unusable_policy_refuses_everyone(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::UnusablePolicy,
+                NodeEntry::ATTRIBUTE_ALLOW_GROUP,
+            ),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(unusable: [NodeEntry::ATTRIBUTE_ALLOW_GROUP]),
+            ),
+        );
+    }
+
+    public function test_an_account_under_a_deny_subtree_is_refused(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::DeniedSubtree,
+                NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            ),
+            $this->decide(
+                self::CAROL,
+                new CredentialPolicy(denySubtrees: [new Dn('ou=contractors,dc=foo,dc=bar')]),
+            ),
+        );
+    }
+
+    public function test_a_deny_subtree_naming_the_account_itself_refuses_it(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::DeniedSubtree,
+                NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            ),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(denySubtrees: [new Dn(self::ALICE)]),
+            ),
+        );
+    }
+
+    #[DataProvider('unresolvedSubtreeProvider')]
+    public function test_a_deny_subtree_inside_the_base_that_does_not_resolve_refuses_everyone(string $subtree): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::UnresolvedDeny,
+                NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            ),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(denySubtrees: [new Dn($subtree)]),
+            ),
+        );
+    }
+
+    #[DataProvider('unresolvedSubtreeProvider')]
+    public function test_an_allow_subtree_inside_the_base_that_does_not_resolve_admits_nobody(string $subtree): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::NotAllowed),
+            $this->decide(
+                'cn=ghost,' . $subtree,
+                new CredentialPolicy(allowSubtrees: [new Dn($subtree)]),
+            ),
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function unresolvedSubtreeProvider(): array
+    {
+        return [
+            'not held here' => ['ou=renamed,dc=foo,dc=bar'],
+            'an alias' => ['cn=site-alias,dc=foo,dc=bar'],
+        ];
+    }
+
+    public function test_a_deny_subtree_not_held_here_refuses_everyone_under_an_empty_base(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::UnresolvedDeny,
+                NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            ),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(denySubtrees: [new Dn('dc=other')]),
+                base: '',
+            ),
+        );
+    }
+
+    public function test_an_allow_group_held_here_resolves_under_an_empty_base(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(allowGroups: [new Dn(self::SITE)]),
+                base: '',
+            ),
+        );
+    }
+
+    public function test_a_group_at_the_base_resolves(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(allowGroups: [new Dn(self::SITE)]),
+                base: self::SITE,
+            ),
+        );
+    }
+
+    public function test_a_deny_subtree_outside_the_base_is_matched_by_containment_alone(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(denySubtrees: [new Dn('dc=other')]),
+            ),
+        );
+    }
+
+    public function test_a_member_of_a_group_nested_in_a_deny_group_is_refused(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::DeniedGroup,
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+            ),
+            $this->decide(
+                self::BOB,
+                new CredentialPolicy(denyGroups: [new Dn(self::ADMINS)]),
+            ),
+        );
+    }
+
+    public function test_an_account_named_another_way_is_decided_by_its_primary_names(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::DeniedGroup,
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+            ),
+            $this->decide(
+                'commonName=bob,ou=people,dc=foo,dc=bar',
+                new CredentialPolicy(denyGroups: [new Dn(self::DB_ADMINS)]),
+            ),
+        );
+    }
+
+    #[DataProvider('unresolvedGroupProvider')]
+    public function test_a_deny_group_that_does_not_resolve_refuses_everyone(string $group): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::UnresolvedDeny,
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+            ),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(denyGroups: [new Dn($group)]),
+            ),
+        );
+    }
+
+    #[DataProvider('unresolvedGroupProvider')]
+    public function test_an_allow_group_that_does_not_resolve_admits_nobody(string $group): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::NotAllowed),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(allowGroups: [new Dn($group)]),
+            ),
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function unresolvedGroupProvider(): array
+    {
+        return [
+            'not held here' => ['cn=gone,dc=foo,dc=bar'],
+            'without members' => ['ou=people,dc=foo,dc=bar'],
+            'an alias' => ['cn=site-alias,dc=foo,dc=bar'],
+        ];
+    }
+
+    public function test_a_group_held_here_outside_the_base_does_not_resolve(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::NotAllowed),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(allowGroups: [new Dn(self::SITE)]),
+                base: 'ou=people,dc=foo,dc=bar',
+            ),
+        );
+    }
+
+    public function test_an_allow_subtree_admits_the_accounts_under_it(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(allowSubtrees: [new Dn('ou=people,dc=foo,dc=bar')]),
+            ),
+        );
+    }
+
+    public function test_an_allow_subtree_refuses_the_accounts_outside_it(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::NotAllowed),
+            $this->decide(
+                self::CAROL,
+                new CredentialPolicy(allowSubtrees: [new Dn('ou=people,dc=foo,dc=bar')]),
+            ),
+        );
+    }
+
+    public function test_an_allow_subtree_above_the_base_is_matched_by_containment_alone(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(allowSubtrees: [new Dn('dc=bar')]),
+            ),
+        );
+    }
+
+    public function test_an_allow_group_admits_its_members(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(allowGroups: [new Dn(self::SITE)]),
+            ),
+        );
+    }
+
+    public function test_an_allow_value_that_named_nothing_parseable_admits_nobody(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::NotAllowed),
+            $this->decide(
+                self::ALICE,
+                new CredentialPolicy(hasAllow: true),
+            ),
+        );
+    }
+
+    public function test_a_deny_overrides_an_allow(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::DeniedGroup,
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+            ),
+            $this->decide(
+                self::BOB,
+                new CredentialPolicy(
+                    allowSubtrees: [new Dn('ou=people,dc=foo,dc=bar')],
+                    denyGroups: [new Dn(self::ADMINS)],
+                ),
+            ),
+        );
+    }
+
+    public function test_a_failure_reading_the_directory_refuses(): void
+    {
+        $backend = $this->createMock(ReadBackendInterface::class);
+        $backend
+            ->method('get')
+            ->willThrowException(new OperationException('The read failed.'));
+        $subject = $this->evaluator(
+            $this->accessControl(AclRules::fromEmpty()),
+            $backend,
+        );
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::Undecided),
+            $this->decideBy(
+                $subject,
+                self::ALICE,
+            ),
+        );
+    }
+
+    private function decide(
+        string $account,
+        CredentialPolicy $policy = new CredentialPolicy(),
+        ?SubjectMatcherInterface $administrators = null,
+        string $base = self::BASE,
+    ): CredentialPolicyDecision {
+        $rules = AclRules::fromEmpty()->withCredentialProtection($administrators);
+
+        return $this->decideBy(
+            $this->evaluator($this->accessControl($rules)),
+            $account,
+            $policy,
+            $base,
+        );
+    }
+
+    private function decideBy(
+        CredentialPolicyEvaluator $evaluator,
+        string $account,
+        CredentialPolicy $policy = new CredentialPolicy(),
+        string $base = self::BASE,
+    ): CredentialPolicyDecision {
+        return $evaluator->decide(
+            new Dn($account),
+            $policy,
+            new Dn($base),
+        );
+    }
+
+    private function evaluator(
+        ReloadableAccessControl $accessControl,
+        ?ReadBackendInterface $backend = null,
+    ): CredentialPolicyEvaluator {
+        return new CredentialPolicyEvaluator(
+            $backend ?? $this->backend,
+            $accessControl,
+            new AttributeTypeSpelling($this->serverOptions()->getSchema()),
+        );
+    }
+
+    private function accessControl(AclRules $rules): ReloadableAccessControl
+    {
+        $accessControl = new ReloadableAccessControl(new RuleBasedAccessControl($rules));
+        $accessControl->setBackend($this->backend);
+
+        return $accessControl;
+    }
+
+    private function assertDecision(
+        CredentialPolicyDecision $expected,
+        CredentialPolicyDecision $actual,
+    ): void {
+        self::assertSame(
+            [$expected->reason, $expected->attribute],
+            [$actual->reason, $actual->attribute],
+        );
+    }
+}
