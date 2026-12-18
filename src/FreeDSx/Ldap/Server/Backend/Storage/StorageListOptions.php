@@ -90,6 +90,31 @@ final readonly class StorageListOptions
     }
 
     /**
+     * One page of the base and every entry below it, each read for its name alone.
+     */
+    public static function forSubtreePage(
+        Dn $baseDn,
+        int $limit,
+        ?PageCursor $after = null,
+    ): self {
+        return new self(
+            scope: new ListScope(
+                baseDn: $baseDn,
+                subtree: true,
+            ),
+            filter: new AndFilter(),
+            projection: new EntryProjection(
+                attributes: [],
+                linkCap: 0,
+            ),
+            bounds: new ReadBounds(slice: new PageSlice(
+                $limit,
+                $after,
+            )),
+        );
+    }
+
+    /**
      * One entry directly below the base, for callers asking only whether anything is there.
      */
     public static function firstChild(

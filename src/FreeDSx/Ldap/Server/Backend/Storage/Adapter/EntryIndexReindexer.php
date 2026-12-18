@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DnKeyRebuilderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\IndexRebuild\IndexRebuildStepsInterface;
@@ -26,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnKeyCollisionException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
+use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 
@@ -38,6 +40,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
  */
 final readonly class EntryIndexReindexer
 {
+    /**
+     * Entry names read at a time, which bounds what a reindex holds whatever the size of the directory.
+     */
+    private const DEFAULT_PAGE_SIZE = 500;
+
+    /**
+     * @throws InvalidArgumentException when the page size is below one
+     */
     public function __construct(
         private ReadEntryInterface $reader,
         private ListEntryInterface $lister,
@@ -46,7 +56,12 @@ final readonly class EntryIndexReindexer
         private DnKeyRebuilderInterface $dnKeys,
         private NamingContextKeyStoreInterface $contextKeys,
         private IndexRebuildStepsInterface $steps,
-    ) {}
+        private int $pageSize = self::DEFAULT_PAGE_SIZE,
+    ) {
+        if ($this->pageSize < 1) {
+            throw new InvalidArgumentException('The reindex page size must be at least 1.');
+        }
+    }
 
     /**
      * Rebuild the DN keys, then re-store every entry in the same transaction via raw storage: the indexes are rebuilt while operational attributes are preserved verbatim and no change is journaled.
@@ -65,22 +80,11 @@ final readonly class EntryIndexReindexer
             $this->contextKeys->mint();
             $this->steps->beforeRestore();
 
-            foreach ($this->collectDns() as $dn) {
-                // re-indexing leaves links alone and never has to read them.
-                $entry = $this->reader->find(
-                    $dn,
-                    new EntryProjection(linkCap: 0),
-                );
-                if ($entry === null) {
-                    continue;
-                }
-
-                $this->writer->store(
-                    $entry,
-                    rebuildIndexes: true,
-                    links: LinkDelta::untouched(),
-                );
-            }
+            $after = null;
+            do {
+                [$dns, $after] = $this->page($after);
+                $this->restore($dns);
+            } while ($after !== null);
 
             $this->contextKeys->dropUnused();
         });
@@ -89,24 +93,51 @@ final readonly class EntryIndexReindexer
     }
 
     /**
-     * Drain the entry DNs up front so the entries table is not being read while it is re-stored.
-     *
-     * @return list<Dn>
+     * @param list<Dn> $dns
      */
-    private function collectDns(): array
+    private function restore(array $dns): void
     {
-        $dns = [];
-        // A list from the root carries no naming-context key and reaches an entry still under a context's former key.
-        $stream = $this->lister->list(StorageListOptions::matchAll(
-            new Dn(''),
-            subtree: true,
-            projection: new EntryProjection([]),
-        ));
+        foreach ($dns as $dn) {
+            // re-indexing leaves links alone and never has to read them.
+            $entry = $this->reader->find(
+                $dn,
+                new EntryProjection(linkCap: 0),
+            );
+            if ($entry === null) {
+                continue;
+            }
 
-        foreach ($stream->entries() as $entry) {
-            $dns[] = $entry->getDn();
+            $this->writer->store(
+                $entry,
+                rebuildIndexes: true,
+                links: LinkDelta::untouched(),
+            );
         }
+    }
 
-        return $dns;
+    /**
+     * @return array{list<Dn>, ?PageCursor} the page, and where the next one starts when there is one
+     */
+    private function page(?PageCursor $after): array
+    {
+        // A list from the root carries no naming-context key and reaches an entry still under a context's former key.
+        $fetched = $this->lister->list(StorageListOptions::forSubtreePage(
+            new Dn(''),
+            $this->pageSize,
+            $after,
+        ))->fetched();
+
+        $dns = [];
+        foreach ($fetched as $found) {
+            $dns[] = $found->entry->getDn();
+        }
+        $batch = $fetched->getReturn();
+
+        return [
+            $dns,
+            $batch === null || $batch->isExhausted()
+                ? null
+                : $batch->cursor,
+        ];
     }
 }
