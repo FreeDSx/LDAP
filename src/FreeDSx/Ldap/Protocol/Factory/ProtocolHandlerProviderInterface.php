@@ -13,10 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Factory;
 
-use FreeDSx\Ldap\Control\ControlBag;
-use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
-use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 
 /**
  * Builds the protocol handler for a resolved request route.
@@ -26,9 +24,5 @@ use FreeDSx\Ldap\Server\SearchLimits;
  */
 interface ProtocolHandlerProviderInterface
 {
-    public function get(
-        RequestInterface $request,
-        ControlBag $controls,
-        ?SearchLimits $searchLimits = null,
-    ): ServerProtocolHandlerInterface;
+    public function get(ServerRequestContext $request): ServerProtocolHandlerInterface;
 }

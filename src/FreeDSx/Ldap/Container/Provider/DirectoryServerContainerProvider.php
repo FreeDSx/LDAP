@@ -386,6 +386,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReadEntryInterface::class),
                 $c->get(NamingContextRegistry::class),
             ),
+            AliasResolver::class => static fn(Container $c): AliasResolver => new AliasResolver(
+                $c->get(ReadEntryInterface::class),
+            ),
             SubtreeEnumerator::class => static fn(Container $c): SubtreeEnumerator => new SubtreeEnumerator(
                 $c->get(ListEntryInterface::class),
             ),
@@ -415,7 +418,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(RowLockableInterface::class),
                 $c->get(EntryLocator::class),
                 $c->get(SubentryPlacementGuard::class),
-                new AliasResolver($c->get(ReadEntryInterface::class)),
+                $c->get(AliasResolver::class),
                 $c->get(NamingContextRegistry::class),
             ),
             StoredPasswordGuard::class => $this->makeStoredPasswordGuard(...),

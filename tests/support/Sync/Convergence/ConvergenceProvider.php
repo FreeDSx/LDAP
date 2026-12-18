@@ -54,6 +54,7 @@ use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
@@ -325,8 +326,11 @@ final class ConvergenceProvider
                 changes: $changes,
                 checkpoints: $checkpoints,
                 poll: new PollInterval(new CallbackSleeper(maxTicks: PHP_INT_MAX)),
+                bases: $container->get(SyncBaseLocator::class),
             ),
             clock: $container->get(ClockInterface::class),
+            bases: $container->get(SyncBaseLocator::class),
+            requestedBase: null,
         );
     }
 

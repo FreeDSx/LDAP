@@ -47,28 +47,33 @@ final readonly class AliasDereferenceMiddleware implements MiddlewareInterface
         $request = $context->message->getRequest();
 
         if ($request instanceof SearchRequest) {
-            $this->resolveBase($request, $context);
+            $context = $this->resolveBase(
+                $request,
+                $context,
+            );
         }
 
         return $next->handle($context);
     }
 
     /**
+     * The context, noting the base the client named when an alias replaced it.
+     *
      * @throws OperationException
      */
     private function resolveBase(
         SearchRequest $request,
         ServerRequestContext $context,
-    ): void {
+    ): ServerRequestContext {
         $baseDn = $request->getBaseDn();
         if (!$this->derefsBase($request) || $baseDn === null || $baseDn->toString() === '') {
-            return;
+            return $context;
         }
 
         // Null covers both a base that is absent and one that is no alias; the backend answers for the first.
         $target = $this->aliasResolver->resolve($baseDn);
         if ($target === null) {
-            return;
+            return $context;
         }
 
         // Reported as missing rather than denied, which RFC 4511 4.1.9 permits to avoid disclosure.
@@ -80,6 +85,8 @@ final readonly class AliasDereferenceMiddleware implements MiddlewareInterface
         }
 
         $request->base($target->getDn());
+
+        return $context->withRequestedBase($baseDn);
     }
 
     private function derefsBase(SearchRequest $request): bool

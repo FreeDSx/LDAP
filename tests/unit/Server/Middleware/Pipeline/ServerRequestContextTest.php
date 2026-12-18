@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware\Pipeline;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
+use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
 
@@ -66,6 +69,44 @@ final class ServerRequestContextTest extends TestCase
         self::assertSame(
             $this->subject->message,
             $withToken->message,
+        );
+    }
+
+    public function test_the_requested_base_is_null_until_an_alias_replaces_it(): void
+    {
+        self::assertNull($this->subject->requestedBase());
+    }
+
+    public function test_the_requested_base_is_kept_as_the_token_and_limits_are_resolved(): void
+    {
+        $context = $this->subject
+            ->withRequestedBase(new Dn('cn=alias,dc=foo,dc=bar'))
+            ->withToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'))
+            ->withSearchLimits(new SearchLimits());
+
+        self::assertSame(
+            'cn=alias,dc=foo,dc=bar',
+            $context->requestedBase()?->toString(),
+        );
+    }
+
+    public function test_setting_the_requested_base_keeps_the_token_limits_and_connection_context(): void
+    {
+        $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
+        $limits = new SearchLimits();
+        $connection = new ConnectionContext();
+        $context = new ServerRequestContext(
+            $this->subject->message,
+            $token,
+            $connection,
+            $limits,
+        );
+
+        $withBase = $context->withRequestedBase(new Dn('cn=alias,dc=foo,dc=bar'));
+
+        self::assertSame(
+            [$this->subject->message, $token, $connection, $limits],
+            [$withBase->message, $withBase->token(), $withBase->connectionContext, $withBase->searchLimits()],
         );
     }
 }

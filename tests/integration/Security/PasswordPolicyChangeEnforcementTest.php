@@ -15,7 +15,6 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use DateInterval;
 use DateTimeImmutable;
-use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Control\PwdPolicyResponseControl;
 use FreeDSx\Ldap\Entry\Dn;
@@ -38,6 +37,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
@@ -454,10 +454,10 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         $this->context = $connection->get(PasswordPolicyContext::class);
         $this->context->setResponseRequested(true);
 
-        return $connection->get(ProtocolHandlerProvider::class)->get(
+        return $connection->get(ProtocolHandlerProvider::class)->get(new ServerRequestContext(new LdapMessageRequest(
+            1,
             new PasswordModifyRequest(),
-            new ControlBag(),
-        );
+        )));
     }
 
     private function handle(

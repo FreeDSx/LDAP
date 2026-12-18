@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Protocol\Queue\Response\MetricsResponseInterceptor;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -157,7 +156,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
     private function makeAliasDereferenceMiddleware(Container $container): AliasDereferenceMiddleware
     {
         return new AliasDereferenceMiddleware(
-            new AliasResolver($container->get(ReadEntryInterface::class)),
+            $container->get(AliasResolver::class),
             $container->get(AccessControlInterface::class),
         );
     }

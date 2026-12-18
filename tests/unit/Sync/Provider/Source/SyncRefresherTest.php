@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
@@ -152,6 +153,7 @@ final class SyncRefresherTest extends TestCase
                 1,
                 new SyncQuery(
                     ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
+                    SyncBase::root(),
                     $request,
                     $this->createStub(TokenInterface::class),
                     7,

@@ -23,10 +23,14 @@ use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\IntermediateResponse;
+use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
+use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshPresent;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -77,6 +81,16 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
      * The marker and a deletion for each entry, with room to spare before giving up.
      */
     private const MAX_IDSET_PERSIST_RESULTS = 20;
+
+    private const WATCHED_CONTAINER = 'ou=watched,dc=foo,dc=bar';
+
+    private const MOVED_CONTAINER = 'ou=moved,dc=foo,dc=bar';
+
+    private const WATCHED = 'cn=watched,ou=watched,dc=foo,dc=bar';
+
+    private const WATCHED_OTHER = 'cn=other,ou=watched,dc=foo,dc=bar';
+
+    private const WATCHED_ALIAS = 'cn=watched-alias,ou=watched,dc=foo,dc=bar';
 
     /**
      * Whether signals were handled asynchronously before a listen deadline was armed, or null when none was.
@@ -724,6 +738,109 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         );
     }
 
+    public function testAPersistEndsWithRefreshRequiredWhenItsBaseIsDeleted(): void
+    {
+        $this->assertBaseChangeEndsThePersist(
+            Operations::read(self::WATCHED),
+            static fn(LdapClient $writer) => $writer->delete(self::WATCHED),
+        );
+    }
+
+    public function testAPersistEndsWithRefreshRequiredWhenItsBaseIsRenamed(): void
+    {
+        $this->assertBaseChangeEndsThePersist(
+            Operations::read(self::WATCHED),
+            static fn(LdapClient $writer) => $writer->rename(
+                self::WATCHED,
+                'cn=renamed',
+            ),
+        );
+    }
+
+    public function testAPersistEndsWithRefreshRequiredWhenItsBaseIsMovedByARenameOfItsParent(): void
+    {
+        $this->assertBaseChangeEndsThePersist(
+            Operations::read(self::WATCHED),
+            static fn(LdapClient $writer) => $writer->rename(
+                self::WATCHED_CONTAINER,
+                'ou=moved',
+            ),
+        );
+    }
+
+    public function testAPersistEndsWithRefreshRequiredWhenTheAliasItsBaseWasFoundThroughIsRetargeted(): void
+    {
+        $this->assertBaseChangeEndsThePersist(
+            Operations::read(self::WATCHED_ALIAS)->setDereferenceAliases(SearchRequest::DEREF_FINDING_BASE_OBJECT),
+            static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::modify(
+                self::WATCHED_ALIAS,
+                Change::replace(
+                    'aliasedObjectName',
+                    self::WATCHED_OTHER,
+                ),
+            )),
+        );
+    }
+
+    public function testAPersistEndsWithRefreshRequiredWhenItsBaseIsReplacedByANewEntryAtItsName(): void
+    {
+        $this->assertBaseChangeEndsThePersist(
+            Operations::read(self::WATCHED),
+            static function (LdapClient $writer): void {
+                $writer->delete(self::WATCHED);
+                $writer->create(Entry::fromArray(
+                    self::WATCHED,
+                    [
+                        'cn' => 'watched',
+                        'sn' => 'Replaced',
+                        'objectClass' => 'inetOrgPerson',
+                    ],
+                ));
+            },
+        );
+    }
+
+    public function testAPersistCarriesOnWhenItsBaseIsModified(): void
+    {
+        self::assertNull($this->persistAcrossABaseWrite(
+            Operations::read(self::WATCHED),
+            static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::modify(
+                self::WATCHED,
+                Change::replace(
+                    'description',
+                    'changed',
+                ),
+            )),
+        ));
+    }
+
+    public function testAnIncrementalPollOfADeletedBaseAnswersNoSuchObject(): void
+    {
+        $this->assertAnIncrementalPollAfterABaseWriteAnswersNoSuchObject(
+            static fn(LdapClient $writer) => $writer->delete(self::WATCHED),
+        );
+    }
+
+    public function testAnIncrementalPollOfARenamedBaseAnswersNoSuchObject(): void
+    {
+        $this->assertAnIncrementalPollAfterABaseWriteAnswersNoSuchObject(
+            static fn(LdapClient $writer) => $writer->rename(
+                self::WATCHED,
+                'cn=renamed',
+            ),
+        );
+    }
+
+    public function testAnIncrementalPollOfABaseMovedByARenameOfItsParentAnswersNoSuchObject(): void
+    {
+        $this->assertAnIncrementalPollAfterABaseWriteAnswersNoSuchObject(
+            static fn(LdapClient $writer) => $writer->rename(
+                self::WATCHED_CONTAINER,
+                'ou=moved',
+            ),
+        );
+    }
+
     /**
      * Server flags shared by every runner.
      *
@@ -868,6 +985,160 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             $dn,
             ['entryUUID'],
         )?->get('entryUUID')?->firstValue();
+    }
+
+    private function assertBaseChangeEndsThePersist(
+        SearchRequest $request,
+        Closure $write,
+    ): void {
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->persistAcrossABaseWrite(
+                $request,
+                $write,
+            ),
+        );
+    }
+
+    /**
+     * The code a persist of the watched subtree ended with once the write was made after its refresh.
+     */
+    private function persistAcrossABaseWrite(
+        SearchRequest $request,
+        Closure $write,
+    ): ?int {
+        $changed = false;
+
+        try {
+            $this->onAnotherConnection($this->createWatchedSubtree(...));
+            $client = $this->listenClient();
+            $client->bind(
+                'cn=user,dc=foo,dc=bar',
+                '12345',
+            );
+            $request->useIntermediateResponseHandler($this->changeBaseAfterRefresh(
+                $write,
+                $changed,
+            ));
+
+            $this->armListenDeadline();
+            $code = $this->persistUntilItEnds(
+                $client,
+                $request,
+            );
+        } finally {
+            $this->onAnotherConnection($this->removeWatchedSubtree(...));
+        }
+        self::assertTrue($changed);
+
+        return $code;
+    }
+
+    private function assertAnIncrementalPollAfterABaseWriteAnswersNoSuchObject(Closure $write): void
+    {
+        try {
+            $this->onAnotherConnection($this->createWatchedSubtree(...));
+            $syncRepl = $this->boundSync();
+            $syncRepl->request()
+                ->base(self::WATCHED)
+                ->useBaseScope();
+            $syncRepl->poll();
+            $this->onAnotherConnection($write);
+
+            $this->expectException(OperationException::class);
+            $this->expectExceptionCode(ResultCode::NO_SUCH_OBJECT);
+            $syncRepl->poll();
+        } finally {
+            $this->onAnotherConnection($this->removeWatchedSubtree(...));
+        }
+    }
+
+    /**
+     * The code the persist ended with, or null when it carried on past the change and was canceled.
+     */
+    private function persistUntilItEnds(
+        LdapClient $client,
+        SearchRequest $request,
+    ): ?int {
+        try {
+            $client->sendAndReceive(
+                $request,
+                Controls::syncRequest(mode: SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+            );
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return null;
+    }
+
+    /**
+     * Writes once the refresh is done, then cancels on any cookie past it, which only a persist that carried on sends.
+     */
+    private function changeBaseAfterRefresh(
+        Closure $write,
+        bool &$changed,
+    ): Closure {
+        $cookie = null;
+
+        return function (LdapMessageResponse $message) use ($write, &$cookie, &$changed): void {
+            $info = $message->getResponse();
+
+            if ($info instanceof SyncRefreshPresent && $info->getRefreshDone()) {
+                $cookie = $info->getCookie();
+                $this->onAnotherConnection($write);
+                $changed = true;
+            }
+
+            if ($info instanceof SyncNewCookie && $info->getCookie() !== $cookie) {
+                throw new CancelRequestException();
+            }
+        };
+    }
+
+    private function createWatchedSubtree(LdapClient $writer): void
+    {
+        $writer->create(Entry::fromArray(
+            self::WATCHED_CONTAINER,
+            [
+                'ou' => 'watched',
+                'objectClass' => 'organizationalUnit',
+            ],
+        ));
+
+        foreach ([self::WATCHED => 'watched', self::WATCHED_OTHER => 'other'] as $dn => $cn) {
+            $writer->create(Entry::fromArray(
+                $dn,
+                [
+                    'cn' => $cn,
+                    'sn' => 'Watched',
+                    'objectClass' => 'inetOrgPerson',
+                ],
+            ));
+        }
+
+        $writer->create(Entry::fromArray(
+            self::WATCHED_ALIAS,
+            [
+                'cn' => 'watched-alias',
+                'objectClass' => ['top', 'alias', 'extensibleObject'],
+                'aliasedObjectName' => self::WATCHED,
+            ],
+        ));
+    }
+
+    private function removeWatchedSubtree(LdapClient $writer): void
+    {
+        foreach ([self::WATCHED_CONTAINER, self::MOVED_CONTAINER] as $dn) {
+            if ($writer->read($dn) === null) {
+                continue;
+            }
+
+            $writer->sendAndReceive(
+                Operations::delete($dn),
+                Controls::subtreeDelete(),
+            );
+        }
     }
 
     private function listenClient(): LdapClient

@@ -42,6 +42,8 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
@@ -54,6 +56,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
@@ -61,6 +64,8 @@ use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
@@ -80,6 +85,8 @@ final class SyncPersistStreamerTest extends TestCase
     private const ENTRY_DN = 'cn=new,dc=example,dc=com';
 
     private const ENTRY_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    private const BASE_UUID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
     private ServerQueue&MockObject $queue;
 
@@ -105,6 +112,13 @@ final class SyncPersistStreamerTest extends TestCase
      * @var array<string, Entry>
      */
     private array $liveEntries = [];
+
+    /**
+     * @var array<string, Entry> entries the sync's base can name, keyed by normalized DN
+     */
+    private array $bases = [];
+
+    private int $baseReads = 0;
 
     private Closure $onSleep;
 
@@ -135,7 +149,18 @@ final class SyncPersistStreamerTest extends TestCase
             ->method('pollMessage')
             ->willReturnCallback(fn(): ?LdapMessageRequest => array_shift($this->cancelSignals));
 
+        $this->bases[(new Dn(self::BASE))->normalizedString()] = $this->entryAt(
+            self::BASE,
+            self::BASE_UUID,
+        );
         $this->entries = $this->createMock(ReadEntryInterface::class);
+        $this->entries
+            ->method('find')
+            ->willReturnCallback(function (Dn $dn): ?Entry {
+                $this->baseReads++;
+
+                return $this->bases[$dn->normalizedString()] ?? null;
+            });
         $this->entries
             ->method('findByUuid')
             ->willReturnCallback(function (string $uuid): ?Entry {
@@ -245,6 +270,50 @@ final class SyncPersistStreamerTest extends TestCase
         self::assertSame(
             SyncStateControl::STATE_ADD,
             $entry->controls()->getByClass(SyncStateControl::class)?->getState(),
+        );
+    }
+
+    public function test_a_base_gone_when_a_change_lands_ends_with_refresh_required_before_the_change(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entryAt(
+            self::ENTRY_DN,
+            self::ENTRY_UUID,
+        );
+        $this->onSleep = function (): void {
+            $this->bases = [];
+            $this->append(
+                self::ENTRY_DN,
+                self::ENTRY_UUID,
+            );
+        };
+
+        $this->drive($this->subject);
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
+        self::assertNull($this->firstSent(
+            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
+        ));
+        self::assertNull($this->doneControl()?->getCookie());
+    }
+
+    public function test_an_idle_stream_does_not_read_its_base(): void
+    {
+        $this->onSleep = function (): void {
+            $this->cancelSignals[] = $this->signal(new CancelRequest(5));
+        };
+
+        $this->drive($this->subject);
+
+        self::assertSame(
+            ResultCode::CANCELED,
+            $this->doneCode(),
+        );
+        self::assertSame(
+            0,
+            $this->baseReads,
         );
     }
 
@@ -438,6 +507,14 @@ final class SyncPersistStreamerTest extends TestCase
                 new CallbackSleeper(fn() => ($this->onSleep)()),
                 0.0,
             ),
+            bases: new SyncBaseLocator(
+                $this->entries,
+                new AliasResolver($this->entries),
+                new EntryLocator(
+                    $this->entries,
+                    $this->fromContainer(NamingContextRegistry::class),
+                ),
+            ),
             revocation: $revocation,
         );
     }
@@ -482,6 +559,14 @@ final class SyncPersistStreamerTest extends TestCase
                 $start,
                 new SyncQuery(
                     ChangeScope::wholeSubtree(new Dn(self::BASE)),
+                    SyncBase::anchoredAt(
+                        new Dn(self::BASE),
+                        false,
+                        $this->entryAt(
+                            self::BASE,
+                            self::BASE_UUID,
+                        ),
+                    ),
                     $this->request(),
                     $this->token,
                     5,
