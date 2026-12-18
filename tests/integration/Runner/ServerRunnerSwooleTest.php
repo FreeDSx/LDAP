@@ -99,6 +99,37 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
         }
     }
 
+    public function testAReloadChangingTheBindNameAttributeIsRefusedWithInMemoryStorage(): void
+    {
+        $this->requirePosix();
+        $flagFile = $this->makeFlagFile();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--reload-flag-file=' . $flagFile,
+                ...static::untranslatedStorageArgs(),
+            ],
+        );
+
+        try {
+            $before = $this->advertisedAltServer();
+            file_put_contents(
+                $flagFile,
+                'bind-by-mail',
+            );
+            $this->sendServerSignal(SIGHUP);
+            $this->waitForServerOutput('configuration reloaded...');
+
+            self::assertSame(
+                [null, null],
+                [$before, $this->advertisedAltServer()],
+            );
+        } finally {
+            @unlink($flagFile);
+        }
+    }
+
     protected static function runnerArgs(): array
     {
         return ['--runner=swoole'];

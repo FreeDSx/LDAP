@@ -19,6 +19,8 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 
+use function array_unique;
+
 /**
  * The attributes an in-memory store keys by equality and the key each of their values is held under.
  *
@@ -36,6 +38,11 @@ readonly class MemoryEqualityKeys
     private array $spellings;
 
     /**
+     * @var array<string, string> the equality rule OID each indexed attribute is keyed by, empty when it names none
+     */
+    private array $rules;
+
+    /**
      * @param list<string> $attributes
      */
     public function __construct(
@@ -44,18 +51,45 @@ readonly class MemoryEqualityKeys
         array $attributes,
     ) {
         $spellings = [];
+        $rules = [];
 
         foreach ($attributes as $attribute) {
             // A derived value is never stored, and a rule that is not keyed could never answer from it.
             if (self::describesAnyDerivedAttribute($attribute) || !$this->indexForms->hasEqualityKey($attribute)) {
                 continue;
             }
-            $spellings += self::spellingsOf(
+            $spelled = self::spellingsOf(
                 $schema,
                 $attribute,
             );
+            $spellings += $spelled;
+
+            foreach (array_unique($spelled) as $primary) {
+                $rules[$primary] = $schema->getEqualityRuleOid($primary) ?? '';
+            }
         }
         $this->spellings = $spellings;
+        $this->rules = $rules;
+    }
+
+    /**
+     * Each spelling of an indexed attribute, mapped to its lowercased primary name.
+     *
+     * @return array<string, string>
+     */
+    public function spellings(): array
+    {
+        return $this->spellings;
+    }
+
+    /**
+     * The equality rule OID each indexed attribute's values are keyed by, empty when its type names none.
+     *
+     * @return array<string, string>
+     */
+    public function rules(): array
+    {
+        return $this->rules;
     }
 
     /**

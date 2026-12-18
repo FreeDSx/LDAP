@@ -264,19 +264,22 @@ the running options untouched until the reload succeeds.
 **What reloads.** Anything resolved per connection:
 
 * **Authorization:** access control rules and privileged controls
-* **Schema and validation:** schema, validation mode, and password policy
+* **Schema and validation:** schema, validation mode, and password policy. A change to how stored values are indexed
+  still needs a [reindex](Database-Schema.md#rebuilding-the-indexes)
 * **Limits and logging:** search limits, logger, and event-log policy
 * **Session and capabilities:** SASL mechanisms, RootDSE settings, and the authentication settings read from the
   directory (see [Stored Auth Settings](Configuration.md#stored-auth-settings))
 * **Passwords:** the password settings read from the directory (see
   [Stored Password Settings](Configuration.md#stored-password-settings))
 
-**What does not reload.** The listening socket and the naming contexts are fixed once the server is running:
+**What does not reload.** These keep the values the server started with:
 
-* Bind IP, port, transport, and unix socket path
-* The choice of runner (PCNTL vs Swoole)
-* A StartTLS certificate change applies to new connections only
-* The declared naming contexts; a reload that changes them is refused
+* Bind IP, port, transport, unix socket path, and the runner
+* The naming contexts, the replication role and, with in-memory storage, the linked, back-link and bind name
+  attributes; a reload that changes any of them is refused
+* A replica's consumer settings and the schema its data sync writes with
+
+A StartTLS certificate change applies to new connections only.
 
 **On failure:** if the reloader throws, the error is logged and the server keeps its current configuration. The bad
 reload is discarded rather than taking the server down. A reloaded configuration the server would refuse to start with

@@ -58,13 +58,14 @@ use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryIndexShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
@@ -171,6 +172,7 @@ use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\InMemoryIndexesRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
@@ -1187,7 +1189,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
     private function makeListenerContributor(Container $container): ListenerContributorInterface
     {
-        // The concrete keys a reloaded generation resolves its aliases through; each builds its own read backend.
+        // The concrete keys a reloaded generation resolves its aliases through; each reads and writes by its own schema.
         $instances = [];
 
         // Only a connection is held across a fork; in-memory storage lives in the process either way.
@@ -1199,10 +1201,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $resettable = $container->get(PdoConnection::class);
             $instances[PdoConnection::class] = $resettable;
             $instances[WriterQueueInterface::class] = $container->get(WriterQueueInterface::class);
-            $instances[EntryReader::class] = $container->get(EntryReader::class);
-            $instances[EntryLister::class] = $container->get(EntryLister::class);
-            $instances[SerializedEntryWriter::class] = $container->get(SerializedEntryWriter::class);
             $instances[NamingContextKeys::class] = $container->get(NamingContextKeys::class);
+            // Shared with the data sync, which holds parked links while a refresh runs.
+            $instances[PendingLinkWriter::class] = $container->get(PendingLinkWriter::class);
             // The substring index is chosen when the storage first connects, which a reloaded generation never does.
             $instances[SubstringIndexSelection::class] = $container->get(SubstringIndexSelection::class);
         } else {
@@ -1338,6 +1339,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             new ForkSafeStorageRequirement($options),
             new CoroutineSafeStorageRequirement($options),
         ];
+
+        if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {
+            $requirements[] = new InMemoryIndexesRequirement(
+                $container->get(InMemoryStorage::class)->indexShape(),
+                MemoryIndexShape::of(
+                    $container->get(LinkedAttributes::class),
+                    $container->get(MemoryEqualityKeys::class),
+                ),
+            );
+        }
 
         $consumer = $options->getConsumerConfig();
         if ($consumer !== null) {

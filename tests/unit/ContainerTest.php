@@ -28,6 +28,14 @@ use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryStoreReader;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
+use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
@@ -262,28 +270,99 @@ class ContainerTest extends TestCase
         $this->subject = Container::forServer(TestServerOptions::defaults());
     }
 
-    public function test_every_storage_contract_resolves_to_one_in_memory_store(): void
+    public function test_in_memory_storage_writes_to_one_store_and_reads_it_through_one_reader(): void
     {
         $container = Container::forServer(
             new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())),
         );
         $storage = $container->get(InMemoryStorage::class);
+        $reader = $container->get(MemoryStoreReader::class);
 
         self::assertSame(
-            $storage,
-            $container->get(ReadEntryInterface::class),
+            [$reader, $reader, $reader, $storage, $storage],
+            [
+                $container->get(ReadEntryInterface::class),
+                $container->get(ListEntryInterface::class),
+                $container->get(LinkedValueLookupInterface::class),
+                $container->get(WriteEntryInterface::class),
+                $container->get(TransactionalWriteInterface::class),
+            ],
         );
-        self::assertSame(
-            $storage,
-            $container->get(ListEntryInterface::class),
+    }
+
+    public function test_a_reload_reads_the_carried_in_memory_store_under_its_own_schema(): void
+    {
+        $first = KeyedNamingContexts::in(Container::forServer(TestServerOptions::unvalidated(SchemaResource::Core)));
+        $storage = $first->get(InMemoryStorage::class);
+        $storage->store(EntryFixture::withUuid(Entry::fromArray(
+            'dc=example,dc=com',
+            ['dc' => ['example']],
+        )));
+        $reloaded = KeyedNamingContexts::in(Container::forServer(
+            TestServerOptions::unvalidated(
+                SchemaResource::Core,
+                FixedSchemaSource::withAttributeTypes(new AttributeType(
+                    '1.3.6.1.4.1.99999.13.2',
+                    ['employeeLogin'],
+                    superTypeOid: '0.9.2342.19200300.100.1.1',
+                )),
+            ),
+            [InMemoryStorage::class => $storage],
+        ));
+        $storage->store(EntryFixture::withUuid(Entry::fromArray(
+            'cn=x,dc=example,dc=com',
+            ['cn' => ['x'], 'employeeLogin' => ['jdoe']],
+        )));
+
+        $listed = $reloaded->get(ListEntryInterface::class)->list(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(''),
+                subtree: true,
+            ),
+            filter: Filters::equal(
+                'uid',
+                'jdoe',
+            ),
+        ));
+
+        self::assertContains(
+            'cn=x,dc=example,dc=com',
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->toString(),
+                iterator_to_array(
+                    $listed->entries(),
+                    false,
+                ),
+            ),
         );
+    }
+
+    public function test_a_reload_keeps_the_pending_link_writer_a_data_sync_holds(): void
+    {
+        $container = Container::forServer(new ServerOptions(TestServerOptions::database(
+            PdoConfig::forSqlite(':memory:'),
+        )));
+
         self::assertSame(
-            $storage,
-            $container->get(WriteEntryInterface::class),
+            $container->get(PendingLinkWriter::class),
+            $container->get(ListenerContributorInterface::class)->reloadInstances()[PendingLinkWriter::class] ?? null,
         );
+    }
+
+    public function test_a_reload_builds_its_own_pdo_readers_and_writers(): void
+    {
+        $container = Container::forServer(new ServerOptions(TestServerOptions::database(
+            PdoConfig::forSqlite(':memory:'),
+        )));
+        $carried = $container->get(ListenerContributorInterface::class)->reloadInstances();
+
         self::assertSame(
-            $storage,
-            $container->get(TransactionalWriteInterface::class),
+            [false, false, false],
+            [
+                isset($carried[EntryReader::class]),
+                isset($carried[EntryLister::class]),
+                isset($carried[SerializedEntryWriter::class]),
+            ],
         );
     }
 

@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 
 trait ReloadTestsTrait
 {
@@ -83,6 +84,56 @@ trait ReloadTestsTrait
             self::assertSame(
                 [5, 0],
                 [count($after), count($this->withSn($after))],
+            );
+        } finally {
+            @unlink($flagFile);
+        }
+    }
+
+    public function testAnAttributeTypeAReloadAddsIsStoredAndFoundBySearch(): void
+    {
+        $this->requirePosix();
+        $flagFile = $this->makeFlagFile();
+        $this->createServerProcess(
+            'tcp',
+            ['--log', '--reload-flag-file=' . $flagFile],
+        );
+        $session = $this->buildClient('tcp');
+        $session->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+
+        try {
+            file_put_contents(
+                $flagFile,
+                'add-attribute',
+            );
+            $this->reloadServer();
+            $admin = $this->buildClient('tcp');
+            $admin->bind(
+                'cn=admin,dc=foo,dc=bar',
+                '12345',
+            );
+            $admin->create(Entry::fromArray(
+                'cn=reloaded,dc=foo,dc=bar',
+                [
+                    'objectClass' => ['top', 'person', 'extensibleObject'],
+                    'cn' => 'reloaded',
+                    'sn' => 'Reloaded',
+                    FileFlagConfigReloader::ADDED_ATTRIBUTE => 'Blue',
+                ],
+            ));
+
+            self::assertSame(
+                ['cn=reloaded,dc=foo,dc=bar'],
+                array_map(
+                    static fn(Entry $entry): string => $entry->getDn()->toString(),
+                    $admin->search(Operations::search(Filters::equal(
+                        FileFlagConfigReloader::ADDED_ATTRIBUTE,
+                        'blue',
+                    ))->base('dc=foo,dc=bar'))->toArray(),
+                ),
             );
         } finally {
             @unlink($flagFile);

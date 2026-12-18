@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration;
 
 use Closure;
+use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
@@ -26,6 +27,9 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -250,6 +254,65 @@ final class ReloadCoordinatorTest extends TestCase
 
                 return TestServerOptions::defaults();
             },
+        ];
+    }
+
+    public function test_a_reload_keeping_the_replica_role_with_other_consumer_settings_is_applied(): void
+    {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturnCallback(static fn(ServerOptions $current): ServerOptions => (clone $current)
+                ->setReplicationConfig(ReplicationConfig::forReplica(
+                    new NodeId('replica'),
+                    new ConsumerConfig((new ClientOptions())->setServers(['provider.example.com'])),
+                )));
+
+        self::assertNotNull($this->subject->reload(
+            TestServerOptions::defaults()
+                ->setReplicationConfig(TestServerOptions::replicaRole())
+                ->setConfigReloader($reloader),
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        ));
+    }
+
+    #[DataProvider('replicationRoleChangeProvider')]
+    public function test_a_reload_changing_the_replication_role_is_refused_and_undone(
+        ServerOptions $running,
+        Closure $reload,
+    ): void {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturnCallback($reload);
+        $replication = $running->setConfigReloader($reloader)->getReplicationConfig();
+
+        $result = $this->subject->reload(
+            $running,
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        );
+
+        self::assertNull($result);
+        self::assertSame(
+            $replication,
+            $running->getReplicationConfig(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{ServerOptions, Closure(ServerOptions): ServerOptions}>
+     */
+    public static function replicationRoleChangeProvider(): iterable
+    {
+        yield 'a server becoming a replica' => [
+            TestServerOptions::defaults(),
+            static fn(ServerOptions $current): ServerOptions => (clone $current)->setReplicationConfig(
+                TestServerOptions::replicaRole(),
+            ),
+        ];
+        yield 'a replica dropping its consumer, in place' => [
+            TestServerOptions::defaults()->setReplicationConfig(TestServerOptions::replicaRole()),
+            static fn(ServerOptions $current): ServerOptions => $current->setReplicationConfig(new ReplicationConfig()),
         ];
     }
 
