@@ -421,7 +421,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         array $extra = [],
     ): ServerProtocolHandlerInterface {
         $options = TestServerOptions::cheaplyHashed()->setAclRules(
-            AclRules::secureDefault()->with(RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN))),
+            AclRules::default()->with(RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN))),
         );
         $options->getPasswordConfig()->setPolicy($policy);
         $container = $this->containerFor(

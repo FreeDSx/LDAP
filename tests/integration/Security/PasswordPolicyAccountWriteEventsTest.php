@@ -358,7 +358,7 @@ final class PasswordPolicyAccountWriteEventsTest extends TestCase
     ): void {
         $options = TestServerOptions::defaults()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::secureDefault()->with(
+            ->setAclRules(AclRules::default()->with(
                 RulePresets::fullAccess(Subject::dn(self::ADMIN_DN)),
                 RulePresets::accountUnlock(Subject::dn(self::ADMIN_DN)),
                 RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN)),

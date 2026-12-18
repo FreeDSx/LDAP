@@ -690,7 +690,7 @@ $server = new LdapServer(
 See [Access Control](Access-Control.md) for rule evaluation, subject/target matchers, attribute rules, and the
 control-rule grants for privileged controls (e.g. Relax Rules).
 
-**Default**: `AclRules::secureDefault()`. See [Access Control](Access-Control.md).
+**Default**: `AclRules::default()`. See [Access Control](Access-Control.md).
 
 ## Storage
 

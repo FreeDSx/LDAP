@@ -47,7 +47,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
 
     public function __construct(?AclRules $rules = null)
     {
-        $this->rules = $rules ?? AclRules::secureDefault();
+        $this->rules = $rules ?? AclRules::default();
         $this->index = AclRuleIndex::of($this->rules);
     }
 

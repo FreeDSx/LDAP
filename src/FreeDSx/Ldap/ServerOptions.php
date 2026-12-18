@@ -96,7 +96,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
     private ?AclRules $aclRules = null;
 
     /**
-     * Memoized secure default, rebuilt when the administrator subject changes so it never goes stale.
+     * Memoized default rules, rebuilt when the administrator subject changes so they never go stale.
      */
     private ?AclRules $defaultAclRules = null;
 
@@ -229,7 +229,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
     public function setAdministrators(?SubjectMatcherInterface $administrators): self
     {
         $this->administrators = $administrators;
-        // Drop any memoized secure default so it is rebuilt with the new administrator instead of a stale one.
+        // Drop any memoized default rules so they are rebuilt with the new administrator instead of a stale one.
         $this->defaultAclRules = null;
 
         return $this;
@@ -301,7 +301,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     public function getAclRules(): AclRules
     {
-        return $this->aclRules ?? ($this->defaultAclRules ??= AclRules::secureDefault($this->administrators)
+        return $this->aclRules ?? ($this->defaultAclRules ??= AclRules::default($this->administrators)
             ->with(RulePresets::subschemaAccess(Subject::authenticated())));
     }
 

@@ -66,7 +66,7 @@ final readonly class AclRules
     /**
      * A blank ruleset to build up with presets and rules; anything left unmatched is denied.
      *
-     * Unlike secureDefault() it adds no credential protection, so any userPassword rule is yours to add.
+     * Unlike default() it adds no credential protection, so any userPassword rule is yours to add.
      *
      * @param OperationRuleInterface[] $operations
      * @param AttributeRule[] $attributes
@@ -163,7 +163,7 @@ final readonly class AclRules
     }
 
     /**
-     * Discards every operation rule already present, including any the secure default installed.
+     * Discards every operation rule already present, including any the default installed.
      */
     public function replaceOperationRules(OperationRuleInterface ...$operations): self
     {
@@ -180,7 +180,7 @@ final readonly class AclRules
     }
 
     /**
-     * Discards every attribute rule already present, including the credential protection of the secure default.
+     * Discards every attribute rule already present, including the credential protection of the default.
      */
     public function replaceAttributeRules(AttributeRule ...$attributes): self
     {
@@ -197,7 +197,7 @@ final readonly class AclRules
     }
 
     /**
-     * Discards every control rule already present, including any the secure default installed.
+     * Discards every control rule already present, including any the default installed.
      */
     public function replaceControlRules(ControlRule ...$controls): self
     {
@@ -214,7 +214,7 @@ final readonly class AclRules
     }
 
     /**
-     * Discards every extended operation rule already present, including any the secure default installed.
+     * Discards every extended operation rule already present, including any the default installed.
      */
     public function replaceExtendedOperationRules(ExtendedOperationRule ...$extendedOps): self
     {
@@ -349,11 +349,11 @@ final readonly class AclRules
     }
 
     /**
-     * The secure default, where reads are open to authenticated identities and writes require a grant.
+     * The default rules, where reads are open to authenticated identities and writes require a grant.
      *
      * @see RulePresets
      */
-    public static function secureDefault(?SubjectMatcherInterface $administrators = null): self
+    public static function default(?SubjectMatcherInterface $administrators = null): self
     {
         $rules = self::fromEmpty(
             operations: [

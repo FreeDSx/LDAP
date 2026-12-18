@@ -38,7 +38,7 @@ use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 /**
- * Composes the real manager authenticator with the bypass-wrapped secure-default ACL, as the server wires them.
+ * Composes the real manager authenticator with the bypass-wrapped default ACL, as the server wires them.
  */
 final class DefaultAccessControlEnforcementTest extends TestCase
 {
@@ -113,7 +113,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
             ),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(
-            new RuleBasedAccessControl(AclRules::secureDefault()),
+            new RuleBasedAccessControl(AclRules::default()),
         );
     }
 
@@ -128,7 +128,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
             $manager,
         );
 
-        // The manager may write any user's userPassword despite the secure-default credential restriction.
+        // The manager may write any user's userPassword despite the default credential restriction.
         $this->accessControl->authorizeAttribute(
             $manager,
             new Dn(self::OTHER_DN),

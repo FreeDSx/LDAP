@@ -2,7 +2,7 @@ Access Control
 ================
 
 * [Overview](#overview)
-* [Default Behaviour: Secure Default](#default-behaviour-secure-default)
+* [Default Behavior](#default-behavior)
     * [Administrators](#administrators)
     * [Manager](#manager)
 * [Rule-Based Access Control](#rule-based-access-control)
@@ -40,9 +40,9 @@ Rules are bundled in an `AclRules` object configured via `ServerOptions::setAclR
 
 Bind, WhoAmI, and StartTLS are handled before access control and are always permitted.
 
-## Default Behaviour: Secure Default
+## Default Behavior
 
-With no access control configured, the server applies a secure default (`AclRules::secureDefault()`). It configures:
+With no access control configured, the server applies the default rules (`AclRules::default()`). They configure:
 
 - Anonymous clients are denied.
 - Authenticated clients may search and compare.
@@ -53,14 +53,14 @@ With no access control configured, the server applies a secure default (`AclRule
 Everything else is left to the administrator, when one is configured. This includes password resets, locking and
 unlocking accounts, reading password policy state, and privileged controls and extended operations.
 
-To keep this protection and add your own rules, start from the secure default and compose on top with
+To keep this protection and add your own rules, start from the default and compose on top with
 [presets](#grant-helpers) from `RulePresets`. This is the recommended way to extend access control, for example to let
 a help desk unlock accounts:
 
 ```php
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 
-AclRules::secureDefault()
+AclRules::default()
     ->with(RulePresets::accountUnlock(Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com')));
 ```
 
@@ -71,12 +71,12 @@ list of its kind, so one call can add rules of several kinds:
 |---------------|--------------------------------------------------------------------------|
 | `append()`    | Adds to the end of each list, so existing rules match first.             |
 | `prepend()`   | Adds to the front of each list, so the new rules match first.            |
-| `replace*()`  | Discards one whole list, such as the operation rules, including the secure default's. |
+| `replace*()`  | Discards one whole list, such as the operation rules, including the default's. |
 
-`append()` is what you want when composing on `secureDefault()`:
+`append()` is what you want when composing on `default()`:
 
 ```php
-$rules = AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'));
+$rules = AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'));
 
 $rules = $rules->append(ControlRule::allow(
     Subject::dn('cn=replica,dc=example,dc=com'),
@@ -97,11 +97,11 @@ $rules = $rules->prepend(
 );
 ```
 
-`replace*()` drops what the secure default installed, including the `userPassword` protection, so reach for it only
+`replace*()` drops what the default installed, including the `userPassword` protection, so reach for it only
 when you are defining a list from scratch.
 
 Building from `AclRules::fromEmpty()` instead gives a blank policy with no credential protection, so a `userPassword`
-rule is then yours to add. Composing on `secureDefault()` is the safe default. To apply just the credential protection to a
+rule is then yours to add. Composing on `default()` is the safe choice. To apply just the credential protection to a
 policy you build from scratch, use `RulePresets::credentialProtection()`:
 
 ```php
@@ -112,7 +112,7 @@ AclRules::fromEmpty()
 
 ### Administrators
 
-`setAdministrators()` designates a directory administrator that the secure default grants password-reset and
+`setAdministrators()` designates a directory administrator that the default rules grant password-reset and
 privileged-operation rights. Point it at a DN or a group.
 
 ```php
@@ -285,7 +285,7 @@ AttributeRule::allow(
 ### Grant Helpers
 
 Presets bundle grants that are awkward to spell out rule by rule. `RulePresets` builds each one, and `AclRules::with()`
-applies them in order. They add to the current rules rather than replacing them, so they compose on `secureDefault()`
+applies them in order. They add to the current rules rather than replacing them, so they compose on `default()`
 or on a policy built from `fromEmpty()`.
 
 | Preset                                                    | Grants                                                                            |
@@ -299,7 +299,7 @@ or on a policy built from `fromEmpty()`.
 | `withheldAttributes($subject, $attribute, ...$attributes)` | Withholding the attributes from the subject in reads, filters and sort keys (see [Attribute Rules](#attribute-rules)) |
 | `monitorAccess($subject)`, `subschemaAccess($subject)`    | Searches of a server-generated entry (see [Server-Generated Entries](#server-generated-entries)) |
 
-`AclRules::secureDefault()` is built from `fullAccess()` for the administrator, `monitorAccess()`,
+`AclRules::default()` is built from `fullAccess()` for the administrator, `monitorAccess()`,
 `credentialProtection()` and `replicaGrants()`. `fullAccess()` is what it applies to the configured
 [administrator](#administrators), so reaching for it directly is how you grant a second identity the same rights.
 
@@ -312,7 +312,7 @@ policy state. It cannot write `pwdAccountLockedTime`. The credential protection 
 
 ```php
 // A provisioning account with full rights over one subtree.
-AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
     ->with(RulePresets::fullAccess(
         Subject::dn('cn=provisioning,dc=example,dc=com'),
         Target::subtree('ou=people,dc=example,dc=com'),
@@ -340,7 +340,7 @@ Three entries are generated by the server rather than read from storage, and eac
 volume, the host name and uptime. To open it to every authenticated identity:
 
 ```php
-AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
     ->with(RulePresets::monitorAccess(Subject::authenticated()));
 ```
 
@@ -375,7 +375,7 @@ asks servers to support.
 
 ### Self-Service Attributes
 
-The secure default lets an identity change only its own password. To also let it change a small set of personal
+The default lets an identity change only its own password. To also let it change a small set of personal
 attributes on its own entry, listed in `RulePresets::SELF_WRITABLE_ATTRIBUTES`, add `RulePresets::selfServiceWrites()`. Attributes
 carrying authorization, identity, or account recovery are left out of that set, because self-service on those is a route
 to privilege escalation or account takeover.
@@ -384,11 +384,11 @@ Pass a list to change the set. Spread the constant to keep the shipped set and a
 
 ```php
 // The shipped set.
-AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
     ->with(RulePresets::selfServiceWrites());
 
 // The shipped set, plus one more.
-AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
     ->with(RulePresets::selfServiceWrites([...RulePresets::SELF_WRITABLE_ATTRIBUTES, 'preferredLanguage']));
 ```
 
@@ -523,7 +523,7 @@ Unlike the other rules this carries no target. A filter is answered before a sea
 it can only depend on the subject. A subject that needs an entry, such as `Subject::self()`, is refused.
 
 ```php
-$rules = AclRules::secureDefault($admins)->prepend(
+$rules = AclRules::default($admins)->prepend(
     FilterAccessRule::deny(
         Subject::anyone(),
         'telephoneNumber',
@@ -562,7 +562,7 @@ An attribute the schema marks `X-CONFIDENTIAL` is withheld from anyone without a
 in search filters. `userPassword` and `pwdHistory` ship this way. Out of the box `userPassword` is writable by its owner
 and readable by no one, and `pwdHistory` is readable by no one.
 
-The password policy state attributes ship confidential too. The secure default grants them to the administrator and to
+The password policy state attributes ship confidential too. The default grants them to the administrator and to
 no one else, the entry's owner included. A client that requests the password policy response control on bind learns
 whether it must change its password, how many grace logins remain, and, within `pwdExpireWarning`, when the password
 expires. It learns that the account is locked only with
@@ -570,7 +570,7 @@ expires. It learns that the account is locked only with
 the state attributes as well:
 
 ```php
-AclRules::secureDefault($administrators)
+AclRules::default($administrators)
     ->with(RulePresets::passwordPolicyStateAccess(Subject::group('cn=helpdesk,dc=example,dc=com')))
 ```
 
@@ -705,7 +705,7 @@ between containers. `RulePresets::fullAccess()` includes one.
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 
-AclRules::secureDefault()->append(
+AclRules::default()->append(
     // Nothing may be moved out of ou=protected, though entries there may still be renamed in place.
     RelocationRule::deny(
         Subject::authenticated(),

@@ -237,7 +237,7 @@ History is checked only when users change their own password, as section 3 of th
 A reset of another entry's password is not checked, though the value it replaces is still recorded.
 
 `pwdHistory` carries the same protection as `userPassword`, as section 12 of the draft requires. It is confidential in
-the schema and readable by no one under the secure default. See
+the schema and readable by no one under the default rules. See
 [Confidential Attributes](Access-Control.md#confidential-attributes).
 
 ### Minimum Age
@@ -310,7 +310,7 @@ Setting `pwdAccountLockedTime` to `000001010000Z` disables the account until an 
 change, whether by the user or an administrator, ends a lockout from failed binds but leaves a disabled account
 disabled. Any other time is refused with `constraintViolation`, as only failed binds record one.
 
-Under the secure default only the administrator can write `pwdAccountLockedTime`, and a grant of every attribute such
+Under the default rules only the administrator can write `pwdAccountLockedTime`, and a grant of every attribute such
 as `RulePresets::fullAccess()` does not include it. `pwdFailureTime` stays managed by the server. An
 [idle lockout](#idle-lockout) follows the last successful bind, and an unlock does not lift it.
 
@@ -322,7 +322,7 @@ use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 
-AclRules::secureDefault($administrators)
+AclRules::default($administrators)
     ->with(RulePresets::accountUnlock(
         Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com'),
         Target::subtree('ou=people,dc=example,dc=com'),
@@ -457,7 +457,7 @@ clients:
 
 `pwdPolicySubentry`, `pwdStartTime`, and `pwdEndTime` are read from the user entry but managed by the operator.
 
-All of these are confidential in the schema, as section 12 of the draft recommends. Under the secure default only the
+All of these are confidential in the schema, as section 12 of the draft recommends. Under the default rules only the
 administrator can read or filter on them, except `pwdHistory`, which no one can read. A client that requests the
 password policy response control on bind still learns whether it must change its password, how many grace logins
 remain, and, within `pwdExpireWarning`, when the password expires. It learns that the account is locked only with
