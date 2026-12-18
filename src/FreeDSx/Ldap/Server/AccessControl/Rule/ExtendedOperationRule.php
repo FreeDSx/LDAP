@@ -24,19 +24,28 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ExtendedOperationRule
+final readonly class ExtendedOperationRule implements AclRuleInterface
 {
+    use RuleEffectAndSubjectTrait;
     use TargetlessSubjectTrait;
 
     /**
      * @param string[] $extendedOpOids Extended operation request OIDs; empty matches all extended operations.
      */
     public function __construct(
-        public Effect $effect,
-        public SubjectMatcherInterface $subject,
-        public array $extendedOpOids,
+        private Effect $effect,
+        private SubjectMatcherInterface $subject,
+        private array $extendedOpOids,
     ) {
         self::assertSubjectNeedsNoTarget($subject);
+    }
+
+    /**
+     * @return string[]
+     */
+    public function getExtendedOperationOids(): array
+    {
+        return $this->extendedOpOids;
     }
 
     public static function allow(

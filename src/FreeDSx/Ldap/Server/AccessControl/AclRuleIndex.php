@@ -15,9 +15,8 @@ namespace FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 
 use function array_filter;
 use function array_values;
@@ -33,8 +32,8 @@ readonly class AclRuleIndex
     /**
      * @param array<string, array<string, list<AttributeRule>>> $namedAttributeRules Keyed by access case, then name.
      * @param array<string, list<AttributeRule>> $anyAttributeRules Rules naming no attribute, keyed by access case.
-     * @param array<string, list<OperationRule>> $operationRules Keyed by operation type.
-     * @param list<OperationRule|AttributeModifyRule> $modifyRules The rules that could decide a Modify, in order.
+     * @param array<string, list<OperationRuleInterface>> $operationRules Keyed by the operation type each decides whole.
+     * @param list<OperationRuleInterface> $modifyRules The rules that could decide a Modify of some attribute, in order.
      */
     private function __construct(
         private array $namedAttributeRules,
@@ -48,12 +47,11 @@ readonly class AclRuleIndex
         $named = [];
         $any = [];
         $operations = [];
-        $modify = [];
 
         foreach (AttributeAccess::cases() as $access) {
             $applicable = array_values(array_filter(
-                $rules->attributes,
-                static fn(AttributeRule $rule): bool => $rule->access->includes($access),
+                $rules->getAttributeRules(),
+                static fn(AttributeRule $rule): bool => $rule->getAccess()->includes($access),
             ));
             $named[$access->name] = self::byName($applicable);
             $any[$access->name] = self::naming(
@@ -64,31 +62,23 @@ readonly class AclRuleIndex
 
         foreach (OperationType::cases() as $operation) {
             $operations[$operation->value] = array_values(array_filter(
-                $rules->operations,
-                static fn(OperationRule|AttributeModifyRule $rule): bool => $rule instanceof OperationRule
-                    && self::covers(
-                        $rule,
-                        $operation,
-                    ),
+                $rules->getOperationRules(),
+                static fn(OperationRuleInterface $rule): bool => $rule->decides($operation),
             ));
-        }
-
-        foreach ($rules->operations as $rule) {
-            if ($rule instanceof AttributeModifyRule || self::covers($rule, OperationType::Modify)) {
-                $modify[] = $rule;
-            }
         }
 
         return new self(
             $named,
             $any,
             $operations,
-            $modify,
+            array_values($rules->getOperationRules()),
         );
     }
 
     /**
-     * @return list<OperationRule|AttributeModifyRule>
+     * Every operation rule in order, as each says which changed attributes it covers and one taking no part covers none.
+     *
+     * @return list<OperationRuleInterface>
      */
     public function modifyRules(): array
     {
@@ -109,23 +99,11 @@ readonly class AclRuleIndex
     }
 
     /**
-     * @return list<OperationRule>
+     * @return list<OperationRuleInterface>
      */
     public function operationRules(OperationType $operation): array
     {
         return $this->operationRules[$operation->value];
-    }
-
-    private static function covers(
-        OperationRule $rule,
-        OperationType $operation,
-    ): bool {
-        return $rule->operations === []
-            || in_array(
-                $operation,
-                $rule->operations,
-                true,
-            );
     }
 
     /**
@@ -138,7 +116,7 @@ readonly class AclRuleIndex
         $byName = [];
 
         foreach ($rules as $rule) {
-            foreach ($rule->attributes as $name) {
+            foreach ($rule->getAttributes() as $name) {
                 $byName[$name] ??= self::naming(
                     $rules,
                     $name,
@@ -162,8 +140,8 @@ readonly class AclRuleIndex
     ): array {
         return array_values(array_filter(
             $rules,
-            static fn(AttributeRule $rule): bool => $rule->attributes === []
-                || ($name !== null && in_array($name, $rule->attributes, true)),
+            static fn(AttributeRule $rule): bool => $rule->getAttributes() === []
+                || ($name !== null && in_array($name, $rule->getAttributes(), true)),
         ));
     }
 }

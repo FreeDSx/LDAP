@@ -97,12 +97,14 @@ final class RuleReadScope implements ReadScopeInterface
     public function verdict(string $name): ReadVerdict
     {
         foreach ($this->index->attributeRules(AttributeAccess::Read, $name) as $rule) {
-            if (!$rule->target instanceof AnyTargetMatcher || !$rule->subject instanceof TokenDecidedSubjectInterface) {
+            $subject = $rule->getSubject();
+
+            if (!$rule->getTarget() instanceof AnyTargetMatcher || !$subject instanceof TokenDecidedSubjectInterface) {
                 return ReadVerdict::PerEntry;
             }
 
-            if ($this->subjectMatches($rule->subject, $rule->effect)) {
-                return ReadVerdict::fromEffect($rule->effect);
+            if ($this->subjectMatches($subject, $rule->getEffect())) {
+                return ReadVerdict::fromEffect($rule->getEffect());
             }
         }
 
@@ -149,18 +151,21 @@ final class RuleReadScope implements ReadScopeInterface
         $this->isVisibilityClassified = true;
 
         foreach ($this->index->operationRules(OperationType::Search) as $rule) {
-            if ($rule->target instanceof DnTargetMatcher) {
-                $this->namedDns[$rule->target->normalizedDn()] = true;
+            $target = $rule->getTarget();
+            $subject = $rule->getSubject();
+
+            if ($target instanceof DnTargetMatcher) {
+                $this->namedDns[$target->normalizedDn()] = true;
 
                 continue;
             }
 
-            if (!$rule->target instanceof AnyTargetMatcher || !$rule->subject instanceof TokenDecidedSubjectInterface) {
+            if (!$target instanceof AnyTargetMatcher || !$subject instanceof TokenDecidedSubjectInterface) {
                 return;
             }
 
-            if ($this->subjectMatches($rule->subject, $rule->effect)) {
-                $this->visibility = $rule->effect === Effect::Allow;
+            if ($this->subjectMatches($subject, $rule->getEffect())) {
+                $this->visibility = $rule->getEffect() === Effect::Allow;
 
                 return;
             }

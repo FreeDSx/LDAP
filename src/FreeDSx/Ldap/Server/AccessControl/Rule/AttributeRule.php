@@ -27,27 +27,47 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class AttributeRule
+final readonly class AttributeRule implements AclRuleInterface
 {
+    use RuleEffectAndSubjectTrait;
+
     /**
      * @var string[]
      */
-    public array $attributes;
+    private array $attributes;
 
     /**
      * @param string[] $attributes Attribute names, normalized here so a rule matches however it was spelled.
      */
     public function __construct(
-        public Effect $effect,
-        public SubjectMatcherInterface $subject,
-        public TargetMatcherInterface $target,
+        private Effect $effect,
+        private SubjectMatcherInterface $subject,
+        private TargetMatcherInterface $target,
         array $attributes,
-        public AttributeAccess $access = AttributeAccess::Both,
+        private AttributeAccess $access = AttributeAccess::Both,
     ) {
         $this->attributes = array_map(
             Attribute::normalizeName(...),
             $attributes,
         );
+    }
+
+    public function getTarget(): TargetMatcherInterface
+    {
+        return $this->target;
+    }
+
+    /**
+     * @return string[]
+     */
+    public function getAttributes(): array
+    {
+        return $this->attributes;
+    }
+
+    public function getAccess(): AttributeAccess
+    {
+        return $this->access;
     }
 
     public static function allow(

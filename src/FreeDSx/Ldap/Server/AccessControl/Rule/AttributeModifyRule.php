@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
@@ -31,12 +32,14 @@ use function explode;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class AttributeModifyRule
+final readonly class AttributeModifyRule implements OperationRuleInterface
 {
+    use RuleEffectAndSubjectTrait;
+
     /**
      * @var non-empty-list<string>
      */
-    public array $attributes;
+    private array $attributes;
 
     /**
      * @param string[] $attributes Attribute names, normalized here so a rule matches however it was spelled.
@@ -44,9 +47,9 @@ final readonly class AttributeModifyRule
      * @throws InvalidArgumentException when no attribute is named
      */
     public function __construct(
-        public Effect $effect,
-        public SubjectMatcherInterface $subject,
-        public TargetMatcherInterface $target,
+        private Effect $effect,
+        private SubjectMatcherInterface $subject,
+        private TargetMatcherInterface $target,
         array $attributes,
     ) {
         // A rule covering every attribute is an OperationRule, and reading an empty list that way would widen the grant.
@@ -61,6 +64,35 @@ final readonly class AttributeModifyRule
         $this->attributes = array_values(array_map(
             Attribute::normalizeName(...),
             $attributes,
+        ));
+    }
+
+    public function getTarget(): TargetMatcherInterface
+    {
+        return $this->target;
+    }
+
+    /**
+     * @return non-empty-list<string>
+     */
+    public function getAttributes(): array
+    {
+        return $this->attributes;
+    }
+
+    /**
+     * Never, as this decides a Modify only for the attributes it names.
+     */
+    public function decides(OperationType $operation): bool
+    {
+        return false;
+    }
+
+    public function covering(array $attributes): array
+    {
+        return array_values(array_intersect(
+            $attributes,
+            $this->attributes,
         ));
     }
 
@@ -94,22 +126,6 @@ final readonly class AttributeModifyRule
             $target,
             $attributes,
         );
-    }
-
-    /**
-     * The given normalized attribute names this rule decides.
-     *
-     * @internal
-     *
-     * @param list<string> $names
-     * @return list<string>
-     */
-    public function covering(array $names): array
-    {
-        return array_values(array_intersect(
-            $names,
-            $this->attributes,
-        ));
     }
 
     /**

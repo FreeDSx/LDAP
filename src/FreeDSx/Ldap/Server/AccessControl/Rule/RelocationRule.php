@@ -28,18 +28,30 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class RelocationRule
+final readonly class RelocationRule implements AclRuleInterface
 {
+    use RuleEffectAndSubjectTrait;
+
     /**
      * @param TargetMatcherInterface $target The container, being the old parent for Out and the new parent for In.
      * @param RelocationAccess $access Whether this covers entries leaving the container, arriving in it, or both.
      */
     public function __construct(
-        public Effect $effect,
-        public SubjectMatcherInterface $subject,
-        public TargetMatcherInterface $target,
-        public RelocationAccess $access = RelocationAccess::Both,
+        private Effect $effect,
+        private SubjectMatcherInterface $subject,
+        private TargetMatcherInterface $target,
+        private RelocationAccess $access = RelocationAccess::Both,
     ) {}
+
+    public function getTarget(): TargetMatcherInterface
+    {
+        return $this->target;
+    }
+
+    public function getAccess(): RelocationAccess
+    {
+        return $this->access;
+    }
 
     /**
      * @param TargetMatcherInterface $target The container, being the old parent for Out and the new parent for In.

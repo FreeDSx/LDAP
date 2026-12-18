@@ -27,7 +27,7 @@ final class AttributeRuleTest extends TestCase
 
         self::assertSame(
             Effect::Allow,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 
@@ -37,7 +37,7 @@ final class AttributeRuleTest extends TestCase
 
         self::assertSame(
             Effect::Deny,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 
@@ -47,7 +47,7 @@ final class AttributeRuleTest extends TestCase
 
         self::assertSame(
             [],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
     }
 
@@ -62,7 +62,7 @@ final class AttributeRuleTest extends TestCase
 
         self::assertSame(
             ['userpassword', 'cn'],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
     }
 
@@ -77,7 +77,7 @@ final class AttributeRuleTest extends TestCase
 
         self::assertSame(
             ['userpassword', 'cn'],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
     }
 
@@ -87,7 +87,7 @@ final class AttributeRuleTest extends TestCase
 
         self::assertInstanceOf(
             AnyTargetMatcher::class,
-            $rule->target,
+            $rule->getTarget(),
         );
     }
 }

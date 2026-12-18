@@ -52,11 +52,11 @@ final class FilterAccessRuleTest extends TestCase
 
         self::assertSame(
             Effect::Deny,
-            $rule->effect,
+            $rule->getEffect(),
         );
         self::assertSame(
             ['telephoneNumber'],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
     }
 
@@ -66,7 +66,7 @@ final class FilterAccessRuleTest extends TestCase
 
         self::assertSame(
             [],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
     }
 }

@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
@@ -57,35 +58,35 @@ readonly class AclRuleNames
         return $rules
             ->replaceOperationRules(...array_map(
                 $this->operationRule(...),
-                $rules->operations,
+                $rules->getOperationRules(),
             ))
             ->replaceAttributeRules(...array_map(
                 $this->attributeRule(...),
-                $rules->attributes,
+                $rules->getAttributeRules(),
             ))
             ->replaceControlRules(...array_map(
                 $this->controlRule(...),
-                $rules->controls,
+                $rules->getControlRules(),
             ))
             ->replaceExtendedOperationRules(...array_map(
                 $this->extendedOperationRule(...),
-                $rules->extendedOps,
+                $rules->getExtendedOperationRules(),
             ))
             ->replaceConfidentialAccess(...array_map(
                 $this->confidentialRule(...),
-                $rules->confidential,
+                $rules->getConfidentialAccessRules(),
             ))
             ->replaceRelocationRules(...array_map(
                 $this->relocationRule(...),
-                $rules->relocations,
+                $rules->getRelocationRules(),
             ))
             ->replaceFilterAccess(...array_map(
                 $this->filterRule(...),
-                $rules->filters,
+                $rules->getFilterAccessRules(),
             ))
             ->replaceAdministrators(...array_map(
                 $this->subject(...),
-                $rules->administrators,
+                $rules->getAdministrators(),
             ));
     }
 
@@ -115,120 +116,127 @@ readonly class AclRuleNames
             : $target;
     }
 
-    private function operationRule(OperationRule|AttributeModifyRule $rule): OperationRule|AttributeModifyRule
+    /**
+     * A rule of a kind this does not know is kept as given.
+     */
+    private function operationRule(OperationRuleInterface $rule): OperationRuleInterface
     {
         if ($rule instanceof AttributeModifyRule) {
             return $this->attributeModifyRule($rule);
         }
 
-        $subject = $this->subject($rule->subject);
-        $target = $this->target($rule->target);
+        if (!$rule instanceof OperationRule) {
+            return $rule;
+        }
 
-        if ($subject === $rule->subject && $target === $rule->target) {
+        $subject = $this->subject($rule->getSubject());
+        $target = $this->target($rule->getTarget());
+
+        if ($subject === $rule->getSubject() && $target === $rule->getTarget()) {
             return $rule;
         }
 
         return new OperationRule(
-            $rule->effect,
+            $rule->getEffect(),
             $subject,
             $target,
-            $rule->operations,
+            $rule->getOperations(),
         );
     }
 
     private function attributeModifyRule(AttributeModifyRule $rule): AttributeModifyRule
     {
         return new AttributeModifyRule(
-            $rule->effect,
-            $this->subject($rule->subject),
-            $this->target($rule->target),
-            $this->names($rule->attributes),
+            $rule->getEffect(),
+            $this->subject($rule->getSubject()),
+            $this->target($rule->getTarget()),
+            $this->names($rule->getAttributes()),
         );
     }
 
     private function attributeRule(AttributeRule $rule): AttributeRule
     {
         return new AttributeRule(
-            $rule->effect,
-            $this->subject($rule->subject),
-            $this->target($rule->target),
-            $this->names($rule->attributes),
-            $rule->access,
+            $rule->getEffect(),
+            $this->subject($rule->getSubject()),
+            $this->target($rule->getTarget()),
+            $this->names($rule->getAttributes()),
+            $rule->getAccess(),
         );
     }
 
     private function controlRule(ControlRule $rule): ControlRule
     {
-        $subject = $this->subject($rule->subject);
-        $target = $this->target($rule->target);
+        $subject = $this->subject($rule->getSubject());
+        $target = $this->target($rule->getTarget());
 
-        if ($subject === $rule->subject && $target === $rule->target) {
+        if ($subject === $rule->getSubject() && $target === $rule->getTarget()) {
             return $rule;
         }
 
         return new ControlRule(
-            $rule->effect,
+            $rule->getEffect(),
             $subject,
             $target,
-            $rule->controlOids,
+            $rule->getControlOids(),
         );
     }
 
     private function extendedOperationRule(ExtendedOperationRule $rule): ExtendedOperationRule
     {
-        $subject = $this->subject($rule->subject);
+        $subject = $this->subject($rule->getSubject());
 
-        if ($subject === $rule->subject) {
+        if ($subject === $rule->getSubject()) {
             return $rule;
         }
 
         return new ExtendedOperationRule(
-            $rule->effect,
+            $rule->getEffect(),
             $subject,
-            $rule->extendedOpOids,
+            $rule->getExtendedOperationOids(),
         );
     }
 
     private function confidentialRule(ConfidentialAccessRule $rule): ConfidentialAccessRule
     {
-        return $rule->effect === Effect::Allow
+        return $rule->getEffect() === Effect::Allow
             ? ConfidentialAccessRule::allow(
-                $this->subject($rule->subject),
-                ...$this->names($rule->attributes),
+                $this->subject($rule->getSubject()),
+                ...$this->names($rule->getAttributes()),
             )
             : ConfidentialAccessRule::deny(
-                $this->subject($rule->subject),
-                ...$this->names($rule->attributes),
+                $this->subject($rule->getSubject()),
+                ...$this->names($rule->getAttributes()),
             );
     }
 
     private function relocationRule(RelocationRule $rule): RelocationRule
     {
-        $subject = $this->subject($rule->subject);
-        $target = $this->target($rule->target);
+        $subject = $this->subject($rule->getSubject());
+        $target = $this->target($rule->getTarget());
 
-        if ($subject === $rule->subject && $target === $rule->target) {
+        if ($subject === $rule->getSubject() && $target === $rule->getTarget()) {
             return $rule;
         }
 
         return new RelocationRule(
-            $rule->effect,
+            $rule->getEffect(),
             $subject,
             $target,
-            $rule->access,
+            $rule->getAccess(),
         );
     }
 
     private function filterRule(FilterAccessRule $rule): FilterAccessRule
     {
-        return $rule->effect === Effect::Allow
+        return $rule->getEffect() === Effect::Allow
             ? FilterAccessRule::allow(
-                $this->subject($rule->subject),
-                ...$this->names($rule->attributes),
+                $this->subject($rule->getSubject()),
+                ...$this->names($rule->getAttributes()),
             )
             : FilterAccessRule::deny(
-                $this->subject($rule->subject),
-                ...$this->names($rule->attributes),
+                $this->subject($rule->getSubject()),
+                ...$this->names($rule->getAttributes()),
             );
     }
 
