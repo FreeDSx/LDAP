@@ -188,7 +188,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
     ): void {
         $options = TestServerOptions::provider()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::secureDefault())
+            ->setAclRules(AclRules::default())
             ->setPasswordConfig((new PasswordConfig())->setPolicy(new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 3600,

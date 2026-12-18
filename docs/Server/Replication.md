@@ -36,7 +36,7 @@ Sync needs three things: a provider role, a storage that supports it, and the sy
 sync control is privileged, so it is the one access-control addition sync requires. Your normal operation and attribute
 rules are unchanged, and they still have to permit the search over the base being synced.
 
-A FreeDSx [replica](#read-only-replica) bound as its registered node already has the grant under the secure default. The
+A FreeDSx [replica](#read-only-replica) bound as its registered node already has the grant under the default rules. The
 grant below is for other consumers.
 
 A consumer must connect over TLS, StartTLS or a unix socket, or its sync and its bind as a node are refused with
@@ -137,7 +137,7 @@ sync filter cannot select on it.
 
 A sync consumer receives full entries, including attributes that are hidden from ordinary searches such as
 `userPassword`, because a replica has to be a faithful copy. The sync control is the privileged gate that decides this,
-so grant it only to identities you trust with the whole directory. Attribute read rules like the secure default's
+so grant it only to identities you trust with the whole directory. Attribute read rules like the default's
 `userPassword` restriction still apply to normal searches by that identity; they do not trim what replication sends.
 
 The operational attributes computed on every read, `entryDN`, `hasSubordinates` and `subschemaSubentry`, are never sent
@@ -392,6 +392,6 @@ With a password policy enabled on both the provider and the replica (`PasswordCo
 applies the provider's lockout, expiry and grace state, and its bind failures and grace logins count across the whole
 cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
 
-The secure default grants registered nodes what this needs. Access rules built with `AclRules::fromEmpty()` must add it
+The default rules grant registered nodes what this needs. Access rules built with `AclRules::fromEmpty()` must add it
 with `RulePresets::replicaGrants()`, after `RulePresets::credentialProtection()`. Keep replicas behind connection rate limiting, as
 cluster-wide lockout is not instantaneous.
