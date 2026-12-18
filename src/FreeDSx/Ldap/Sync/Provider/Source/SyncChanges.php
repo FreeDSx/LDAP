@@ -113,7 +113,7 @@ readonly class SyncChanges
         $window = new ChangeWindow(
             $query->scope,
             fn(Dn $dn): bool => $this->projector->isVisibleAt(
-                $query->token,
+                $query->audience->token,
                 $dn,
             ),
             $refresh,
@@ -154,6 +154,7 @@ readonly class SyncChanges
             $window->lastVisible($change->entryUuid),
             $window->hasEarlierChange($change->entryUuid),
             $query->request,
+            $query->audience,
         );
 
         return $result === null
@@ -314,7 +315,7 @@ readonly class SyncChanges
             $window->isSentAsAdd($entryUuid),
             $lastVisible,
             $query->request,
-            $query->token,
+            $query->audience,
         );
     }
 }

@@ -54,9 +54,9 @@ use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-// The one sync-specific grant: the privileged sync control, over the base to sync.
+// The one sync-specific grant: the privileged sync control, for the consumer's account over the base to sync.
 $syncGrant = ControlRule::allow(
-    Subject::authenticated(),
+    Subject::dn('cn=consumer,dc=example,dc=com'),
     Target::subtree('dc=example,dc=com'),
     Control::OID_SYNC_REQUEST,
 );
@@ -135,10 +135,9 @@ Nothing under `cn=config` or `cn=shared` can be synced, with one exception: a re
 settings and node registry every server shares, whatever the access rules grant. A node's bind state is not sent, and a
 sync filter cannot select on it.
 
-A sync consumer receives full entries, including attributes that are hidden from ordinary searches such as
-`userPassword`, because a replica has to be a faithful copy. The sync control is the privileged gate that decides this,
-so grant it only to identities you trust with the whole directory. Attribute read rules like the default's
-`userPassword` restriction still apply to normal searches by that identity; they do not trim what replication sends.
+A registered node receives full entries, including attributes hidden from searches such as `userPassword`. Any other
+sync identity receives only what its own search of the base would return. A replica bound as another account holds
+only what that account can read.
 
 The operational attributes computed on every read, `entryDN`, `hasSubordinates` and `subschemaSubentry`, are never sent
 (RFC 4533 §4.2). A replica computes its own and does not store them if a provider sends them.
@@ -153,9 +152,10 @@ limit counts the entries sent, not the deletes sent together as one set of entry
 
 Entries the sync identity cannot search are not sent. An entry that becomes hidden from it, or leaves the synced
 content, is sent as a delete named by the last DN where the identity could see it, and not at all if it never could.
-This follows changes to the entry itself. Changing the access rules, or the groups they name, announces nothing. After
-a change that hides or reveals entries for a restricted sync identity, remove the replica's checkpoint to have it
-reload. A sync identity with full access is not affected.
+Changes to the access rules, or to the groups they name, are not sent and do not end a running sync. After one that
+changes what a restricted sync identity can see, remove the replica's checkpoint to have it reload.
+
+Every entry sent carries its entryUUID, and a change to an attribute the identity cannot read still sends the entry.
 
 ## Poll vs Listen
 

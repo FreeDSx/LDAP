@@ -38,7 +38,6 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -68,11 +67,11 @@ use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
-use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Sync\SyncQueryFixture;
 
 final class SyncPersistStreamerTest extends TestCase
 {
@@ -462,7 +461,7 @@ final class SyncPersistStreamerTest extends TestCase
                 1,
                 true,
                 $this->journal->generation(),
-                SyncCookie::contentKey($this->request()),
+                SyncQueryFixture::CONTENT_KEY,
                 $cookie,
             ],
             [
@@ -496,7 +495,6 @@ final class SyncPersistStreamerTest extends TestCase
                 projector: new SyncResultProjector(
                     accessControl: $accessControl,
                     filterEvaluator: $filterEvaluator,
-                    schema: SchemaResource::Core->load(),
                     linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
                 ),
                 stream: $stream,
@@ -557,7 +555,7 @@ final class SyncPersistStreamerTest extends TestCase
         $stream = ResponseStream::streaming(
             $subject->stream(
                 $start,
-                new SyncQuery(
+                SyncQueryFixture::faithful(
                     ChangeScope::wholeSubtree(new Dn(self::BASE)),
                     SyncBase::anchoredAt(
                         new Dn(self::BASE),

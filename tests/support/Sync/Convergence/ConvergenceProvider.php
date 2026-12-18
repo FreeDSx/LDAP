@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudienceFactory;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
@@ -315,6 +316,7 @@ final class ConvergenceProvider
 
         return new ServerSyncHandler(
             access: $container->get(SyncAccessGuard::class),
+            audiences: $container->get(SyncAudienceFactory::class),
             refresher: new SyncRefresher(
                 backend: $container->get(ReadBackendInterface::class),
                 projector: $projector,
@@ -339,7 +341,6 @@ final class ConvergenceProvider
         return new SyncResultProjector(
             accessControl: $container->get(AccessControlInterface::class),
             filterEvaluator: $container->get(FilterEvaluatorInterface::class),
-            schema: $container->get(ServerOptions::class)->getSchema(),
             linkedLeaves: $container->get(LinkedLeafWitness::class),
             linked: $container->get(LinkedAttributes::class),
         );

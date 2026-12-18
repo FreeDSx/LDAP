@@ -18,10 +18,19 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
@@ -33,7 +42,9 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -41,6 +52,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class SyncResultProjectorTest extends TestCase
@@ -67,6 +79,8 @@ final class SyncResultProjectorTest extends TestCase
 
     private SyncResultProjector $subject;
 
+    private Schema $schema;
+
     protected function setUp(): void
     {
         $this->accessControl = $this->createMock(AccessControlInterface::class);
@@ -85,13 +99,12 @@ final class SyncResultProjectorTest extends TestCase
                 return $this->filterMatches;
             });
 
-        $schema = SchemaResource::Core->load();
+        $this->schema = SchemaResource::Core->load();
         $this->subject = new SyncResultProjector(
             accessControl: $this->accessControl,
             filterEvaluator: $this->filterEvaluator,
-            schema: $schema,
             linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
-            linked: new LinkedAttributes($schema),
+            linked: new LinkedAttributes($this->schema),
         );
     }
 
@@ -100,7 +113,7 @@ final class SyncResultProjectorTest extends TestCase
         $result = $this->subject->projectSearched(
             $this->entry('cn=a,dc=example,dc=com', self::UUID),
             $this->request(),
-            $this->token,
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
@@ -114,27 +127,119 @@ final class SyncResultProjectorTest extends TestCase
         );
     }
 
-    public function test_a_visible_entry_is_shipped_whole_including_sensitive_attributes(): void
+    public function test_a_visible_entry_is_shipped_whole_to_a_node_including_sensitive_attributes(): void
     {
-        $entry = Entry::create(
-            'cn=a,dc=example,dc=com',
-            [
-                'cn' => 'x',
-                'userPassword' => '{BCRYPT}$2y$10$abcdefghijklmnopqrstuv',
-                'entryUUID' => self::UUID,
-            ],
-        );
-
         $result = $this->subject->projectSearched(
-            $entry,
+            $this->entryWithPassword(),
             $this->request(),
-            $this->token,
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
         self::assertSame(
             '{BCRYPT}$2y$10$abcdefghijklmnopqrstuv',
             $result->entry->getEntry()->get('userPassword')?->firstValue(),
+        );
+    }
+
+    public function test_an_identity_that_is_not_a_node_is_sent_only_what_its_search_returns(): void
+    {
+        $request = $this->request();
+        $result = $this->subject->projectSearched(
+            $this->entryWithPassword(),
+            $request,
+            $this->searcher($request),
+        );
+
+        self::assertNotNull($result);
+        self::assertNull($result->entry->getEntry()->get('userPassword'));
+        self::assertSame(
+            'x',
+            $result->entry->getEntry()->get('cn')?->firstValue(),
+        );
+        self::assertSame(
+            self::UUID,
+            $result->control->decodedUuid(),
+        );
+    }
+
+    public function test_an_identity_that_is_not_a_node_is_sent_a_readable_password(): void
+    {
+        $request = $this->request();
+        $result = $this->subject->projectSearched(
+            $this->entryWithPassword(),
+            $request,
+            $this->searcher(
+                $request,
+                AclRules::fromEmpty(
+                    operations: [
+                        OperationRule::allow(
+                            Subject::authenticated(),
+                            new AnyTargetMatcher(),
+                            OperationType::Search,
+                        ),
+                    ],
+                    confidential: [ConfidentialAccessRule::allowAny(Subject::authenticated())],
+                ),
+            ),
+        );
+
+        self::assertNotNull($result);
+        self::assertSame(
+            '{BCRYPT}$2y$10$abcdefghijklmnopqrstuv',
+            $result->entry->getEntry()->get('userPassword')?->firstValue(),
+        );
+    }
+
+    public function test_a_searched_entry_matching_only_on_what_the_identity_cannot_read_is_not_sent(): void
+    {
+        $request = (new SearchRequest(Filters::present('userPassword')))
+            ->base('dc=example,dc=com')
+            ->useSubtreeScope();
+
+        self::assertNull($this->subject->projectSearched(
+            $this->entryWithPassword(),
+            $request,
+            $this->searcher($request),
+        ));
+    }
+
+    public function test_an_identity_that_is_not_a_node_is_keyed_by_the_uuid_it_did_not_select(): void
+    {
+        $request = $this->request('cn');
+        $result = $this->subject->projectSearched(
+            $this->entry(
+                'cn=a,dc=example,dc=com',
+                self::UUID,
+            ),
+            $request,
+            $this->searcher($request),
+        );
+
+        self::assertNotNull($result);
+        self::assertNull($result->entry->getEntry()->get('entryUUID'));
+        self::assertSame(
+            self::UUID,
+            $result->control->decodedUuid(),
+        );
+    }
+
+    public function test_an_identity_that_is_not_a_node_is_sent_types_only_when_it_asks(): void
+    {
+        $request = $this->request('cn')->setAttributesOnly(true);
+        $result = $this->subject->projectSearched(
+            $this->entry(
+                'cn=a,dc=example,dc=com',
+                self::UUID,
+            ),
+            $request,
+            $this->searcher($request),
+        );
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [],
+            $result->entry->getEntry()->get('cn')?->getValues(),
         );
     }
 
@@ -150,7 +255,10 @@ final class SyncResultProjectorTest extends TestCase
                 ],
             ),
             $this->request('cn'),
-            $this->token,
+            $this->faithful(
+                null,
+                'cn',
+            ),
         );
 
         self::assertNotNull($result);
@@ -184,7 +292,11 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            $this->token,
+            $this->faithful(
+                null,
+                '*',
+                '+',
+            ),
         );
 
         self::assertNotNull($result);
@@ -217,7 +329,11 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            $this->token,
+            $this->faithful(
+                null,
+                '*',
+                '+',
+            ),
         );
 
         self::assertNotNull($result);
@@ -240,7 +356,7 @@ final class SyncResultProjectorTest extends TestCase
         self::assertNull($this->subject->projectSearched(
             $this->entry('cn=a,dc=example,dc=com', self::UUID),
             $this->request(),
-            $this->token,
+            $this->faithful(),
         ));
     }
 
@@ -252,10 +368,14 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            NodeFixture::token(NodeFixture::entry(
-                'edge1',
-                NodeRole::ReadWrite,
-            )),
+            $this->faithful(
+                NodeFixture::token(NodeFixture::entry(
+                    'edge1',
+                    NodeRole::ReadWrite,
+                )),
+                '*',
+                '+',
+            ),
         );
 
         self::assertSame(
@@ -280,10 +400,14 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            NodeFixture::token(NodeFixture::entry(
-                'edge1',
-                NodeRole::ReadWrite,
-            )),
+            $this->faithful(
+                NodeFixture::token(NodeFixture::entry(
+                    'edge1',
+                    NodeRole::ReadWrite,
+                )),
+                '*',
+                '+',
+            ),
         );
 
         self::assertSame(
@@ -305,7 +429,11 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            NodeFixture::token(NodeFixture::entry()),
+            $this->faithful(
+                NodeFixture::token(NodeFixture::entry()),
+                '*',
+                '+',
+            ),
         );
 
         self::assertSame(
@@ -329,7 +457,11 @@ final class SyncResultProjectorTest extends TestCase
                 '*',
                 '+',
             ),
-            NodeFixture::token(NodeFixture::entry()),
+            $this->faithful(
+                NodeFixture::token(NodeFixture::entry()),
+                '*',
+                '+',
+            ),
         );
 
         self::assertSame(
@@ -352,7 +484,7 @@ final class SyncResultProjectorTest extends TestCase
             false,
             new Dn('cn=a,dc=example,dc=com'),
             $this->request(),
-            $this->token,
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
@@ -360,6 +492,45 @@ final class SyncResultProjectorTest extends TestCase
             SyncStateControl::STATE_DELETE,
             $result->control->getState(),
         );
+    }
+
+    public function test_a_fetched_entry_matching_only_on_what_the_identity_cannot_read_is_deleted(): void
+    {
+        $request = (new SearchRequest(Filters::present('userPassword')))
+            ->base('dc=example,dc=com')
+            ->useSubtreeScope();
+
+        self::assertSame(
+            'cn=a,ou=people,dc=example,dc=com',
+            $this->deletedDnOf($this->subject->projectFetched(
+                $this->entryWithPassword(),
+                self::UUID,
+                false,
+                new Dn('cn=a,ou=people,dc=example,dc=com'),
+                $request,
+                $this->searcher($request),
+            )),
+        );
+    }
+
+    public function test_a_fetched_entry_is_sent_to_an_identity_that_is_not_a_node_as_its_search_returns_it(): void
+    {
+        $request = $this->request();
+        $result = $this->subject->projectFetched(
+            $this->entryWithPassword(),
+            self::UUID,
+            false,
+            new Dn('cn=a,dc=example,dc=com'),
+            $request,
+            $this->searcher($request),
+        );
+
+        self::assertNotNull($result);
+        self::assertSame(
+            SyncStateControl::STATE_MODIFY,
+            $result->control->getState(),
+        );
+        self::assertNull($result->entry->getEntry()->get('userPassword'));
     }
 
     public function test_a_fetched_entry_that_leaves_the_filter_is_named_by_its_last_visible_dn(): void
@@ -374,7 +545,7 @@ final class SyncResultProjectorTest extends TestCase
                 false,
                 new Dn('cn=a,ou=people,dc=example,dc=com'),
                 $this->request(),
-                $this->token,
+                $this->faithful(),
             )),
         );
     }
@@ -391,7 +562,7 @@ final class SyncResultProjectorTest extends TestCase
                 false,
                 null,
                 $this->request(),
-                $this->token,
+                $this->faithful(),
             )),
         );
     }
@@ -420,7 +591,7 @@ final class SyncResultProjectorTest extends TestCase
                 'memberOf',
                 'cn=staff,dc=example,dc=com',
             )))->base('dc=example,dc=com'),
-            $this->token,
+            $this->faithful(),
         );
 
         self::assertSame(
@@ -483,7 +654,7 @@ final class SyncResultProjectorTest extends TestCase
                 false,
                 new Dn('cn=a,ou=people,dc=example,dc=com'),
                 $this->request(),
-                $this->token,
+                $this->faithful(),
             )),
         );
     }
@@ -496,7 +667,7 @@ final class SyncResultProjectorTest extends TestCase
             true,
             null,
             $this->request(),
-            $this->token,
+            $this->faithful(),
         ));
     }
 
@@ -527,7 +698,7 @@ final class SyncResultProjectorTest extends TestCase
             false,
             new Dn('cn=a,dc=example,dc=com'),
             $this->request(),
-            $this->token,
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
@@ -545,7 +716,7 @@ final class SyncResultProjectorTest extends TestCase
             true,
             new Dn('cn=a,dc=example,dc=com'),
             $this->request(),
-            $this->token,
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
@@ -565,6 +736,7 @@ final class SyncResultProjectorTest extends TestCase
             new Dn('cn=a,dc=example,dc=com'),
             false,
             $this->request(),
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
@@ -583,6 +755,7 @@ final class SyncResultProjectorTest extends TestCase
                 new Dn('cn=a,ou=people,dc=example,dc=com'),
                 false,
                 $this->request(),
+                $this->faithful(),
             )),
         );
     }
@@ -594,7 +767,39 @@ final class SyncResultProjectorTest extends TestCase
             null,
             true,
             $this->request(),
+            $this->faithful(),
         ));
+    }
+
+    public function test_a_delete_matching_only_on_what_the_identity_cannot_read_is_withheld(): void
+    {
+        $request = (new SearchRequest(Filters::present('userPassword')))
+            ->base('dc=example,dc=com')
+            ->useSubtreeScope();
+
+        self::assertNull($this->subject->projectDeleted(
+            $this->deleteChange($this->entryWithPassword()),
+            new Dn('cn=a,dc=example,dc=com'),
+            false,
+            $request,
+            $this->searcher($request),
+        ));
+    }
+
+    public function test_a_delete_matching_on_what_the_identity_can_read_is_sent(): void
+    {
+        $request = $this->request();
+
+        self::assertSame(
+            'cn=a,dc=example,dc=com',
+            $this->deletedDnOf($this->subject->projectDeleted(
+                $this->deleteChange($this->entryWithPassword()),
+                new Dn('cn=a,dc=example,dc=com'),
+                false,
+                $request,
+                $this->searcher($request),
+            )),
+        );
     }
 
     public function test_a_delete_is_announced_when_the_filter_rests_on_linked_values(): void
@@ -611,6 +816,7 @@ final class SyncResultProjectorTest extends TestCase
             (new SearchRequest(Filters::equal('member', 'cn=a,dc=example,dc=com')))
                 ->base('dc=example,dc=com')
                 ->useSubtreeScope(),
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
@@ -637,6 +843,7 @@ final class SyncResultProjectorTest extends TestCase
             )))
                 ->base('dc=example,dc=com')
                 ->useSubtreeScope(),
+            $this->faithful(),
         );
 
         self::assertNotNull($result);
@@ -655,6 +862,7 @@ final class SyncResultProjectorTest extends TestCase
             new Dn('cn=a,dc=example,dc=com'),
             false,
             $this->request(),
+            $this->faithful(),
         ));
     }
 
@@ -669,6 +877,7 @@ final class SyncResultProjectorTest extends TestCase
                 new Dn('cn=a,dc=example,dc=com'),
                 true,
                 $this->request(),
+                $this->faithful(),
             )),
         );
     }
@@ -680,6 +889,7 @@ final class SyncResultProjectorTest extends TestCase
             new Dn('cn=a,dc=example,dc=com'),
             false,
             $this->request(),
+            $this->faithful(),
         ));
     }
 
@@ -698,7 +908,6 @@ final class SyncResultProjectorTest extends TestCase
         $subject = new SyncResultProjector(
             accessControl: $this->accessControl,
             filterEvaluator: $this->filterEvaluator,
-            schema: SchemaResource::Core->load(),
             linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
             eventLogger: new EventLogger($logger, EventLogPolicy::default()),
         );
@@ -706,8 +915,59 @@ final class SyncResultProjectorTest extends TestCase
         self::assertNull($subject->projectSearched(
             $this->entry('cn=a,dc=example,dc=com', 'not-a-uuid'),
             $this->request(),
-            $this->token,
+            $this->faithful(),
         ));
+    }
+
+    private function faithful(
+        ?TokenInterface $token = null,
+        string ...$attributes,
+    ): SyncAudience {
+        $request = $this->request(...$attributes);
+
+        return SyncAudience::node(
+            $token ?? $this->token,
+            AttributeProjection::forRequest(
+                $request->getAttributes(),
+                $request->getAttributesOnly(),
+                $this->schema,
+            ),
+        );
+    }
+
+    private function searcher(
+        SearchRequest $request,
+        ?AclRules $rules = null,
+    ): SyncAudience {
+        $token = BindToken::fromDn('cn=user,dc=example,dc=com');
+        $options = TestServerOptions::defaults();
+
+        if ($rules !== null) {
+            $options->setAclRules($rules);
+        }
+
+        return SyncAudience::searcher(
+            $token,
+            $this->fromContainer(
+                SearchResultGateFactory::class,
+                options: $options,
+            )->forRequest(
+                $request,
+                $token,
+            ),
+        );
+    }
+
+    private function entryWithPassword(): Entry
+    {
+        return Entry::create(
+            'cn=a,dc=example,dc=com',
+            [
+                'cn' => 'x',
+                'userPassword' => '{BCRYPT}$2y$10$abcdefghijklmnopqrstuv',
+                'entryUUID' => self::UUID,
+            ],
+        );
     }
 
     private function entry(

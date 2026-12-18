@@ -19,6 +19,8 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Exception\MalformedSyncCookieException;
+use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use PHPUnit\Framework\TestCase;
 
@@ -145,16 +147,24 @@ final class SyncCookieTest extends TestCase
         $base = $this->request();
 
         $keys = [
-            SyncCookie::contentKey($base),
-            SyncCookie::contentKey($this->request()->base('ou=other,dc=example,dc=com')),
-            SyncCookie::contentKey($this->request()->useSingleLevelScope()),
-            SyncCookie::contentKey($this->request()->select('cn')),
-            SyncCookie::contentKey($this->request()->setAttributesOnly(true)),
-            SyncCookie::contentKey($this->request()->setDereferenceAliases(SearchRequest::DEREF_FINDING_BASE_OBJECT)),
-            SyncCookie::contentKey(
+            $this->key($base),
+            $this->key($this->request()->base('ou=other,dc=example,dc=com')),
+            $this->key($this->request()->useSingleLevelScope()),
+            $this->key($this->request()->select('cn')),
+            $this->key($this->request()->setAttributesOnly(true)),
+            $this->key($this->request()->setDereferenceAliases(SearchRequest::DEREF_FINDING_BASE_OBJECT)),
+            $this->key(
                 (new SearchRequest(Filters::equal('cn', 'a')))
                     ->base('dc=example,dc=com')
                     ->useSubtreeScope(),
+            ),
+            $this->key(
+                $base,
+                BindToken::fromDn('cn=other,dc=example,dc=com'),
+            ),
+            $this->key(
+                $base,
+                BindToken::fromUsername('user'),
             ),
         ];
 
@@ -167,11 +177,11 @@ final class SyncCookieTest extends TestCase
     public function test_the_content_key_tells_a_filter_value_that_reads_as_an_escape_from_the_character_it_names(): void
     {
         self::assertNotSame(
-            SyncCookie::contentKey($this->request()->setFilter(Filters::equal(
+            $this->key($this->request()->setFilter(Filters::equal(
                 'cn',
                 '*',
             ))),
-            SyncCookie::contentKey($this->request()->setFilter(Filters::equal(
+            $this->key($this->request()->setFilter(Filters::equal(
                 'cn',
                 '\2a',
             ))),
@@ -181,8 +191,8 @@ final class SyncCookieTest extends TestCase
     public function test_the_content_key_ignores_the_limits(): void
     {
         self::assertSame(
-            SyncCookie::contentKey($this->request()),
-            SyncCookie::contentKey(
+            $this->key($this->request()),
+            $this->key(
                 $this->request()
                     ->setSizeLimit(10)
                     ->setTimeLimit(20),
@@ -193,16 +203,46 @@ final class SyncCookieTest extends TestCase
     public function test_the_content_key_ignores_the_order_and_case_of_the_selection(): void
     {
         self::assertSame(
-            SyncCookie::contentKey($this->request()->select('cn', 'SN')),
-            SyncCookie::contentKey($this->request()->select('sn', 'CN')),
+            $this->key($this->request()->select(
+                'cn',
+                'SN',
+            )),
+            $this->key($this->request()->select(
+                'sn',
+                'CN',
+            )),
         );
     }
 
     public function test_the_content_key_ignores_the_case_and_spacing_of_the_base_dn(): void
     {
         self::assertSame(
-            SyncCookie::contentKey($this->request()->base('dc=example,dc=com')),
-            SyncCookie::contentKey($this->request()->base('DC=example, DC=com')),
+            $this->key($this->request()->base('dc=example,dc=com')),
+            $this->key($this->request()->base('DC=example, DC=com')),
+        );
+    }
+
+    public function test_the_content_key_ignores_the_case_and_spacing_of_the_identity_dn(): void
+    {
+        self::assertSame(
+            $this->key(
+                $this->request(),
+                BindToken::fromDn('cn=user,dc=example,dc=com'),
+            ),
+            $this->key(
+                $this->request(),
+                BindToken::fromDn('CN=user, DC=example, DC=com'),
+            ),
+        );
+    }
+
+    private function key(
+        SearchRequest $request,
+        ?TokenInterface $token = null,
+    ): string {
+        return SyncCookie::contentKey(
+            $request,
+            $token ?? BindToken::fromDn('cn=user,dc=example,dc=com'),
         );
     }
 

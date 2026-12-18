@@ -45,6 +45,7 @@ use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 
 /**
  * Authorizes the operation before dispatch and audits denials.
@@ -109,8 +110,10 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
                 $context->tokenOrFail(),
             );
         } elseif ($routeId === HandlerId::Sync) {
-            // No operation gate of its own. The privileged sync-request control is authorized above, and the handler
-            // settles what the identity may see per entry via isEntryVisible().
+            $this->authorizeSync(
+                $context->message,
+                $context->tokenOrFail(),
+            );
         } elseif ($routeId === HandlerId::Monitor) {
             $this->accessControl->authorizeOperation(
                 OperationType::Search,
@@ -441,6 +444,25 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         string $oid,
     ): bool {
         return $controls->get($oid)?->getCriticality() === true;
+    }
+
+    /**
+     * A node's sync is judged per entry, and any other identity's base is authorized as its search's would be.
+     *
+     * @throws OperationException
+     */
+    private function authorizeSync(
+        LdapMessageRequest $message,
+        TokenInterface $token,
+    ): void {
+        if (!SyncAudience::isAclRestricted($token)) {
+            return;
+        }
+
+        $this->authorizeSearch(
+            $message,
+            $token,
+        );
     }
 
     /**

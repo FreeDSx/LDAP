@@ -68,6 +68,12 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'A subtree cn=user, the sync identity, and registered read-only nodes may not search or compare',
             )
             ->addOption(
+                'unreadable-to-sync',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'An attribute cn=user, the sync identity, may not read',
+            )
+            ->addOption(
                 'deny-replica-forward',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -108,6 +114,10 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 $this->syncControlRule(Target::dn('')),
             ));
         }
+        $this->denyReadToSync(
+            $input,
+            $options,
+        );
 
         $hiddenFromSync = $this->getStringOption(
             $input,
@@ -140,6 +150,26 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
             )->forWrite()));
         }
+    }
+
+    private function denyReadToSync(
+        InputInterface $input,
+        ServerOptions $options,
+    ): void {
+        $unreadable = $this->getStringOption(
+            $input,
+            'unreadable-to-sync',
+        );
+
+        if ($unreadable === '') {
+            return;
+        }
+
+        $options->setAclRules($options->getAclRules()->prepend(AttributeRule::deny(
+            Subject::dn(self::SYNC_IDENTITY),
+            Target::any(),
+            $unreadable,
+        )));
     }
 
     private function hiddenFrom(

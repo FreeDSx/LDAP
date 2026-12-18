@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSyncHandler;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
@@ -64,9 +65,11 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudienceFactory;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
@@ -166,7 +169,7 @@ final class ServerSyncHandlerTest extends TestCase
         $this->entries = $this->createMock(ReadEntryInterface::class);
         $this->filterEvaluator = $this->createMock(FilterEvaluatorInterface::class);
         $this->accessControl = $this->createMock(AccessControlInterface::class);
-        $this->token = $this->createMock(TokenInterface::class);
+        $this->token = NodeFixture::token(NodeFixture::entry());
         $this->journal = new InMemoryChangeJournal(new ReplicaId(self::ORIGIN));
 
         $this->accessControl
@@ -229,7 +232,6 @@ final class ServerSyncHandlerTest extends TestCase
         $projector = new SyncResultProjector(
             accessControl: $this->accessControl,
             filterEvaluator: $this->filterEvaluator,
-            schema: SchemaResource::Core->load(),
             linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
         );
 
@@ -253,6 +255,10 @@ final class ServerSyncHandlerTest extends TestCase
             access: new SyncAccessGuard(
                 $this->fromContainer(NamingContextRegistry::class),
                 new NodeWithholding(),
+            ),
+            audiences: new SyncAudienceFactory(
+                $this->fromContainer(SearchResultGateFactory::class),
+                SchemaResource::Core->load(),
             ),
             refresher: new SyncRefresher(
                 $this->backend,
@@ -1132,6 +1138,36 @@ final class ServerSyncHandlerTest extends TestCase
         );
     }
 
+    public function test_an_identity_that_is_not_a_node_is_sent_only_what_its_search_returns(): void
+    {
+        $this->token = BindToken::fromDn('cn=user,dc=example,dc=com');
+        $this->searchEntries = [Entry::create(
+            'cn=a,dc=example,dc=com',
+            [
+                'cn' => 'x',
+                'userPassword' => '{BCRYPT}$2y$10$abcdefghijklmnopqrstuv',
+                'entryUUID' => self::UUID_A,
+            ],
+        )];
+
+        $this->handle(null);
+
+        $sent = [];
+        foreach ($this->sent as $message) {
+            $response = $message->getResponse();
+
+            if ($response instanceof SearchResultEntry) {
+                $sent[] = $response;
+            }
+        }
+        self::assertCount(
+            1,
+            $sent,
+        );
+        self::assertNull($sent[0]->getEntry()->get('userPassword'));
+        self::assertNotNull($sent[0]->getEntry()->get('cn'));
+    }
+
     public function test_a_node_syncs_the_shared_configuration(): void
     {
         $this->token = NodeFixture::token(NodeFixture::entry());
@@ -1352,7 +1388,10 @@ final class ServerSyncHandlerTest extends TestCase
         return (new SyncCookie(
             new ReplicaId(self::ORIGIN),
             $seq,
-            SyncCookie::contentKey(self::searchRequest()),
+            SyncCookie::contentKey(
+                self::searchRequest(),
+                $this->token,
+            ),
             $this->journal->generation(),
             $token,
         ))->encode();

@@ -52,6 +52,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class OperationAuthorizationMiddlewareTest extends TestCase
 {
@@ -676,6 +677,56 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
 
         $this->subject->process(
             new ServerRequestContext($message, $this->token),
+            $this->next,
+        );
+
+        self::assertNotNull($this->next->received);
+    }
+
+    public function test_a_sync_by_an_identity_that_is_not_a_node_authorizes_a_search_of_the_base(): void
+    {
+        $this->routeResolvesTo(HandlerId::Sync);
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeOperation')
+            ->with(
+                OperationType::Search,
+                $this->token,
+                new Dn('dc=foo,dc=bar'),
+            )
+            ->willThrowException($this->denied());
+
+        try {
+            $this->subject->process(
+                new ServerRequestContext(
+                    $this->syncMessage(),
+                    $this->token,
+                ),
+                $this->next,
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNull($this->next->received);
+    }
+
+    public function test_a_sync_by_a_node_authorizes_no_search_of_the_base(): void
+    {
+        $this->routeResolvesTo(HandlerId::Sync);
+        $this->accessControl
+            ->expects(self::never())
+            ->method('authorizeOperation');
+
+        $this->subject->process(
+            new ServerRequestContext(
+                $this->syncMessage(),
+                NodeFixture::token(NodeFixture::entry()),
+            ),
             $this->next,
         );
 
@@ -1377,6 +1428,18 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         }
 
         self::assertNull($this->next->received);
+    }
+
+    private function syncMessage(): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            1,
+            (new SearchRequest(Filters::present('objectClass')))->base('dc=foo,dc=bar'),
+            new Control(
+                Control::OID_SYNC_REQUEST,
+                criticality: true,
+            ),
+        );
     }
 
     private function critical(Control $control): Control

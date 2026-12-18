@@ -20,7 +20,7 @@ Conformance
     * [Paging and the Client Size Limit](#paging-and-the-client-size-limit)
     * [Password Policy on Compare](#password-policy-on-compare)
     * [A Locked Account Is Not Reported by Default](#a-locked-account-is-not-reported-by-default)
-    * [Replication Sends Full Entries](#replication-sends-full-entries)
+    * [Replication Sends Full Entries to Nodes](#replication-sends-full-entries-to-nodes)
     * [Virtual List View](#virtual-list-view)
         * [No List State](#no-list-state)
         * [Typedown Compares Only Readable Values](#typedown-compares-only-readable-values)
@@ -258,15 +258,15 @@ password, since section 12 warns that the error tells a denial of service attack
 sent to a client that has not proven its password.
 [PasswordConfig:setReportAccountLock](Configuration.md#passwordconfigsetreportaccountlock) turns the report on.
 
-## Replication Sends Full Entries
+## Replication Sends Full Entries to Nodes
 
 RFC 3672 section 3 keeps subentries out of a subtree search that carries no subentries control, and a
 replication search is a subtree search. They are included anyway, since a replica that cannot see them
 cannot reproduce the administrative model it is replicating.
 
-Confidential attributes are always replicated too. Only the entry-level visibility gate runs here, so a
-visible entry is sent whole. Granting the sync control grants a full copy, and a replica holding partial
-entries is not a replica.
+Confidential attributes are replicated to a registered node too. Only the entry-level visibility gate runs
+for a node, which is sent each visible entry whole, as a replica holding partial entries is not a replica.
+Any other sync identity is sent what its own search returns.
 
 ## Virtual List View
 

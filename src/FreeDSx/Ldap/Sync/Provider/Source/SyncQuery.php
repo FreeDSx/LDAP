@@ -15,10 +15,10 @@ namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 
 /**
- * What one consumer syncs, the identity it syncs as, and the message its responses answer.
+ * What one consumer syncs, who it syncs as, the message its responses answer, and the content its cookies name.
  *
  * @internal
  *
@@ -30,7 +30,8 @@ readonly class SyncQuery
         public ChangeScope $scope,
         public SyncBase $base,
         public SearchRequest $request,
-        public TokenInterface $token,
+        public SyncAudience $audience,
         public int $messageId,
+        public string $contentKey,
     ) {}
 }
