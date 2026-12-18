@@ -84,6 +84,7 @@ final class SyncEndingTest extends TestCase
                 5,
                 9,
                 'cookie',
+                true,
             ),
             false,
         );
@@ -93,6 +94,7 @@ final class SyncEndingTest extends TestCase
                 5,
                 ResultCode::CANCELED,
                 'cookie',
+                true,
                 9,
                 ExtendedResponse::class,
             ],
@@ -100,8 +102,36 @@ final class SyncEndingTest extends TestCase
                 $sent[0]->getMessageId(),
                 $this->resultCodeOf($sent[0]),
                 $sent[0]->controls()->getByClass(SyncDoneControl::class)?->getCookie(),
+                $sent[0]->controls()->getByClass(SyncDoneControl::class)?->getRefreshDeletes(),
                 $sent[1]->getMessageId(),
                 $sent[1]->getResponse()::class,
+            ],
+        );
+    }
+
+    public function test_a_sync_canceled_partway_through_a_refresh_ends_without_a_cookie(): void
+    {
+        $sent = iterator_to_array(
+            SyncEnding::canceled(
+                5,
+                9,
+                null,
+                false,
+            ),
+            false,
+        );
+        $done = $sent[0]->controls()->getByClass(SyncDoneControl::class);
+
+        self::assertSame(
+            [
+                ResultCode::CANCELED,
+                null,
+                false,
+            ],
+            [
+                $this->resultCodeOf($sent[0]),
+                $done?->getCookie(),
+                $done?->getRefreshDeletes(),
             ],
         );
     }

@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshDelete;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshPresent;
-use FreeDSx\Ldap\Operation\Response\SyncInfoMessage;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
@@ -116,9 +115,12 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $message,
             $state->entriesReturned,
         );
+        $cancellation = new Cancellation();
+
+        // A delete phase only for an incremental sync that sent explicit deletes; a full refresh is a present phase.
+        $refreshDeletes = $sinceSeq !== null;
 
         if ($mode === SyncRequestControl::MODE_REFRESH_AND_PERSIST) {
-            $cancellation = new Cancellation();
             $boundary = $sinceSeq === null
                 ? new SyncRefreshPresent(
                     true,
@@ -131,20 +133,25 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
 
             return ResponseStream::streaming(
                 SyncEnding::endOnLapse(
-                    $this->concat(
-                        $this->withRefreshDone(
-                            $entries,
-                            $messageId,
-                            $boundary,
+                    $this->refreshThen(
+                        $entries,
+                        $this->concat(
+                            [new LdapMessageResponse(
+                                $messageId,
+                                $boundary,
+                            )],
+                            $this->streamer->stream(
+                                $head,
+                                $scope,
+                                $request,
+                                $token,
+                                $messageId,
+                                $cancellation,
+                            ),
                         ),
-                        $this->streamer->stream(
-                            $head,
-                            $scope,
-                            $request,
-                            $token,
-                            $messageId,
-                            $cancellation,
-                        ),
+                        $cancellation,
+                        $messageId,
+                        $refreshDeletes,
                     ),
                     $messageId,
                 ),
@@ -159,29 +166,78 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             );
         }
 
-        // refreshDeletes: a delete phase (true) only for an incremental sync that sent explicit
-        // deletes; a full refresh is a present phase (false) the consumer reconciles by absence.
         return ResponseStream::streaming(
             SyncEnding::endOnLapse(
-                $this->withSyncDone(
+                $this->refreshThen(
                     $entries,
+                    [new LdapMessageResponse(
+                        $messageId,
+                        new SearchResultDone(ResultCode::SUCCESS),
+                        new SyncDoneControl(
+                            $cookie,
+                            $refreshDeletes,
+                        ),
+                    )],
+                    $cancellation,
                     $messageId,
-                    new SyncDoneControl($cookie, $sinceSeq !== null),
+                    $refreshDeletes,
                 ),
                 $messageId,
             ),
             $outcome,
+            QueueWriterConfig::polled(),
+            $cancellation,
         );
     }
 
     /**
-     * @param Generator<LdapMessageResponse> ...$streams
+     * @param iterable<LdapMessageResponse> ...$streams
      * @return Generator<LdapMessageResponse>
      */
-    private function concat(Generator ...$streams): Generator
+    private function concat(iterable ...$streams): Generator
     {
         foreach ($streams as $stream) {
             yield from $stream;
+        }
+    }
+
+    /**
+     * The refresh then its tail, or the ending a cancel, abandon or unbind during the refresh calls for.
+     *
+     * @param Generator<LdapMessageResponse> $refresh
+     * @param iterable<LdapMessageResponse> $tail
+     * @return Generator<LdapMessageResponse>
+     */
+    private function refreshThen(
+        Generator $refresh,
+        iterable $tail,
+        Cancellation $cancellation,
+        int $messageId,
+        bool $refreshDeletes,
+    ): Generator {
+        foreach ($refresh as $response) {
+            yield $response;
+
+            if ($cancellation->isSignalled()) {
+                break;
+            }
+        }
+        $signal = $cancellation->signal();
+
+        if ($signal === null) {
+            yield from $tail;
+
+            return;
+        }
+
+        // Abandon and Unbind carry no response; a cookie here would claim entries the consumer has not received.
+        if ($cancellation->isCanceled()) {
+            yield from SyncEnding::canceled(
+                $messageId,
+                $signal->getMessageId(),
+                null,
+                $refreshDeletes,
+            );
         }
     }
 
@@ -209,43 +265,6 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 ResultCode::PROTOCOL_ERROR,
             );
         }
-    }
-
-    /**
-     * @param Generator<LdapMessageResponse> $entries
-     * @return Generator<LdapMessageResponse>
-     */
-    private function withSyncDone(
-        Generator $entries,
-        int $messageId,
-        SyncDoneControl $doneControl,
-    ): Generator {
-        yield from $entries;
-
-        yield new LdapMessageResponse(
-            $messageId,
-            new SearchResultDone(ResultCode::SUCCESS),
-            $doneControl,
-        );
-    }
-
-    /**
-     * refreshAndPersist ends its refresh phase with a SyncInfo boundary instead of a SearchResultDone.
-     *
-     * @param Generator<LdapMessageResponse> $entries
-     * @return Generator<LdapMessageResponse>
-     */
-    private function withRefreshDone(
-        Generator $entries,
-        int $messageId,
-        SyncInfoMessage $boundary,
-    ): Generator {
-        yield from $entries;
-
-        yield new LdapMessageResponse(
-            $messageId,
-            $boundary,
-        );
     }
 
     /**

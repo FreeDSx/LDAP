@@ -1004,6 +1004,43 @@ final class LdapServerTest extends ServerTestCase
         );
     }
 
+    public function testASearchStoppedByItsLookthroughLimitSendsTheEntriesItMatchedBeforeTheError(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--entries=50',
+                '--max-search-lookthrough=5000',
+                '--authenticated-lookthrough=5',
+            ],
+        );
+        $queue = $this->boundRawQueue();
+        $queue->sendMessage(new LdapMessageRequest(
+            2,
+            Operations::search(Filters::raw(self::PHP_EVALUATED_FILTER))->base('dc=foo,dc=bar')->useSubtreeScope(),
+        ));
+        $entries = 0;
+
+        do {
+            $response = $queue->getMessage(2)->getResponse();
+            $entries += $response instanceof SearchResultEntry ? 1 : 0;
+        } while (!$response instanceof SearchResultDone && $entries <= 50);
+
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $response,
+        );
+        self::assertSame(
+            ResultCode::ADMIN_LIMIT_EXCEEDED,
+            $response->getResultCode(),
+        );
+        self::assertGreaterThan(
+            0,
+            $entries,
+        );
+    }
+
     public function testItDoesASearchWhenPagingIsNotMarkedAsCritical(): void
     {
         $this->authenticateUser();

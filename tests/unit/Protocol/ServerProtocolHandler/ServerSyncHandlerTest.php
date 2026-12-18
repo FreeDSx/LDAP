@@ -21,8 +21,10 @@ use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshDelete;
@@ -33,6 +35,7 @@ use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
+use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
@@ -108,6 +111,11 @@ final class ServerSyncHandlerTest extends TestCase
     private array $cancelSignals = [];
 
     /**
+     * @var list<?LdapMessageRequest> requests read behind a refreshOnly stream, in order
+     */
+    private array $waitingRequests = [];
+
+    /**
      * @var list<LdapMessageResponse>
      */
     private array $sent = [];
@@ -178,6 +186,9 @@ final class ServerSyncHandlerTest extends TestCase
         $this->queue
             ->method('pollMessage')
             ->willReturnCallback(fn(): ?LdapMessageRequest => array_shift($this->cancelSignals));
+        $this->queue
+            ->method('readWaitingRequest')
+            ->willReturnCallback(fn(): ?LdapMessageRequest => array_shift($this->waitingRequests));
 
         $stream = new ChangeStream(
             $this->journal,
@@ -626,8 +637,11 @@ final class ServerSyncHandlerTest extends TestCase
     public function test_refresh_and_persist_full_refresh_ends_the_refresh_phase_with_a_present_boundary(): void
     {
         $this->searchEntries = [$this->entry('cn=a,dc=example,dc=com', self::UUID_A)];
-        // A pending cancel terminates the persist loop after the boundary is emitted.
-        $this->cancelSignals = [new LdapMessageRequest(9, new CancelRequest(1))];
+        // A cancel polled after the boundary terminates the persist loop.
+        $this->cancelSignals = [
+            null,
+            self::cancelOfTheSync(),
+        ];
 
         $this->drive(
             $this->subject,
@@ -671,6 +685,104 @@ final class ServerSyncHandlerTest extends TestCase
         );
 
         self::assertFalse($stream->writerConfig->persistent);
+    }
+
+    public function test_refresh_only_is_polled_for_a_cancel_while_it_is_written(): void
+    {
+        $stream = $this->subject->handleRequest(
+            $this->syncMessage(null),
+            $this->token,
+        );
+
+        self::assertSame(
+            QueueWriterConfig::POLL_INTERVAL,
+            $stream->writerConfig->signalInterval,
+        );
+        self::assertNotNull($stream->cancellation);
+    }
+
+    public function test_a_cancel_during_a_full_refresh_only_ends_it_canceled_without_a_cookie(): void
+    {
+        $this->searchEntries = $this->numberedEntries(QueueWriterConfig::POLL_INTERVAL + 10);
+        $this->waitingRequests = [self::cancelOfTheSync()];
+
+        $this->handle(null);
+
+        self::assertCount(
+            QueueWriterConfig::POLL_INTERVAL,
+            $this->sentEntryDns(),
+        );
+        self::assertSame(
+            [ResultCode::CANCELED, null, false, 9, ExtendedResponse::class],
+            $this->canceledEnding(),
+        );
+    }
+
+    public function test_a_cancel_during_an_incremental_refresh_only_ends_it_canceled_as_a_delete_phase(): void
+    {
+        foreach ($this->numberedEntries(QueueWriterConfig::POLL_INTERVAL + 10) as $entry) {
+            $this->liveEntries[$entry->getDn()->toString()] = $entry;
+            $this->append(
+                ChangeType::Modify,
+                $entry->getDn()->toString(),
+                (string) $entry->get('entryUUID')?->firstValue(),
+            );
+        }
+        $this->waitingRequests = [self::cancelOfTheSync()];
+
+        $this->handle($this->cookieAt(0));
+
+        self::assertCount(
+            QueueWriterConfig::POLL_INTERVAL,
+            $this->sentEntryDns(),
+        );
+        self::assertSame(
+            [ResultCode::CANCELED, null, true, 9, ExtendedResponse::class],
+            $this->canceledEnding(),
+        );
+    }
+
+    public function test_an_abandon_during_a_refresh_only_ends_it_without_a_response(): void
+    {
+        $this->searchEntries = $this->numberedEntries(QueueWriterConfig::POLL_INTERVAL + 10);
+        $this->waitingRequests = [new LdapMessageRequest(
+            9,
+            new AbandonRequest(1),
+        )];
+
+        $this->handle(null);
+
+        self::assertCount(
+            QueueWriterConfig::POLL_INTERVAL,
+            $this->sent,
+        );
+    }
+
+    public function test_a_cancel_during_the_refresh_of_refresh_and_persist_ends_it_before_the_persist_stage(): void
+    {
+        $this->searchEntries = $this->numberedEntries(3);
+        $this->cancelSignals = [self::cancelOfTheSync()];
+
+        $this->handle(
+            null,
+            SyncRequestControl::MODE_REFRESH_AND_PERSIST,
+        );
+
+        self::assertSame(
+            [
+                SearchResultEntry::class,
+                SearchResultDone::class,
+                ExtendedResponse::class,
+            ],
+            array_map(
+                static fn(LdapMessageResponse $message): string => $message->getResponse()::class,
+                $this->sent,
+            ),
+        );
+        self::assertSame(
+            [ResultCode::CANCELED, null, false, 9, ExtendedResponse::class],
+            $this->canceledEnding(),
+        );
     }
 
     public function test_a_journal_trimmed_during_an_incremental_refresh_ends_it_with_refresh_required(): void
@@ -903,6 +1015,59 @@ final class ServerSyncHandlerTest extends TestCase
                 'entryUUID' => $uuid,
             ],
         );
+    }
+
+    /**
+     * @return list<Entry>
+     */
+    private function numberedEntries(int $count): array
+    {
+        $entries = [];
+
+        for ($i = 1; $i <= $count; $i++) {
+            $entries[] = $this->entry(
+                "cn=entry-{$i},dc=example,dc=com",
+                sprintf(
+                    '%08x-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                    $i,
+                ),
+            );
+        }
+
+        return $entries;
+    }
+
+    private static function cancelOfTheSync(): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            9,
+            new CancelRequest(1),
+        );
+    }
+
+    /**
+     * The sync's result code, cookie and refreshDeletes, then the message ID and type of the answer to the cancel.
+     *
+     * @return list<mixed>
+     */
+    private function canceledEnding(): array
+    {
+        $done = $this->sent[count($this->sent) - 2];
+        $cancelResponse = $this->lastSent();
+        $doneResponse = $done->getResponse();
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $doneResponse,
+        );
+        $doneControl = $done->controls()->getByClass(SyncDoneControl::class);
+
+        return [
+            $doneResponse->getResultCode(),
+            $doneControl?->getCookie(),
+            $doneControl?->getRefreshDeletes(),
+            $cancelResponse->getMessageId(),
+            $cancelResponse->getResponse()::class,
+        ];
     }
 
     /**
