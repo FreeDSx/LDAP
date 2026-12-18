@@ -24,6 +24,7 @@ use function str_replace;
 use function strlen;
 use function substr;
 use function substr_replace;
+use function trim;
 
 /**
  * Represents a Relative Distinguished Name.
@@ -50,7 +51,7 @@ class Rdn implements Stringable
     /**
      * RFC 4514 3: attributeType is a descr (RFC 4512 keystring) or a dotted numericoid whose arcs carry no leading zeros.
      */
-    private const ATTRIBUTE_TYPE_PATTERN = '/^(?:[A-Za-z][A-Za-z0-9-]*|(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))+)$/';
+    private const ATTRIBUTE_TYPE_PATTERN = '/^(?:[A-Za-z][A-Za-z0-9-]*|(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))+)$/D';
 
     /**
      * @var Rdn[]
@@ -163,17 +164,22 @@ class Rdn implements Stringable
                     $piece,
                 ));
             }
-            self::assertAttributeType($parts[0]);
+            // RFC 2253 4 allows spaces around an attribute type, and nothing else.
+            $name = trim(
+                $parts[0],
+                ' ',
+            );
+            self::assertAttributeType($name);
             self::assertValue($parts[1]);
 
             if ($obj === null) {
                 $obj = new self(
-                    name: $parts[0],
+                    name: $name,
                     value: $parts[1],
                 );
             } else {
                 $obj->additional[] = new self(
-                    name: $parts[0],
+                    name: $name,
                     value: $parts[1],
                 );
             }
@@ -234,7 +240,7 @@ class Rdn implements Stringable
      */
     private static function assertAttributeType(string $name): void
     {
-        if (preg_match(self::ATTRIBUTE_TYPE_PATTERN, trim($name)) !== 1) {
+        if (preg_match(self::ATTRIBUTE_TYPE_PATTERN, $name) !== 1) {
             throw new InvalidDnSyntaxException(sprintf(
                 'The attribute type "%s" is not valid in a DN.',
                 $name,

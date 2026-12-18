@@ -95,7 +95,7 @@ final class DnNormalizer
         $components = [];
 
         foreach ($rdn->getAll() as $component) {
-            $components[] = strtolower(trim($component->getName()))
+            $components[] = strtolower($component->getName())
                 . '='
                 . $this->canonicalizeValue(
                     $component->getValue(),

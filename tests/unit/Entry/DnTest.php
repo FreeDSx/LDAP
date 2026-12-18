@@ -155,6 +155,39 @@ class DnTest extends TestCase
         yield 'undotted numeric oid' => [
             '2=bar',
         ];
+        yield 'null byte leading the dn' => [
+            "\0cn=alice,dc=example",
+        ];
+        yield 'null byte after a comma' => [
+            "cn=alice,\0dc=example",
+        ];
+        yield 'null byte before the equals sign' => [
+            "cn\0=alice,dc=example",
+        ];
+        yield 'null byte in a multivalued rdn type' => [
+            "cn=alice+sn\0=smith,dc=example",
+        ];
+        yield 'tab after a comma' => [
+            "cn=alice,\tdc=example",
+        ];
+        yield 'tab before the equals sign' => [
+            "cn\t=alice,dc=example",
+        ];
+        yield 'line feed after a comma' => [
+            "cn=alice,\ndc=example",
+        ];
+        yield 'line feed before the equals sign' => [
+            "cn\n=alice,dc=example",
+        ];
+        yield 'line feed in a multivalued rdn type' => [
+            "cn=alice+sn\n=smith,dc=example",
+        ];
+        yield 'carriage return after a comma' => [
+            "cn=alice,\rdc=example",
+        ];
+        yield 'vertical tab after a comma' => [
+            "cn=alice,\x0Bdc=example",
+        ];
     }
 
     public function test_a_raw_null_byte_in_a_value_is_invalid(): void
@@ -241,6 +274,29 @@ class DnTest extends TestCase
         yield 'numeric oid with a zero arc' => [
             '2.5.0.3=bar',
         ];
+        yield 'spaces around a type' => [
+            'cn =alice, dc=example',
+        ];
+        yield 'spaces around a multivalued rdn separator' => [
+            'cn=alice + sn=smith,dc=example',
+        ];
+    }
+
+    public function test_spaces_around_attribute_types_are_not_part_of_their_names(): void
+    {
+        $rdns = (new Dn('cn =alice + sn =smith, dc =example'))->toArray();
+
+        self::assertSame(
+            ['cn', 'sn'],
+            array_map(
+                static fn(Rdn $component): string => $component->getName(),
+                $rdns[0]->getAll(),
+            ),
+        );
+        self::assertSame(
+            'dc',
+            $rdns[1]->getName(),
+        );
     }
 
     public function test_it_should_handle_a_rootdse_as_a_dn(): void
