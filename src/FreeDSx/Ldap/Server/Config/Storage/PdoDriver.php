@@ -96,6 +96,8 @@ enum PdoDriver
                 'SET NAMES utf8mb4',
                 "SET time_zone = '+00:00'",
                 "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
+                // A shallow join-order search keeps a filter with many terms from taking minutes to plan.
+                'SET SESSION optimizer_search_depth = 2',
             ],
         };
     }
