@@ -311,21 +311,22 @@ change, whether by the user or an administrator, ends a lockout from failed bind
 disabled. Any other time is refused with `constraintViolation`, as only failed binds record one.
 
 Under the secure default only the administrator can write `pwdAccountLockedTime`, and a grant of every attribute such
-as `withFullAccess()` does not include it. `pwdFailureTime` stays managed by the server. An
+as `RulePresets::fullAccess()` does not include it. `pwdFailureTime` stays managed by the server. An
 [idle lockout](#idle-lockout) follows the last successful bind, and an unlock does not lift it.
 
-`withAccountUnlock()` lets another identity, such as a help desk, lock and unlock the accounts in a target:
+`RulePresets::accountUnlock()` lets another identity, such as a help desk, lock and unlock the accounts in a target:
 
 ```php
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 
 AclRules::secureDefault($administrators)
-    ->withAccountUnlock(
+    ->with(RulePresets::accountUnlock(
         Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com'),
         Target::subtree('ou=people,dc=example,dc=com'),
-    );
+    ));
 ```
 
 It also lets that identity read `pwdAccountLockedTime` on any entry, as a grant to read a confidential attribute takes

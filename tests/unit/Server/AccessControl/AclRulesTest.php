@@ -26,6 +26,9 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerMonitorHandler;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\AclPresetInterface;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
@@ -38,6 +41,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\AnonToken;
@@ -79,9 +83,9 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withReplicaGrants_allows_the_sync_control_and_forward_op(): void
+    public function test_replicaGrants_allows_the_sync_control_and_forward_op(): void
     {
-        $rules = AclRules::fromEmpty()->withReplicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar'));
+        $rules = AclRules::fromEmpty()->with(RulePresets::replicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar')));
 
         $control = $rules->getControlRules()[0];
         self::assertSame(
@@ -104,11 +108,11 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withReplicaGrants_defaults_to_the_registered_read_only_nodes(): void
+    public function test_replicaGrants_defaults_to_the_registered_read_only_nodes(): void
     {
         self::assertInstanceOf(
             ReplicaNodeSubjectMatcher::class,
-            AclRules::fromEmpty()->withReplicaGrants()->getControlRules()[0]->getSubject(),
+            AclRules::fromEmpty()->with(RulePresets::replicaGrants())->getControlRules()[0]->getSubject(),
         );
     }
 
@@ -162,17 +166,17 @@ final class AclRulesTest extends TestCase
     /**
      * The forward operation carries no target of its own, so the same target bounds which entries it may reach.
      */
-    public function test_withReplicaGrants_scopes_the_forwarded_policy_writes_to_its_target(): void
+    public function test_replicaGrants_scopes_the_forwarded_policy_writes_to_its_target(): void
     {
         $replica = BindToken::fromSasl(
             'replica',
             new Dn('cn=replica,dc=foo,dc=bar'),
         );
         $accessControl = new RuleBasedAccessControl(
-            AclRules::fromEmpty()->withReplicaGrants(
+            AclRules::fromEmpty()->with(RulePresets::replicaGrants(
                 Subject::dn('cn=replica,dc=foo,dc=bar'),
                 Target::subtree('ou=replicated,dc=foo,dc=bar'),
-            ),
+            )),
         );
 
         $accessControl->authorizeAttribute(
@@ -193,13 +197,13 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withReplicaGrants_lets_the_replica_forward_a_lock_under_the_secure_default(): void
+    public function test_replicaGrants_lets_the_replica_forward_a_lock_under_the_secure_default(): void
     {
         $accessControl = new RuleBasedAccessControl(
-            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withReplicaGrants(
+            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->with(RulePresets::replicaGrants(
                 Subject::dn('cn=replica,dc=foo,dc=bar'),
                 Target::subtree('dc=foo,dc=bar'),
-            ),
+            )),
         );
 
         $accessControl->authorizeAttribute(
@@ -212,11 +216,11 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withReplicaGrants_lets_the_replica_forward_grace_logins(): void
+    public function test_replicaGrants_lets_the_replica_forward_grace_logins(): void
     {
-        $accessControl = new RuleBasedAccessControl(AclRules::fromEmpty()->withReplicaGrants(
+        $accessControl = new RuleBasedAccessControl(AclRules::fromEmpty()->with(RulePresets::replicaGrants(
             Subject::dn('cn=replica,dc=foo,dc=bar'),
-        ));
+        )));
 
         $accessControl->authorizeAttribute(
             BindToken::fromSasl(
@@ -234,9 +238,9 @@ final class AclRulesTest extends TestCase
     /**
      * A sync ships visible entries whole, so a replica reads confidential attributes without a grant for them.
      */
-    public function test_withReplicaGrants_adds_no_confidential_grant(): void
+    public function test_replicaGrants_adds_no_confidential_grant(): void
     {
-        $rules = AclRules::fromEmpty()->withReplicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar'));
+        $rules = AclRules::fromEmpty()->with(RulePresets::replicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar')));
 
         self::assertSame(
             [],
@@ -244,9 +248,9 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withCredentialProtection_lets_self_change_its_password_by_modify_on_an_empty_policy(): void
+    public function test_credentialProtection_lets_self_change_its_password_by_modify_on_an_empty_policy(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection());
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->with(RulePresets::credentialProtection()));
 
         $acl->authorizeModify(
             $this->user(),
@@ -263,7 +267,7 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withCredentialProtection_keeps_an_earlier_modify_deny(): void
+    public function test_credentialProtection_keeps_an_earlier_modify_deny(): void
     {
         $acl = new RuleBasedAccessControl(AclRules::fromEmpty(
             operations: [
@@ -273,7 +277,7 @@ final class AclRulesTest extends TestCase
                     OperationType::Modify,
                 ),
             ],
-        )->withCredentialProtection());
+        )->with(RulePresets::credentialProtection()));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -285,9 +289,9 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withCredentialProtection_grants_no_self_modify_of_another_attribute_an_allow_covers(): void
+    public function test_credentialProtection_grants_no_self_modify_of_another_attribute_an_allow_covers(): void
     {
-        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withCredentialProtection());
+        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->with(RulePresets::credentialProtection()));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -299,9 +303,9 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withCredentialProtection_lets_self_change_its_password_named_with_an_option(): void
+    public function test_credentialProtection_lets_self_change_its_password_named_with_an_option(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection());
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->with(RulePresets::credentialProtection()));
 
         $acl->authorizeModify(
             $this->user(),
@@ -314,7 +318,7 @@ final class AclRulesTest extends TestCase
 
     public function test_a_modify_changing_nothing_is_refused_under_attribute_modify_grants_alone(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection());
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->with(RulePresets::credentialProtection()));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -328,9 +332,10 @@ final class AclRulesTest extends TestCase
 
     public function test_a_self_modify_of_a_personal_attribute_and_the_password_passes_with_both_grants(): void
     {
-        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()
-            ->withCredentialProtection()
-            ->withSelfServiceWrites());
+        $acl = new RuleBasedAccessControl(AclRules::fromEmpty()->with(
+            RulePresets::credentialProtection(),
+            RulePresets::selfServiceWrites(),
+        ));
 
         $acl->authorizeModify(
             $this->user(),
@@ -489,12 +494,12 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withCredentialProtection_keeps_confidential_grants_made_earlier(): void
+    public function test_credentialProtection_keeps_confidential_grants_made_earlier(): void
     {
         $existing = ConfidentialAccessRule::allowAny(Subject::dn(self::ADMIN_DN));
         $rules = AclRules::fromEmpty()
-            ->appendConfidentialAccess($existing)
-            ->withCredentialProtection();
+            ->append($existing)
+            ->with(RulePresets::credentialProtection());
 
         self::assertContains(
             $existing,
@@ -541,12 +546,12 @@ final class AclRulesTest extends TestCase
     }
 
     #[DataProvider('passwordPolicyStateAttributeProvider')]
-    public function test_withPasswordPolicyStateAccess_grants_the_subject_alongside_the_administrator(
+    public function test_passwordPolicyStateAccess_grants_the_subject_alongside_the_administrator(
         string $attribute,
     ): void {
         $subject = new RuleBasedAccessControl(
             AclRules::secureDefault(Subject::dn(self::ADMIN_DN))
-                ->withPasswordPolicyStateAccess(Subject::dn(self::OTHER_DN)),
+                ->with(RulePresets::passwordPolicyStateAccess(Subject::dn(self::OTHER_DN))),
         );
 
         self::assertTrue($subject->hasConfidentialAccess(
@@ -564,10 +569,10 @@ final class AclRulesTest extends TestCase
     }
 
     #[DataProvider('passwordValueAttributeProvider')]
-    public function test_withPasswordPolicyStateAccess_grants_no_password_value(string $attribute): void
+    public function test_passwordPolicyStateAccess_grants_no_password_value(string $attribute): void
     {
         $subject = new RuleBasedAccessControl(
-            AclRules::fromEmpty()->withPasswordPolicyStateAccess(Subject::dn(self::OTHER_DN)),
+            AclRules::fromEmpty()->with(RulePresets::passwordPolicyStateAccess(Subject::dn(self::OTHER_DN))),
         );
 
         self::assertFalse($subject->hasConfidentialAccess(
@@ -577,7 +582,7 @@ final class AclRulesTest extends TestCase
     }
 
     #[DataProvider('withheldAttributeProvider')]
-    public function test_withholdAttributes_keeps_the_subject_from_reading_each_attribute_on_any_entry(
+    public function test_withheldAttributes_keeps_the_subject_from_reading_each_attribute_on_any_entry(
         string $attribute,
     ): void {
         $this->expectException(OperationException::class);
@@ -592,7 +597,7 @@ final class AclRulesTest extends TestCase
     }
 
     #[DataProvider('withheldAttributeProvider')]
-    public function test_withholdAttributes_keeps_the_subject_from_filtering_on_each_attribute(string $attribute): void
+    public function test_withheldAttributes_keeps_the_subject_from_filtering_on_each_attribute(string $attribute): void
     {
         self::assertFalse($this->withheldFromUser()->mayFilterOnAttribute(
             $this->user(),
@@ -609,7 +614,7 @@ final class AclRulesTest extends TestCase
         yield 'a later one' => ['mobile'];
     }
 
-    public function test_withholdAttributes_leaves_another_identity_able_to_read_and_filter(): void
+    public function test_withheldAttributes_leaves_another_identity_able_to_read_and_filter(): void
     {
         $subject = $this->withheldFromUser();
 
@@ -632,23 +637,23 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withholdAttributes_matches_ahead_of_an_earlier_grant(): void
+    public function test_withheldAttributes_matches_ahead_of_an_earlier_grant(): void
     {
         $subject = new RuleBasedAccessControl(
             AclRules::fromEmpty()
-                ->appendAttributeRules(AttributeRule::allow(
+                ->append(AttributeRule::allow(
                     Subject::dn(self::USER_DN),
                     Target::any(),
                     'mail',
                 )->forRead())
-                ->appendFilterAccess(FilterAccessRule::allow(
+                ->append(FilterAccessRule::allow(
                     Subject::dn(self::USER_DN),
                     'mail',
                 ))
-                ->withholdAttributes(
+                ->with(RulePresets::withheldAttributes(
                     Subject::dn(self::USER_DN),
                     'mail',
-                ),
+                )),
         );
 
         self::assertSame(
@@ -670,19 +675,19 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withholdAttributes_leaves_writes_to_other_rules(): void
+    public function test_withheldAttributes_leaves_writes_to_other_rules(): void
     {
         $subject = new RuleBasedAccessControl(
             AclRules::fromEmpty()
-                ->appendAttributeRules(AttributeRule::allow(
+                ->append(AttributeRule::allow(
                     Subject::dn(self::USER_DN),
                     Target::any(),
                     'mail',
                 )->forWrite())
-                ->withholdAttributes(
+                ->with(RulePresets::withheldAttributes(
                     Subject::dn(self::USER_DN),
                     'mail',
-                ),
+                )),
         );
 
         $subject->authorizeAttribute(
@@ -695,14 +700,14 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withholdAttributes_refuses_a_subject_that_needs_an_entry(): void
+    public function test_withheldAttributes_refuses_a_subject_that_needs_an_entry(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        AclRules::fromEmpty()->withholdAttributes(
+        AclRules::fromEmpty()->with(RulePresets::withheldAttributes(
             Subject::self(),
             'mail',
-        );
+        ));
     }
 
     /**
@@ -710,16 +715,16 @@ final class AclRulesTest extends TestCase
      */
     public static function passwordPolicyStateAttributeProvider(): iterable
     {
-        foreach (AclRules::PASSWORD_POLICY_STATE_ATTRIBUTES as $attribute) {
+        foreach (RulePresets::PASSWORD_POLICY_STATE_ATTRIBUTES as $attribute) {
             yield $attribute => [$attribute];
         }
     }
 
-    public function test_withReplicaGrants_appends_to_existing_control_rules(): void
+    public function test_replicaGrants_appends_to_existing_control_rules(): void
     {
         $existing = ControlRule::allow(Subject::dn(self::ADMIN_DN));
         $rules = AclRules::fromEmpty(controls: [$existing])
-            ->withReplicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar'));
+            ->with(RulePresets::replicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar')));
 
         self::assertSame(
             $existing,
@@ -779,14 +784,15 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withCredentialProtection_records_each_administrator_it_is_given(): void
+    public function test_credentialProtection_records_each_administrator_it_is_given(): void
     {
         $admin = Subject::dn(self::ADMIN_DN);
         $helpdesk = Subject::dn(self::HELPDESK_DN);
 
-        $rules = AclRules::fromEmpty()
-            ->withCredentialProtection($admin)
-            ->withCredentialProtection($helpdesk);
+        $rules = AclRules::fromEmpty()->with(
+            RulePresets::credentialProtection($admin),
+            RulePresets::credentialProtection($helpdesk),
+        );
 
         self::assertSame(
             [$admin, $helpdesk],
@@ -794,7 +800,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withCredentialProtection_without_an_administrator_records_none(): void
+    public function test_credentialProtection_without_an_administrator_records_none(): void
     {
         self::assertSame(
             [],
@@ -814,7 +820,7 @@ final class AclRulesTest extends TestCase
             ->replaceConfidentialAccess()
             ->replaceRelocationRules()
             ->replaceFilterAccess()
-            ->appendOperationRules(OperationRule::allow(Subject::anyone()));
+            ->append(OperationRule::allow(Subject::anyone()));
 
         self::assertSame(
             [$admin],
@@ -825,7 +831,7 @@ final class AclRulesTest extends TestCase
     public function test_full_access_does_not_extend_to_the_lock(): void
     {
         $accessControl = new RuleBasedAccessControl(
-            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withFullAccess(Subject::dn(self::OTHER_DN)),
+            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->with(RulePresets::fullAccess(Subject::dn(self::OTHER_DN))),
         );
         $delegate = BindToken::fromDn(self::OTHER_DN);
         $accessControl->authorizeAttribute(
@@ -845,7 +851,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withAccountUnlock_lets_the_subject_modify_the_lock_in_its_target(): void
+    public function test_accountUnlock_lets_the_subject_modify_the_lock_in_its_target(): void
     {
         $accessControl = $this->unlockGrantedOverUser();
 
@@ -864,12 +870,12 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withAccountUnlock_grants_no_modify_of_another_attribute_an_allow_covers(): void
+    public function test_accountUnlock_grants_no_modify_of_another_attribute_an_allow_covers(): void
     {
-        $accessControl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withAccountUnlock(
+        $accessControl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->with(RulePresets::accountUnlock(
             Subject::dn(self::HELPDESK_DN),
             Target::dn(self::USER_DN),
-        ));
+        )));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -881,7 +887,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withAccountUnlock_does_not_reach_the_lock_outside_its_target(): void
+    public function test_accountUnlock_does_not_reach_the_lock_outside_its_target(): void
     {
         $this->expectException(OperationException::class);
 
@@ -893,7 +899,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withAccountUnlock_grants_no_other_attribute_write(): void
+    public function test_accountUnlock_grants_no_other_attribute_write(): void
     {
         $this->expectException(OperationException::class);
 
@@ -905,7 +911,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withAccountUnlock_lets_the_subject_read_the_lock_and_no_other_state(): void
+    public function test_accountUnlock_lets_the_subject_read_the_lock_and_no_other_state(): void
     {
         $accessControl = $this->unlockGrantedOverUser();
 
@@ -1020,7 +1026,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSelfServiceWrites_allows_self_service_on_personal_attributes(): void
+    public function test_selfServiceWrites_allows_self_service_on_personal_attributes(): void
     {
         $this->selfService()->authorizeAttribute(
             $this->user(),
@@ -1032,7 +1038,7 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withSelfServiceWrites_denies_self_service_on_anything_else(): void
+    public function test_selfServiceWrites_denies_self_service_on_anything_else(): void
     {
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -1045,7 +1051,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSelfServiceWrites_honors_a_given_attribute_set(): void
+    public function test_selfServiceWrites_honors_a_given_attribute_set(): void
     {
         $this->selfService(['mail'])->authorizeAttribute(
             $this->user(),
@@ -1057,7 +1063,7 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withSelfServiceWrites_denies_a_shipped_attribute_left_out_of_a_given_set(): void
+    public function test_selfServiceWrites_denies_a_shipped_attribute_left_out_of_a_given_set(): void
     {
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -1070,9 +1076,9 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSelfServiceWrites_grants_no_self_modify_of_another_attribute_an_allow_covers(): void
+    public function test_selfServiceWrites_grants_no_self_modify_of_another_attribute_an_allow_covers(): void
     {
-        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withSelfServiceWrites());
+        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->with(RulePresets::selfServiceWrites()));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -1084,9 +1090,9 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSelfServiceWrites_with_an_empty_set_grants_no_self_modify(): void
+    public function test_selfServiceWrites_with_an_empty_set_grants_no_self_modify(): void
     {
-        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->withSelfServiceWrites([]));
+        $acl = new RuleBasedAccessControl($this->authenticatedMayWriteTitle()->with(RulePresets::selfServiceWrites([])));
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -1098,7 +1104,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSelfServiceWrites_with_an_empty_set_grants_no_self_write(): void
+    public function test_selfServiceWrites_with_an_empty_set_grants_no_self_write(): void
     {
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
@@ -1111,7 +1117,7 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSelfServiceWrites_with_an_empty_set_still_denies_sensitive_attributes(): void
+    public function test_selfServiceWrites_with_an_empty_set_still_denies_sensitive_attributes(): void
     {
         $acl = $this->selfService([]);
 
@@ -1123,6 +1129,136 @@ final class AclRulesTest extends TestCase
             new Dn(self::USER_DN),
             'objectClass',
             AttributeAccess::Write,
+        );
+    }
+
+    public function test_append_files_each_rule_into_the_list_of_its_kind_after_those_present(): void
+    {
+        $present = OperationRule::allow(Subject::dn(self::ADMIN_DN));
+        $operation = OperationRule::deny(Subject::anyone());
+        $attribute = AttributeRule::allow(Subject::self());
+        $control = ControlRule::allow(Subject::self());
+
+        $rules = AclRules::fromEmpty(operations: [$present])->append(
+            $attribute,
+            $operation,
+            $control,
+        );
+
+        self::assertSame(
+            [
+                [$present, $operation],
+                [$attribute],
+                [$control],
+            ],
+            [
+                $rules->getOperationRules(),
+                $rules->getAttributeRules(),
+                $rules->getControlRules(),
+            ],
+        );
+    }
+
+    public function test_prepend_files_rules_ahead_of_those_present_keeping_their_order(): void
+    {
+        $present = OperationRule::allow(Subject::dn(self::ADMIN_DN));
+        $first = OperationRule::deny(Subject::anyone());
+        $second = AttributeModifyRule::allow(
+            Subject::self(),
+            Target::any(),
+            'title',
+        );
+
+        self::assertSame(
+            [$first, $second, $present],
+            AclRules::fromEmpty(operations: [$present])->prepend(
+                $first,
+                $second,
+            )->getOperationRules(),
+        );
+    }
+
+    public function test_prepend_files_rules_of_several_kinds_ahead_of_those_present_in_each_list(): void
+    {
+        $presentOperation = OperationRule::allow(Subject::dn(self::ADMIN_DN));
+        $presentAttribute = AttributeRule::allow(Subject::dn(self::ADMIN_DN));
+        $operation = OperationRule::deny(Subject::anyone());
+        $attribute = AttributeRule::deny(Subject::anyone());
+
+        $rules = AclRules::fromEmpty(
+            operations: [$presentOperation],
+            attributes: [$presentAttribute],
+        )->prepend(
+            $operation,
+            $attribute,
+        );
+
+        self::assertSame(
+            [
+                [$operation, $presentOperation],
+                [$attribute, $presentAttribute],
+            ],
+            [
+                $rules->getOperationRules(),
+                $rules->getAttributeRules(),
+            ],
+        );
+    }
+
+    public function test_prepending_keeps_the_recorded_administrators(): void
+    {
+        $admin = Subject::dn(self::ADMIN_DN);
+
+        self::assertSame(
+            [$admin],
+            AclRules::fromEmpty()
+                ->with(RulePresets::credentialProtection($admin))
+                ->prepend(OperationRule::deny(Subject::anyone()))
+                ->getAdministrators(),
+        );
+    }
+
+    public function test_appending_keeps_the_recorded_administrators(): void
+    {
+        $admin = Subject::dn(self::ADMIN_DN);
+
+        self::assertSame(
+            [$admin],
+            AclRules::fromEmpty()
+                ->with(RulePresets::credentialProtection($admin))
+                ->append(OperationRule::allow(Subject::anyone()))
+                ->getAdministrators(),
+        );
+    }
+
+    public function test_a_rule_of_a_kind_no_list_holds_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        AclRules::fromEmpty()->append(new class implements AclRuleInterface {
+            public function getEffect(): Effect
+            {
+                return Effect::Allow;
+            }
+
+            public function getSubject(): SubjectMatcherInterface
+            {
+                return Subject::anyone();
+            }
+        });
+    }
+
+    public function test_with_applies_presets_in_order(): void
+    {
+        $first = OperationRule::allow(Subject::dn(self::ADMIN_DN));
+        $second = OperationRule::deny(Subject::anyone());
+
+        self::assertSame(
+            [$first, $second],
+            AclRules::fromEmpty()->with(
+                $this->appending($first),
+                $this->appending($second),
+            )->getOperationRules(),
         );
     }
 
@@ -1233,11 +1369,11 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withMonitorAccess_can_loosen_the_default(): void
+    public function test_monitorAccess_can_loosen_the_default(): void
     {
         $acl = new RuleBasedAccessControl(
             AclRules::secureDefault(Subject::dn(self::ADMIN_DN))
-                ->withMonitorAccess(Subject::authenticated()),
+                ->with(RulePresets::monitorAccess(Subject::authenticated())),
         );
 
         $acl->authorizeOperation(
@@ -1249,11 +1385,11 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_withMonitorAccess_given_no_subject_denies_everyone(): void
+    public function test_monitorAccess_given_no_subject_denies_everyone(): void
     {
         $acl = new RuleBasedAccessControl(
             AclRules::secureDefault(Subject::dn(self::ADMIN_DN))
-                ->withMonitorAccess(null),
+                ->with(RulePresets::monitorAccess(null)),
         );
 
         $this->expectException(OperationException::class);
@@ -1266,11 +1402,11 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSubschemaAccess_can_tighten_to_the_administrator(): void
+    public function test_subschemaAccess_can_tighten_to_the_administrator(): void
     {
         $acl = new RuleBasedAccessControl(
             AclRules::secureDefault(Subject::dn(self::ADMIN_DN))
-                ->withSubschemaAccess(Subject::dn(self::ADMIN_DN)),
+                ->with(RulePresets::subschemaAccess(Subject::dn(self::ADMIN_DN))),
         );
 
         $this->expectException(OperationException::class);
@@ -1283,11 +1419,11 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_withSubschemaAccess_can_loosen_to_anyone(): void
+    public function test_subschemaAccess_can_loosen_to_anyone(): void
     {
         $acl = new RuleBasedAccessControl(
             AclRules::secureDefault(Subject::dn(self::ADMIN_DN))
-                ->withSubschemaAccess(Subject::anyone()),
+                ->with(RulePresets::subschemaAccess(Subject::anyone())),
         );
 
         $acl->authorizeOperation(
@@ -1317,10 +1453,10 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_appendAttributeRules_keeps_the_credential_protection(): void
+    public function test_appending_an_attribute_rule_keeps_the_credential_protection(): void
     {
         $rules = AclRules::secureDefault(Subject::dn(self::ADMIN_DN))
-            ->appendAttributeRules(AttributeRule::allow(
+            ->append(AttributeRule::allow(
                 Subject::authenticated(),
                 Target::any(),
                 'description',
@@ -1338,15 +1474,15 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_appendControlRules_leaves_existing_rules_matching_first(): void
+    public function test_appending_a_control_rule_leaves_existing_rules_matching_first(): void
     {
         $rules = AclRules::fromEmpty()
-            ->appendControlRules(ControlRule::deny(
+            ->append(ControlRule::deny(
                 Subject::anyone(),
                 Target::any(),
                 Control::OID_PROXY_AUTHORIZATION,
             ))
-            ->appendControlRules(ControlRule::allow(
+            ->append(ControlRule::allow(
                 Subject::anyone(),
                 Target::any(),
                 Control::OID_PROXY_AUTHORIZATION,
@@ -1358,15 +1494,15 @@ final class AclRulesTest extends TestCase
         ));
     }
 
-    public function test_prependControlRules_matches_ahead_of_existing_rules(): void
+    public function test_prepending_a_control_rule_matches_ahead_of_existing_rules(): void
     {
         $rules = AclRules::fromEmpty()
-            ->appendControlRules(ControlRule::allow(
+            ->append(ControlRule::allow(
                 Subject::anyone(),
                 Target::any(),
                 Control::OID_PROXY_AUTHORIZATION,
             ))
-            ->prependControlRules(ControlRule::deny(
+            ->prepend(ControlRule::deny(
                 Subject::anyone(),
                 Target::any(),
                 Control::OID_PROXY_AUTHORIZATION,
@@ -1397,7 +1533,7 @@ final class AclRulesTest extends TestCase
         $this->expectNotToPerformAssertions();
 
         $rules = AclRules::secureDefault()
-            ->withFullAccess(Subject::dn(self::ADMIN_DN));
+            ->with(RulePresets::fullAccess(Subject::dn(self::ADMIN_DN)));
 
         (new RuleBasedAccessControl($rules))->authorizeRelocation(
             $this->admin(),
@@ -1409,8 +1545,8 @@ final class AclRulesTest extends TestCase
     public function test_appended_relocation_rules_keep_the_ones_already_present(): void
     {
         $rules = AclRules::fromEmpty()
-            ->appendRelocationRules(RelocationRule::deny(Subject::anyone()))
-            ->appendRelocationRules(RelocationRule::allow(Subject::anyone()));
+            ->append(RelocationRule::deny(Subject::anyone()))
+            ->append(RelocationRule::allow(Subject::anyone()));
 
         self::assertCount(
             2,
@@ -1426,6 +1562,18 @@ final class AclRulesTest extends TestCase
         );
     }
 
+    private function appending(OperationRule $rule): AclPresetInterface
+    {
+        return new class ($rule) implements AclPresetInterface {
+            public function __construct(private readonly OperationRule $rule) {}
+
+            public function applyTo(AclRules $rules): AclRules
+            {
+                return $rules->append($this->rule);
+            }
+        };
+    }
+
     private function user(): TokenInterface
     {
         return BindToken::fromDn(self::USER_DN);
@@ -1439,10 +1587,10 @@ final class AclRulesTest extends TestCase
     /**
      * @param list<string> $attributes
      */
-    private function selfService(array $attributes = AclRules::SELF_WRITABLE_ATTRIBUTES): RuleBasedAccessControl
+    private function selfService(array $attributes = RulePresets::SELF_WRITABLE_ATTRIBUTES): RuleBasedAccessControl
     {
         return new RuleBasedAccessControl(
-            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withSelfServiceWrites($attributes),
+            AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->with(RulePresets::selfServiceWrites($attributes)),
         );
     }
 
@@ -1467,18 +1615,22 @@ final class AclRulesTest extends TestCase
 
     private function unlockGrantedOverUser(): RuleBasedAccessControl
     {
-        return new RuleBasedAccessControl(AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withAccountUnlock(
-            Subject::dn(self::HELPDESK_DN),
-            Target::dn(self::USER_DN),
+        return new RuleBasedAccessControl(AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->with(
+            RulePresets::accountUnlock(
+                Subject::dn(self::HELPDESK_DN),
+                Target::dn(self::USER_DN),
+            ),
         ));
     }
 
     private function withheldFromUser(): RuleBasedAccessControl
     {
-        return new RuleBasedAccessControl(AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->withholdAttributes(
-            Subject::dn(self::USER_DN),
-            'mail',
-            'mobile',
+        return new RuleBasedAccessControl(AclRules::secureDefault(Subject::dn(self::ADMIN_DN))->with(
+            RulePresets::withheldAttributes(
+                Subject::dn(self::USER_DN),
+                'mail',
+                'mobile',
+            ),
         ));
     }
 

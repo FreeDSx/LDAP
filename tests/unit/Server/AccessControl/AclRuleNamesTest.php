@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
@@ -286,7 +287,7 @@ final class AclRuleNamesTest extends TestCase
     public function test_a_subject_named_by_several_rules_is_spelled_to_one_shared_matcher(): void
     {
         $admins = Subject::group('commonName=admins,dc=foo,dc=bar');
-        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->withFullAccess($admins));
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->with(RulePresets::fullAccess($admins)));
 
         self::assertSame(
             $rules->getOperationRules()[0]->getSubject(),
@@ -305,7 +306,7 @@ final class AclRuleNamesTest extends TestCase
     public function test_a_recorded_administrator_is_spelled_to_the_matcher_its_rules_share(): void
     {
         $admins = Subject::group('commonName=admins,dc=foo,dc=bar');
-        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->withCredentialProtection($admins));
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->with(RulePresets::credentialProtection($admins)));
 
         self::assertSame(
             [$this->subject->subject($admins)],

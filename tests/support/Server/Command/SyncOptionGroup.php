@@ -102,7 +102,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             $options->setReplicationConfig(self::provider($input->getOption('require-sync-confidentiality') === true));
         }
         if ($input->getOption('allow-sync') === true) {
-            $options->setAclRules($options->getAclRules()->appendControlRules(
+            $options->setAclRules($options->getAclRules()->append(
                 $this->syncControlRule(Target::subtree('dc=foo,dc=bar')),
                 $this->syncControlRule(Target::subtree('dc=other,dc=test')),
                 $this->syncControlRule(Target::dn('')),
@@ -114,7 +114,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             'hide-from-sync',
         );
         if ($hiddenFromSync !== '') {
-            $options->setAclRules($options->getAclRules()->prependOperationRules(
+            $options->setAclRules($options->getAclRules()->prepend(
                 $this->hiddenFrom(
                     Subject::dn(self::SYNC_IDENTITY),
                     $hiddenFromSync,
@@ -131,7 +131,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             'deny-replica-forward',
         );
         if ($deniedForward !== '') {
-            $options->setAclRules($options->getAclRules()->prependAttributeRules(AttributeRule::deny(
+            $options->setAclRules($options->getAclRules()->prepend(AttributeRule::deny(
                 Subject::replicaNodes(),
                 Target::subtree($deniedForward),
                 PasswordPolicyOid::NAME_PWD_FAILURE_TIME,

@@ -75,7 +75,7 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
             return $reloaded;
         }
 
-        return $reloaded->setAclRules($current->getAclRules()->prependAttributeRules(
+        return $reloaded->setAclRules($current->getAclRules()->prepend(
             AttributeRule::deny(
                 Subject::anyone(),
                 new AnyTargetMatcher(),

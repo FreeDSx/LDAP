@@ -286,7 +286,7 @@ final class ConvergenceProvider
         )))
             ->setReplicationConfig(ReplicationConfig::forProvider(new NodeId('provider')));
 
-        return $options->setAclRules($options->getAclRules()->prependOperationRules(OperationRule::deny(
+        return $options->setAclRules($options->getAclRules()->prepend(OperationRule::deny(
             Subject::dn(self::SYNC_IDENTITY),
             Target::subtree(self::HIDDEN),
             OperationType::Search,

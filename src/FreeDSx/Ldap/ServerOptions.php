@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
@@ -301,7 +302,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
     public function getAclRules(): AclRules
     {
         return $this->aclRules ?? ($this->defaultAclRules ??= AclRules::secureDefault($this->administrators)
-            ->withSubschemaAccess(Subject::authenticated()));
+            ->with(RulePresets::subschemaAccess(Subject::authenticated())));
     }
 
     public function getPasswordConfig(): PasswordConfig

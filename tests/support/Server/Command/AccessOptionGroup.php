@@ -6,6 +6,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -76,7 +77,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
         AclRules $rules,
     ): AclRules {
         if ($input->getOption('allow-relax') === true) {
-            $rules = $rules->appendControlRules(ControlRule::allow(
+            $rules = $rules->append(ControlRule::allow(
                 Subject::authenticated(),
                 Target::any(),
                 Control::OID_RELAX_RULES,
@@ -86,7 +87,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
             return $rules;
         }
 
-        return $rules->appendControlRules(ControlRule::allow(
+        return $rules->append(ControlRule::allow(
             Subject::dn('cn=user,dc=foo,dc=bar'),
             Target::subtree('ou=people,dc=foo,dc=bar'),
             Control::OID_PROXY_AUTHORIZATION,
@@ -99,10 +100,10 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
         AclRules $rules,
     ): AclRules {
         if ($input->getOption('admin-only-subschema') === true) {
-            $rules = $rules->withSubschemaAccess($options->getAdministrators());
+            $rules = $rules->with(RulePresets::subschemaAccess($options->getAdministrators()));
         }
         if ($input->getOption('open-monitor') === true) {
-            $rules = $rules->withMonitorAccess(Subject::authenticated());
+            $rules = $rules->with(RulePresets::monitorAccess(Subject::authenticated()));
         }
         if ($input->getOption('hide-rootdse-vendor') !== true) {
             return $rules;

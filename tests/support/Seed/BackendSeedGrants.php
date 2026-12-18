@@ -74,14 +74,14 @@ final class BackendSeedGrants
         $mover = Subject::dn(self::MOVER_DN);
 
         return $rules
-            ->appendOperationRules(
+            ->append(
                 OperationRule::allow(
                     $mover,
                     Target::subtree(self::NAMING_CONTEXT),
                     OperationType::ModifyDn,
                 ),
             )
-            ->appendAttributeRules(
+            ->append(
                 AttributeRule::allow(
                     $mover,
                     Target::subtree(self::NAMING_CONTEXT),
@@ -90,7 +90,7 @@ final class BackendSeedGrants
                 )->forWrite(),
             )
             // Denies first, since the first match wins.
-            ->appendRelocationRules(
+            ->append(
                 RelocationRule::deny(
                     $mover,
                     Target::subtree(self::PINNED_CONTAINER_DN),
@@ -117,7 +117,7 @@ final class BackendSeedGrants
 
         return $rules
             // Denies first, since the first match wins.
-            ->appendOperationRules(
+            ->append(
                 OperationRule::deny(
                     $pruner,
                     Target::dn(self::PRUNE_GUARDED_DN),
@@ -129,7 +129,7 @@ final class BackendSeedGrants
                     OperationType::Delete,
                 ),
             )
-            ->appendControlRules(
+            ->append(
                 ControlRule::allow(
                     $pruner,
                     Target::subtree(self::PRUNABLE_CONTAINER_DN),

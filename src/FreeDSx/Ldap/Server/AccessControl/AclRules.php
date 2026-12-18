@@ -13,14 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl;
 
-use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
-use FreeDSx\Ldap\Server\GeneratedEntry;
-use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
+use FreeDSx\Ldap\Server\AccessControl\Preset\AclPresetInterface;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
@@ -29,14 +26,12 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
-use FreeDSx\Ldap\Server\AccessControl\Target\DnTargetMatcher;
-use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 
 use function array_values;
+use function count;
 
 /**
  * The rule sets and defaults that configure {@see RuleBasedAccessControl}.
@@ -47,43 +42,6 @@ use function array_values;
  */
 final readonly class AclRules
 {
-    /**
-     * Personal attributes an identity may change on its own entry, so callers can extend rather than retype them.
-     *
-     * @var list<string>
-     *
-     * @see self::withSelfServiceWrites()
-     */
-    public const SELF_WRITABLE_ATTRIBUTES = [
-        'description',
-        'displayName',
-        'givenName',
-        'initials',
-        'jpegPhoto',
-        'labeledURI',
-    ];
-
-    /**
-     * The confidential password policy state attributes the credential protection grants to the administrator.
-     *
-     * @var list<string>
-     *
-     * @see self::withCredentialProtection()
-     * @see self::withPasswordPolicyStateAccess()
-     */
-    public const PASSWORD_POLICY_STATE_ATTRIBUTES = [
-        PasswordPolicyOid::NAME_PWD_CHANGED_TIME,
-        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-        PasswordPolicyOid::NAME_PWD_ACCOUNT_UNLOCKED_TIME,
-        PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-        PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
-        PasswordPolicyOid::NAME_PWD_START_TIME,
-        PasswordPolicyOid::NAME_PWD_END_TIME,
-        PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-        PasswordPolicyOid::NAME_PWD_RESET,
-        PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
-    ];
-
     /**
      * @param OperationRuleInterface[] $operations Evaluated in order; first match wins, per changed attribute for a Modify.
      * @param AttributeRule[] $attributes Evaluated per attribute in order; first match wins.
@@ -106,7 +64,7 @@ final readonly class AclRules
     ) {}
 
     /**
-     * A blank ruleset to build up with the with* methods; anything left unmatched is denied.
+     * A blank ruleset to build up with presets and rules; anything left unmatched is denied.
      *
      * Unlike secureDefault() it adds no credential protection, so any userPassword rule is yours to add.
      *
@@ -349,197 +307,59 @@ final readonly class AclRules
     }
 
     /**
-     * Append operation rules, so anything already present matches first.
-     */
-    public function appendOperationRules(OperationRuleInterface ...$operations): self
-    {
-        return $this->replaceOperationRules(
-            ...$this->operations,
-            ...$operations,
-        );
-    }
-
-    /**
-     * Append attribute rules, so anything already present matches first.
-     */
-    public function appendAttributeRules(AttributeRule ...$attributes): self
-    {
-        return $this->replaceAttributeRules(
-            ...$this->attributes,
-            ...$attributes,
-        );
-    }
-
-    /**
-     * Append control rules, so anything already present matches first.
-     */
-    public function appendControlRules(ControlRule ...$controls): self
-    {
-        return $this->replaceControlRules(
-            ...$this->controls,
-            ...$controls,
-        );
-    }
-
-    /**
-     * Append extended operation rules, so anything already present matches first.
-     */
-    public function appendExtendedOperationRules(ExtendedOperationRule ...$extendedOps): self
-    {
-        return $this->replaceExtendedOperationRules(
-            ...$this->extendedOps,
-            ...$extendedOps,
-        );
-    }
-
-    /**
-     * Append confidential access rules, so anything already present matches first.
-     */
-    public function appendConfidentialAccess(ConfidentialAccessRule ...$confidential): self
-    {
-        return $this->replaceConfidentialAccess(
-            ...$this->confidential,
-            ...$confidential,
-        );
-    }
-
-    /**
-     * Append filter access rules, so anything already present matches first.
-     */
-    public function appendFilterAccess(FilterAccessRule ...$filters): self
-    {
-        return $this->replaceFilterAccess(
-            ...$this->filters,
-            ...$filters,
-        );
-    }
-
-    /**
-     * Append relocation rules, so anything already present matches first.
-     */
-    public function appendRelocationRules(RelocationRule ...$relocations): self
-    {
-        return $this->replaceRelocationRules(
-            ...$this->relocations,
-            ...$relocations,
-        );
-    }
-
-    /**
-     * Prepend operation rules, so these match ahead of anything already present.
-     */
-    public function prependOperationRules(OperationRuleInterface ...$operations): self
-    {
-        return $this->replaceOperationRules(
-            ...$operations,
-            ...$this->operations,
-        );
-    }
-
-    /**
-     * Prepend attribute rules, so these match ahead of anything already present.
-     */
-    public function prependAttributeRules(AttributeRule ...$attributes): self
-    {
-        return $this->replaceAttributeRules(
-            ...$attributes,
-            ...$this->attributes,
-        );
-    }
-
-    /**
-     * Prepend control rules, so these match ahead of anything already present.
-     */
-    public function prependControlRules(ControlRule ...$controls): self
-    {
-        return $this->replaceControlRules(
-            ...$controls,
-            ...$this->controls,
-        );
-    }
-
-    /**
-     * Prepend extended operation rules, so these match ahead of anything already present.
-     */
-    public function prependExtendedOperationRules(ExtendedOperationRule ...$extendedOps): self
-    {
-        return $this->replaceExtendedOperationRules(
-            ...$extendedOps,
-            ...$this->extendedOps,
-        );
-    }
-
-    /**
-     * Prepend confidential access rules, so these match ahead of anything already present.
-     */
-    public function prependConfidentialAccess(ConfidentialAccessRule ...$confidential): self
-    {
-        return $this->replaceConfidentialAccess(
-            ...$confidential,
-            ...$this->confidential,
-        );
-    }
-
-    /**
-     * Prepend filter access rules. These match ahead of anything already present.
-     */
-    public function prependFilterAccess(FilterAccessRule ...$filters): self
-    {
-        return $this->replaceFilterAccess(
-            ...$filters,
-            ...$this->filters,
-        );
-    }
-
-    /**
-     * Grant replicas, by default every registered read-only node, the content-sync control and the password-policy
-     * forward over $target.
+     * Append rules, each to the list of its kind, so anything already present matches first.
      *
-     * $target bounds both what may be synced and which entries policy state may be forwarded for. No attribute read
-     * grant is needed, since a sync ships visible entries whole. Only a registered node may forward.
+     * @throws InvalidArgumentException when a rule is of a kind no list holds
      */
-    public function withReplicaGrants(
-        SubjectMatcherInterface $replica = new ReplicaNodeSubjectMatcher(),
-        TargetMatcherInterface $target = new AnyTargetMatcher(),
-    ): self {
-        return $this
-            ->appendControlRules(ControlRule::allow(
-                $replica,
-                $target,
-                Control::OID_SYNC_REQUEST,
-            ))
-            ->appendExtendedOperationRules(ExtendedOperationRule::allow(
-                $replica,
-                ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
-            ))
-            // Bounds the entries the targetless forward may reach, ahead of the credential protection's deny on the lock.
-            ->prependAttributeRules(AttributeRule::allow(
-                $replica,
-                $target,
-                PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-                PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
-            )->forWrite());
+    public function append(AclRuleInterface ...$rules): self
+    {
+        return self::joined(
+            $this,
+            self::sorted(array_values($rules)),
+            $this->administrators,
+        );
+    }
+
+    /**
+     * Prepend rules, each to the list of its kind, so they match ahead of anything already present.
+     *
+     * @throws InvalidArgumentException when a rule is of a kind no list holds
+     */
+    public function prepend(AclRuleInterface ...$rules): self
+    {
+        return self::joined(
+            self::sorted(array_values($rules)),
+            $this,
+            $this->administrators,
+        );
+    }
+
+    /**
+     * Apply presets in order, each building on the rules the one before it left.
+     */
+    public function with(AclPresetInterface ...$presets): self
+    {
+        $rules = $this;
+
+        foreach ($presets as $preset) {
+            $rules = $preset->applyTo($rules);
+        }
+
+        return $rules;
     }
 
     /**
      * The secure default, where reads are open to authenticated identities and writes require a grant.
      *
-     * @see self::withSelfServiceWrites()
-     * @see self::withMonitorAccess()
-     * @see self::withCredentialProtection()
-     * @see self::withReplicaGrants()
+     * @see RulePresets
      */
     public static function secureDefault(?SubjectMatcherInterface $administrators = null): self
     {
-        $anyTarget = new AnyTargetMatcher();
-
         $rules = self::fromEmpty(
             operations: [
                 OperationRule::allow(
                     Subject::authenticated(),
-                    $anyTarget,
+                    new AnyTargetMatcher(),
                     OperationType::Search,
                     OperationType::Compare,
                 ),
@@ -547,272 +367,118 @@ final readonly class AclRules
         );
 
         if ($administrators !== null) {
-            $rules = $rules->withFullAccess($administrators);
+            $rules = $rules->with(RulePresets::fullAccess($administrators));
         }
 
-        // After the credential protection, whose deny on the lock would otherwise come first.
-        return $rules
-            ->withMonitorAccess($administrators)
-            ->withCredentialProtection($administrators)
-            ->withReplicaGrants();
-    }
-
-    /**
-     * Append a grant of every operation and every attribute write for a subject over $target.
-     *
-     * Controls, extended operations, and confidential attributes are gated separately and are not included.
-     *
-     * @see self::withCredentialProtection()
-     * @see self::replaceConfidentialAccess()
-     */
-    public function withFullAccess(
-        SubjectMatcherInterface $subject,
-        TargetMatcherInterface $target = new AnyTargetMatcher(),
-    ): self {
-        return $this
-            ->appendOperationRules(OperationRule::allow(
-                $subject,
-                $target,
-            ))
-            ->appendAttributeRules(AttributeRule::allow(
-                $subject,
-                $target,
-            )->forWrite())
-            ->appendRelocationRules(RelocationRule::allow(
-                $subject,
-                $target,
-            ));
-    }
-
-    /**
-     * Append a grant letting $subject read the password policy state attributes, alongside any grant already made.
-     *
-     * @see self::PASSWORD_POLICY_STATE_ATTRIBUTES
-     */
-    public function withPasswordPolicyStateAccess(SubjectMatcherInterface $subject): self
-    {
-        return $this->appendConfidentialAccess(ConfidentialAccessRule::allow(
-            $subject,
-            ...self::PASSWORD_POLICY_STATE_ATTRIBUTES,
-        ));
-    }
-
-    /**
-     * Let $subject lock and unlock the accounts in $target by a Modify of the lock alone, and read the lock on any entry.
-     */
-    public function withAccountUnlock(
-        SubjectMatcherInterface $subject,
-        TargetMatcherInterface $target = new AnyTargetMatcher(),
-    ): self {
-        return $this
-            ->appendOperationRules(AttributeModifyRule::allow(
-                $subject,
-                $target,
-                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-            ))
-            // Ahead of the credential protection's deny on the lock.
-            ->prependAttributeRules(AttributeRule::allow(
-                $subject,
-                $target,
-                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-            )->forWrite())
-            ->appendConfidentialAccess(ConfidentialAccessRule::allow(
-                $subject,
-                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-            ));
-    }
-
-    /**
-     * Withhold the attributes from $subject on every entry, in reads, filters and sort keys alike.
-     *
-     * @throws InvalidArgumentException when the subject needs an entry to match, as Subject::self() does
-     */
-    public function withholdAttributes(
-        SubjectMatcherInterface $subject,
-        string $attribute,
-        string ...$attributes,
-    ): self {
-        return $this
-            ->prependAttributeRules(AttributeRule::deny(
-                $subject,
-                new AnyTargetMatcher(),
-                $attribute,
-                ...$attributes,
-            )->forRead())
-            ->prependFilterAccess(FilterAccessRule::deny(
-                $subject,
-                $attribute,
-                ...$attributes,
-            ));
-    }
-
-    /**
-     * Restrict searches of the subschema subentry to $subject, replacing any earlier rule for that entry.
-     */
-    public function withSubschemaAccess(?SubjectMatcherInterface $subject): self
-    {
-        return $this->withGeneratedEntryAccess(
-            GeneratedEntry::Subschema->dn(),
-            $subject,
+        // The replica grants come after the credential protection, whose deny on the lock would otherwise come first.
+        return $rules->with(
+            RulePresets::monitorAccess($administrators),
+            RulePresets::credentialProtection($administrators),
+            RulePresets::replicaGrants(),
         );
     }
 
     /**
-     * Restrict searches of cn=monitor to $subject, or to nobody when it is null.
+     * Each list of the first rule set followed by the same list of the second, under the given administrators.
+     *
+     * @param list<SubjectMatcherInterface> $administrators
      */
-    public function withMonitorAccess(?SubjectMatcherInterface $subject): self
-    {
-        return $this->withGeneratedEntryAccess(
-            GeneratedEntry::Monitor->dn(),
-            $subject,
+    private static function joined(
+        self $first,
+        self $second,
+        array $administrators,
+    ): self {
+        return new self(
+            [...$first->operations, ...$second->operations],
+            [...$first->attributes, ...$second->attributes],
+            [...$first->controls, ...$second->controls],
+            [...$first->extendedOps, ...$second->extendedOps],
+            [...$first->confidential, ...$second->confidential],
+            [...$first->relocations, ...$second->relocations],
+            [...$first->filters, ...$second->filters],
+            $administrators,
         );
     }
 
     /**
-     * Append the self-service rules to this rule set, letting an identity modify the given attributes of its own entry.
+     * The rules filed into the lists of their kinds, keeping their order within each.
      *
-     * The default set leaves out anything carrying authorization, identity, or account recovery, since self-service
-     * on those is a route to escalation or account takeover. Widen it only with that in mind.
+     * @param list<AclRuleInterface> $rules
      *
-     * @param list<string> $attributes Attributes writable on one's own entry; an empty list grants nothing.
+     * @throws InvalidArgumentException when a rule is of a kind no list holds
      */
-    public function withSelfServiceWrites(array $attributes = self::SELF_WRITABLE_ATTRIBUTES): self
+    private static function sorted(array $rules): self
     {
-        // An AttributeRule with no attributes named matches every attribute, so an empty list must add no rule at all.
-        if ($attributes === []) {
-            return $this;
-        }
-
-        $anyTarget = new AnyTargetMatcher();
-
-        return $this
-            ->appendOperationRules(AttributeModifyRule::allow(
-                Subject::self(),
-                $anyTarget,
-                ...$attributes,
-            ))
-            ->appendAttributeRules(AttributeRule::allow(
-                Subject::self(),
-                $anyTarget,
-                ...$attributes,
-            )->forWrite());
-    }
-
-    /**
-     * Prepend the credential-protection rules to this rule set so they take precedence (first match wins):
-     *
-     * - userPassword is writable by self and the administrator, and readable by no one.
-     * - Modify of one's own userPassword is permitted, appended so an earlier Modify deny still holds.
-     * - pwdAccountLockedTime, which locks and unlocks an account, is writable by the administrator only.
-     * - pwdHistory, which holds prior passwords, is readable by no one.
-     * - The password policy state attributes are readable by the administrator only.
-     * - PasswordModify is permitted for self and the administrator, denied to everyone else.
-     * - Privileged controls are allowed to the administrator (otherwise the default deny applies).
-     * - Privileged extended operations are allowed to the administrator (otherwise the default deny applies).
-     * - The administrator is recorded, as a read-only node never admits one.
-     */
-    public function withCredentialProtection(?SubjectMatcherInterface $administrators = null): self
-    {
-        $anyTarget = new AnyTargetMatcher();
-
-        $passwordModify = [
-            OperationRule::allow(
-                Subject::self(),
-                $anyTarget,
-                OperationType::PasswordModify,
+        $sorted = self::fromEmpty(
+            self::ofKind(
+                $rules,
+                OperationRuleInterface::class,
             ),
-        ];
-        $credentials = [
-            AttributeRule::allow(
-                Subject::self(),
-                $anyTarget,
-                'userPassword',
-            )->forWrite(),
-        ];
-        $controls = [];
-        $extendedOps = [];
-        $confidential = [];
-        $recorded = $this->administrators;
+            self::ofKind(
+                $rules,
+                AttributeRule::class,
+            ),
+            self::ofKind(
+                $rules,
+                ControlRule::class,
+            ),
+            self::ofKind(
+                $rules,
+                ExtendedOperationRule::class,
+            ),
+            self::ofKind(
+                $rules,
+                ConfidentialAccessRule::class,
+            ),
+            self::ofKind(
+                $rules,
+                RelocationRule::class,
+            ),
+            self::ofKind(
+                $rules,
+                FilterAccessRule::class,
+            ),
+        );
 
-        if ($administrators !== null) {
-            $recorded[] = $administrators;
-            $passwordModify[] = OperationRule::allow(
-                $administrators,
-                $anyTarget,
-                OperationType::PasswordModify,
-            );
-            $credentials[] = AttributeRule::allow(
-                $administrators,
-                $anyTarget,
-                'userPassword',
-                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-            )->forWrite();
-            $controls[] = ControlRule::allow($administrators);
-            $extendedOps[] = ExtendedOperationRule::allow($administrators);
-            $confidential[] = ConfidentialAccessRule::allow(
-                $administrators,
-                ...self::PASSWORD_POLICY_STATE_ATTRIBUTES,
-            );
+        // Each rule class is of one kind, so a rule missing from every list is of a kind none holds.
+        if ($sorted->ruleCount() !== count($rules)) {
+            throw new InvalidArgumentException('No rule list holds one of the rules given.');
         }
 
-        $passwordModify[] = OperationRule::deny(
-            Subject::anyone(),
-            $anyTarget,
-            OperationType::PasswordModify,
-        );
-        $credentials[] = AttributeRule::deny(
-            Subject::anyone(),
-            $anyTarget,
-            'userPassword',
-            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-        )->forWrite();
-        $credentials[] = AttributeRule::deny(
-            Subject::anyone(),
-            $anyTarget,
-            'userPassword',
-            PasswordPolicyOid::NAME_PWD_HISTORY,
-        )->forRead();
+        return $sorted;
+    }
 
-        return $this
-            ->prependOperationRules(...$passwordModify)
-            ->appendOperationRules(AttributeModifyRule::allow(
-                Subject::self(),
-                $anyTarget,
-                'userPassword',
-            ))
-            ->prependAttributeRules(...$credentials)
-            ->prependControlRules(...$controls)
-            ->prependExtendedOperationRules(...$extendedOps)
-            ->prependConfidentialAccess(...$confidential)
-            ->replaceAdministrators(...$recorded);
+    private function ruleCount(): int
+    {
+        return count($this->operations)
+            + count($this->attributes)
+            + count($this->controls)
+            + count($this->extendedOps)
+            + count($this->confidential)
+            + count($this->relocations)
+            + count($this->filters);
     }
 
     /**
-     * Prepend an allow plus a catch-all deny for one entry, so first-match-wins makes this authoritative.
+     * @template T of AclRuleInterface
+     *
+     * @param list<AclRuleInterface> $rules
+     * @param class-string<T> $kind
+     *
+     * @return list<T>
      */
-    private function withGeneratedEntryAccess(
-        Dn $dn,
-        ?SubjectMatcherInterface $subject,
-    ): self {
-        $target = new DnTargetMatcher($dn->toString());
+    private static function ofKind(
+        array $rules,
+        string $kind,
+    ): array {
+        $ofKind = [];
 
-        $grant = $subject === null
-            ? []
-            : [
-                OperationRule::allow(
-                    $subject,
-                    $target,
-                    OperationType::Search,
-                ),
-            ];
+        foreach ($rules as $rule) {
+            if ($rule instanceof $kind) {
+                $ofKind[] = $rule;
+            }
+        }
 
-        return $this->prependOperationRules(
-            ...$grant,
-            ...[OperationRule::deny(
-                Subject::anyone(),
-                $target,
-                OperationType::Search,
-            )],
-        );
+        return $ofKind;
     }
 }

@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
@@ -945,7 +946,7 @@ final class RuleBasedAccessControlTest extends TestCase
             ->with($mockBackend);
 
         $subject = new RuleBasedAccessControl(AclRules::fromEmpty()
-            ->withCredentialProtection($mockBackendAwareSubject)
+            ->with(RulePresets::credentialProtection($mockBackendAwareSubject))
             ->replaceOperationRules()
             ->replaceAttributeRules()
             ->replaceControlRules()
@@ -959,7 +960,9 @@ final class RuleBasedAccessControlTest extends TestCase
     {
         $administrators = new AnySubjectMatcher();
 
-        $subject = new RuleBasedAccessControl(AclRules::fromEmpty()->withCredentialProtection($administrators));
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty()->with(
+            RulePresets::credentialProtection($administrators),
+        ));
 
         self::assertSame(
             [$administrators],

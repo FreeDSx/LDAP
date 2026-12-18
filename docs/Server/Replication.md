@@ -62,7 +62,7 @@ $syncGrant = ControlRule::allow(
 );
 
 // Add that grant to your directory's AclRules (see the Access Control page for the rest).
-$aclRules = $myAclRules->appendControlRules($syncGrant);
+$aclRules = $myAclRules->append($syncGrant);
 
 // A database whose storage is visible across connections (see Storage and Runner Requirements below).
 $databaseConfig = DatabaseConfig::forSqlite(
@@ -321,7 +321,7 @@ once that refresh completes. A file checkpoint lets a restart resume instead.
 A replica applies the [credential policy](Configuration.md#credential-policy) on its own node entry to every bind,
 Proxied Authorization and SASL authorization identity. A refused account is answered as an unknown name and logs
 `server.config.credential_policy_refused`. The manager is always admitted; the
-[administrators](Access-Control.md#administrators) named through `withCredentialProtection()` never are. Changes apply
+[administrators](Access-Control.md#administrators) named through `RulePresets::credentialProtection()` never are. Changes apply
 to the next request, while sessions already bound keep their identity.
 
 The policy's groups and subtrees, and the administrators group, must lie within the replica's sync base and filter. A
@@ -379,7 +379,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 
-$aclRules = $myAclRules->prependOperationRules(OperationRule::deny(
+$aclRules = $myAclRules->prepend(OperationRule::deny(
     Subject::node('edge1'),
     Target::subtree('ou=finance,dc=example,dc=com'),
     OperationType::Search,
@@ -393,5 +393,5 @@ applies the provider's lockout, expiry and grace state, and its bind failures an
 cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
 
 The secure default grants registered nodes what this needs. Access rules built with `AclRules::fromEmpty()` must add it
-with `withReplicaGrants()`, after `withCredentialProtection()`. Keep replicas behind connection rate limiting, as
+with `RulePresets::replicaGrants()`, after `RulePresets::credentialProtection()`. Keep replicas behind connection rate limiting, as
 cluster-wide lockout is not instantaneous.

@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -357,10 +358,11 @@ final class PasswordPolicyAccountWriteEventsTest extends TestCase
     ): void {
         $options = TestServerOptions::defaults()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::secureDefault()
-                ->withFullAccess(Subject::dn(self::ADMIN_DN))
-                ->withAccountUnlock(Subject::dn(self::ADMIN_DN))
-                ->withCredentialProtection(Subject::dn(self::ADMIN_DN)))
+            ->setAclRules(AclRules::secureDefault()->with(
+                RulePresets::fullAccess(Subject::dn(self::ADMIN_DN)),
+                RulePresets::accountUnlock(Subject::dn(self::ADMIN_DN)),
+                RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN)),
+            ))
             ->setPasswordConfig((new PasswordConfig())->setPolicy(new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: 3),
                 lockout: new PasswordLockoutRules(

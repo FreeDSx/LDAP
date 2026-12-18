@@ -83,7 +83,7 @@ rates. A restart starts them over.
 ## Access Control
 
 By default only the configured administrator can read `cn=monitor`, and nobody can when no administrator is configured.
-Open it to others with `withMonitorAccess()`, as shown in
+Open it to others with `RulePresets::monitorAccess()`, as shown in
 [Server-Generated Entries](Access-Control.md#server-generated-entries).
 
 ## Runner Differences
