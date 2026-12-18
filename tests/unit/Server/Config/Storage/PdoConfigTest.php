@@ -114,6 +114,14 @@ final class PdoConfigTest extends TestCase
         );
     }
 
+    public function test_mysql_bounds_the_join_order_search_for_every_session(): void
+    {
+        self::assertContains(
+            'SET SESSION optimizer_search_depth = 2',
+            PdoDriver::Mysql->defaultSessionStatements(),
+        );
+    }
+
     public function test_it_takes_its_pdo_options_from_the_driver(): void
     {
         self::assertSame(

@@ -495,6 +495,7 @@ $databaseConfig = new DatabaseConfig(
             'SET NAMES utf8mb4',
             "SET time_zone = '+00:00'",
             "SET SESSION sql_mode = 'STRICT_ALL_TABLES'",
+            'SET SESSION optimizer_search_depth = 2',
         ])
         ->setSerializeSwooleWrites(true),
     ['dc=example,dc=com'],
@@ -548,6 +549,7 @@ PRAGMA temp_store = MEMORY
 SET NAMES utf8mb4
 SET time_zone = '+00:00'
 SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')
+SET SESSION optimizer_search_depth = 2
 ```
 
 ##### setSerializeSwooleWrites
