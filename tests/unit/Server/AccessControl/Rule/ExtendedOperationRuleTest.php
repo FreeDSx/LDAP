@@ -53,7 +53,7 @@ final class ExtendedOperationRuleTest extends TestCase
 
         self::assertSame(
             Effect::Allow,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 }

@@ -115,7 +115,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
                 Target::dn(''),
                 'vendorName',
             )->forRead(),
-            ...$rules->attributes,
+            ...$rules->getAttributeRules(),
         );
     }
 }

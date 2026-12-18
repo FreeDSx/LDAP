@@ -27,19 +27,28 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ConfidentialAccessRule
+final readonly class ConfidentialAccessRule implements AclRuleInterface
 {
+    use RuleEffectAndSubjectTrait;
     use TargetlessSubjectTrait;
 
     /**
      * @param string[] $attributes Attribute names. Empty matches every confidential attribute.
      */
     private function __construct(
-        public Effect $effect,
-        public SubjectMatcherInterface $subject,
-        public array $attributes,
+        private Effect $effect,
+        private SubjectMatcherInterface $subject,
+        private array $attributes,
     ) {
         self::assertSubjectNeedsNoTarget($subject);
+    }
+
+    /**
+     * @return string[]
+     */
+    public function getAttributes(): array
+    {
+        return $this->attributes;
     }
 
     public static function allow(

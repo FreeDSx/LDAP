@@ -26,17 +26,32 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ControlRule
+final readonly class ControlRule implements AclRuleInterface
 {
+    use RuleEffectAndSubjectTrait;
+
     /**
      * @param string[] $controlOids Control type OIDs. Empty matches all controls.
      */
     public function __construct(
-        public Effect $effect,
-        public SubjectMatcherInterface $subject,
-        public TargetMatcherInterface $target,
-        public array $controlOids,
+        private Effect $effect,
+        private SubjectMatcherInterface $subject,
+        private TargetMatcherInterface $target,
+        private array $controlOids,
     ) {}
+
+    public function getTarget(): TargetMatcherInterface
+    {
+        return $this->target;
+    }
+
+    /**
+     * @return string[]
+     */
+    public function getControlOids(): array
+    {
+        return $this->controlOids;
+    }
 
     public static function allow(
         SubjectMatcherInterface $subject,

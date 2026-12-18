@@ -83,24 +83,24 @@ final class AclRulesTest extends TestCase
     {
         $rules = AclRules::fromEmpty()->withReplicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar'));
 
-        $control = $rules->controls[0];
+        $control = $rules->getControlRules()[0];
         self::assertSame(
             Effect::Allow,
-            $control->effect,
+            $control->getEffect(),
         );
         self::assertContains(
             Control::OID_SYNC_REQUEST,
-            $control->controlOids,
+            $control->getControlOids(),
         );
 
-        $extendedOp = $rules->extendedOps[0];
+        $extendedOp = $rules->getExtendedOperationRules()[0];
         self::assertSame(
             Effect::Allow,
-            $extendedOp->effect,
+            $extendedOp->getEffect(),
         );
         self::assertContains(
             ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
-            $extendedOp->extendedOpOids,
+            $extendedOp->getExtendedOperationOids(),
         );
     }
 
@@ -108,7 +108,7 @@ final class AclRulesTest extends TestCase
     {
         self::assertInstanceOf(
             ReplicaNodeSubjectMatcher::class,
-            AclRules::fromEmpty()->withReplicaGrants()->controls[0]->subject,
+            AclRules::fromEmpty()->withReplicaGrants()->getControlRules()[0]->getSubject(),
         );
     }
 
@@ -240,7 +240,7 @@ final class AclRulesTest extends TestCase
 
         self::assertSame(
             [],
-            $rules->confidential,
+            $rules->getConfidentialAccessRules(),
         );
     }
 
@@ -498,7 +498,7 @@ final class AclRulesTest extends TestCase
 
         self::assertContains(
             $existing,
-            $rules->confidential,
+            $rules->getConfidentialAccessRules(),
         );
     }
 
@@ -723,11 +723,11 @@ final class AclRulesTest extends TestCase
 
         self::assertSame(
             $existing,
-            $rules->controls[0],
+            $rules->getControlRules()[0],
         );
         self::assertCount(
             2,
-            $rules->controls,
+            $rules->getControlRules(),
         );
     }
 
@@ -790,7 +790,7 @@ final class AclRulesTest extends TestCase
 
         self::assertSame(
             [$admin, $helpdesk],
-            $rules->administrators,
+            $rules->getAdministrators(),
         );
     }
 
@@ -798,7 +798,7 @@ final class AclRulesTest extends TestCase
     {
         self::assertSame(
             [],
-            AclRules::secureDefault()->administrators,
+            AclRules::secureDefault()->getAdministrators(),
         );
     }
 
@@ -818,7 +818,7 @@ final class AclRulesTest extends TestCase
 
         self::assertSame(
             [$admin],
-            $rules->administrators,
+            $rules->getAdministrators(),
         );
     }
 
@@ -1311,8 +1311,8 @@ final class AclRulesTest extends TestCase
         self::assertSame(
             ['description'],
             array_merge(...array_map(
-                static fn(AttributeRule $rule): array => $rule->attributes,
-                $rules->attributes,
+                static fn(AttributeRule $rule): array => $rule->getAttributes(),
+                $rules->getAttributeRules(),
             )),
         );
     }
@@ -1414,7 +1414,7 @@ final class AclRulesTest extends TestCase
 
         self::assertCount(
             2,
-            $rules->relocations,
+            $rules->getRelocationRules(),
         );
 
         // The deny was appended first, so it matches first.

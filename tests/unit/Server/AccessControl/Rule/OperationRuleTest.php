@@ -28,7 +28,7 @@ final class OperationRuleTest extends TestCase
 
         self::assertSame(
             Effect::Allow,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 
@@ -38,7 +38,7 @@ final class OperationRuleTest extends TestCase
 
         self::assertSame(
             Effect::Deny,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 
@@ -48,7 +48,7 @@ final class OperationRuleTest extends TestCase
 
         self::assertSame(
             [],
-            $rule->operations,
+            $rule->getOperations(),
         );
     }
 
@@ -63,7 +63,7 @@ final class OperationRuleTest extends TestCase
 
         self::assertSame(
             [OperationType::Search, OperationType::Compare],
-            $rule->operations,
+            $rule->getOperations(),
         );
     }
 
@@ -73,7 +73,57 @@ final class OperationRuleTest extends TestCase
 
         self::assertInstanceOf(
             AnyTargetMatcher::class,
-            $rule->target,
+            $rule->getTarget(),
+        );
+    }
+
+    public function test_it_decides_only_the_operations_it_lists(): void
+    {
+        $rule = OperationRule::allow(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            OperationType::Search,
+        );
+
+        self::assertSame(
+            [true, false],
+            [
+                $rule->decides(OperationType::Search),
+                $rule->decides(OperationType::Modify),
+            ],
+        );
+    }
+
+    public function test_it_decides_every_operation_when_it_lists_none(): void
+    {
+        self::assertTrue(OperationRule::allow(new AnySubjectMatcher())->decides(OperationType::Delete));
+    }
+
+    public function test_it_covers_every_changed_attribute_when_it_decides_a_modify(): void
+    {
+        $rule = OperationRule::allow(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            OperationType::Modify,
+        );
+
+        self::assertSame(
+            ['title', 'sn'],
+            $rule->covering(['title', 'sn']),
+        );
+    }
+
+    public function test_it_covers_no_attribute_when_it_does_not_decide_a_modify(): void
+    {
+        $rule = OperationRule::allow(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            OperationType::Search,
+        );
+
+        self::assertSame(
+            [],
+            $rule->covering(['title']),
         );
     }
 }

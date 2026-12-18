@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\AnySubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -81,11 +82,11 @@ final class AclRuleNamesTest extends TestCase
 
     public function test_attribute_rule_names_are_spelled_by_their_primary_name(): void
     {
-        $rule = $this->subject->canonicalize($this->rules)->attributes[0];
+        $rule = $this->subject->canonicalize($this->rules)->getAttributeRules()[0];
 
         self::assertSame(
             ['cn', 'shoesize'],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
     }
 
@@ -98,7 +99,7 @@ final class AclRuleNamesTest extends TestCase
                 '2.5.4.35',
                 'surname',
             ),
-        ]))->operations[0];
+        ]))->getOperationRules()[0];
 
         self::assertInstanceOf(
             AttributeModifyRule::class,
@@ -106,73 +107,73 @@ final class AclRuleNamesTest extends TestCase
         );
         self::assertSame(
             ['userpassword', 'sn'],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
         self::assertSame(
             Effect::Deny,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 
     public function test_an_attribute_rule_keeps_its_effect_and_access(): void
     {
-        $rule = $this->subject->canonicalize($this->rules)->attributes[0];
+        $rule = $this->subject->canonicalize($this->rules)->getAttributeRules()[0];
 
         self::assertSame(
             Effect::Deny,
-            $rule->effect,
+            $rule->getEffect(),
         );
         self::assertSame(
             AttributeAccess::Read,
-            $rule->access,
+            $rule->getAccess(),
         );
     }
 
     public function test_confidential_rule_names_are_spelled_by_their_primary_name(): void
     {
-        $rule = $this->subject->canonicalize($this->rules)->confidential[0];
+        $rule = $this->subject->canonicalize($this->rules)->getConfidentialAccessRules()[0];
 
         self::assertSame(
             ['userPassword'],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
         self::assertSame(
             Effect::Allow,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 
     public function test_filter_rule_names_are_spelled_by_their_primary_name_unless_only_case_differs(): void
     {
-        $rule = $this->subject->canonicalize($this->rules)->filters[0];
+        $rule = $this->subject->canonicalize($this->rules)->getFilterAccessRules()[0];
 
         self::assertSame(
             ['sn', 'TelephoneNumber'],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
         self::assertSame(
             Effect::Deny,
-            $rule->effect,
+            $rule->getEffect(),
         );
     }
 
     public function test_rules_naming_no_attributes_are_kept_as_given(): void
     {
         self::assertSame(
-            $this->rules->operations,
-            $this->subject->canonicalize($this->rules)->operations,
+            $this->rules->getOperationRules(),
+            $this->subject->canonicalize($this->rules)->getOperationRules(),
         );
     }
 
     /**
-     * @param Closure(AclRules): (OperationRule|AttributeModifyRule|AttributeRule|ControlRule|ExtendedOperationRule|ConfidentialAccessRule|RelocationRule|FilterAccessRule) $rule
+     * @param Closure(AclRules): (OperationRuleInterface|AttributeRule|ControlRule|ExtendedOperationRule|ConfidentialAccessRule|RelocationRule|FilterAccessRule) $rule
      */
     #[DataProvider('subjectRuleProvider')]
     public function test_a_subject_dn_naming_a_type_another_way_is_spelled_by_primary_names(
         AclRules $rules,
         Closure $rule,
     ): void {
-        self::assertTrue($rule($this->subject->canonicalize($rules))->subject->matches(
+        self::assertTrue($rule($this->subject->canonicalize($rules))->getSubject()->matches(
             BindToken::fromDn('cn=user,dc=foo,dc=bar'),
             null,
         ));
@@ -187,7 +188,7 @@ final class AclRuleNamesTest extends TestCase
 
         yield 'an operation rule' => [
             AclRules::fromEmpty(operations: [OperationRule::allow($user)]),
-            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
+            static fn(AclRules $rules): OperationRuleInterface => $rules->getOperationRules()[0],
         ];
         yield 'an attribute modify rule' => [
             AclRules::fromEmpty(operations: [AttributeModifyRule::allow(
@@ -195,43 +196,43 @@ final class AclRuleNamesTest extends TestCase
                 new AnyTargetMatcher(),
                 'title',
             )]),
-            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
+            static fn(AclRules $rules): OperationRuleInterface => $rules->getOperationRules()[0],
         ];
         yield 'an attribute rule' => [
             AclRules::fromEmpty(attributes: [AttributeRule::allow($user)]),
-            static fn(AclRules $rules): AttributeRule => $rules->attributes[0],
+            static fn(AclRules $rules): AttributeRule => $rules->getAttributeRules()[0],
         ];
         yield 'a control rule' => [
             AclRules::fromEmpty(controls: [ControlRule::allow($user)]),
-            static fn(AclRules $rules): ControlRule => $rules->controls[0],
+            static fn(AclRules $rules): ControlRule => $rules->getControlRules()[0],
         ];
         yield 'an extended operation rule' => [
             AclRules::fromEmpty(extendedOps: [ExtendedOperationRule::allow(Subject::dn('2.5.4.3=user,dc=foo,dc=bar'))]),
-            static fn(AclRules $rules): ExtendedOperationRule => $rules->extendedOps[0],
+            static fn(AclRules $rules): ExtendedOperationRule => $rules->getExtendedOperationRules()[0],
         ];
         yield 'a confidential rule' => [
             AclRules::fromEmpty(confidential: [ConfidentialAccessRule::allowAny($user)]),
-            static fn(AclRules $rules): ConfidentialAccessRule => $rules->confidential[0],
+            static fn(AclRules $rules): ConfidentialAccessRule => $rules->getConfidentialAccessRules()[0],
         ];
         yield 'a relocation rule' => [
             AclRules::fromEmpty(relocations: [RelocationRule::allow(Subject::dnSubtree('domainComponent=foo,dc=bar'))]),
-            static fn(AclRules $rules): RelocationRule => $rules->relocations[0],
+            static fn(AclRules $rules): RelocationRule => $rules->getRelocationRules()[0],
         ];
         yield 'a filter rule' => [
             AclRules::fromEmpty(filters: [FilterAccessRule::allow($user)]),
-            static fn(AclRules $rules): FilterAccessRule => $rules->filters[0],
+            static fn(AclRules $rules): FilterAccessRule => $rules->getFilterAccessRules()[0],
         ];
     }
 
     /**
-     * @param Closure(AclRules): (OperationRule|AttributeModifyRule|AttributeRule|ControlRule|RelocationRule) $rule
+     * @param Closure(AclRules): (OperationRuleInterface|AttributeRule|ControlRule|RelocationRule) $rule
      */
     #[DataProvider('targetRuleProvider')]
     public function test_a_target_dn_naming_a_type_another_way_is_spelled_by_primary_names(
         AclRules $rules,
         Closure $rule,
     ): void {
-        self::assertTrue($rule($this->subject->canonicalize($rules))->target->matches(
+        self::assertTrue($rule($this->subject->canonicalize($rules))->getTarget()->matches(
             new Dn('cn=entry,ou=people,dc=foo,dc=bar'),
         ));
     }
@@ -249,7 +250,7 @@ final class AclRuleNamesTest extends TestCase
                 $anyone,
                 $entry,
             )]),
-            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
+            static fn(AclRules $rules): OperationRuleInterface => $rules->getOperationRules()[0],
         ];
         yield 'an attribute modify rule' => [
             AclRules::fromEmpty(operations: [AttributeModifyRule::allow(
@@ -257,28 +258,28 @@ final class AclRuleNamesTest extends TestCase
                 $entry,
                 'title',
             )]),
-            static fn(AclRules $rules): OperationRule|AttributeModifyRule => $rules->operations[0],
+            static fn(AclRules $rules): OperationRuleInterface => $rules->getOperationRules()[0],
         ];
         yield 'an attribute rule' => [
             AclRules::fromEmpty(attributes: [AttributeRule::allow(
                 $anyone,
                 $entry,
             )]),
-            static fn(AclRules $rules): AttributeRule => $rules->attributes[0],
+            static fn(AclRules $rules): AttributeRule => $rules->getAttributeRules()[0],
         ];
         yield 'a control rule' => [
             AclRules::fromEmpty(controls: [ControlRule::allow(
                 $anyone,
                 Target::dn('2.5.4.3=entry,ou=people,dc=foo,dc=bar'),
             )]),
-            static fn(AclRules $rules): ControlRule => $rules->controls[0],
+            static fn(AclRules $rules): ControlRule => $rules->getControlRules()[0],
         ];
         yield 'a relocation rule' => [
             AclRules::fromEmpty(relocations: [RelocationRule::allow(
                 $anyone,
                 Target::subtree('organizationalUnitName=people,dc=foo,dc=bar'),
             )]),
-            static fn(AclRules $rules): RelocationRule => $rules->relocations[0],
+            static fn(AclRules $rules): RelocationRule => $rules->getRelocationRules()[0],
         ];
     }
 
@@ -288,16 +289,16 @@ final class AclRuleNamesTest extends TestCase
         $rules = $this->subject->canonicalize(AclRules::fromEmpty()->withFullAccess($admins));
 
         self::assertSame(
-            $rules->operations[0]->subject,
-            $rules->relocations[0]->subject,
+            $rules->getOperationRules()[0]->getSubject(),
+            $rules->getRelocationRules()[0]->getSubject(),
         );
         self::assertSame(
-            $rules->operations[0]->subject,
+            $rules->getOperationRules()[0]->getSubject(),
             $this->subject->subject($admins),
         );
         self::assertNotSame(
             $admins,
-            $rules->operations[0]->subject,
+            $rules->getOperationRules()[0]->getSubject(),
         );
     }
 
@@ -308,11 +309,11 @@ final class AclRuleNamesTest extends TestCase
 
         self::assertSame(
             [$this->subject->subject($admins)],
-            $rules->administrators,
+            $rules->getAdministrators(),
         );
         self::assertNotSame(
             $admins,
-            $rules->administrators[0],
+            $rules->getAdministrators()[0],
         );
     }
 
@@ -335,8 +336,8 @@ final class AclRuleNamesTest extends TestCase
         )]);
 
         self::assertSame(
-            $rules->operations,
-            $this->subject->canonicalize($rules)->operations,
+            $rules->getOperationRules(),
+            $this->subject->canonicalize($rules)->getOperationRules(),
         );
     }
 }

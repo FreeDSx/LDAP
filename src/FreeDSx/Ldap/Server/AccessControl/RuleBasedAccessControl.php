@@ -23,7 +23,6 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\RuleReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
@@ -55,18 +54,18 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
     public function setBackend(ReadBackendInterface $backend): void
     {
         $allRules = [
-            ...$this->rules->operations,
-            ...$this->rules->attributes,
-            ...$this->rules->controls,
-            ...$this->rules->extendedOps,
-            ...$this->rules->confidential,
-            ...$this->rules->relocations,
-            ...$this->rules->filters,
+            ...$this->rules->getOperationRules(),
+            ...$this->rules->getAttributeRules(),
+            ...$this->rules->getControlRules(),
+            ...$this->rules->getExtendedOperationRules(),
+            ...$this->rules->getConfidentialAccessRules(),
+            ...$this->rules->getRelocationRules(),
+            ...$this->rules->getFilterAccessRules(),
         ];
-        $subjects = $this->rules->administrators;
+        $subjects = $this->rules->getAdministrators();
 
         foreach ($allRules as $rule) {
-            $subjects[] = $rule->subject;
+            $subjects[] = $rule->getSubject();
         }
 
         foreach ($subjects as $subject) {
@@ -85,7 +84,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
      */
     public function administrators(): array
     {
-        return $this->rules->administrators;
+        return $this->rules->getAdministrators();
     }
 
     /**
@@ -196,7 +195,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         string $controlOid,
     ): bool {
         return $this->resolveSubjectEffect(
-            $this->rules->controls,
+            $this->rules->getControlRules(),
             $this->controlMatches(...),
             $controlOid,
             $token,
@@ -212,7 +211,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         string $attribute,
     ): bool {
         return $this->resolveSubjectEffect(
-            $this->rules->confidential,
+            $this->rules->getConfidentialAccessRules(),
             $this->confidentialMatches(...),
             $attribute,
             $token,
@@ -225,16 +224,16 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         string $attribute,
     ): bool {
         // Unlike the grant-style questions this defaults to allow, so an anonymous identity is bound by a deny too.
-        foreach ($this->rules->filters as $rule) {
-            if (!$this->namesAttribute($rule->attributes, $attribute)) {
+        foreach ($this->rules->getFilterAccessRules() as $rule) {
+            if (!$this->namesAttribute($rule->getAttributes(), $attribute)) {
                 continue;
             }
 
-            if (!$this->subjectMatches($rule->subject, $rule->effect, $token, null)) {
+            if (!$this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, null)) {
                 continue;
             }
 
-            return $rule->effect === Effect::Allow;
+            return $rule->getEffect() === Effect::Allow;
         }
 
         return true;
@@ -316,19 +315,17 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Dn $dn,
     ): bool {
         foreach ($this->index->modifyRules() as $rule) {
-            $covered = $rule instanceof AttributeModifyRule
-                ? $rule->covering($undecided)
-                : $undecided;
+            $covered = $rule->covering($undecided);
 
-            if ($covered === [] || !$rule->target->matches($dn)) {
+            if ($covered === [] || !$rule->getTarget()->matches($dn)) {
                 continue;
             }
 
-            if (!$this->subjectMatches($rule->subject, $rule->effect, $token, $dn)) {
+            if (!$this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, $dn)) {
                 continue;
             }
 
-            if ($rule->effect === Effect::Deny) {
+            if ($rule->getEffect() === Effect::Deny) {
                 return false;
             }
 
@@ -354,15 +351,15 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Dn $dn,
     ): bool {
         foreach ($this->index->operationRules($operation) as $rule) {
-            if (!$rule->target->matches($dn)) {
+            if (!$rule->getTarget()->matches($dn)) {
                 continue;
             }
 
-            if (!$this->subjectMatches($rule->subject, $rule->effect, $token, $dn)) {
+            if (!$this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, $dn)) {
                 continue;
             }
 
-            return $rule->effect === Effect::Allow;
+            return $rule->getEffect() === Effect::Allow;
         }
 
         return false;
@@ -374,7 +371,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         RelocationAccess $direction,
     ): bool {
         return $this->resolveEffect(
-            $this->rules->relocations,
+            $this->rules->getRelocationRules(),
             $this->relocationMatches(...),
             $direction,
             $token,
@@ -387,7 +384,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         RelocationRule $rule,
         RelocationAccess $direction,
     ): bool {
-        return $rule->access->includes($direction);
+        return $rule->getAccess()->includes($direction);
     }
 
     private function isControlAllowed(
@@ -396,7 +393,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Dn $dn,
     ): bool {
         return $this->resolveEffect(
-            $this->rules->controls,
+            $this->rules->getControlRules(),
             $this->controlMatches(...),
             $controlOid,
             $token,
@@ -409,8 +406,12 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         ControlRule $rule,
         string $controlOid,
     ): bool {
-        return $rule->controlOids === []
-            || in_array($controlOid, $rule->controlOids, true);
+        return $rule->getControlOids() === []
+            || in_array(
+                $controlOid,
+                $rule->getControlOids(),
+                true,
+            );
     }
 
     private function confidentialMatches(
@@ -418,7 +419,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         string $attribute,
     ): bool {
         return $this->namesAttribute(
-            $rule->attributes,
+            $rule->getAttributes(),
             $attribute,
         );
     }
@@ -453,7 +454,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         TokenInterface $token,
     ): bool {
         return $this->resolveSubjectEffect(
-            $this->rules->extendedOps,
+            $this->rules->getExtendedOperationRules(),
             $this->extendedOperationMatches(...),
             $oid,
             $token,
@@ -487,11 +488,11 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
                 continue;
             }
 
-            if (!$this->subjectMatches($rule->subject, $rule->effect, $token, null)) {
+            if (!$this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, null)) {
                 continue;
             }
 
-            return $rule->effect;
+            return $rule->getEffect();
         }
 
         return $default;
@@ -501,8 +502,12 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         ExtendedOperationRule $rule,
         string $oid,
     ): bool {
-        return $rule->extendedOpOids === []
-            || in_array($oid, $rule->extendedOpOids, true);
+        return $rule->getExtendedOperationOids() === []
+            || in_array(
+                $oid,
+                $rule->getExtendedOperationOids(),
+                true,
+            );
     }
 
     /**
@@ -527,15 +532,15 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
                 continue;
             }
 
-            if (!$rule->target->matches($dn)) {
+            if (!$rule->getTarget()->matches($dn)) {
                 continue;
             }
 
-            if (!$this->subjectMatches($rule->subject, $rule->effect, $token, $dn)) {
+            if (!$this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, $dn)) {
                 continue;
             }
 
-            return $rule->effect;
+            return $rule->getEffect();
         }
 
         return $default;
@@ -549,15 +554,15 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Effect $default,
     ): Effect {
         foreach ($this->index->attributeRules($access, $attrName) as $rule) {
-            if (!$rule->target->matches($dn)) {
+            if (!$rule->getTarget()->matches($dn)) {
                 continue;
             }
 
-            if (!$this->subjectMatches($rule->subject, $rule->effect, $token, $dn)) {
+            if (!$this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, $dn)) {
                 continue;
             }
 
-            return $rule->effect;
+            return $rule->getEffect();
         }
 
         return $default;

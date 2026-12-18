@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -84,7 +85,7 @@ final readonly class AclRules
     ];
 
     /**
-     * @param array<OperationRule|AttributeModifyRule> $operations Evaluated in order; first match wins.
+     * @param OperationRuleInterface[] $operations Evaluated in order; first match wins, per changed attribute for a Modify.
      * @param AttributeRule[] $attributes Evaluated per attribute in order; first match wins.
      * @param ControlRule[] $controls Evaluated per control in order; first match wins.
      * @param ExtendedOperationRule[] $extendedOps Evaluated per extended operation in order; first match wins.
@@ -94,14 +95,14 @@ final readonly class AclRules
      * @param list<SubjectMatcherInterface> $administrators The administrators the credential protection was given.
      */
     private function __construct(
-        public array $operations = [],
-        public array $attributes = [],
-        public array $controls = [],
-        public array $extendedOps = [],
-        public array $confidential = [],
-        public array $relocations = [],
-        public array $filters = [],
-        public array $administrators = [],
+        private array $operations = [],
+        private array $attributes = [],
+        private array $controls = [],
+        private array $extendedOps = [],
+        private array $confidential = [],
+        private array $relocations = [],
+        private array $filters = [],
+        private array $administrators = [],
     ) {}
 
     /**
@@ -109,7 +110,7 @@ final readonly class AclRules
      *
      * Unlike secureDefault() it adds no credential protection, so any userPassword rule is yours to add.
      *
-     * @param array<OperationRule|AttributeModifyRule> $operations
+     * @param OperationRuleInterface[] $operations
      * @param AttributeRule[] $attributes
      * @param ControlRule[] $controls
      * @param ExtendedOperationRule[] $extendedOps
@@ -138,9 +139,75 @@ final readonly class AclRules
     }
 
     /**
+     * @return OperationRuleInterface[]
+     */
+    public function getOperationRules(): array
+    {
+        return $this->operations;
+    }
+
+    /**
+     * @return AttributeRule[]
+     */
+    public function getAttributeRules(): array
+    {
+        return $this->attributes;
+    }
+
+    /**
+     * @return ControlRule[]
+     */
+    public function getControlRules(): array
+    {
+        return $this->controls;
+    }
+
+    /**
+     * @return ExtendedOperationRule[]
+     */
+    public function getExtendedOperationRules(): array
+    {
+        return $this->extendedOps;
+    }
+
+    /**
+     * @return ConfidentialAccessRule[]
+     */
+    public function getConfidentialAccessRules(): array
+    {
+        return $this->confidential;
+    }
+
+    /**
+     * @return RelocationRule[]
+     */
+    public function getRelocationRules(): array
+    {
+        return $this->relocations;
+    }
+
+    /**
+     * @return FilterAccessRule[]
+     */
+    public function getFilterAccessRules(): array
+    {
+        return $this->filters;
+    }
+
+    /**
+     * The administrators the credential protection was given.
+     *
+     * @return list<SubjectMatcherInterface>
+     */
+    public function getAdministrators(): array
+    {
+        return $this->administrators;
+    }
+
+    /**
      * Discards every operation rule already present, including any the secure default installed.
      */
-    public function replaceOperationRules(OperationRule|AttributeModifyRule ...$operations): self
+    public function replaceOperationRules(OperationRuleInterface ...$operations): self
     {
         return new self(
             $operations,
@@ -284,7 +351,7 @@ final readonly class AclRules
     /**
      * Append operation rules, so anything already present matches first.
      */
-    public function appendOperationRules(OperationRule|AttributeModifyRule ...$operations): self
+    public function appendOperationRules(OperationRuleInterface ...$operations): self
     {
         return $this->replaceOperationRules(
             ...$this->operations,
@@ -361,7 +428,7 @@ final readonly class AclRules
     /**
      * Prepend operation rules, so these match ahead of anything already present.
      */
-    public function prependOperationRules(OperationRule|AttributeModifyRule ...$operations): self
+    public function prependOperationRules(OperationRuleInterface ...$operations): self
     {
         return $this->replaceOperationRules(
             ...$operations,

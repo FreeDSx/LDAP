@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 
+use function in_array;
+
 /**
  * An ordered access control rule evaluated by authorize().
  *
@@ -27,17 +29,52 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class OperationRule
+final readonly class OperationRule implements OperationRuleInterface
 {
+    use RuleEffectAndSubjectTrait;
+
     /**
      * @param OperationType[] $operations Empty matches all operation types.
      */
     public function __construct(
-        public Effect $effect,
-        public SubjectMatcherInterface $subject,
-        public TargetMatcherInterface $target,
-        public array $operations,
+        private Effect $effect,
+        private SubjectMatcherInterface $subject,
+        private TargetMatcherInterface $target,
+        private array $operations,
     ) {}
+
+    public function getTarget(): TargetMatcherInterface
+    {
+        return $this->target;
+    }
+
+    /**
+     * @return OperationType[]
+     */
+    public function getOperations(): array
+    {
+        return $this->operations;
+    }
+
+    public function decides(OperationType $operation): bool
+    {
+        return $this->operations === []
+            || in_array(
+                $operation,
+                $this->operations,
+                true,
+            );
+    }
+
+    /**
+     * Every attribute when this decides a Modify, as a rule on the whole operation decides all of its changes.
+     */
+    public function covering(array $attributes): array
+    {
+        return $this->decides(OperationType::Modify)
+            ? $attributes
+            : [];
+    }
 
     public static function allow(
         SubjectMatcherInterface $subject,

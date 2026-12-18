@@ -48,7 +48,7 @@ final class ConfidentialAccessRuleTest extends TestCase
 
         self::assertSame(
             [],
-            $rule->attributes,
+            $rule->getAttributes(),
         );
     }
 }
