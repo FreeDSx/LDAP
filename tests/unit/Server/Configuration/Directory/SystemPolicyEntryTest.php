@@ -141,6 +141,22 @@ final class SystemPolicyEntryTest extends TestCase
             'pwdMaxAge',
             '60',
         ];
+        yield 'an idle lockout' => [
+            'pwdMaxIdle',
+            '60',
+        ];
+    }
+
+    public function test_the_node_policy_accepts_an_idle_lockout_turned_off(): void
+    {
+        $nodes = SystemPolicyEntry::forNodes();
+
+        $this->expectNotToPerformAssertions();
+
+        $nodes->assertValid($nodes->seed(TestServerOptions::defaults())->set(
+            'pwdMaxIdle',
+            '0',
+        ));
     }
 
     #[DataProvider('cheapSchemeProvider')]
