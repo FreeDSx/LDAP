@@ -207,7 +207,15 @@ trait PdoEntryWriteDialectTrait
         string $left,
         string $right,
     ): string {
-        return "$left = $right";
+        return "{$this->bytesOf($left)} = {$this->bytesOf($right)}";
+    }
+
+    /**
+     * The expression as bytes, which SQLite already compares text by.
+     */
+    protected function bytesOf(string $expression): string
+    {
+        return $expression;
     }
 
     /**

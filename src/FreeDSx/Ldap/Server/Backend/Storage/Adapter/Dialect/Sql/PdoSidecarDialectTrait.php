@@ -32,15 +32,22 @@ trait PdoSidecarDialectTrait
 
     public function querySidecarDeleteValues(int $count): string
     {
-        $markers = SqlFilterUtility::markers(
+        $pairs = SqlFilterUtility::markers(
             $count,
             '(?, ?)',
         );
+        $exactPairs = SqlFilterUtility::markers(
+            $count,
+            "(?, {$this->bytesOf('?')})",
+        );
+        $value = $this->bytesOf('value_lower');
 
+        // The first match seeks the index; the second spares a key differing only by trailing spaces a collation ignores.
         return <<<SQL
             DELETE FROM entry_attribute_values
             WHERE owner_entry_id = ?
-              AND (attr_name_lower, value_lower) IN ($markers)
+              AND (attr_name_lower, value_lower) IN ($pairs)
+              AND (attr_name_lower, $value) IN ($exactPairs)
         SQL;
     }
 
@@ -56,4 +63,6 @@ trait PdoSidecarDialectTrait
             VALUES $markers
         SQL;
     }
+
+    abstract protected function bytesOf(string $expression): string;
 }

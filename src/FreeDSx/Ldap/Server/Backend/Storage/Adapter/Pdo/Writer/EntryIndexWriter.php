@@ -138,16 +138,20 @@ final readonly class EntryIndexWriter
             self::SIDECAR_ROWS_PER_STATEMENT,
         );
         foreach ($chunks as $chunk) {
-            $params = [$entryId];
+            $pairs = [];
 
             foreach ($chunk as [$attrNameLower, $valueLower]) {
-                $params[] = $attrNameLower;
-                $params[] = $valueLower;
+                $pairs[] = $attrNameLower;
+                $pairs[] = $valueLower;
             }
 
             $this->connection->execute(
                 $this->dialect->querySidecarDeleteValues(count($chunk)),
-                $params,
+                [
+                    $entryId,
+                    ...$pairs,
+                    ...$pairs,
+                ],
             );
         }
     }

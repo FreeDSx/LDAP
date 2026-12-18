@@ -263,13 +263,11 @@ final class MysqlDialect implements PdoDialectInterface
     }
 
     /**
-     * The entry table's collation is case-insensitive, so the comparison is taken to bytes to match every other adapter.
+     * MySQL collations fold case or ignore trailing spaces, where a binary cast compares every byte.
      */
-    protected function binaryCompare(
-        string $left,
-        string $right,
-    ): string {
-        return "CAST($left AS BINARY) = CAST($right AS BINARY)";
+    protected function bytesOf(string $expression): string
+    {
+        return "CAST($expression AS BINARY)";
     }
 
     protected function schemaName(): string
