@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 
 use Closure;
+use DateInterval;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
@@ -27,6 +28,7 @@ use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
+use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshDelete;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshPresent;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -73,6 +75,7 @@ use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -139,8 +142,13 @@ final class ServerSyncHandlerTest extends TestCase
 
     private Closure $onFind;
 
+    private Closure $onSearchEntry;
+
+    private FrozenClock $clock;
+
     protected function setUp(): void
     {
+        $this->clock = FrozenClock::fromString('2026-01-01 00:00:00');
         $this->queue = $this->createMock(ServerQueue::class);
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->entries = $this->createMock(ReadEntryInterface::class);
@@ -163,6 +171,7 @@ final class ServerSyncHandlerTest extends TestCase
             ->method('search')
             ->willReturnCallback(fn(): EntryStream => EntryStream::of($this->stream(...$this->searchEntries)));
         $this->onFind = static function (): void {};
+        $this->onSearchEntry = static function (): void {};
         $this->entries
             ->method('findByUuid')
             ->willReturnCallback(function (string $uuid): ?Entry {
@@ -225,6 +234,7 @@ final class ServerSyncHandlerTest extends TestCase
                 checkpoints: $checkpoints,
                 poll: new PollInterval(new CallbackSleeper()),
             ),
+            clock: $this->clock,
         );
     }
 
@@ -835,6 +845,248 @@ final class ServerSyncHandlerTest extends TestCase
         }
     }
 
+    public function test_a_refresh_stops_before_the_entry_past_the_requested_size_limit(): void
+    {
+        $this->searchEntries = $this->numberedEntries(3);
+
+        $result = $this->drive(
+            $this->subject,
+            $this->limitedSyncMessage(
+                null,
+                SyncRequestControl::MODE_REFRESH_ONLY,
+                sizeLimit: 2,
+            ),
+        );
+
+        self::assertSame(
+            OperationOutcome::Succeeded,
+            $result->outcome(),
+        );
+        self::assertCount(
+            2,
+            $this->sentEntryDns(),
+        );
+        self::assertSame(
+            [ResultCode::SIZE_LIMIT_EXCEEDED, 0],
+            $this->lastResult(),
+        );
+    }
+
+    public function test_a_refresh_of_exactly_the_requested_size_limit_succeeds(): void
+    {
+        $this->searchEntries = $this->numberedEntries(2);
+
+        $this->drive(
+            $this->subject,
+            $this->limitedSyncMessage(
+                null,
+                SyncRequestControl::MODE_REFRESH_ONLY,
+                sizeLimit: 2,
+            ),
+        );
+
+        self::assertSame(
+            [ResultCode::SUCCESS, 1],
+            $this->lastResult(),
+        );
+    }
+
+    public function test_deletes_sent_as_a_set_do_not_count_toward_the_requested_size_limit(): void
+    {
+        $this->appendEntryA(ChangeType::Modify);
+        $this->liveEntries['cn=a,dc=example,dc=com'] = $this->entryA();
+
+        foreach ([self::UUID_B => 'cn=b', self::UUID_C => 'cn=c'] as $uuid => $rdn) {
+            $dn = "{$rdn},dc=example,dc=com";
+            $this->append(
+                ChangeType::Delete,
+                $dn,
+                $uuid,
+                $this->entry(
+                    $dn,
+                    $uuid,
+                ),
+            );
+        }
+
+        $this->drive(
+            $this->subject,
+            $this->limitedSyncMessage(
+                $this->cookieAt(0),
+                SyncRequestControl::MODE_REFRESH_ONLY,
+                sizeLimit: 1,
+            ),
+        );
+
+        self::assertSame(
+            [SearchResultEntry::class, SyncIdSet::class, SearchResultDone::class],
+            $this->sentTypes(),
+        );
+        self::assertSame(
+            [ResultCode::SUCCESS, 1],
+            $this->lastResult(),
+        );
+    }
+
+    public function test_a_refresh_and_persist_over_the_requested_size_limit_ends_before_the_persist_stage(): void
+    {
+        $this->searchEntries = $this->numberedEntries(3);
+        $this->cancelSignals = [
+            null,
+            null,
+            null,
+            self::cancelOfTheSync(),
+        ];
+
+        $this->drive(
+            $this->subject,
+            $this->limitedSyncMessage(
+                null,
+                SyncRequestControl::MODE_REFRESH_AND_PERSIST,
+                sizeLimit: 1,
+            ),
+        );
+
+        self::assertSame(
+            [SearchResultEntry::class, SearchResultDone::class],
+            $this->sentTypes(),
+        );
+        self::assertSame(
+            [ResultCode::SIZE_LIMIT_EXCEEDED, 0],
+            $this->lastResult(),
+        );
+    }
+
+    public function test_an_incremental_refresh_sent_past_its_time_limit_ends_with_time_limit_exceeded(): void
+    {
+        $this->appendChangesToThreeEntries();
+        $this->onFind = fn() => $this->passTheTimeLimit();
+
+        $failure = $this->failureOf($this->limitedSyncMessage(
+            $this->cookieAt(0),
+            SyncRequestControl::MODE_REFRESH_ONLY,
+            timeLimit: 1,
+        ));
+
+        self::assertSame(
+            ResultCode::TIME_LIMIT_EXCEEDED,
+            $failure->getCode(),
+        );
+        self::assertCount(
+            1,
+            $this->sentEntryDns(),
+        );
+    }
+
+    public function test_a_time_limit_passed_after_the_last_change_ends_a_refresh_only_before_its_result(): void
+    {
+        $this->appendEntryA(ChangeType::Modify);
+        $this->liveEntries['cn=a,dc=example,dc=com'] = $this->entryA();
+        $this->onFind = fn() => $this->passTheTimeLimit();
+
+        $failure = $this->failureOf($this->limitedSyncMessage(
+            $this->cookieAt(0),
+            SyncRequestControl::MODE_REFRESH_ONLY,
+            timeLimit: 1,
+        ));
+
+        self::assertSame(
+            ResultCode::TIME_LIMIT_EXCEEDED,
+            $failure->getCode(),
+        );
+        self::assertSame(
+            [SearchResultEntry::class],
+            $this->sentTypes(),
+        );
+    }
+
+    public function test_a_time_limit_passed_after_the_last_entry_of_a_full_refresh_ends_it_before_its_result(): void
+    {
+        $this->searchEntries = [$this->entryA()];
+        $this->onSearchEntry = fn() => $this->passTheTimeLimit();
+
+        $failure = $this->failureOf($this->limitedSyncMessage(
+            null,
+            SyncRequestControl::MODE_REFRESH_ONLY,
+            timeLimit: 1,
+        ));
+
+        self::assertSame(
+            ResultCode::TIME_LIMIT_EXCEEDED,
+            $failure->getCode(),
+        );
+        self::assertSame(
+            [SearchResultEntry::class],
+            $this->sentTypes(),
+        );
+    }
+
+    public function test_a_time_limit_passed_after_the_last_change_ends_a_listen_before_its_boundary(): void
+    {
+        $this->appendEntryA(ChangeType::Modify);
+        $this->liveEntries['cn=a,dc=example,dc=com'] = $this->entryA();
+        $this->onFind = fn() => $this->passTheTimeLimit();
+        $this->cancelSignals = [
+            null,
+            null,
+            self::cancelOfTheSync(),
+        ];
+
+        $failure = $this->failureOf($this->limitedSyncMessage(
+            $this->cookieAt(0),
+            SyncRequestControl::MODE_REFRESH_AND_PERSIST,
+            timeLimit: 1,
+        ));
+
+        self::assertSame(
+            ResultCode::TIME_LIMIT_EXCEEDED,
+            $failure->getCode(),
+        );
+        self::assertSame(
+            [SearchResultEntry::class],
+            $this->sentTypes(),
+        );
+    }
+
+    public function test_a_cancel_after_the_time_limit_passed_still_ends_the_refresh_canceled(): void
+    {
+        $this->appendEntryA(ChangeType::Modify);
+        $this->liveEntries['cn=a,dc=example,dc=com'] = $this->entryA();
+        $this->onFind = fn() => $this->passTheTimeLimit();
+        $this->cancelSignals = [self::cancelOfTheSync()];
+
+        $this->drive(
+            $this->subject,
+            $this->limitedSyncMessage(
+                $this->cookieAt(0),
+                SyncRequestControl::MODE_REFRESH_AND_PERSIST,
+                timeLimit: 1,
+            ),
+        );
+
+        self::assertSame(
+            [ResultCode::CANCELED, null, true, 9, ExtendedResponse::class],
+            $this->canceledEnding(),
+        );
+    }
+
+    public function test_a_refresh_without_a_requested_time_limit_is_not_held_to_one(): void
+    {
+        $this->appendChangesToThreeEntries();
+        $this->onFind = fn() => $this->passTheTimeLimit();
+
+        $this->handle($this->cookieAt(0));
+
+        self::assertCount(
+            3,
+            $this->sentEntryDns(),
+        );
+        self::assertSame(
+            [ResultCode::SUCCESS, 1],
+            $this->lastResult(),
+        );
+    }
+
     public function test_a_sync_the_access_rules_refuse_is_refused(): void
     {
         self::expectException(OperationException::class);
@@ -930,6 +1182,43 @@ final class ServerSyncHandlerTest extends TestCase
             self::searchRequest(),
             new SyncRequestControl($mode, $cookie, $reloadHint),
         );
+    }
+
+    private function limitedSyncMessage(
+        ?string $cookie,
+        int $mode,
+        int $sizeLimit = 0,
+        int $timeLimit = 0,
+    ): LdapMessageRequest {
+        return new LdapMessageRequest(
+            1,
+            self::searchRequest()
+                ->sizeLimit($sizeLimit)
+                ->timeLimit($timeLimit),
+            new SyncRequestControl(
+                $mode,
+                $cookie,
+            ),
+        );
+    }
+
+    private function failureOf(LdapMessageRequest $message): OperationException
+    {
+        try {
+            $this->drive(
+                $this->subject,
+                $message,
+            );
+        } catch (OperationException $e) {
+            return $e;
+        }
+
+        self::fail('The sync was expected to fail.');
+    }
+
+    private function passTheTimeLimit(): void
+    {
+        $this->clock->setTo($this->clock->now()->add(new DateInterval('PT2S')));
     }
 
     private function syncMessageAt(string $base): LdapMessageRequest
@@ -1071,12 +1360,44 @@ final class ServerSyncHandlerTest extends TestCase
     }
 
     /**
+     * The result code the sync ended with and the number of controls on it.
+     *
+     * @return array{int, int}
+     */
+    private function lastResult(): array
+    {
+        $last = $this->lastSent();
+        $done = $last->getResponse();
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $done,
+        );
+
+        return [
+            $done->getResultCode(),
+            $last->controls()->count(),
+        ];
+    }
+
+    /**
+     * @return list<class-string>
+     */
+    private function sentTypes(): array
+    {
+        return array_map(
+            static fn(LdapMessageResponse $message): string => $message->getResponse()::class,
+            $this->sent,
+        );
+    }
+
+    /**
      * @return Generator<int, Entry, mixed, ?FetchedBatch>
      */
     private function stream(Entry ...$entries): Generator
     {
         foreach ($entries as $entry) {
             yield $entry;
+            ($this->onSearchEntry)();
         }
 
         return null;

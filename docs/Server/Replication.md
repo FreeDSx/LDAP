@@ -143,11 +143,13 @@ so grant it only to identities you trust with the whole directory. Attribute rea
 The operational attributes computed on every read, `entryDN`, `hasSubordinates` and `subschemaSubentry`, are never sent
 (RFC 4533 §4.2). A replica computes its own and does not store them if a provider sends them.
 
-A full refresh is not held to the provider's search lookthrough or time limits
-([setMaxSearchLookthrough](Configuration.md#setmaxsearchlookthrough),
+A refresh is not held to the provider's search size, lookthrough or time limits
+([setMaxSearchSize](Configuration.md#setmaxsearchsize),
+[setMaxSearchLookthrough](Configuration.md#setmaxsearchlookthrough),
 [setMaxSearchTimeLimit](Configuration.md#setmaxsearchtimelimit) and the per-identity
-[setSearchLimitRules](Configuration.md#setsearchlimitrules)), as a replica must copy everything in its scope. A time
-limit the consumer itself requests still applies.
+[setSearchLimitRules](Configuration.md#setsearchlimitrules)), as a replica must copy everything in its scope. A size or
+time limit the consumer itself requests still applies to the refresh, but not to the persist stage after it. A size
+limit counts the entries sent, not the deletes sent together as one set of entryUUIDs.
 
 Entries the sync identity cannot search are not sent. An entry that becomes hidden from it, or leaves the synced
 content, is sent as a delete named by the last DN where the identity could see it, and not at all if it never could.

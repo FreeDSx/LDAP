@@ -14,16 +14,13 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
@@ -57,17 +54,15 @@ final readonly class SyncPersistStreamer
      */
     public function stream(
         JournalPosition $start,
-        ChangeScope $scope,
-        SearchRequest $request,
-        TokenInterface $token,
-        int $messageId,
+        SyncQuery $query,
         Cancellation $cancellation,
     ): Generator {
         $position = $start;
-        $contentKey = SyncCookie::contentKey($request);
+        $messageId = $query->messageId;
+        $contentKey = SyncCookie::contentKey($query->request);
 
         while (true) {
-            if ($this->revocation->isRevoked($token)) {
+            if ($this->revocation->isRevoked($query->token)) {
                 throw new OperationException(
                     'Insufficient access rights.',
                     ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -88,9 +83,7 @@ final readonly class SyncPersistStreamer
                         $this->changes->since(
                             $position->seq,
                             $head->seq,
-                            $scope,
-                            $request,
-                            $token,
+                            $query,
                             refresh: false,
                         ),
                         $messageId,

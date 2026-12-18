@@ -36,12 +36,15 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
+use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 use PHPUnit\Framework\TestCase;
@@ -147,10 +150,16 @@ final class SyncRefresherTest extends TestCase
             $this->subject()->refreshSince(
                 0,
                 1,
-                ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
-                $request,
-                $this->createStub(TokenInterface::class),
-                7,
+                new SyncQuery(
+                    ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
+                    $request,
+                    $this->createStub(TokenInterface::class),
+                    7,
+                ),
+                ReadDeadline::after(
+                    0,
+                    new SystemClock(),
+                ),
             ),
             false,
         );

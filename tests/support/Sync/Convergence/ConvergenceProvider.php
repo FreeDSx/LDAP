@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
@@ -325,6 +326,7 @@ final class ConvergenceProvider
                 checkpoints: $checkpoints,
                 poll: new PollInterval(new CallbackSleeper(maxTicks: PHP_INT_MAX)),
             ),
+            clock: $container->get(ClockInterface::class),
         );
     }
 

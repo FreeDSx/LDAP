@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Source;
 
 use Closure;
+use DateInterval;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
@@ -36,14 +39,17 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\UidLinkSchema;
 
@@ -58,6 +64,8 @@ final class SyncChangesTest extends TestCase
     private const ENTRY_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
     private const HIDDEN = 'ou=hidden,dc=example,dc=com';
+
+    private const NOW = '2026-01-01 00:00:00';
 
     private ReadEntryInterface&MockObject $entries;
 
@@ -947,19 +955,7 @@ final class SyncChangesTest extends TestCase
 
     public function test_a_journal_trimmed_mid_read_lapses_the_read(): void
     {
-        foreach (['1', '2', '3'] as $n) {
-            $dn = "cn=e{$n},dc=example,dc=com";
-            $uuid = "aaaaaaaa-aaaa-4aaa-8aaa-00000000000{$n}";
-            $this->liveEntries[$dn] = $this->entryAt(
-                $dn,
-                $uuid,
-            );
-            $this->appendFor(
-                ChangeType::Add,
-                $dn,
-                $uuid,
-            );
-        }
+        $this->appendAddsOfThreeEntries();
         $this->onFind = fn() => $this->journal->prune(new RetentionPolicy(maxRecords: 1));
 
         self::expectException(JournalLapsedException::class);
@@ -968,6 +964,41 @@ final class SyncChangesTest extends TestCase
             0,
             3,
         ));
+    }
+
+    public function test_a_deadline_passed_before_the_window_is_read_stops_at_its_first_record(): void
+    {
+        $this->appendAddsOfThreeEntries();
+        $clock = FrozenClock::fromString(self::NOW);
+        $deadline = ReadDeadline::after(
+            1,
+            $clock,
+        );
+        self::passTheDeadlineOf($clock);
+
+        $this->readUntilTheDeadline($deadline);
+
+        self::assertSame(
+            0,
+            $this->visibilityChecks,
+        );
+    }
+
+    public function test_a_deadline_passed_while_changes_are_sent_stops_before_the_next_record(): void
+    {
+        $this->appendAddsOfThreeEntries();
+        $clock = FrozenClock::fromString(self::NOW);
+        $this->onFind = static fn() => self::passTheDeadlineOf($clock);
+
+        $this->readUntilTheDeadline(ReadDeadline::after(
+            1,
+            $clock,
+        ));
+
+        self::assertSame(
+            ['aaaaaaaa-aaaa-4aaa-8aaa-000000000001'],
+            $this->reads,
+        );
     }
 
     public function test_no_change_past_the_through_seq_is_read(): void
@@ -1048,17 +1079,65 @@ final class SyncChangesTest extends TestCase
         int $throughSeq,
         ?SearchRequest $request = null,
         bool $refresh = false,
+        ?ReadDeadline $deadline = null,
     ): iterable {
         $request ??= $this->request();
 
         return $this->subject->since(
             $sinceSeq,
             $throughSeq,
-            $this->guard->scopeFor($request),
-            $request,
-            $this->token,
+            new SyncQuery(
+                $this->guard->scopeFor($request),
+                $request,
+                $this->token,
+                1,
+            ),
             $refresh,
+            $deadline,
         );
+    }
+
+    private function readUntilTheDeadline(ReadDeadline $deadline): void
+    {
+        try {
+            iterator_to_array($this->changesSince(
+                0,
+                $this->journal->latestSeq(),
+                refresh: true,
+                deadline: $deadline,
+            ));
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::TIME_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+
+            return;
+        }
+
+        self::fail('The read was expected to pass its deadline.');
+    }
+
+    private static function passTheDeadlineOf(FrozenClock $clock): void
+    {
+        $clock->setTo($clock->now()->add(new DateInterval('PT2S')));
+    }
+
+    private function appendAddsOfThreeEntries(): void
+    {
+        foreach (['1', '2', '3'] as $n) {
+            $dn = "cn=e{$n},dc=example,dc=com";
+            $uuid = "aaaaaaaa-aaaa-4aaa-8aaa-00000000000{$n}";
+            $this->liveEntries[$dn] = $this->entryAt(
+                $dn,
+                $uuid,
+            );
+            $this->appendFor(
+                ChangeType::Add,
+                $dn,
+                $uuid,
+            );
+        }
     }
 
     private function request(): SearchRequest

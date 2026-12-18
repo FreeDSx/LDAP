@@ -55,9 +55,9 @@ final class SyncReplNativeTest extends ServerTestCase
     private const HIDDEN = 'ou=hidden,' . self::AREA;
 
     /**
-     * The server's lookthrough limit, below the number of entries a full refresh of the seed sends.
+     * The server's lookthrough and size limits, below the number of entries a full refresh of the seed sends.
      */
-    private const LOOKTHROUGH = 3;
+    private const SERVER_LIMIT = 3;
 
     public static function setUpBeforeClass(): void
     {
@@ -74,7 +74,8 @@ final class SyncReplNativeTest extends ServerTestCase
                 '--seed=' . self::SEED_LDIF,
                 '--allow-sync',
                 '--hide-from-sync=' . self::HIDDEN,
-                '--max-search-lookthrough=' . self::LOOKTHROUGH,
+                '--max-search-lookthrough=' . self::SERVER_LIMIT,
+                '--max-search-size=' . self::SERVER_LIMIT,
             ],
         );
     }
@@ -119,13 +120,95 @@ final class SyncReplNativeTest extends ServerTestCase
         );
     }
 
-    public function testAFullRefreshSendsMoreEntriesThanTheLookthroughLimitLetsASearchExamine(): void
+    public function testAFullRefreshSendsMoreEntriesThanTheServerLetsASearchExamineOrReturn(): void
     {
         $this->authenticateUser();
 
         self::assertGreaterThan(
-            self::LOOKTHROUGH,
+            self::SERVER_LIMIT,
             count($this->collectPoll($this->syncRepl())),
+        );
+    }
+
+    public function testAnInitialPollHonoursTheRequestedSizeLimit(): void
+    {
+        $this->authenticateUser();
+
+        self::assertSame(
+            1,
+            $this->entriesBeforeTheSizeLimit($this->syncRepl()),
+        );
+    }
+
+    public function testAPollOfExactlyTheRequestedSizeLimitSucceeds(): void
+    {
+        $this->authenticateUser();
+        $syncRepl = $this->syncRepl();
+        $syncRepl->request()
+            ->base('cn=alice,ou=people,dc=foo,dc=bar')
+            ->useBaseScope()
+            ->sizeLimit(1);
+
+        self::assertSame(
+            ['cn=alice,ou=people,dc=foo,dc=bar'],
+            $this->collectPoll($syncRepl),
+        );
+    }
+
+    public function testAnIncrementalPollCountsBothChangedAndDeletedEntriesAgainstTheSizeLimit(): void
+    {
+        $base = $this->createAreaHolding(
+            'size-mixed',
+            'changed',
+            'deleted',
+        );
+        $cookie = $this->cookieAfterAFullPollOf($base);
+        $this->asAdmin(static function (LdapClient $admin) use ($base): void {
+            $admin->delete('cn=deleted,' . $base);
+            $admin->sendAndReceive(Operations::modify(
+                'cn=changed,' . $base,
+                Change::replace(
+                    'sn',
+                    'Changed',
+                ),
+            ));
+        });
+        $incremental = $this->syncRepl(baseDn: $base);
+        $incremental->useCookie($cookie);
+
+        self::assertSame(
+            1,
+            $this->entriesBeforeTheSizeLimit($incremental),
+        );
+    }
+
+    public function testDeletesSentAsASetDoNotCountTowardTheSizeLimit(): void
+    {
+        $base = $this->createAreaHolding(
+            'size-idset',
+            'changed',
+            'first',
+            'second',
+        );
+        $cookie = $this->cookieAfterAFullPollOf($base);
+        $this->asAdmin(static function (LdapClient $admin) use ($base): void {
+            $admin->delete('cn=first,' . $base);
+            $admin->delete('cn=second,' . $base);
+            $admin->sendAndReceive(Operations::modify(
+                'cn=changed,' . $base,
+                Change::replace(
+                    'sn',
+                    'Changed',
+                ),
+            ));
+        });
+        $incremental = $this->syncRepl(baseDn: $base);
+        $incremental->useCookie($cookie);
+        $incremental->request()->sizeLimit(1);
+
+        self::assertCount(
+            2,
+            $this->collectDeletedUuids($incremental),
         );
     }
 
@@ -1104,6 +1187,63 @@ final class SyncReplNativeTest extends ServerTestCase
                 ));
             }
         });
+    }
+
+    /**
+     * A container of the visible area holding a person of each name, returning the container's DN.
+     */
+    private function createAreaHolding(
+        string $ou,
+        string ...$names,
+    ): string {
+        $base = "ou={$ou}," . self::AREA;
+        $this->createHiddenArea();
+        $this->asAdmin(static function (LdapClient $admin) use ($base, $ou, $names): void {
+            $admin->create(Entry::fromArray(
+                $base,
+                [
+                    'ou' => $ou,
+                    'objectClass' => 'organizationalUnit',
+                ],
+            ));
+
+            foreach ($names as $name) {
+                $admin->create(Entry::fromArray(
+                    "cn={$name},{$base}",
+                    [
+                        'cn' => $name,
+                        'sn' => 'Limited',
+                        'objectClass' => 'inetOrgPerson',
+                    ],
+                ));
+            }
+        });
+
+        return $base;
+    }
+
+    /**
+     * The entries a poll delivers before it ends with sizeLimitExceeded under a size limit of one.
+     */
+    private function entriesBeforeTheSizeLimit(SyncRepl $syncRepl): int
+    {
+        $syncRepl->request()->sizeLimit(1);
+        $received = 0;
+
+        try {
+            $syncRepl->poll(static function () use (&$received): void {
+                $received++;
+            });
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::SIZE_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+
+            return $received;
+        }
+
+        self::fail("The poll succeeded with {$received} entries under a size limit of one.");
     }
 
     private function cookieAfterAFullPollOf(

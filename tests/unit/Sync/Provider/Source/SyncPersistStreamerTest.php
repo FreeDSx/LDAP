@@ -63,6 +63,7 @@ use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
@@ -479,10 +480,12 @@ final class SyncPersistStreamerTest extends TestCase
         $stream = ResponseStream::streaming(
             $subject->stream(
                 $start,
-                ChangeScope::wholeSubtree(new Dn(self::BASE)),
-                $this->request(),
-                $this->token,
-                5,
+                new SyncQuery(
+                    ChangeScope::wholeSubtree(new Dn(self::BASE)),
+                    $this->request(),
+                    $this->token,
+                    5,
+                ),
                 $cancellation,
             ),
             fn(): OperationOutcomeResult => OperationOutcomeResult::succeeded(),

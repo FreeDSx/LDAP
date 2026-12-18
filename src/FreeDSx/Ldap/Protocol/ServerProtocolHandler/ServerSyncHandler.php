@@ -29,12 +29,15 @@ use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
+use FreeDSx\Ldap\Server\ReadDeadline;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 
@@ -60,6 +63,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         private readonly SyncRefresher $refresher,
         private readonly SyncCheckpoints $checkpoints,
         private readonly SyncPersistStreamer $streamer,
+        private readonly ClockInterface $clock,
     ) {}
 
     /**
@@ -70,6 +74,10 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         TokenInterface $token,
     ): ResponseStream {
         $request = $this->getSearchRequestFromMessage($message);
+        $deadline = ReadDeadline::after(
+            $request->getTimeLimit(),
+            $this->clock,
+        );
         $control = $this->syncRequestControl($message);
         $mode = $control->getMode();
         $this->assertModeSupported($mode);
@@ -80,8 +88,13 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $this->assertBaseDnProvided($request),
             $token,
         );
-        $scope = $this->access->scopeFor($request);
         $messageId = $message->getMessageId();
+        $query = new SyncQuery(
+            $this->access->scopeFor($request),
+            $request,
+            $token,
+            $messageId,
+        );
         $head = $this->checkpoints->head();
         $contentKey = SyncCookie::contentKey($request);
         $sinceSeq = $this->checkpoints->resumeFrom(
@@ -90,7 +103,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         );
         $state = new SearchResultState();
 
-        $entries = $this->counted(
+        $entries = $this->limited(
             $sinceSeq === null
                 ? $this->fullRefresh(
                     $message,
@@ -100,12 +113,12 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 : $this->refresher->refreshSince(
                     $sinceSeq,
                     $head->seq,
-                    $scope,
-                    $request,
-                    $token,
-                    $messageId,
+                    $query,
+                    $deadline,
                 ),
             $state,
+            $request->getSizeLimit(),
+            $deadline,
         );
         $cookie = $this->checkpoints->cookieAt(
             $head,
@@ -142,14 +155,12 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                             )],
                             $this->streamer->stream(
                                 $head,
-                                $scope,
-                                $request,
-                                $token,
-                                $messageId,
+                                $query,
                                 $cancellation,
                             ),
                         ),
                         $cancellation,
+                        $state,
                         $messageId,
                         $refreshDeletes,
                     ),
@@ -179,6 +190,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                         ),
                     )],
                     $cancellation,
+                    $state,
                     $messageId,
                     $refreshDeletes,
                 ),
@@ -202,7 +214,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
     }
 
     /**
-     * The refresh then its tail, or the ending a cancel, abandon or unbind during the refresh calls for.
+     * The refresh then its tail, or the ending a signal or the size limit during the refresh calls for.
      *
      * @param Generator<LdapMessageResponse> $refresh
      * @param iterable<LdapMessageResponse> $tail
@@ -212,6 +224,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         Generator $refresh,
         iterable $tail,
         Cancellation $cancellation,
+        SearchResultState $state,
         int $messageId,
         bool $refreshDeletes,
     ): Generator {
@@ -222,23 +235,46 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 break;
             }
         }
+
+        yield from $this->refreshEnding(
+            $tail,
+            $cancellation,
+            $state,
+            $messageId,
+            $refreshDeletes,
+        );
+    }
+
+    /**
+     * The tail, or in its place the ending a signal or the size limit during the refresh calls for.
+     *
+     * @param iterable<LdapMessageResponse> $tail
+     * @return iterable<LdapMessageResponse>
+     */
+    private function refreshEnding(
+        iterable $tail,
+        Cancellation $cancellation,
+        SearchResultState $state,
+        int $messageId,
+        bool $refreshDeletes,
+    ): iterable {
         $signal = $cancellation->signal();
 
-        if ($signal === null) {
-            yield from $tail;
-
-            return;
-        }
-
         // Abandon and Unbind carry no response; a cookie here would claim entries the consumer has not received.
-        if ($cancellation->isCanceled()) {
-            yield from SyncEnding::canceled(
-                $messageId,
-                $signal->getMessageId(),
-                null,
-                $refreshDeletes,
-            );
+        if ($signal !== null) {
+            return $cancellation->isCanceled()
+                ? SyncEnding::canceled(
+                    $messageId,
+                    $signal->getMessageId(),
+                    null,
+                    $refreshDeletes,
+                )
+                : [];
         }
+
+        return $state->resultCode === ResultCode::SIZE_LIMIT_EXCEEDED
+            ? [SyncEnding::sizeLimited($messageId)]
+            : $tail;
     }
 
     /**
@@ -297,23 +333,39 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
     }
 
     /**
-     * The responses as they go, counting the entries among them for the result.
+     * The refresh's responses held to the consumer's size and time limits, counting its entries for the result.
      *
      * @param Generator<LdapMessageResponse> $responses
      * @return Generator<LdapMessageResponse>
+     *
+     * @throws OperationException
      */
-    private function counted(
+    private function limited(
         Generator $responses,
         SearchResultState $state,
+        int $sizeLimit,
+        ReadDeadline $deadline,
     ): Generator {
         foreach ($responses as $response) {
-            // A coalesced delete set is an intermediate response and not one of the entries the result reports.
-            if ($response->getResponse() instanceof SearchResultEntry) {
-                $state->entriesReturned++;
+            // A coalesced delete set is an intermediate response, not one of the entries the limit and result count.
+            if (!$response->getResponse() instanceof SearchResultEntry) {
+                yield $response;
+
+                continue;
             }
+
+            if ($sizeLimit > 0 && $state->entriesReturned >= $sizeLimit) {
+                $state->resultCode = ResultCode::SIZE_LIMIT_EXCEEDED;
+
+                return;
+            }
+            $state->entriesReturned++;
 
             yield $response;
         }
+
+        // RFC 4533 §3.5.4 holds the refresh to the time limit through the message that ends it.
+        $deadline->assertNotPassed();
     }
 
     /**

@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
+use Closure;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
@@ -102,17 +105,36 @@ abstract class SyncReplStreamingTestCase extends ServerTestCase
     {
         $sync = $this->streamingSync();
         $sync->request()->timeLimit(1);
-        $isFirst = true;
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::TIME_LIMIT_EXCEEDED);
 
-        $sync->poll(static function () use (&$isFirst): void {
-            if ($isFirst) {
-                $isFirst = false;
-                usleep(1_250_000);
-            }
+        $sync->poll($this->pauseAfterTheFirstEntry());
+    }
+
+    public function testAnIncrementalPollPastItsTimeLimitEndsWithTimeLimitExceeded(): void
+    {
+        $sync = $this->streamingSyncSinceEveryEntryChanged();
+        $sync->request()->timeLimit(1);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::TIME_LIMIT_EXCEEDED);
+
+        $sync->poll($this->pauseAfterTheFirstEntry());
+    }
+
+    public function testAnIncrementalListenPastItsTimeLimitEndsWithTimeLimitExceededBeforeThePersistStage(): void
+    {
+        $sync = $this->streamingSyncSinceEveryEntryChanged();
+        $sync->request()->timeLimit(1);
+        $sync->useRefreshDoneHandler(static function (): never {
+            throw new CancelRequestException();
         });
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::TIME_LIMIT_EXCEEDED);
+
+        $sync->listen($this->pauseAfterTheFirstEntry());
     }
 
     /**
@@ -263,6 +285,45 @@ abstract class SyncReplStreamingTestCase extends ServerTestCase
             ->useSubtreeScope();
 
         return $sync;
+    }
+
+    /**
+     * A sync holding the cookie of a full poll, after which every streamed entry is changed.
+     */
+    private function streamingSyncSinceEveryEntryChanged(): SyncRepl
+    {
+        $sync = $this->streamingSync();
+        $sync->poll();
+        self::assertNotNull($sync->getCookie());
+
+        $this->asAdmin(static function (LdapClient $admin): void {
+            for ($i = 1; $i <= self::STREAM_ENTRIES; $i++) {
+                $admin->sendAndReceive(Operations::modify(
+                    "cn=entry-{$i},dc=foo,dc=bar",
+                    Change::replace(
+                        'sn',
+                        'Changed',
+                    ),
+                ));
+            }
+        });
+
+        return $sync;
+    }
+
+    /**
+     * An entry handler that holds the first entry past a time limit of one second.
+     */
+    private function pauseAfterTheFirstEntry(): Closure
+    {
+        $isFirst = true;
+
+        return static function () use (&$isFirst): void {
+            if ($isFirst) {
+                $isFirst = false;
+                usleep(1_250_000);
+            }
+        };
     }
 
     private function streamingRequest(): SearchRequest
