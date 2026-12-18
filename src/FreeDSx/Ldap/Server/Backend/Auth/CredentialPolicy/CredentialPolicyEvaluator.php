@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -21,6 +22,7 @@ use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\TokenDecidedSubjectInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
@@ -44,6 +46,7 @@ class CredentialPolicyEvaluator
         private readonly ReadBackendInterface $backend,
         private readonly ReloadableAccessControl $accessControl,
         private readonly AttributeTypeSpelling $spelling,
+        private readonly ReferenceIntegrityInterface $references,
     ) {}
 
     /**
@@ -333,7 +336,7 @@ class CredentialPolicyEvaluator
     }
 
     /**
-     * A group resolves only within the synced tree, held here and holding members.
+     * A group resolves only within the synced tree, held here and naming members, even ones held only elsewhere.
      */
     private function group(
         Dn $group,
@@ -351,11 +354,30 @@ class CredentialPolicyEvaluator
             ]),
         );
 
-        if ($entry === null || $this->isAlias($entry) || !$entry->has(self::MEMBER_ATTRIBUTE)) {
+        if ($entry === null || $this->isAlias($entry)) {
+            return null;
+        }
+        if (!$entry->has(self::MEMBER_ATTRIBUTE) && !$this->hasMembersHeldElsewhere($group)) {
             return null;
         }
 
         return $entry;
+    }
+
+    /**
+     * Whether the group names members this copy does not hold, which it keeps aside rather than as values.
+     */
+    private function hasMembersHeldElsewhere(Dn $group): bool
+    {
+        $member = new Attribute(self::MEMBER_ATTRIBUTE);
+
+        foreach ($this->references->unresolvedReferences($group) as $name) {
+            if ((new Attribute($name))->equals($member)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -365,6 +387,10 @@ class CredentialPolicyEvaluator
         Dn $account,
         Entry $group,
     ): bool {
+        if (!$group->has(self::MEMBER_ATTRIBUTE)) {
+            return false;
+        }
+
         return $this->backend->isGroupMember(
             $account,
             $group,

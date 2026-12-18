@@ -530,6 +530,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ReadBackendInterface::class),
             $container->get(ReloadableAccessControl::class),
             $container->get(AttributeTypeSpelling::class),
+            $container->get(ReferenceIntegrityInterface::class),
         );
     }
 

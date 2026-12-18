@@ -30,6 +30,8 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -56,6 +58,8 @@ final class CredentialPolicyEvaluatorTest extends TestCase
     private const DB_ADMINS = 'cn=db-admins,dc=foo,dc=bar';
 
     private const SITE = 'cn=site,dc=foo,dc=bar';
+
+    private const FAR = 'cn=far,dc=foo,dc=bar';
 
     private ReadBackendInterface $backend;
 
@@ -97,6 +101,10 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             Entry::create(
                 self::SITE,
                 ['objectClass' => ['groupOfNames'], 'cn' => ['site'], 'member' => [self::ALICE]],
+            ),
+            Entry::create(
+                self::FAR,
+                ['objectClass' => ['groupOfNames'], 'cn' => ['far']],
             ),
             Entry::create(
                 'cn=site-alias,dc=foo,dc=bar',
@@ -461,6 +469,57 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         ];
     }
 
+    #[DataProvider('parkedMemberProvider')]
+    public function test_a_deny_group_naming_only_members_held_elsewhere_refuses_no_one(string $parked): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $this->decideBy(
+                $this->evaluatorWithParked($parked),
+                self::ALICE,
+                new CredentialPolicy(denyGroups: [new Dn(self::FAR)]),
+            ),
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function parkedMemberProvider(): array
+    {
+        return [
+            'as written' => ['member'],
+            'spelled with an option' => ['Member;x-site'],
+        ];
+    }
+
+    public function test_a_deny_group_with_only_other_values_held_elsewhere_refuses_everyone(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::UnresolvedDeny,
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+            ),
+            $this->decideBy(
+                $this->evaluatorWithParked('seeAlso'),
+                self::ALICE,
+                new CredentialPolicy(denyGroups: [new Dn(self::FAR)]),
+            ),
+        );
+    }
+
+    public function test_an_allow_group_naming_only_members_held_elsewhere_admits_nobody(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::NotAllowed),
+            $this->decideBy(
+                $this->evaluatorWithParked('member'),
+                self::ALICE,
+                new CredentialPolicy(allowGroups: [new Dn(self::FAR)]),
+            ),
+        );
+    }
+
     public function test_a_group_held_here_outside_the_base_does_not_resolve(): void
     {
         $this->assertDecision(
@@ -597,11 +656,26 @@ final class CredentialPolicyEvaluatorTest extends TestCase
     private function evaluator(
         ReloadableAccessControl $accessControl,
         ?ReadBackendInterface $backend = null,
+        ReferenceIntegrityInterface $references = new ResolvedReferences(),
     ): CredentialPolicyEvaluator {
         return new CredentialPolicyEvaluator(
             $backend ?? $this->backend,
             $accessControl,
             new AttributeTypeSpelling($this->serverOptions()->getSchema()),
+            $references,
+        );
+    }
+
+    private function evaluatorWithParked(string $attribute): CredentialPolicyEvaluator
+    {
+        $references = $this->createStub(ReferenceIntegrityInterface::class);
+        $references
+            ->method('unresolvedReferences')
+            ->willReturn([$attribute]);
+
+        return $this->evaluator(
+            $this->accessControl(AclRules::fromEmpty()->with(RulePresets::credentialProtection())),
+            references: $references,
         );
     }
 
