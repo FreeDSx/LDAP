@@ -175,6 +175,55 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         );
     }
 
+    public function testPersistDeliversAnAddWithoutWhatTheIdentityCannotRead(): void
+    {
+        $dn = 'cn=persist-secret,dc=foo,dc=bar';
+        $result = null;
+        $wrote = false;
+
+        $this->armListenDeadline();
+        $this->boundSync()->listen(function (
+            SyncEntryResult $entry,
+            Session $session,
+        ) use (
+            &$result,
+            &$wrote,
+            $dn,
+        ): void {
+            if (!$session->isRefreshComplete()) {
+                if (!$wrote) {
+                    $wrote = true;
+                    $this->onAnotherConnection(fn(LdapClient $w) => $w->create(Entry::fromArray(
+                        $dn,
+                        [
+                            'cn' => 'persist-secret',
+                            'sn' => 'Secret',
+                            'objectClass' => 'inetOrgPerson',
+                            'userPassword' => 'a-secret-password',
+                        ],
+                    )));
+                }
+
+                return;
+            }
+
+            $result = $entry;
+
+            throw new CancelRequestException();
+        });
+
+        self::assertInstanceOf(
+            SyncEntryResult::class,
+            $result,
+        );
+        self::assertSame(
+            $dn,
+            strtolower($result->getEntry()->getDn()->toString()),
+        );
+        self::assertNotNull($result->getEntry()->get('sn'));
+        self::assertNull($result->getEntry()->get('userPassword'));
+    }
+
     public function testASecondCancelForAPersistSearchIsAnswered(): void
     {
         $queue = $this->rawQueue(timeoutRead: 5);

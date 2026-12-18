@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudienceFactory;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
@@ -62,6 +63,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
 
     public function __construct(
         private readonly SyncAccessGuard $access,
+        private readonly SyncAudienceFactory $audiences,
         private readonly SyncRefresher $refresher,
         private readonly SyncCheckpoints $checkpoints,
         private readonly SyncPersistStreamer $streamer,
@@ -95,6 +97,10 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         );
         $messageId = $message->getMessageId();
         $head = $this->checkpoints->head();
+        $contentKey = SyncCookie::contentKey(
+            $request,
+            $token,
+        );
 
         // Anchored after the head, which leaves any base change the anchor misses in the journal past it.
         $query = new SyncQuery(
@@ -104,10 +110,13 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                 $this->requestedBase ?? $baseDn,
             ),
             $request,
-            $token,
+            $this->audiences->forRequest(
+                $request,
+                $token,
+            ),
             $messageId,
+            $contentKey,
         );
-        $contentKey = SyncCookie::contentKey($request);
         $sinceSeq = $this->checkpoints->resumeFrom(
             $control,
             $contentKey,
@@ -118,8 +127,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $sinceSeq === null
                 ? $this->fullRefresh(
                     $message,
-                    $request,
-                    $token,
+                    $query,
                 )
                 : $this->refresher->refreshSince(
                     $sinceSeq,
@@ -321,17 +329,15 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
      */
     private function fullRefresh(
         LdapMessageRequest $message,
-        SearchRequest $request,
-        TokenInterface $token,
+        SyncQuery $query,
     ): Generator {
         $results = $this->refresher->refresh(
-            $request,
+            $query,
             // Sync does not support the sort control, which leaves a non-critical one ignored.
             $this->controlsForBackend(
                 $message,
                 null,
             ),
-            $token,
         );
 
         foreach ($results as $result) {

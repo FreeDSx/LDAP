@@ -25,7 +25,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
@@ -81,16 +80,17 @@ readonly class SyncRefresher
      * @return Generator<SyncResult>
      */
     public function refresh(
-        SearchRequest $request,
+        SyncQuery $query,
         ControlBag $controls,
-        TokenInterface $token,
     ): Generator {
+        $request = $query->request;
+
         // @todo A replica needs every value in one message; offer ranged values to consumers that can complete them.
         $result = $this->backend->search(
             $this->withSyncUuid($request),
             SubentryVisibility::All,
             $controls,
-            // The privileged control lets a replica read its whole scope past the server's lookthrough and time limits.
+            // The privileged control lets its holder read its whole scope past the lookthrough and time limits.
             new SearchReadOptions(
                 limits: (new SearchLimits(
                     maxSearchTimeLimit: 0,
@@ -106,7 +106,7 @@ readonly class SyncRefresher
             $synced = $this->projector->projectSearched(
                 $entry,
                 $request,
-                $token,
+                $query->audience,
             );
 
             if ($synced !== null) {

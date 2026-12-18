@@ -94,6 +94,7 @@ use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudienceFactory;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
@@ -130,6 +131,10 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $c->get(ReadEntryInterface::class),
                 $c->get(AliasResolver::class),
                 $c->get(EntryLocator::class),
+            ),
+            SyncAudienceFactory::class => static fn(Container $c): SyncAudienceFactory => new SyncAudienceFactory(
+                $c->get(SearchResultGateFactory::class),
+                $c->get(ServerOptions::class)->getSchema(),
             ),
         ];
     }
@@ -330,7 +335,6 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         $projector = new SyncResultProjector(
             accessControl: $container->get(AccessControlInterface::class),
             filterEvaluator: $container->get(FilterEvaluatorInterface::class),
-            schema: $options->getSchema(),
             linkedLeaves: $container->get(LinkedLeafWitness::class),
             eventLogger: $context->eventLogger,
             linked: $container->get(LinkedAttributes::class),
@@ -350,6 +354,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
 
         return new ServerSyncHandler(
             access: $container->get(SyncAccessGuard::class),
+            audiences: $container->get(SyncAudienceFactory::class),
             refresher: new SyncRefresher(
                 backend: $container->get(ReadBackendInterface::class),
                 projector: $projector,

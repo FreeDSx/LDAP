@@ -29,6 +29,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -240,7 +242,10 @@ final class SyncCheckpointsTest extends TestCase
         yield 'a cookie issued for different content' => [(new SyncCookie(
             new ReplicaId(self::ORIGIN),
             1,
-            SyncCookie::contentKey(self::searchRequest()->select('cn')),
+            SyncCookie::contentKey(
+                self::searchRequest()->select('cn'),
+                self::token(),
+            ),
         ))->encode()];
     }
 
@@ -279,7 +284,15 @@ final class SyncCheckpointsTest extends TestCase
 
     private static function contentKey(): string
     {
-        return SyncCookie::contentKey(self::searchRequest());
+        return SyncCookie::contentKey(
+            self::searchRequest(),
+            self::token(),
+        );
+    }
+
+    private static function token(): TokenInterface
+    {
+        return BindToken::fromDn('cn=user,dc=example,dc=com');
     }
 
     private static function searchRequest(): SearchRequest

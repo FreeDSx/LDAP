@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -47,12 +46,12 @@ use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
-use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\UidLinkSchema;
+use Tests\Support\FreeDSx\Ldap\Sync\SyncQueryFixture;
 
 final class SyncChangesTest extends TestCase
 {
@@ -144,7 +143,6 @@ final class SyncChangesTest extends TestCase
             projector: new SyncResultProjector(
                 accessControl: $accessControl,
                 filterEvaluator: $filterEvaluator,
-                schema: SchemaResource::Core->load(),
                 linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
                 linked: $linked,
             ),
@@ -1087,7 +1085,7 @@ final class SyncChangesTest extends TestCase
         return $this->subject->since(
             $sinceSeq,
             $throughSeq,
-            new SyncQuery(
+            SyncQueryFixture::faithful(
                 $this->guard->scopeFor($request),
                 SyncBase::root(),
                 $request,

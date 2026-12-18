@@ -79,7 +79,7 @@ list of its kind, so one call can add rules of several kinds:
 $rules = AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'));
 
 $rules = $rules->append(ControlRule::allow(
-    Subject::dn('cn=replica,dc=example,dc=com'),
+    Subject::dn('cn=consumer,dc=example,dc=com'),
     Target::subtree('dc=example,dc=com'),
     Control::OID_SYNC_REQUEST,
 ));
@@ -632,8 +632,9 @@ overwrites unconditionally and reveals nothing about the prior value; a replace 
 attribute. The identity's own entry is exempt, so a self password change that supplies the old value (delete the old,
 add the new) still works.
 
-Replication is not affected. A content sync ships every visible entry whole, so a replica receives confidential
-attributes without a grant for them. See [Replication](Replication.md#access-control).
+A registered node's content sync is not affected. It ships every visible entry whole, and a replica bound as its node
+receives confidential attributes without a grant for them. Any other sync identity needs the grant, as for a search.
+See [Replication](Replication.md#access-control).
 
 ## Control Rules
 
@@ -645,6 +646,7 @@ The gated controls are:
 
 * **Relax Rules control** (`Control::OID_RELAX_RULES`). See [Schema Validation](Schema.md#validation-mode).
 * **Subtree Delete control** (`Control::OID_SUBTREE_DELETE`). See [Subtree Delete](#subtree-delete).
+* **Content Sync control** (`Control::OID_SYNC_REQUEST`). See [Replication](Replication.md#access-control).
 
 The set is fixed. Each of these controls conveys authority that no other rule covers.
 

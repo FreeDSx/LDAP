@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Cookie;
 
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzIdType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Exception\MalformedSyncCookieException;
 use JsonException;
 
@@ -67,8 +70,10 @@ final readonly class SyncCookie
      * RFC 4533 §3.5 makes every search request field content-controlling except the two limits, which bound an
      * operation rather than describing the content.
      */
-    public static function contentKey(SearchRequest $request): string
-    {
+    public static function contentKey(
+        SearchRequest $request,
+        TokenInterface $token,
+    ): string {
         $attributes = array_map(
             static fn(Attribute $attribute): string => strtolower($attribute->getDescription()),
             $request->getAttributes(),
@@ -82,6 +87,8 @@ final readonly class SyncCookie
             $request->getAttributesOnly() ? '1' : '0',
             $request->getFilter()->toString(),
             implode(',', $attributes),
+            // The identity decides what of each entry is sent, which makes it content-controlling too.
+            self::identityOf($token),
         ]));
     }
 
@@ -157,5 +164,16 @@ final readonly class SyncCookie
             $generation,
             $token,
         );
+    }
+
+    private static function identityOf(TokenInterface $token): string
+    {
+        $authzId = $token->getAuthzId();
+
+        if (!$authzId->isType(AuthzIdType::Dn)) {
+            return $authzId->toString();
+        }
+
+        return AuthzIdType::Dn->value . (new Dn($authzId->getValue()))->normalize()->toString();
     }
 }

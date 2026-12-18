@@ -235,9 +235,6 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    /**
-     * A sync ships visible entries whole, so a replica reads confidential attributes without a grant for them.
-     */
     public function test_replicaGrants_adds_no_confidential_grant(): void
     {
         $rules = AclRules::fromEmpty()->with(RulePresets::replicaGrants(Subject::dn('cn=replica,dc=foo,dc=bar')));

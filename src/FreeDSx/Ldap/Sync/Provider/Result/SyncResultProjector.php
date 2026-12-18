@@ -14,13 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Result;
 
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Search\Filter\FilterAttributes;
@@ -37,27 +35,17 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 use WeakMap;
 
 /**
- * Turns a live entry or a journal change into an RFC 4533 sync result, gating on entry-level visibility and the filter.
- *
- * A visible entry is never ACL-redacted, since a replica must be a faithful copy; that is why the control itself is
- * privileged. The requested attribute selection is still honoured, as RFC 4533 §3.2 permits content that omits
- * attributes a normal search would return.
+ * Turns a live entry or a journal change into an RFC 4533 sync result, as far as its audience may see it.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 final readonly class SyncResultProjector
 {
     use DerivedAttributeTrait;
-
-    /**
-     * Memo of the selection per request, which stays fixed for the life of a sync session.
-     *
-     * @var WeakMap<object, AttributeProjection>
-     */
-    private WeakMap $projections;
 
     /**
      * Memo of whether the request selects any derived attribute.
@@ -69,13 +57,11 @@ final readonly class SyncResultProjector
     public function __construct(
         private AccessControlInterface $accessControl,
         private FilterEvaluatorInterface $filterEvaluator,
-        private Schema $schema,
         private LinkedLeafWitness $linkedLeaves,
         private EventLogger $eventLogger = new EventLogger(null),
         private LinkedAttributes $linked = new LinkedAttributes(new Schema()),
         private NodeWithholding $nodeWithholding = new NodeWithholding(),
     ) {
-        $this->projections = new WeakMap();
         $this->derivedSelections = new WeakMap();
     }
 
@@ -94,21 +80,34 @@ final readonly class SyncResultProjector
     }
 
     /**
-     * A search result (already filter-matched by the backend) as an add, if the consumer may see it.
+     * A search result (already filter-matched by the backend) as an add, if the audience is sent it.
      */
     public function projectSearched(
         Entry $entry,
         SearchRequest $request,
-        TokenInterface $token,
+        SyncAudience $audience,
     ): ?SyncResult {
-        if (!$this->accessControl->isEntryVisible($token, $entry)) {
+        $visible = $this->isVisible(
+            $entry,
+            $audience,
+        );
+
+        if (!$visible) {
+            return null;
+        }
+        $content = $this->content(
+            $entry,
+            $request,
+            $audience,
+        );
+
+        if ($content === null) {
             return null;
         }
 
         return $this->addResult(
             $entry,
-            $request,
-            $token,
+            $content,
         );
     }
 
@@ -136,9 +135,14 @@ final readonly class SyncResultProjector
         bool $isAdded,
         ?Dn $lastVisible,
         SearchRequest $request,
-        TokenInterface $token,
+        SyncAudience $audience,
     ): ?SyncResult {
-        if (!$this->accessControl->isEntryVisible($token, $entry)) {
+        $visible = $this->isVisible(
+            $entry,
+            $audience,
+        );
+
+        if (!$visible) {
             return $this->projectLeft(
                 $entryUuid,
                 $lastVisible,
@@ -151,9 +155,21 @@ final readonly class SyncResultProjector
             $entry,
             $filter,
         );
+        $matched = $this->filterEvaluator->evaluate(
+            $judged,
+            $filter,
+        );
+        // A match on what the identity may not read leaves its view as a filter miss does.
+        $content = $matched
+            ? $this->content(
+                $entry,
+                $request,
+                $audience,
+            )
+            : null;
 
         // Visible where it is now, so naming it there leaks nothing.
-        if (!$this->filterEvaluator->evaluate($judged, $filter)) {
+        if ($content === null) {
             return $this->deleteResult(
                 $lastVisible ?? $entry->getDn(),
                 $entryUuid,
@@ -162,8 +178,7 @@ final readonly class SyncResultProjector
 
         return $this->addResult(
             $entry,
-            $request,
-            $token,
+            $content,
             $isAdded
                 ? SyncStateControl::STATE_ADD
                 : SyncStateControl::STATE_MODIFY,
@@ -180,13 +195,20 @@ final readonly class SyncResultProjector
         ?Dn $lastVisible,
         bool $changedEarlier,
         SearchRequest $request,
+        SyncAudience $audience,
     ): ?SyncResult {
         if ($lastVisible === null) {
             return null;
         }
 
         // After an earlier change in the window, the pre-image no longer shows what the consumer holds.
-        if (!$changedEarlier && !$this->preImageMatched($change, $request)) {
+        $held = $changedEarlier || $this->preImageMatched(
+            $change,
+            $request,
+            $audience,
+        );
+
+        if (!$held) {
             return null;
         }
 
@@ -215,6 +237,19 @@ final readonly class SyncResultProjector
         );
     }
 
+    /**
+     * Visibility is settled ahead of the audience, as only it keeps the server's own contexts from every identity.
+     */
+    private function isVisible(
+        Entry $entry,
+        SyncAudience $audience,
+    ): bool {
+        return $this->accessControl->isEntryVisible(
+            $audience->token,
+            $entry,
+        );
+    }
+
     private function deleteResult(
         Dn $dn,
         string $entryUuid,
@@ -237,13 +272,14 @@ final readonly class SyncResultProjector
         );
     }
 
+    /**
+     * The content sent for the entry, keyed by the entry's own UUID since a selection may leave it out of the content.
+     */
     private function addResult(
         Entry $entry,
-        SearchRequest $request,
-        TokenInterface $token,
+        Entry $content,
         int $state = SyncStateControl::STATE_ADD,
     ): ?SyncResult {
-        // Read before projecting: the UUID keys the entry for the consumer, but a selection may exclude it.
         $uuid = $entry->getUuid();
 
         if ($uuid === null) {
@@ -260,11 +296,7 @@ final readonly class SyncResultProjector
         }
 
         return new SyncResult(
-            new SearchResultEntry($this->content(
-                $entry,
-                $request,
-                $token,
-            )),
+            new SearchResultEntry($content),
             new SyncStateControl(
                 $state,
                 $binaryUuid,
@@ -273,24 +305,29 @@ final readonly class SyncResultProjector
     }
 
     /**
-     * The entry as sent, without the attributes computed per read (RFC 4533 §4.2).
+     * The entry as sent, without the attributes computed per read (RFC 4533 §4.2), or null when the audience is not.
      */
     private function content(
         Entry $entry,
         SearchRequest $request,
-        TokenInterface $token,
-    ): Entry {
-        $projected = $this->nodeWithholding->withheldFrom(
-            $this->projectionFor($request)->project($entry),
-            $token,
+        SyncAudience $audience,
+    ): ?Entry {
+        $admitted = $audience->admit($entry);
+
+        if ($admitted === null) {
+            return null;
+        }
+        $content = $this->nodeWithholding->withheldFrom(
+            $admitted,
+            $audience->token,
         );
 
         if (!$this->selectsDerived($request)) {
-            return $projected;
+            return $content;
         }
 
         // A replica serving as a provider may still hold values a provider sent before replicas dropped them.
-        return self::withoutDerivedAttributes($projected);
+        return self::withoutDerivedAttributes($content);
     }
 
     private function selectsDerived(SearchRequest $request): bool
@@ -298,18 +335,10 @@ final readonly class SyncResultProjector
         return $this->derivedSelections[$request] ??= self::derivedTypesRequested($request->getAttributes()) !== [];
     }
 
-    private function projectionFor(SearchRequest $request): AttributeProjection
-    {
-        return $this->projections[$request] ??= AttributeProjection::forRequest(
-            $request->getAttributes(),
-            $request->getAttributesOnly(),
-            $this->schema,
-        );
-    }
-
     private function preImageMatched(
         PendingChange $change,
         SearchRequest $request,
+        SyncAudience $audience,
     ): bool {
         if ($change->preImage === null) {
             return false;
@@ -320,10 +349,13 @@ final readonly class SyncResultProjector
             return true;
         }
 
-        return $this->filterEvaluator->evaluate(
+        $matched = $this->filterEvaluator->evaluate(
             $change->preImage,
             $request->getFilter(),
         );
+
+        // An identity sent what its search returns held the entry only if it matched on what it may read.
+        return $matched && $audience->admits($change->preImage);
     }
 
     /**

@@ -24,7 +24,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
-use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
 use Generator;
@@ -61,10 +60,9 @@ final readonly class SyncPersistStreamer
     ): Generator {
         $position = $start;
         $messageId = $query->messageId;
-        $contentKey = SyncCookie::contentKey($query->request);
 
         while (true) {
-            if ($this->revocation->isRevoked($query->token)) {
+            if ($this->revocation->isRevoked($query->audience->token)) {
                 throw new OperationException(
                     AccessControlInterface::ACCESS_DENIED,
                     ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -106,7 +104,7 @@ final readonly class SyncPersistStreamer
             }
             $cookie = $this->checkpoints->cookieAt(
                 $position,
-                $contentKey,
+                $query->contentKey,
             );
 
             // Advances the client cookie, and doubles as a keepalive that surfaces a dead peer on the next poll.

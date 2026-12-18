@@ -55,6 +55,11 @@ final class SyncReplNativeTest extends ServerTestCase
     private const HIDDEN = 'ou=hidden,' . self::AREA;
 
     /**
+     * An attribute the sync identity may filter on but not read.
+     */
+    private const UNREADABLE = 'employeeNumber';
+
+    /**
      * The server's lookthrough and size limits, below the number of entries a full refresh of the seed sends.
      */
     private const SERVER_LIMIT = 3;
@@ -74,6 +79,7 @@ final class SyncReplNativeTest extends ServerTestCase
                 '--seed=' . self::SEED_LDIF,
                 '--allow-sync',
                 '--hide-from-sync=' . self::HIDDEN,
+                '--unreadable-to-sync=' . self::UNREADABLE,
                 '--max-search-lookthrough=' . self::SERVER_LIMIT,
                 '--max-search-size=' . self::SERVER_LIMIT,
             ],
@@ -953,6 +959,163 @@ final class SyncReplNativeTest extends ServerTestCase
         );
     }
 
+    public function testACookieResumedByAnotherIdentityFallsBackToAFullRefresh(): void
+    {
+        $this->authenticateUser();
+        $cookie = $this->cookieAfterAFullPollOf('dc=foo,dc=bar');
+
+        $this->authenticateAdmin();
+        $resumed = $this->syncRepl();
+        $resumed->useCookie($cookie);
+
+        self::assertContains(
+            'dc=foo,dc=bar',
+            $this->collectPoll($resumed),
+        );
+    }
+
+    public function testASyncIdentityThatIsNotANodeIsNotSentWhatItCannotRead(): void
+    {
+        $this->authenticateUser();
+
+        $user = $this->collectEntries($this->syncRepl())['cn=user,dc=foo,dc=bar'] ?? null;
+
+        self::assertNotNull($user);
+        self::assertNotNull($user->get('cn'));
+        self::assertNull($user->get('userPassword'));
+    }
+
+    public function testARefreshSendsNoEntryMatchingOnlyOnWhatTheIdentityCannotRead(): void
+    {
+        $base = $this->createAreaHolding(
+            'unreadable-refresh',
+            'numbered',
+        );
+        $this->asAdmin(static fn(LdapClient $admin) => $admin->sendAndReceive(Operations::modify(
+            "cn=numbered,{$base}",
+            Change::replace(
+                self::UNREADABLE,
+                '42',
+            ),
+        )));
+
+        self::assertSame(
+            [],
+            $this->collectPoll($this->syncRepl(
+                Filters::equal(
+                    self::UNREADABLE,
+                    '42',
+                ),
+                $base,
+            )),
+        );
+    }
+
+    public function testAnEntryLeftMatchingOnlyOnWhatTheIdentityCannotReadIsDeleted(): void
+    {
+        $base = $this->createAreaHolding(
+            'unreadable-delete',
+            'numbered',
+        );
+        $dn = "cn=numbered,{$base}";
+        $this->asAdmin(static fn(LdapClient $admin) => $admin->sendAndReceive(Operations::modify(
+            $dn,
+            Change::replace(
+                self::UNREADABLE,
+                '42',
+            ),
+            Change::replace(
+                'description',
+                'match',
+            ),
+        )));
+        $filter = Filters::or(
+            Filters::equal(
+                'description',
+                'match',
+            ),
+            Filters::equal(
+                self::UNREADABLE,
+                '42',
+            ),
+        );
+        $cookie = $this->cookieAfterAFullPollOf(
+            $base,
+            $filter,
+        );
+
+        $this->asAdmin(static fn(LdapClient $admin) => $admin->sendAndReceive(Operations::modify(
+            $dn,
+            Change::replace(
+                'description',
+                'changed',
+            ),
+        )));
+        $incremental = $this->syncRepl(
+            $filter,
+            $base,
+        );
+        $incremental->useCookie($cookie);
+
+        self::assertSame(
+            [$dn],
+            $this->collectDeletedDns($incremental),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function baseTheSyncIdentityCannotSearchProvider(): iterable
+    {
+        yield 'an existing base' => [self::HIDDEN];
+        yield 'a missing base' => ['ou=missing,' . self::HIDDEN];
+    }
+
+    #[DataProvider('baseTheSyncIdentityCannotSearchProvider')]
+    public function testASyncOfABaseTheIdentityCannotSearchIsRefusedWhetherOrNotItExists(string $base): void
+    {
+        $this->createHiddenArea();
+        $this->authenticateUser();
+
+        self::assertSame(
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            $this->resultCodeOfAPollOf($base),
+        );
+    }
+
+    public function testASyncOfAMissingBaseTheIdentityMaySearchIsNoSuchObject(): void
+    {
+        $this->createHiddenArea();
+        $this->authenticateUser();
+
+        self::assertSame(
+            ResultCode::NO_SUCH_OBJECT,
+            $this->resultCodeOfAPollOf('ou=missing,' . self::AREA),
+        );
+    }
+
+    public function testARefreshFromTheRootSendsNothingTheServerOwns(): void
+    {
+        $this->authenticateUser();
+
+        $owned = array_filter(
+            $this->collectPoll($this->syncRepl(
+                null,
+                '',
+            )),
+            static fn(string $dn): bool => preg_match(
+                '/cn=(config|shared)$/',
+                $dn,
+            ) === 1,
+        );
+
+        self::assertSame(
+            [],
+            $owned,
+        );
+    }
+
     public function testAPollDefaultsToEveryUserAndOperationalAttribute(): void
     {
         $this->authenticateUser();
@@ -1405,5 +1568,19 @@ final class SyncReplNativeTest extends ServerTestCase
         });
 
         return $entries;
+    }
+
+    private function resultCodeOfAPollOf(string $baseDn): int
+    {
+        try {
+            $this->syncRepl(
+                null,
+                $baseDn,
+            )->poll();
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        self::fail('Expected the sync to be refused.');
     }
 }

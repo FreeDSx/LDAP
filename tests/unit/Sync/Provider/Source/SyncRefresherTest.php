@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -40,16 +39,17 @@ use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
-use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+use Tests\Support\FreeDSx\Ldap\Sync\SyncQueryFixture;
 
 final class SyncRefresherTest extends TestCase
 {
@@ -113,7 +113,6 @@ final class SyncRefresherTest extends TestCase
         $this->projector = new SyncResultProjector(
             accessControl: $accessControl,
             filterEvaluator: $filterEvaluator,
-            schema: SchemaResource::Core->load(),
             linkedLeaves: $this->fromContainer(LinkedLeafWitness::class),
         );
 
@@ -149,11 +148,11 @@ final class SyncRefresherTest extends TestCase
             $this->subject()->refreshSince(
                 0,
                 1,
-                new SyncQuery(
+                SyncQueryFixture::faithful(
                     ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
                     SyncBase::root(),
                     $request,
-                    $this->createStub(TokenInterface::class),
+                    BindToken::fromDn('cn=user,dc=example,dc=com'),
                     7,
                 ),
                 ReadDeadline::after(
@@ -263,14 +262,21 @@ final class SyncRefresherTest extends TestCase
         SearchLimits $limits = new SearchLimits(),
         string ...$attributes,
     ): array {
+        $request = (new SearchRequest(
+            Filters::present('objectClass'),
+            ...$attributes,
+        ))->base('dc=example,dc=com');
+
         return iterator_to_array(
             $this->subject($limits)->refresh(
-                (new SearchRequest(
-                    Filters::present('objectClass'),
-                    ...$attributes,
-                ))->base('dc=example,dc=com'),
+                SyncQueryFixture::faithful(
+                    ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
+                    SyncBase::root(),
+                    $request,
+                    BindToken::fromDn('cn=user,dc=example,dc=com'),
+                    1,
+                ),
                 new ControlBag(),
-                $this->createStub(TokenInterface::class),
             ),
             false,
         );
