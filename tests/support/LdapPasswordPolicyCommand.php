@@ -7,6 +7,7 @@ namespace Tests\Support\FreeDSx\Ldap;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -185,20 +186,22 @@ final class LdapPasswordPolicyCommand extends Command
             ->setReportAccountLock($input->getOption('report-account-lock') === true)
             ->setStorage(TestServerOptions::cheapHashing());
         $options->setAclRules($options->getAclRules()
-            ->appendControlRules(ControlRule::allow(
+            ->append(ControlRule::allow(
                 Subject::dn(self::RESET_PROXY_DN),
                 Target::any(),
                 Control::OID_PROXY_AUTHORIZATION,
             ))
-            ->withFullAccess(Subject::dn(self::WRITER_DN))
-            // The policy tests use a self write of a personal attribute as an ordinary, non-password write.
-            ->withSelfServiceWrites()
-            ->withAccountUnlock(
-                Subject::dn(self::HELPDESK_DN),
-                Target::dn(self::USER_DN),
+            ->with(
+                RulePresets::fullAccess(Subject::dn(self::WRITER_DN)),
+                // The policy tests use a self write of a personal attribute as an ordinary, non-password write.
+                RulePresets::selfServiceWrites(),
+                RulePresets::accountUnlock(
+                    Subject::dn(self::HELPDESK_DN),
+                    Target::dn(self::USER_DN),
+                ),
             )
             // Reaches an entry only where an operation rule grants its Modify, which the self and unlock grants do not.
-            ->appendAttributeRules(AttributeRule::allow(
+            ->append(AttributeRule::allow(
                 Subject::authenticated(),
                 Target::any(),
                 'title',

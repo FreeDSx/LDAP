@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
@@ -420,7 +421,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         array $extra = [],
     ): ServerProtocolHandlerInterface {
         $options = TestServerOptions::cheaplyHashed()->setAclRules(
-            AclRules::secureDefault()->withCredentialProtection(Subject::dn(self::ADMIN_DN)),
+            AclRules::secureDefault()->with(RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN))),
         );
         $options->getPasswordConfig()->setPolicy($policy);
         $container = $this->containerFor(

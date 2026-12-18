@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
@@ -161,7 +162,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             $options->setManagerPassword(self::managerPassword());
         }
         if ($input->getOption('allow-proxy-to-manager') === true) {
-            $options->setAclRules($options->getAclRules()->appendControlRules(ControlRule::allow(
+            $options->setAclRules($options->getAclRules()->append(ControlRule::allow(
                 Subject::dn('cn=user,dc=foo,dc=bar'),
                 Target::dn(self::MANAGER_DN),
                 Control::OID_PROXY_AUTHORIZATION,
@@ -177,11 +178,11 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         $content = Target::subtree('dc=foo,dc=bar');
 
         $options->setAclRules($options->getAclRules()
-            ->withFullAccess(
+            ->with(RulePresets::fullAccess(
                 Subject::replicaNodes(),
                 $content,
-            )
-            ->appendControlRules(ControlRule::allow(
+            ))
+            ->append(ControlRule::allow(
                 Subject::replicaNodes(),
                 $content,
                 Control::OID_PROXY_AUTHORIZATION,
@@ -215,10 +216,10 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
     {
         $options
             ->setRequireAuthentication(false)
-            ->setAclRules($options->getAclRules()->withFullAccess(
+            ->setAclRules($options->getAclRules()->with(RulePresets::fullAccess(
                 Subject::anonymous(),
                 Target::subtree('dc=foo,dc=bar'),
-            ));
+            )));
     }
 
     private function applyExternal(
@@ -242,7 +243,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         }
 
         $options->setAclRules(
-            $options->getAclRules()->appendControlRules(ControlRule::allow(
+            $options->getAclRules()->append(ControlRule::allow(
                 Subject::dn(self::EXTERNAL_USER_DN),
                 Target::subtree('dc=foo,dc=bar'),
                 Control::OID_PROXY_AUTHORIZATION,

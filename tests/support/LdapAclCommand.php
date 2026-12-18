@@ -8,6 +8,7 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
@@ -416,7 +417,7 @@ class LdapAclCommand extends Command
                                 'userPassword',
                             ),
                         )
-                        ->withPasswordPolicyStateAccess(Subject::group('cn=admins,dc=foo,dc=bar'))
+                        ->with(RulePresets::passwordPolicyStateAccess(Subject::group('cn=admins,dc=foo,dc=bar')))
                         // The read deny above still leaves the value guessable through a filter, so pair it with this.
                         ->replaceFilterAccess(
                             FilterAccessRule::deny(
@@ -425,11 +426,11 @@ class LdapAclCommand extends Command
                             ),
                         )
                         // Comes after the filter rules are replaced, or its filter deny would be discarded.
-                        ->withholdAttributes(
+                        ->with(RulePresets::withheldAttributes(
                             Subject::dn('cn=user,dc=foo,dc=bar'),
                             'employeeNumber',
                             'initials',
-                        ),
+                        )),
                 );
 
         $container = Container::forServer($serverOptions);

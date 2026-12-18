@@ -45,6 +45,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
@@ -957,10 +958,10 @@ final class ServerSearchHandlerTest extends TestCase
         $this->drive(
             $this->makeHandler(new RuleBasedAccessControl(AclRules::fromEmpty(
                 operations: [OperationRule::allow(Subject::anyone())],
-            )->withholdAttributes(
+            )->with(RulePresets::withheldAttributes(
                 Subject::anyone(),
                 'sn',
-            ))),
+            )))),
             $search,
         );
 

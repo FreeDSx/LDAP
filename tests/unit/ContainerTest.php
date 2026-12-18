@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
@@ -818,7 +819,7 @@ class ContainerTest extends TestCase
         $member = 'cn=bob,dc=foo,dc=bar';
         $container = Container::forServer(
             TestServerOptions::defaults()->setAclRules(
-                AclRules::fromEmpty()->withCredentialProtection(Subject::group('cn=admins,dc=foo,dc=bar')),
+                AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group('cn=admins,dc=foo,dc=bar'))),
             ),
             [InMemoryStorage::class => EntryFixture::inMemoryStorage(
                 Entry::fromArray(

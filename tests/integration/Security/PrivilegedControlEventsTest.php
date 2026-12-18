@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
@@ -134,7 +135,7 @@ final class PrivilegedControlEventsTest extends TestCase
     {
         return TestServerOptions::defaults()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::secureDefault()->withSelfServiceWrites());
+            ->setAclRules(AclRules::secureDefault()->with(RulePresets::selfServiceWrites()));
     }
 
     private function authorizeOwnModify(Control $control): void

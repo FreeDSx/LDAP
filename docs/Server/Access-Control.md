@@ -53,39 +53,42 @@ With no access control configured, the server applies a secure default (`AclRule
 Everything else is left to the administrator, when one is configured. This includes password resets, locking and
 unlocking accounts, reading password policy state, and privileged controls and extended operations.
 
-To keep this protection and add your own rules, start from the secure default and compose on top with the `with*`
-methods. This is the recommended way to extend access control, for example to let a help desk unlock accounts:
+To keep this protection and add your own rules, start from the secure default and compose on top with
+[presets](#grant-helpers) from `RulePresets`. This is the recommended way to extend access control, for example to let
+a help desk unlock accounts:
 
 ```php
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+
 AclRules::secureDefault()
-    ->withAccountUnlock(Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com'));
+    ->with(RulePresets::accountUnlock(Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com')));
 ```
 
-Each category has three setters. Rules are evaluated in order and the first match wins, so the one you pick decides
-precedence:
+Rules are evaluated in order and the first match wins, so where a rule goes decides precedence. Each rule goes into the
+list of its kind, so one call can add rules of several kinds:
 
-| Setter        | Effect                                                        |
-|---------------|---------------------------------------------------------------|
-| `append*`     | Adds to the end, so existing rules match first.                |
-| `prepend*`    | Adds to the front, so the new rules match first.               |
-| `replace*`    | Discards the whole category, including the secure default's.   |
+| Method        | Effect                                                                   |
+|---------------|--------------------------------------------------------------------------|
+| `append()`    | Adds to the end of each list, so existing rules match first.             |
+| `prepend()`   | Adds to the front of each list, so the new rules match first.            |
+| `replace*()`  | Discards one whole list, such as the operation rules, including the secure default's. |
 
-`append*` is what you want when composing on `secureDefault()`:
+`append()` is what you want when composing on `secureDefault()`:
 
 ```php
 $rules = AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'));
 
-$rules = $rules->appendControlRules(ControlRule::allow(
+$rules = $rules->append(ControlRule::allow(
     Subject::dn('cn=replica,dc=example,dc=com'),
     Target::subtree('dc=example,dc=com'),
     Control::OID_SYNC_REQUEST,
 ));
 ```
 
-A deny only takes effect if it is matched before anything that would allow the same thing, so use `prepend*` for it:
+A deny only takes effect if it is matched before anything that would allow the same thing, so use `prepend()` for it:
 
 ```php
-$rules = $rules->prependAttributeRules(
+$rules = $rules->prepend(
     AttributeRule::deny(
         Subject::anyone(),
         Target::any(),
@@ -94,17 +97,17 @@ $rules = $rules->prependAttributeRules(
 );
 ```
 
-`replace*` drops what the secure default installed, including the `userPassword` protection, so reach for it only
-when you are defining a category from scratch.
+`replace*()` drops what the secure default installed, including the `userPassword` protection, so reach for it only
+when you are defining a list from scratch.
 
 Building from `AclRules::fromEmpty()` instead gives a blank policy with no credential protection, so a `userPassword`
 rule is then yours to add. Composing on `secureDefault()` is the safe default. To apply just the credential protection to a
-policy you build from scratch, use `AclRules::withCredentialProtection()`:
+policy you build from scratch, use `RulePresets::credentialProtection()`:
 
 ```php
 AclRules::fromEmpty()
     ->replaceOperationRules(/* your rules */)
-    ->withCredentialProtection(Subject::group('cn=admins,ou=groups,dc=example,dc=com'));
+    ->with(RulePresets::credentialProtection(Subject::group('cn=admins,ou=groups,dc=example,dc=com')));
 ```
 
 ### Administrators
@@ -277,47 +280,51 @@ AttributeRule::allow(
 )->forWrite(),
 ```
 
-`withFullAccess()` writes that pair for you. See [Grant Helpers](#grant-helpers).
+`RulePresets::fullAccess()` writes that pair for you. See [Grant Helpers](#grant-helpers).
 
 ### Grant Helpers
 
-These methods bundle grants that are awkward to spell out rule by rule. They append to the current rules rather than
-replacing them, so they compose on `secureDefault()` or on a policy built from `fromEmpty()`.
+Presets bundle grants that are awkward to spell out rule by rule. `RulePresets` builds each one, and `AclRules::with()`
+applies them in order. They add to the current rules rather than replacing them, so they compose on `secureDefault()`
+or on a policy built from `fromEmpty()`.
 
-| Method                                                    | Grants                                                                            |
+| Preset                                                    | Grants                                                                            |
 |-----------------------------------------------------------|-----------------------------------------------------------------------------------|
-| `withFullAccess($subject, $target = new AnyTargetMatcher())`   | Every operation, every attribute write, and relocation over the target            |
-| `withSelfServiceWrites($attributes = AclRules::SELF_WRITABLE_ATTRIBUTES)` | Modify of the given attributes on an identity's own entry |
-| `withCredentialProtection($administrators = null)`        | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
-| `withReplicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
-| `withPasswordPolicyStateAccess($subject)`                 | Reading the password policy state attributes, alongside any grant already made    |
-| `withAccountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target by a Modify of the lock alone, and reading `pwdAccountLockedTime` on any entry |
+| `fullAccess($subject, $target = new AnyTargetMatcher())`  | Every operation, every attribute write, and relocation over the target            |
+| `selfServiceWrites($attributes = RulePresets::SELF_WRITABLE_ATTRIBUTES)` | Modify of the given attributes on an identity's own entry |
+| `credentialProtection($administrators = null)`            | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
+| `replicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
+| `passwordPolicyStateAccess($subject)`                     | Reading the password policy state attributes, alongside any grant already made    |
+| `accountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target by a Modify of the lock alone, and reading `pwdAccountLockedTime` on any entry |
+| `withheldAttributes($subject, $attribute, ...$attributes)` | Withholding the attributes from the subject in reads, filters and sort keys (see [Attribute Rules](#attribute-rules)) |
+| `monitorAccess($subject)`, `subschemaAccess($subject)`    | Searches of a server-generated entry (see [Server-Generated Entries](#server-generated-entries)) |
 
-`AclRules::secureDefault()` is built from `withFullAccess()` for the administrator, `withCredentialProtection()` and
-`withReplicaGrants()`. `withFullAccess()` is what it applies to the configured [administrator](#administrators), so
-reaching for it directly is how you grant a second identity the same rights.
+`AclRules::secureDefault()` is built from `fullAccess()` for the administrator, `monitorAccess()`,
+`credentialProtection()` and `replicaGrants()`. `fullAccess()` is what it applies to the configured
+[administrator](#administrators), so reaching for it directly is how you grant a second identity the same rights.
 
 It covers operations, attribute writes, and [relocation](#relocation-rules) only. Controls, extended operations, and
 confidential attributes are gated separately, which is why an administrator gets those from
-`withCredentialProtection()` rather than from this method. An identity granted full access still needs a
-[control rule](#control-rules) to delete a whole subtree, and `withPasswordPolicyStateAccess()` to read the password
+`credentialProtection()` rather than from this preset. An identity granted full access still needs a
+[control rule](#control-rules) to delete a whole subtree, and `passwordPolicyStateAccess()` to read the password
 policy state. It cannot write `pwdAccountLockedTime`. The credential protection keeps that for the administrator, and
-`withAccountUnlock()` grants it to others.
+`accountUnlock()` grants it to others.
 
 ```php
 // A provisioning account with full rights over one subtree.
 AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
-    ->withFullAccess(
+    ->with(RulePresets::fullAccess(
         Subject::dn('cn=provisioning,dc=example,dc=com'),
         Target::subtree('ou=people,dc=example,dc=com'),
-    );
+    ));
 ```
 
-Rule order still applies. These helpers append, so a grant added this way is reached only after the rules already in
-the set. A `deny` sitting earlier continues to win.
+Rule order still applies. Grants append, so a grant added this way is reached only after the rules already in the
+set. A `deny` sitting earlier continues to win.
 
-`withCredentialProtection()` puts its rules first, as do the `pwdAccountLockedTime` writes of `withReplicaGrants()` and
-`withAccountUnlock()`. Apply those two after it.
+`credentialProtection()`, `withheldAttributes()`, `monitorAccess()` and `subschemaAccess()` put their rules first, as do
+the `pwdAccountLockedTime` writes of `replicaGrants()` and `accountUnlock()`. Apply those two after the credential
+protection.
 
 ### Server-Generated Entries
 
@@ -326,22 +333,22 @@ Three entries are generated by the server rather than read from storage, and eac
 | Entry | Default | How to change it |
 |---|---|---|
 | Root DSE (base `""`) | readable by anyone, including anonymous | not deniable, see below |
-| Subschema (`cn=Subschema`) | any authenticated identity | `withSubschemaAccess()` |
-| `cn=monitor` | the configured administrator only | `withMonitorAccess()` |
+| Subschema (`cn=Subschema`) | any authenticated identity | `RulePresets::subschemaAccess()` |
+| `cn=monitor` | the configured administrator only | `RulePresets::monitorAccess()` |
 
 `cn=monitor` is restricted by default because it exposes connection counts, operation counts, traffic
 volume, the host name and uptime. To open it to every authenticated identity:
 
 ```php
 AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
-    ->withMonitorAccess(Subject::authenticated());
+    ->with(RulePresets::monitorAccess(Subject::authenticated()));
 ```
 
 The subschema entry is opened the same way:
 
 ```php
 $options->setAclRules(
-    $options->getAclRules()->withSubschemaAccess(Subject::anyone()),
+    $options->getAclRules()->with(RulePresets::subschemaAccess(Subject::anyone())),
 );
 ```
 
@@ -369,7 +376,7 @@ asks servers to support.
 ### Self-Service Attributes
 
 The secure default lets an identity change only its own password. To also let it change a small set of personal
-attributes on its own entry, listed in `AclRules::SELF_WRITABLE_ATTRIBUTES`, add `withSelfServiceWrites()`. Attributes
+attributes on its own entry, listed in `RulePresets::SELF_WRITABLE_ATTRIBUTES`, add `RulePresets::selfServiceWrites()`. Attributes
 carrying authorization, identity, or account recovery are left out of that set, because self-service on those is a route
 to privilege escalation or account takeover.
 
@@ -378,11 +385,11 @@ Pass a list to change the set. Spread the constant to keep the shipped set and a
 ```php
 // The shipped set.
 AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
-    ->withSelfServiceWrites();
+    ->with(RulePresets::selfServiceWrites());
 
 // The shipped set, plus one more.
 AclRules::secureDefault(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
-    ->withSelfServiceWrites([...AclRules::SELF_WRITABLE_ATTRIBUTES, 'preferredLanguage']);
+    ->with(RulePresets::selfServiceWrites([...RulePresets::SELF_WRITABLE_ATTRIBUTES, 'preferredLanguage']));
 ```
 
 Widen the set with care. Granting `member` lets an identity add itself to a group, and granting `objectClass` lets it
@@ -451,8 +458,9 @@ Attribute rules are enforced in three places:
 - **Add / Modify**: the request is rejected if the bound user is denied access to any attribute being written.
 
 A read deny strips the value, but does not stop the attribute being named in a filter or a server-side sort key. To
-stop all three on every entry, `withholdAttributes()` pairs the read deny with a [Filter Rule](#filter-rules):
-`->withholdAttributes(Subject::anonymous(), 'mail')`. Like a filter rule, it takes no target. Marking the attribute
+stop all three on every entry, `RulePresets::withheldAttributes()` pairs the read deny with a
+[Filter Rule](#filter-rules): `->with(RulePresets::withheldAttributes(Subject::anonymous(), 'mail'))`. Like a filter
+rule, it takes no target. Marking the attribute
 [confidential](#confidential-attributes) also stops all three.
 
 ```php
@@ -503,8 +511,8 @@ AclRules::fromEmpty()
     )
 ```
 
-The self grants of `withCredentialProtection()` and `withSelfServiceWrites()`, and the grant of `withAccountUnlock()`,
-are attribute modify rules, so a broader attribute rule never reaches an entry through them.
+The self grants of `RulePresets::credentialProtection()` and `selfServiceWrites()`, and the grant of
+`accountUnlock()`, are attribute modify rules, so a broader attribute rule never reaches an entry through them.
 
 ## Filter Rules
 
@@ -515,7 +523,7 @@ Unlike the other rules this carries no target. A filter is answered before a sea
 it can only depend on the subject. A subject that needs an entry, such as `Subject::self()`, is refused.
 
 ```php
-$rules = AclRules::secureDefault($admins)->prependFilterAccess(
+$rules = AclRules::secureDefault($admins)->prepend(
     FilterAccessRule::deny(
         Subject::anyone(),
         'telephoneNumber',
@@ -537,7 +545,7 @@ An assertion on a supertype is folded away too while any of its subtypes is deni
 values. Once `sn` is denied, `(name=bob)` matches nothing, even for an entry whose `cn` is bob.
 
 This is what stops a value being recovered a guess at a time. Reads are unaffected: denying the filter does not strip
-the value, and denying the read does not stop the filter. Pair the two, or use `withholdAttributes()`, to get both. A
+the value, and denying the read does not stop the filter. Pair the two, or use `RulePresets::withheldAttributes()`, to get both. A
 value-level modify on a filter-denied attribute is gated the same way; see [Value-Level Modify](#value-level-modify).
 
 An extensible match that names no attribute type is refused with `inappropriateMatching`, since it asserts against
@@ -563,7 +571,7 @@ the state attributes as well:
 
 ```php
 AclRules::secureDefault($administrators)
-    ->withPasswordPolicyStateAccess(Subject::group('cn=helpdesk,dc=example,dc=com'))
+    ->with(RulePresets::passwordPolicyStateAccess(Subject::group('cn=helpdesk,dc=example,dc=com')))
 ```
 
 A withheld attribute behaves as though it is not present on the entry. Filtering on one matches nothing, and it never
@@ -664,7 +672,7 @@ separately.
 
 ```php
 // The pruners group may delete whole subtrees under ou=people.
-$rules->appendControlRules(ControlRule::allow(
+$rules->append(ControlRule::allow(
     Subject::group('cn=pruners,dc=example,dc=com'),
     Target::subtree('ou=people,dc=example,dc=com'),
     Control::OID_SUBTREE_DELETE,
@@ -691,13 +699,13 @@ Two things make these rules different:
   pin a container shut without preventing renames inside it.
 
 They are denied by default, so an identity granted `ModifyDn` also needs a relocation grant before it can move entries
-between containers. `withFullAccess()` includes one.
+between containers. `RulePresets::fullAccess()` includes one.
 
 ```php
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 
-AclRules::secureDefault()->appendRelocationRules(
+AclRules::secureDefault()->append(
     // Nothing may be moved out of ou=protected, though entries there may still be renamed in place.
     RelocationRule::deny(
         Subject::authenticated(),

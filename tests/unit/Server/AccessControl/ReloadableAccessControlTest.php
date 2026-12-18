@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
@@ -89,7 +90,7 @@ final class ReloadableAccessControlTest extends TestCase
         $administrators = Subject::dn('cn=admin,dc=foo,dc=bar');
 
         $this->subject->replace(new RuleBasedAccessControl(
-            AclRules::fromEmpty()->withCredentialProtection($administrators),
+            AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators)),
         ));
 
         self::assertSame(

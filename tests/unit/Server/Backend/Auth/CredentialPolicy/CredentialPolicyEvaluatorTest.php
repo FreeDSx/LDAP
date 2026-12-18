@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -197,7 +198,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             self::BOB,
         );
         $reloaded = (clone $this->serverOptions())->setAclRules(
-            AclRules::fromEmpty()->withCredentialProtection(Subject::group(self::ADMINS)),
+            AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::ADMINS))),
         );
 
         (new AccessControlReloader($accessControl))->apply($reloaded);
@@ -216,9 +217,10 @@ final class CredentialPolicyEvaluatorTest extends TestCase
 
     public function test_an_account_held_nowhere_here_is_refused_as_an_administrator_a_later_matcher_names(): void
     {
-        $rules = AclRules::fromEmpty()
-            ->withCredentialProtection(Subject::group(self::ADMINS))
-            ->withCredentialProtection(Subject::dn(self::GHOST));
+        $rules = AclRules::fromEmpty()->with(
+            RulePresets::credentialProtection(Subject::group(self::ADMINS)),
+            RulePresets::credentialProtection(Subject::dn(self::GHOST)),
+        );
 
         $this->assertDecision(
             CredentialPolicyDecision::refuse(CredentialPolicyReason::Administrator),
@@ -569,7 +571,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         ?SubjectMatcherInterface $administrators = null,
         string $base = self::BASE,
     ): CredentialPolicyDecision {
-        $rules = AclRules::fromEmpty()->withCredentialProtection($administrators);
+        $rules = AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators));
 
         return $this->decideBy(
             $this->evaluator($this->accessControl($rules)),
