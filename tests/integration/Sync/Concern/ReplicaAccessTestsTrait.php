@@ -31,6 +31,7 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use FreeDSx\Sasl\Options\PlainOptions;
 use FreeDSx\Sasl\Options\ScramOptions;
+use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
@@ -295,6 +296,71 @@ trait ReplicaAccessTestsTrait
             [
                 $deniedByGroup,
                 $leftOutOfAllow,
+            ],
+        );
+    }
+
+    public function test_a_replicas_deny_group_whose_members_it_does_not_hold_refuses_no_one(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            static::runnerArgs(),
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        $group = 'cn=far-deny,dc=foo,dc=bar';
+        $member = 'cn=far,' . LdapReplicaCommand::HIDDEN_FROM_SYNC;
+        $this->writeToProvider(static function (LdapClient $provider) use ($group, $member): void {
+            $provider->create(Entry::fromArray(
+                LdapReplicaCommand::HIDDEN_FROM_SYNC,
+                [
+                    'objectClass' => 'organizationalUnit',
+                    'ou' => 'hidden',
+                ],
+            ));
+            $provider->create(Entry::fromArray(
+                $member,
+                [
+                    'objectClass' => 'inetOrgPerson',
+                    'cn' => 'far',
+                    'sn' => 'Far',
+                ],
+            ));
+            $provider->create(Entry::fromArray(
+                $group,
+                [
+                    'objectClass' => 'groupOfNames',
+                    'cn' => 'far-deny',
+                    'member' => $member,
+                ],
+            ));
+        });
+        self::assertNotNull($this->waitForReplica($group));
+
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            self::POLICY_ACCOUNT,
+        );
+        $refused = $this->pollUntil(
+            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::INVALID_CREDENTIALS,
+        );
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            SyncOptionGroup::REPLICA_DN,
+            Change::reset(NodeEntry::ATTRIBUTE_DENY_SUBTREE),
+            Change::replace(
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+                $group,
+            ),
+        )));
+        $admitted = $this->pollUntil(
+            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::SUCCESS,
+        );
+
+        self::assertSame(
+            [true, true],
+            [
+                $refused,
+                $admitted,
             ],
         );
     }
