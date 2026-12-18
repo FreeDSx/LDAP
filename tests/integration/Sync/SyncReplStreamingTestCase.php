@@ -179,9 +179,9 @@ abstract class SyncReplStreamingTestCase extends ServerTestCase
             self::STREAM_ENTRIES - 1,
             count($before),
         );
-        self::assertSame(
-            [SearchResultEntry::class],
-            array_values(array_unique($before)),
+        self::assertContainsOnlyInstancesOf(
+            SearchResultEntry::class,
+            $before,
         );
         self::assertSame(
             [ResultCode::CANCELED, null, false],
@@ -242,9 +242,9 @@ abstract class SyncReplStreamingTestCase extends ServerTestCase
     }
 
     /**
-     * The type of each sync message read before its SearchResultDone, then the SearchResultDone.
+     * Each sync response read before its SearchResultDone, then the SearchResultDone.
      *
-     * @return array{list<class-string>, LdapMessageResponse}
+     * @return array{list<object>, LdapMessageResponse}
      */
     private function readToDone(ClientQueue $queue): array
     {
@@ -260,7 +260,7 @@ abstract class SyncReplStreamingTestCase extends ServerTestCase
             if ($message->getResponse() instanceof SearchResultDone) {
                 return [$before, $message];
             }
-            $before[] = $message->getResponse()::class;
+            $before[] = $message->getResponse();
         }
 
         self::fail('The sync sent no SearchResultDone after its whole refresh.');
