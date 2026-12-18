@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -81,6 +82,7 @@ final class SaslAuthorizerTest extends TestCase
                 $this->createMock(BindNameResolverInterface::class),
                 $spelling,
                 new EventLogger(null),
+                new NoCredentialPolicyGate(),
             ),
             new NodeElevation(
                 new NodeIdentities(

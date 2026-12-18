@@ -20,6 +20,8 @@ use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
@@ -163,6 +165,72 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 $refusal?->getPrevious(),
                 $this->sleeper->durations,
                 $this->writes,
+            ],
+        );
+    }
+
+    /**
+     * @return array<string, array{bool, ?PasswordPolicy, list<float>}>
+     */
+    public static function refusedTokenProvider(): array
+    {
+        $policy = new PasswordPolicy(lockout: new PasswordLockoutRules(
+            minDelay: 2,
+            maxDelay: 4,
+        ));
+
+        return [
+            'no entry resolved' => [false, $policy, [2.0]],
+            'no policy applies' => [true, null, []],
+            'a policy applies' => [true, $policy, [2.0]],
+        ];
+    }
+
+    /**
+     * @param list<float> $delays
+     */
+    #[DataProvider('refusedTokenProvider')]
+    public function test_a_token_the_credential_policy_refuses_is_refused_as_an_unknown_name(
+        bool $isResolved,
+        ?PasswordPolicy $policy,
+        array $delays,
+    ): void {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn($isResolved ? $this->entry() : null);
+        $this->expectInnerReturnsToken();
+        $credentialPolicy = $this->createStub(CredentialPolicyGateInterface::class);
+        $credentialPolicy
+            ->method('refuses')
+            ->willReturn(true);
+        $refusal = null;
+
+        try {
+            $this->authenticator(
+                $policy,
+                credentialPolicy: $credentialPolicy,
+            )->authenticate(
+                'foo',
+                'secret',
+            );
+        } catch (OperationException $e) {
+            $refusal = $e;
+        }
+
+        self::assertSame(
+            [
+                ResultCode::INVALID_CREDENTIALS,
+                null,
+                $delays,
+                [],
+                null,
+            ],
+            [
+                $refusal?->getCode(),
+                $refusal?->getPrevious(),
+                $this->sleeper->durations,
+                $this->writes,
+                $this->context->getOutcome(),
             ],
         );
     }
@@ -447,6 +515,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
         ?PasswordPolicy $policy,
         array $stored = [],
         ?Dn $defaultPolicyDn = null,
+        CredentialPolicyGateInterface $credentialPolicy = new NoCredentialPolicyGate(),
     ): PasswordPolicyAwareAuthenticator {
         $backend = $this->createMock(ReadBackendInterface::class);
         $backend->method('get')->willReturnCallback(
@@ -493,6 +562,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 $policy,
             ),
             $guard,
+            $credentialPolicy,
         );
     }
 

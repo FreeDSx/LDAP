@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Protocol\Authorization\ProxiedAuthorizationResolver;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -70,6 +71,7 @@ final class DispatchAuthorizerTest extends TestCase
                     $this->createMock(BindNameResolverInterface::class),
                     new AttributeTypeSpelling(SchemaResource::Core->load()),
                     new EventLogger(null),
+                    new NoCredentialPolicyGate(),
                 ),
             ),
         );

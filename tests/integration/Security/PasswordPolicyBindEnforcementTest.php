@@ -19,10 +19,12 @@ use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
@@ -34,6 +36,8 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -1435,6 +1439,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 ),
             ),
             $guard,
+            new NoCredentialPolicyGate(),
         );
     }
 
@@ -1452,7 +1457,13 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         ));
         $writes = $container->get(WriteEntryInterface::class);
 
-        foreach ($this->directoryHolding($this->user()) as $entry) {
+        // The replica's own node entry, carrying no credential policy, which otherwise refuses every account.
+        $node = NodeEntry::build(
+            $options->getReplicationConfig()->getId() ?? throw new RuntimeException('A replica has a node id.'),
+            NodeRole::ReadOnly,
+        );
+
+        foreach ([...$this->directoryHolding($this->user()), $node] as $entry) {
             $writes->store(EntryFixture::withUuid($entry));
         }
 

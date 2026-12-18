@@ -129,6 +129,7 @@ final readonly class EventLogPolicy
             ServerEvent::SharedConfigNotAdopted,
             ServerEvent::NodeTakenOver,
             ServerEvent::NodeRefused,
+            ServerEvent::CredentialPolicyRefused,
             ServerEvent::ConfidentialityUnsatisfiable,
             ServerEvent::ReplicationConfidentialityUnsatisfiable,
         );

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
@@ -22,10 +23,16 @@ use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Sasl\Mechanism\MechanismName;
+use FreeDSx\Sasl\Options\ExternalOptions;
+use FreeDSx\Sasl\Options\PlainOptions;
+use FreeDSx\Sasl\Options\ScramOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
@@ -33,6 +40,7 @@ use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Protocol\TestReferralChaser;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DataSyncRefusedScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletePhaseOnlyScenario;
@@ -66,6 +74,12 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     private const RECREATED_UNIQUE_MEMBER_CHANGES = __DIR__ . '/../../resources/changes/replica-recreated-unique-member.ldif';
 
     private const REFRESH_MARKER_CHANGES = __DIR__ . '/../../resources/changes/replica-refresh-marker.ldif';
+
+    private const POLICY_ACCOUNT = 'cn=user,dc=foo,dc=bar';
+
+    private const CLIENT_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-client.crt';
+
+    private const CLIENT_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-client.key';
 
     private const SHARED_SECTIONS = [
         ConfigDn::Limits,
@@ -319,6 +333,188 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
                     'description',
                     SharedConfigurationResumeScenario::RESUMED,
                 ),
+            ],
+        );
+    }
+
+    public function test_a_replicas_credential_policy_refuses_an_account_as_an_unknown_name_until_it_is_lifted(): void
+    {
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            self::POLICY_ACCOUNT,
+        );
+        $refused = $this->pollUntil(
+            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::INVALID_CREDENTIALS,
+        );
+        $whileRefused = [
+            $this->bindResultOf('cn=nobody,dc=foo,dc=bar'),
+            $this->proxiedReadResultAs(self::POLICY_ACCOUNT),
+            $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+                AuthOptionGroup::MANAGER_DN,
+                AuthOptionGroup::MANAGER_PASSWORD,
+            )),
+            $this->binds(
+                $this->providerClient(),
+                self::POLICY_ACCOUNT,
+                '12345',
+            ),
+        ];
+
+        // More wrong passwords than the lockout allows, which a refused account must never be charged for.
+        foreach ([1, 2, 3] as $attempt) {
+            $this->binds(
+                $this->buildClient('tcp'),
+                self::POLICY_ACCOUNT,
+                'wrong-' . $attempt,
+            );
+        }
+
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            null,
+        );
+        $lifted = $this->pollUntil(
+            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::SUCCESS,
+        );
+
+        self::assertSame(
+            [
+                true,
+                [
+                    ResultCode::INVALID_CREDENTIALS,
+                    ResultCode::AUTHORIZATION_DENIED,
+                    ResultCode::SUCCESS,
+                    true,
+                ],
+                true,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $refused,
+                $whileRefused,
+                $lifted,
+                $this->proxiedReadResultAs(self::POLICY_ACCOUNT),
+            ],
+        );
+    }
+
+    public function test_a_replicas_credential_policy_refuses_an_account_over_sasl(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--sasl',
+            ],
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        $allowed = [
+            $this->saslBindResultOf(MechanismName::PLAIN),
+            $this->saslBindResultOf(MechanismName::SCRAM_SHA256),
+        ];
+
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            self::POLICY_ACCOUNT,
+        );
+        $refused = $this->pollUntil(
+            fn(): bool => $this->saslBindResultOf(MechanismName::PLAIN) === ResultCode::INVALID_CREDENTIALS,
+        );
+
+        self::assertSame(
+            [
+                [ResultCode::SUCCESS, ResultCode::SUCCESS],
+                true,
+                ResultCode::INVALID_CREDENTIALS,
+            ],
+            [
+                $allowed,
+                $refused,
+                $this->saslBindResultOf(MechanismName::SCRAM_SHA256),
+            ],
+        );
+    }
+
+    public function test_a_replicas_credential_policy_refuses_a_deny_groups_member_and_an_account_no_allow_names(): void
+    {
+        $group = 'cn=edge-deny,dc=foo,dc=bar';
+        $this->writeToProvider(static function (LdapClient $provider) use ($group): void {
+            $provider->create(Entry::fromArray(
+                $group,
+                [
+                    'objectClass' => 'groupOfNames',
+                    'cn' => 'edge-deny',
+                    'member' => self::POLICY_ACCOUNT,
+                ],
+            ));
+        });
+        self::assertNotNull($this->waitForReplica($group));
+
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_GROUP,
+            $group,
+        );
+        $deniedByGroup = $this->pollUntil(
+            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::INVALID_CREDENTIALS,
+        );
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_GROUP,
+            null,
+        );
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_ALLOW_SUBTREE,
+            'ou=people,dc=foo,dc=bar',
+        );
+        $leftOutOfAllow = $this->pollUntil(
+            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::INVALID_CREDENTIALS,
+        );
+
+        self::assertSame(
+            [true, true],
+            [
+                $deniedByGroup,
+                $leftOutOfAllow,
+            ],
+        );
+    }
+
+    public function test_a_replicas_credential_policy_refuses_an_account_over_sasl_external(): void
+    {
+        $isSwoole = in_array(
+            '--runner=swoole',
+            static::runnerArgs(),
+            true,
+        );
+
+        if ($isSwoole) {
+            self::markTestSkipped('The Swoole runner refuses SASL EXTERNAL.');
+        }
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--external-identity=' . self::POLICY_ACCOUNT,
+            ],
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        $allowed = $this->externalBindResult();
+
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            self::POLICY_ACCOUNT,
+        );
+        $refused = $this->pollUntil(
+            fn(): bool => $this->externalBindResult() === ResultCode::INVALID_CREDENTIALS,
+        );
+
+        self::assertSame(
+            [ResultCode::SUCCESS, true],
+            [
+                $allowed,
+                $refused,
             ],
         );
     }
@@ -1894,6 +2090,87 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         } finally {
             $manager->unbind();
         }
+    }
+
+    /**
+     * Sets a policy attribute on the replica's node entry to the DN, or removes it when given none.
+     */
+    private function setReplicaCredentialPolicy(
+        string $attribute,
+        ?string $dn,
+    ): void {
+        $change = $dn === null
+            ? Change::reset($attribute)
+            : Change::replace(
+                $attribute,
+                $dn,
+            );
+
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            SyncOptionGroup::REPLICA_DN,
+            $change,
+        )));
+    }
+
+    private function externalBindResult(): int
+    {
+        $client = new LdapClient((new ClientOptions())
+            ->setServers(['127.0.0.1'])
+            ->setPort(TestWorker::port())
+            ->setSslValidateCert(false)
+            ->setSslCert(self::CLIENT_CERT)
+            ->setSslCertKey(self::CLIENT_KEY));
+
+        try {
+            $client->startTls();
+            $client->bindSasl(
+                new ExternalOptions(),
+                MechanismName::EXTERNAL,
+            );
+
+            return ResultCode::SUCCESS;
+        } catch (BindException|OperationException $e) {
+            return $e->getCode();
+        } finally {
+            $client->close();
+        }
+    }
+
+    private function bindResultOf(string $dn): int
+    {
+        return $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
+            $dn,
+            '12345',
+        ));
+    }
+
+    private function saslBindResultOf(MechanismName $mechanism): int
+    {
+        $options = $mechanism === MechanismName::PLAIN
+            ? new PlainOptions()
+            : new ScramOptions();
+
+        return $this->resultCodeOf(fn(LdapClient $client) => $client->bindSasl(
+            $options
+                ->setUsername(self::POLICY_ACCOUNT)
+                ->setPassword('12345'),
+            $mechanism,
+        ));
+    }
+
+    private function proxiedReadResultAs(string $dn): int
+    {
+        return $this->resultCodeOf(static function (LdapClient $client) use ($dn): void {
+            $client->bind(
+                AuthOptionGroup::MANAGER_DN,
+                AuthOptionGroup::MANAGER_PASSWORD,
+            );
+            $client->read(
+                'dc=foo,dc=bar',
+                [],
+                Controls::proxyAuthorization(AuthzId::fromString('dn:' . $dn)),
+            );
+        });
     }
 
     private function waitForReplica(

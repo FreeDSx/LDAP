@@ -28,8 +28,10 @@ use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
+use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -94,7 +96,12 @@ final class DefaultAccessControlEnforcementTest extends TestCase
             ),
         ));
 
-        $stored = $container->get(PasswordAuthenticatableInterface::class);
+        $stored = $container
+            ->forConnection(
+                $this->createMock(Socket::class),
+                new ConnectionContext(),
+            )
+            ->get(PasswordAuthenticatableInterface::class);
         $this->authenticator = new ConfigIdentityAuthenticator(
             $stored,
             null,

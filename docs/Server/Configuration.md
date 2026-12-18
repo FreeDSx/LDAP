@@ -1398,6 +1398,25 @@ The same record can be replayed offline with [applyChanges()](General-Usage.md#r
 provider has started for the first time, though offline it must carry a cleartext `userPassword` of at least 32
 characters. `seed()` does not register nodes.
 
+#### Credential Policy
+
+A `read-only` node's entry decides which accounts may bind on that node:
+
+```ldif
+dn: cn=edge1,cn=nodes,cn=shared
+changetype: modify
+add: freeDSxCredentialDenyGroup
+freeDSxCredentialDenyGroup: cn=admins,ou=groups,dc=example,dc=com
+```
+
+* `freeDSxCredentialDenyGroup` and `freeDSxCredentialDenySubtree` refuse a group's members, nested groups included, and
+  a subtree's entries.
+* `freeDSxCredentialAllowGroup` and `freeDSxCredentialAllowSubtree`, once either is set, admit only their members and
+  entries.
+* A deny wins over an allow.
+
+See [Credential Policy](Replication.md#credential-policy) for how a replica applies it.
+
 ## Directory Synchronization
 
 Record directory changes and serve them to RFC 4533 sync consumers. See [Directory Synchronization](Replication.md) for

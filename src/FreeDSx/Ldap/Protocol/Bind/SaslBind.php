@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -64,6 +65,7 @@ class SaslBind implements BindInterface
         private readonly ServerQueue $queue,
         private readonly SaslExchange $exchange,
         private readonly SaslAuthorizer $authorizer,
+        private readonly CredentialPolicyGateInterface $credentialPolicy,
         private readonly SaslInterface $sasl = new Sasl(),
         private readonly array $mechanisms = [],
         private readonly ResponseFactory $responseFactory = new ResponseFactory(),
@@ -291,6 +293,16 @@ class SaslBind implements BindInterface
         string $username,
         Dn $resolvedDn,
     ): AuthenticatedTokenInterface {
+        // A mechanism of its own may admit a name the resolver refused, decided before any success is recorded.
+        if ($this->credentialPolicy->refuses($resolvedDn)) {
+            $this->policyEnforcer?->delayUnknown($username);
+
+            throw new OperationException(
+                PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+                ResultCode::INVALID_CREDENTIALS,
+            );
+        }
+
         // Checking the lock first keeps a refused authzid from answering a locked account faster than a wrong password.
         $attempt = $this->policyEnforcer?->preBind(
             $username,

@@ -49,8 +49,14 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\ConfigIdentityAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\OwnCredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
@@ -83,6 +89,7 @@ use FreeDSx\Ldap\Server\Middleware\AuthorizationResolutionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ConfigChangeReloadMiddleware;
+use FreeDSx\Ldap\Server\Middleware\CredentialPolicyRequestMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\DataSyncGateMiddleware;
@@ -157,6 +164,13 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             PasswordPolicyWriteHandler::class => $this->makePasswordPolicyWriteHandler(...),
             PasswordPolicyAwareAuthenticator::class => $this->makePasswordPolicyAwareAuthenticator(...),
             ManagerElevation::class => static fn(): ManagerElevation => new ManagerElevation(),
+            CredentialPolicyGateInterface::class => $this->makeCredentialPolicyGateFor(...),
+            CredentialPolicyGate::class => $this->makeCredentialPolicyGate(...),
+            NoCredentialPolicyGate::class => static fn(): NoCredentialPolicyGate => new NoCredentialPolicyGate(),
+            CredentialGatedBindNameResolver::class => $this->makeCredentialGatedBindNameResolver(...),
+            CredentialPolicyRequestMiddleware::class => $this->makeCredentialPolicyRequestMiddleware(...),
+            PasswordAuthenticator::class => $this->makePasswordAuthenticator(...),
+            PasswordAuthenticatableInterface::class => $this->makePasswordAuthenticatable(...),
             ReplicationConfidentiality::class => $this->makeReplicationConfidentiality(...),
             NodeAdmission::class => static fn(Container $container): NodeAdmission => new NodeAdmission(
                 $container->get(ReplicationConfidentiality::class),
@@ -333,6 +347,59 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         );
     }
 
+    /**
+     * Built per connection, as each one decides its own requests and a replica refuses on every path it takes.
+     */
+    private function makeCredentialPolicyGateFor(Container $container): CredentialPolicyGateInterface
+    {
+        return $container->get(ServerOptions::class)->getConsumerConfig() === null
+            ? $container->get(NoCredentialPolicyGate::class)
+            : $container->get(CredentialPolicyGate::class);
+    }
+
+    private function makeCredentialPolicyGate(Container $container): CredentialPolicyGate
+    {
+        return new CredentialPolicyGate(
+            $container->get(CredentialPolicyEvaluator::class),
+            $container->get(OwnCredentialPolicy::class),
+            $container->get(DataSyncReadiness::class),
+            $container->get(ManagerElevation::class),
+            $container->get(AttributeTypeSpelling::class),
+            $container->get(EventLogger::class),
+        );
+    }
+
+    private function makeCredentialGatedBindNameResolver(Container $container): CredentialGatedBindNameResolver
+    {
+        return new CredentialGatedBindNameResolver(
+            $container->get(BindNameResolverInterface::class),
+            $container->get(CredentialPolicyGateInterface::class),
+        );
+    }
+
+    private function makeCredentialPolicyRequestMiddleware(Container $container): CredentialPolicyRequestMiddleware
+    {
+        return new CredentialPolicyRequestMiddleware($container->get(CredentialPolicyGateInterface::class));
+    }
+
+    /**
+     * Reads userPassword from the entries the backend returns, the only authenticator the manager is checked by.
+     */
+    private function makePasswordAuthenticator(Container $container): PasswordAuthenticator
+    {
+        return new PasswordAuthenticator(
+            $container->get(CredentialGatedBindNameResolver::class),
+            $container->get(ReadBackendInterface::class),
+            $container->get(PasswordStorageService::class),
+        );
+    }
+
+    private function makePasswordAuthenticatable(Container $container): PasswordAuthenticatableInterface
+    {
+        return $container->get(ServerOptions::class)->getPasswordAuthenticator()
+            ?? $container->get(PasswordAuthenticator::class);
+    }
+
     private function makePasswordPolicyAwareAuthenticator(Container $container): PasswordPolicyAwareAuthenticator
     {
         return $this->policyAware(
@@ -367,10 +434,11 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     ): PasswordPolicyAwareAuthenticator {
         return new PasswordPolicyAwareAuthenticator(
             $authenticator,
-            $container->get(BindNameResolverInterface::class),
+            $container->get(CredentialGatedBindNameResolver::class),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordPolicyBindGuard::class),
+            $container->get(CredentialPolicyGateInterface::class),
         );
     }
 
@@ -398,6 +466,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(BindNameResolverInterface::class),
             $container->get(AttributeTypeSpelling::class),
             $container->get(EventLogger::class),
+            $container->get(CredentialPolicyGateInterface::class),
             $container->get(ManagerElevation::class),
         );
     }
@@ -414,7 +483,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeSaslBindPolicyEnforcer(Container $container): SaslBindPolicyEnforcer
     {
         return new SaslBindPolicyEnforcer(
-            $container->get(BindNameResolverInterface::class),
+            $container->get(CredentialGatedBindNameResolver::class),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordPolicyBindGuard::class),
@@ -478,6 +547,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             queue: $container->get(ServerQueue::class),
             exchange: $container->get(SaslExchange::class),
             authorizer: $container->get(SaslAuthorizer::class),
+            credentialPolicy: $container->get(CredentialPolicyGateInterface::class),
             sasl: new Sasl(new SaslOptions(supported: $this->parseKnownMechanisms($mechanisms))),
             mechanisms: $mechanisms,
             eventLogger: $container->get(EventLogger::class),
@@ -624,7 +694,10 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                     : []),
                 // Replica only: ahead of the bind, which must not be decided against a tree still being filled.
                 ...($isReplica
-                    ? [$container->get(DataSyncGateMiddleware::class)]
+                    ? [
+                        $container->get(DataSyncGateMiddleware::class),
+                        $container->get(CredentialPolicyRequestMiddleware::class),
+                    ]
                     : []),
                 // Bind and password-change refusals answer outside this pipeline and are checked ahead of the bind.
                 $container->get(PasswordPolicyRequestMiddleware::class),

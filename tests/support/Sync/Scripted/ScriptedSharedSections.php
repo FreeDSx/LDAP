@@ -16,13 +16,18 @@ namespace Tests\Support\FreeDSx\Ldap\Sync\Scripted;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
+use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
 
 /**
- * The sections of a shared configuration a replica can adopt, each holding no setting but the forward interval.
+ * A shared configuration a replica can adopt, its sections holding no setting but the forward interval, and its node.
  */
 final class ScriptedSharedSections
 {
     public const LIMITS_UUID = '00000000-0000-4000-8000-0000000000b1';
+
+    private const NODE_UUID = '00000000-0000-4000-8000-0000000000b5';
 
     /**
      * Matches the replica harness, whose forwards are polled every 50 milliseconds.
@@ -52,6 +57,21 @@ final class ScriptedSharedSections
                 $uuid,
             );
         }
+
+        // The replica's own node entry, carrying no credential policy, which otherwise refuses every account.
+        $adds[] = $messages->add(
+            SyncOptionGroup::REPLICA_DN,
+            [
+                'objectClass' => [
+                    'top',
+                    'freeDSxServerConfig',
+                    'freeDSxNode',
+                ],
+                'cn' => [SyncOptionGroup::REPLICA_ID],
+                NodeEntry::ATTRIBUTE_ROLE => [NodeRole::ReadOnly->value],
+            ],
+            self::NODE_UUID,
+        );
 
         return $adds;
     }

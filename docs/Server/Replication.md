@@ -310,11 +310,23 @@ manager, and logs `server.config.not_adopted`.
 
 Until its data sync completes a refresh, a replica answers `unavailable` to every bind but an anonymous one and the
 manager's, and to any request carrying Proxied Authorization. It does so again after a restart that changes the sync's
-base or filter, and an upgraded replica does so until its next refresh.
+base or filter.
 
 Once ready, a replica stays ready through later refreshes, including the full one each restart runs on the default
 in-memory checkpoint. Changes made on the provider meanwhile, removals from groups and deletions included, apply only
 once that refresh completes. A file checkpoint lets a restart resume instead.
+
+### Credential Policy
+
+A replica applies the [credential policy](Configuration.md#credential-policy) on its own node entry to every bind,
+Proxied Authorization and SASL authorization identity. A refused account is answered as an unknown name and logs
+`server.config.credential_policy_refused`. The manager is always admitted; the
+[administrators](Access-Control.md#administrators) named through `withCredentialProtection()` never are. Changes apply
+to the next request, while sessions already bound keep their identity.
+
+The policy's groups and subtrees, and the administrators group, must lie within the replica's sync base and filter. A
+value the replica cannot resolve refuses rather than admits, and a missing administrators group or node entry refuses
+every account but the manager. A custom password authenticator's own errors reach the client unchanged.
 
 ### When a Sync Halts
 
