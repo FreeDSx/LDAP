@@ -11,6 +11,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -178,6 +179,12 @@ final class LdapReplicaCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'A file the replica keeps its cookie in across restarts; empty keeps it in memory.',
                 '',
+            )
+            ->addOption(
+                'authenticated-administrators',
+                null,
+                InputOption::VALUE_NONE,
+                'Make every authenticated account an administrator of the replica.',
             );
 
         foreach ($this->optionGroups() as $group) {
@@ -203,6 +210,10 @@ final class LdapReplicaCommand extends Command
                 $input,
                 $output,
             );
+        }
+
+        if ($input->getOption('authenticated-administrators') === true) {
+            $options->setAdministrators(Subject::authenticated());
         }
 
         if ($input->getOption('sasl') === true) {

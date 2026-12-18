@@ -118,6 +118,7 @@ enum ServerEvent: string
     case NodeTakenOver                  = 'server.config.node_taken_over';
     case NodeRefused                    = 'server.config.node_refused';
     case CredentialPolicyRefused        = 'server.config.credential_policy_refused';
+    case CredentialPolicyRefusesEveryone = 'server.config.credential_policy_refuses_everyone';
 
     public function level(): string
     {
@@ -157,7 +158,8 @@ enum ServerEvent: string
             self::ConcurrencyLimited,
             self::ConfigOverridden,
             self::SharedConfigNotAdopted,
-            self::NodeTakenOver => LogLevel::WARNING,
+            self::NodeTakenOver,
+            self::CredentialPolicyRefusesEveryone => LogLevel::WARNING,
             self::BindFailure,
             self::StartTlsFailed,
             self::PasswordModifyFailed,
@@ -284,6 +286,8 @@ enum ServerEvent: string
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
             self::NodeRefused => 'A node\'s bind or session was refused.',
             self::CredentialPolicyRefused => 'A read-only node\'s credential policy refused an account.',
+            self::CredentialPolicyRefusesEveryone
+                => 'A read-only node\'s credential policy refuses every account as an administrator.',
         };
     }
 

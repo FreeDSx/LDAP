@@ -146,6 +146,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.config.node_taken_over`      | on      | warning | At startup, a provider took over a read-only node registered under its id and dropped that node's password; the entry is in `dn` |
 | `server.config.node_refused`         | on      | notice  | A node's bind or session was refused, the entry in `dn` and why in `reason` |
 | `server.config.credential_policy_refused` | on      | notice  | A read-only node's [credential policy](Replication.md#credential-policy) refused an account, the account in `dn` and why in `reason` |
+| `server.config.credential_policy_refuses_everyone` | on      | warning | At startup and on each reload, a read-only node's administrators include every account and its [credential policy](Replication.md#credential-policy) refuses them all |
 
 Events marked PCNTL or Swoole only come from that runner.
 
