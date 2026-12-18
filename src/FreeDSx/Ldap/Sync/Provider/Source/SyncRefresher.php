@@ -15,12 +15,13 @@ namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
+use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -53,25 +54,23 @@ readonly class SyncRefresher
      * @return Generator<LdapMessageResponse>
      *
      * @throws JournalLapsedException
+     * @throws OperationException
      */
     public function refreshSince(
         int $sinceSeq,
         int $throughSeq,
-        ChangeScope $scope,
-        SearchRequest $request,
-        TokenInterface $token,
-        int $messageId,
+        SyncQuery $query,
+        ReadDeadline $deadline,
     ): Generator {
         yield from $this->batcher->batch(
             $this->changes->since(
                 $sinceSeq,
                 $throughSeq,
-                $scope,
-                $request,
-                $token,
+                $query,
                 refresh: true,
+                deadline: $deadline,
             ),
-            $messageId,
+            $query->messageId,
         );
     }
 

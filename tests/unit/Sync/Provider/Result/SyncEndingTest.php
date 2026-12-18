@@ -77,6 +77,24 @@ final class SyncEndingTest extends TestCase
         );
     }
 
+    public function test_a_size_limited_refresh_ends_without_a_sync_done_control(): void
+    {
+        $done = SyncEnding::sizeLimited(5);
+
+        self::assertSame(
+            [
+                5,
+                ResultCode::SIZE_LIMIT_EXCEEDED,
+                0,
+            ],
+            [
+                $done->getMessageId(),
+                $this->resultCodeOf($done),
+                $done->controls()->count(),
+            ],
+        );
+    }
+
     public function test_a_canceled_sync_ends_at_its_cookie_and_answers_the_cancel(): void
     {
         $sent = iterator_to_array(

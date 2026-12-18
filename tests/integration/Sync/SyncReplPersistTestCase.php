@@ -513,6 +513,62 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         );
     }
 
+    public function testARefreshOverTheSizeLimitDoesNotEnterThePersistStage(): void
+    {
+        $syncRepl = $this->boundSync();
+        $syncRepl->request()->sizeLimit(1);
+        $syncRepl->useRefreshDoneHandler(static function (): never {
+            throw new CancelRequestException();
+        });
+
+        $this->armListenDeadline();
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::SIZE_LIMIT_EXCEEDED);
+
+        $syncRepl->listen();
+    }
+
+    public function testTheRefreshLimitsDoNotApplyToTheChangesOfThePersistStage(): void
+    {
+        $dn = 'cn=carol,ou=people,dc=foo,dc=bar';
+        $syncRepl = $this->boundSync();
+        $syncRepl->request()
+            ->base($dn)
+            ->useBaseScope()
+            ->sizeLimit(1)
+            ->timeLimit(1);
+        $syncRepl->useRefreshDoneHandler(function () use ($dn): void {
+            usleep(1_250_000);
+            $this->onAnotherConnection(static fn(LdapClient $w) => $w->sendAndReceive(Operations::modify(
+                $dn,
+                Change::replace(
+                    'description',
+                    'persisted',
+                ),
+            )));
+        });
+        $persisted = null;
+
+        $this->armListenDeadline();
+        $syncRepl->listen(static function (
+            SyncEntryResult $entry,
+            Session $session,
+        ) use (&$persisted): void {
+            if (!$session->isRefreshComplete()) {
+                return;
+            }
+            $persisted = $entry;
+
+            throw new CancelRequestException();
+        });
+
+        self::assertInstanceOf(
+            SyncEntryResult::class,
+            $persisted,
+        );
+        self::assertTrue($persisted->isModify());
+    }
+
     public function testListenEndsOnceTheNodeItBoundAsIsRemoved(): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(

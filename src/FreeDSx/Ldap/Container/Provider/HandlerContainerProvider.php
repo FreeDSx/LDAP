@@ -344,6 +344,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     $context->eventLogger,
                 ),
             ),
+            clock: $container->get(ClockInterface::class),
         );
     }
 

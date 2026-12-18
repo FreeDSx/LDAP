@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use Generator;
 
 /**
- * The responses a sync ends with when the journal lapses beneath it or the consumer cancels it.
+ * The responses a sync ends with when the journal lapses beneath it, the consumer cancels it, or it reaches a limit.
  *
  * @internal
  *
@@ -60,6 +60,17 @@ class SyncEnding
                 null,
                 true,
             ),
+        );
+    }
+
+    /**
+     * The refresh ended at the consumer's size limit, with no cookie for the entries it did not send (RFC 4533 §3.7).
+     */
+    public static function sizeLimited(int $messageId): LdapMessageResponse
+    {
+        return new LdapMessageResponse(
+            $messageId,
+            new SearchResultDone(ResultCode::SIZE_LIMIT_EXCEEDED),
         );
     }
 

@@ -11,17 +11,16 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Vlv;
+namespace FreeDSx\Ldap\Server;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\SearchLimits;
 
 use function ceil;
 
 /**
- * The time every read of one VLV request must finish by.
+ * The time every read of one request must finish by.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -49,6 +48,18 @@ readonly class ReadDeadline
     }
 
     /**
+     * @throws OperationException
+     */
+    public function assertNotPassed(): void
+    {
+        if ($this->at === null) {
+            return;
+        }
+
+        $this->remainingBefore($this->at);
+    }
+
+    /**
      * The reader's own limits for a read, given only the time left before the deadline.
      *
      * @throws OperationException
@@ -58,7 +69,21 @@ readonly class ReadDeadline
         if ($this->at === null) {
             return $within;
         }
-        $remaining = $this->at - self::now($this->clock);
+
+        return new SearchLimits(
+            maxSearchTimeLimit: (int) ceil($this->remainingBefore($this->at)),
+            maxSearchLookthrough: $within->maxSearchLookthrough(),
+            maxLinkedValues: $within->maxLinkedValues(),
+        );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function remainingBefore(float $at): float
+    {
+        $remaining = $at - self::now($this->clock);
+
         if ($remaining <= 0) {
             throw new OperationException(
                 'Time limit exceeded.',
@@ -66,11 +91,7 @@ readonly class ReadDeadline
             );
         }
 
-        return new SearchLimits(
-            maxSearchTimeLimit: (int) ceil($remaining),
-            maxSearchLookthrough: $within->maxSearchLookthrough(),
-            maxLinkedValues: $within->maxLinkedValues(),
-        );
+        return $remaining;
     }
 
     private static function now(ClockInterface $clock): float

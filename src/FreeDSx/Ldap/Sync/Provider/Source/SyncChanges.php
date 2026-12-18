@@ -15,15 +15,14 @@ namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use Generator;
@@ -53,33 +52,35 @@ readonly class SyncChanges
      *
      * @param int $throughSeq The seq the cookie sent after these results claims.
      * @param bool $refresh Whether the changes are sent in a refresh, rather than as persisted changes.
+     * @param ReadDeadline|null $deadline The time every journal record must be read by, checked on each one.
      * @return iterable<SyncResult>
      *
      * @throws JournalLapsedException
+     * @throws OperationException
      */
     public function since(
         int $sinceSeq,
         int $throughSeq,
-        ChangeScope $scope,
-        SearchRequest $request,
-        TokenInterface $token,
+        SyncQuery $query,
         bool $refresh,
+        ?ReadDeadline $deadline = null,
     ): iterable {
         $window = $this->windowOf(
             $sinceSeq,
             $throughSeq,
-            $scope,
-            $token,
+            $query,
             $refresh,
+            $deadline,
         );
 
         $records = $this->stream->since(
             $sinceSeq,
-            $scope,
+            $query->scope,
             $throughSeq,
         );
 
         foreach ($records as $record) {
+            $deadline?->assertNotPassed();
             $change = $record->change;
 
             if (!$window->isLatest($record) || $window->wasSent($change->entryUuid)) {
@@ -89,9 +90,7 @@ readonly class SyncChanges
             $results = $this->resultsFor(
                 $change,
                 $window,
-                $scope,
-                $request,
-                $token,
+                $query,
             );
 
             foreach ($results as $result) {
@@ -102,18 +101,19 @@ readonly class SyncChanges
 
     /**
      * @throws JournalLapsedException
+     * @throws OperationException
      */
     private function windowOf(
         int $sinceSeq,
         int $throughSeq,
-        ChangeScope $scope,
-        TokenInterface $token,
+        SyncQuery $query,
         bool $refresh,
+        ?ReadDeadline $deadline,
     ): ChangeWindow {
         $window = new ChangeWindow(
-            $scope,
+            $query->scope,
             fn(Dn $dn): bool => $this->projector->isVisibleAt(
-                $token,
+                $query->token,
                 $dn,
             ),
             $refresh,
@@ -121,11 +121,12 @@ readonly class SyncChanges
 
         $records = $this->stream->since(
             $sinceSeq,
-            $scope,
+            $query->scope,
             $throughSeq,
         );
 
         foreach ($records as $record) {
+            $deadline?->assertNotPassed();
             $window->record($record);
         }
 
@@ -138,17 +139,13 @@ readonly class SyncChanges
     private function resultsFor(
         PendingChange $change,
         ChangeWindow $window,
-        ChangeScope $scope,
-        SearchRequest $request,
-        TokenInterface $token,
+        SyncQuery $query,
     ): iterable {
         if ($change->changeType !== ChangeType::Delete) {
             return $this->afterDependencies(
                 $change->entryUuid,
                 $window,
-                $scope,
-                $request,
-                $token,
+                $query,
             );
         }
 
@@ -156,7 +153,7 @@ readonly class SyncChanges
             $change,
             $window->lastVisible($change->entryUuid),
             $window->hasEarlierChange($change->entryUuid),
-            $request,
+            $query->request,
         );
 
         return $result === null
@@ -172,9 +169,7 @@ readonly class SyncChanges
     private function afterDependencies(
         string $entryUuid,
         ChangeWindow $window,
-        ChangeScope $scope,
-        SearchRequest $request,
-        TokenInterface $token,
+        SyncQuery $query,
     ): Generator {
         $pending = [$entryUuid];
 
@@ -193,9 +188,7 @@ readonly class SyncChanges
                 ...$this->visit(
                     $next,
                     $window,
-                    $scope,
-                    $request,
-                    $token,
+                    $query,
                 ),
             );
         }
@@ -209,9 +202,7 @@ readonly class SyncChanges
     private function visit(
         string $entryUuid,
         ChangeWindow $window,
-        ChangeScope $scope,
-        SearchRequest $request,
-        TokenInterface $token,
+        SyncQuery $query,
     ): array {
         if ($window->wasSent($entryUuid)) {
             return [];
@@ -221,9 +212,7 @@ readonly class SyncChanges
         $result = $this->fetchAndProject(
             $entryUuid,
             $window,
-            $scope,
-            $request,
-            $token,
+            $query,
         );
 
         if ($result === null) {
@@ -295,14 +284,12 @@ readonly class SyncChanges
     private function fetchAndProject(
         string $entryUuid,
         ChangeWindow $window,
-        ChangeScope $scope,
-        SearchRequest $request,
-        TokenInterface $token,
+        SyncQuery $query,
     ): ?SyncResult {
         $lastVisible = $window->lastVisible($entryUuid);
         $entry = $this->entries->findByUuid(
             $entryUuid,
-            $this->projector->fetchProjectionFor($request),
+            $this->projector->fetchProjectionFor($query->request),
         );
 
         // Deleted since, and announced now because a later delete judged by its pre-image alone could be withheld.
@@ -314,7 +301,7 @@ readonly class SyncChanges
         }
 
         // RFC 4533 §4.1 wants an entry that left the content deleted rather than sent from where it went.
-        if (!$scope->contains($entry->getDn())) {
+        if (!$query->scope->contains($entry->getDn())) {
             return $this->projector->projectLeft(
                 $entryUuid,
                 $lastVisible,
@@ -326,8 +313,8 @@ readonly class SyncChanges
             $entryUuid,
             $window->isSentAsAdd($entryUuid),
             $lastVisible,
-            $request,
-            $token,
+            $query->request,
+            $query->token,
         );
     }
 }
