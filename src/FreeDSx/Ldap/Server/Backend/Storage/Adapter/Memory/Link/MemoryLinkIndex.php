@@ -50,6 +50,20 @@ class MemoryLinkIndex
     ) {}
 
     /**
+     * The same links read under another configuration's linked attributes, which must key them the same way.
+     */
+    public function readBy(LinkedAttributes $linkedAttributes): self
+    {
+        if ($linkedAttributes === $this->linkedAttributes) {
+            return $this;
+        }
+        $index = new self($linkedAttributes);
+        $index->linksByTarget = $this->linksByTarget;
+
+        return $index;
+    }
+
+    /**
      * Updates the reverse link index for a stored entry, using the delta when only specific links changed.
      */
     public function recordWrite(

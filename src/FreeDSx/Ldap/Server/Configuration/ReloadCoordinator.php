@@ -114,7 +114,7 @@ final class ReloadCoordinator
         }
 
         try {
-            return self::reloadKeepingNamingContexts(
+            return self::reloadKeepingFixedSettings(
                 $current,
                 $reloader,
             );
@@ -190,11 +190,11 @@ final class ReloadCoordinator
     }
 
     /**
-     * Refuses a reload that changes the naming contexts, of the new options or of the running ones.
+     * Refuses a reload that changes the naming contexts or the replication role, of the new options or the running ones.
      *
      * @throws Throwable
      */
-    private static function reloadKeepingNamingContexts(
+    private static function reloadKeepingFixedSettings(
         ServerOptions $current,
         ConfigReloaderInterface $reloader,
     ): ServerOptions {
@@ -202,25 +202,46 @@ final class ReloadCoordinator
         $database = $current->getDatabaseConfig();
         $declared = $database->getNamingContexts();
         $namingContexts = self::namingContextsOf($current);
+        $replication = $current->getReplicationConfig();
 
         try {
             $reloaded = $reloader->reload($current);
-            self::assertSameNamingContexts(
-                $namingContexts,
-                $reloaded,
-            );
-            self::assertSameNamingContexts(
-                $namingContexts,
-                $current,
-            );
+
+            foreach ([$reloaded, $current] as $options) {
+                self::assertSameNamingContexts(
+                    $namingContexts,
+                    $options,
+                );
+                self::assertSameReplicationRole(
+                    $replication->isConsumer(),
+                    $options,
+                );
+            }
         } catch (Throwable $e) {
-            // The running options keep the database config and naming contexts they started with.
+            // The running options keep the database config, naming contexts and replication they started with.
             $current->setDatabaseConfig($database->setNamingContexts($declared));
+            $current->setReplicationConfig($replication);
 
             throw $e;
         }
 
         return $reloaded;
+    }
+
+    /**
+     * The data sync and the gates guarding a replica's tree run for the role the server started with.
+     *
+     * @throws RuntimeException
+     */
+    private static function assertSameReplicationRole(
+        bool $isConsumer,
+        ServerOptions $options,
+    ): void {
+        if ($isConsumer === $options->getReplicationConfig()->isConsumer()) {
+            return;
+        }
+
+        throw new RuntimeException('The replication role cannot change on a reload; restart the server to change it.');
     }
 
     /**

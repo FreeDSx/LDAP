@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkApplier;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryCandidateNarrower;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryStoreReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -96,6 +97,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             MemoryEqualityKeys::class => $this->makeMemoryEqualityKeys(...),
             MemoryEntryLister::class => $this->makeMemoryEntryLister(...),
             InMemoryStorage::class => $this->makeInMemoryStorage(...),
+            MemoryStoreReader::class => $this->makeMemoryStoreReader(...),
             ReadEntryInterface::class => $this->makeReads(...),
             ListEntryInterface::class => $this->makeLists(...),
             WriteEntryInterface::class => $this->makeWrites(...),
@@ -120,14 +122,27 @@ final class StorageContainerProvider implements ContainerProviderInterface
     {
         return $this->isPdo($container)
             ? $container->get(EntryReader::class)
-            : $container->get(InMemoryStorage::class);
+            : $container->get(MemoryStoreReader::class);
     }
 
     private function makeLists(Container $container): ListEntryInterface
     {
         return $this->isPdo($container)
             ? $container->get(EntryLister::class)
-            : $container->get(InMemoryStorage::class);
+            : $container->get(MemoryStoreReader::class);
+    }
+
+    /**
+     * Reads the store a reload carries under the schema of the configuration being served.
+     */
+    private function makeMemoryStoreReader(Container $container): MemoryStoreReader
+    {
+        return new MemoryStoreReader(
+            $container->get(InMemoryStorage::class),
+            $container->get(LinkedAttributes::class),
+            $container->get(MemoryEntryLister::class),
+            $container->get(MemoryLinkProjector::class),
+        );
     }
 
     /**
@@ -188,7 +203,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
     {
         return $this->isPdo($container)
             ? $container->get(EntryLinks::class)
-            : $container->get(InMemoryStorage::class);
+            : $container->get(MemoryStoreReader::class);
     }
 
     /**

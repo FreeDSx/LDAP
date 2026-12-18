@@ -23,6 +23,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryDataset;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryIndexShape;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryStoreReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\DefaultHasChildrenTrait;
@@ -104,59 +106,51 @@ final class InMemoryStorage implements
 
     private readonly TransactionListenerList $listeners;
 
+    private readonly MemoryStoreReader $reader;
+
+    private readonly MemoryIndexShape $indexShape;
+
     public function __construct(
         LinkedAttributes $linkedAttributes,
         MemoryEqualityKeys $equalityKeys,
-        private readonly MemoryEntryLister $lister,
+        MemoryEntryLister $lister,
         private readonly MemoryLinkApplier $linkApplier,
-        private readonly MemoryLinkProjector $linkProjector,
+        MemoryLinkProjector $linkProjector,
     ) {
         // The indexes are this store's own state, which a failed atomic operation swaps for their snapshots.
         $this->linkIndex = new MemoryLinkIndex($linkedAttributes);
         $this->equalityIndex = new MemoryEqualityIndex($equalityKeys);
         $this->listeners = new TransactionListenerList();
+        $this->indexShape = MemoryIndexShape::of(
+            $linkedAttributes,
+            $equalityKeys,
+        );
+        $this->reader = new MemoryStoreReader(
+            $this,
+            $linkedAttributes,
+            $lister,
+            $linkProjector,
+        );
     }
 
     public function find(
         Dn $dn,
         EntryProjection $projection = new EntryProjection(),
     ): ?Entry {
-        $entry = $this->entries[$dn->normalizedString()] ?? null;
-        if ($entry === null) {
-            return null;
-        }
-        $projected = $this->linkProjector->projectOn(
-            $entry,
+        return $this->reader->find(
+            $dn,
             $projection,
-            $this->linkIndex,
-            $this->entries,
         );
-
-        if ($projection->windows !== []) {
-            return $this->linkProjector->sliced(
-                $projected,
-                $projection,
-            );
-        }
-
-        // Copy on read when no projection already did so callers cannot mutate held entries in place.
-        return $projected === $entry
-            ? $entry->makeCopy()
-            : $projected;
     }
 
     public function findByUuid(
         string $uuid,
         EntryProjection $projection = new EntryProjection(),
     ): ?Entry {
-        $lcDn = $this->dnsByUuid[strtolower($uuid)] ?? null;
-
-        return $lcDn === null
-            ? null
-            : $this->find(
-                new Dn($lcDn),
-                $projection,
-            );
+        return $this->reader->findByUuid(
+            $uuid,
+            $projection,
+        );
     }
 
     public function exists(Dn $dn): bool
@@ -164,53 +158,86 @@ final class InMemoryStorage implements
         return isset($this->entries[$dn->normalizedString()]);
     }
 
-    /**
-     * Only reading the entries counts them, as memory filters each one as it is read.
-     */
     public function countListed(StorageListOptions $options): ?int
     {
-        return null;
+        return $this->reader->countListed($options);
     }
 
     public function countAhead(
         StorageListOptions $options,
         string $assertion,
     ): ?int {
-        return null;
+        return $this->reader->countAhead(
+            $options,
+            $assertion,
+        );
     }
 
     public function list(StorageListOptions $options): EntryStream
     {
-        return $this->lister->list(
-            $options,
-            new MemoryDataset(
-                $this->entries,
-                $this->keys,
-                $this->childrenOf,
-                clone $this->linkIndex,
-                clone $this->equalityIndex,
-            ),
-        );
+        return $this->reader->list($options);
     }
 
     public function entriesAt(
         array $dns,
         EntryProjection $projection = new EntryProjection(),
     ): array {
-        $entries = [];
+        return $this->reader->entriesAt(
+            $dns,
+            $projection,
+        );
+    }
 
-        foreach ($dns as $dn) {
-            $entry = $this->find(
-                $dn,
-                $projection,
-            );
+    /**
+     * What the indexes are keyed by, which a reader built for another configuration must share.
+     */
+    public function indexShape(): MemoryIndexShape
+    {
+        return $this->indexShape;
+    }
 
-            if ($entry !== null) {
-                $entries[] = $entry;
-            }
-        }
+    /**
+     * The held entries, keyed by normalised DN string, which a reader must copy before handing out.
+     *
+     * @return array<string, Entry>
+     */
+    public function heldEntries(): array
+    {
+        return $this->entries;
+    }
 
-        return $entries;
+    /**
+     * The normalised DN of the entry holding the entryUUID, matched case-insensitively.
+     */
+    public function heldDnOf(string $uuid): ?string
+    {
+        return $this->dnsByUuid[strtolower($uuid)] ?? null;
+    }
+
+    /**
+     * The links, read by the given linked attributes.
+     */
+    public function linksReadBy(LinkedAttributes $linkedAttributes): MemoryLinkIndex
+    {
+        return $this->linkIndex->readBy($linkedAttributes);
+    }
+
+    /**
+     * A snapshot of the entries and indexes for one list, unaffected by writes made while it is walked.
+     */
+    public function dataset(LinkedAttributes $linkedAttributes): MemoryDataset
+    {
+        $links = $this->linkIndex->readBy($linkedAttributes);
+
+        return new MemoryDataset(
+            $this->entries,
+            $this->keys,
+            $this->childrenOf,
+            $links === $this->linkIndex
+                ? clone $links
+                : $links,
+            clone $this->equalityIndex,
+        );
     }
 
     public function childDns(array $parents): array
@@ -446,7 +473,7 @@ final class InMemoryStorage implements
 
     public function rootDnList(): array
     {
-        return $this->lister->rootDnList($this->entries);
+        return $this->reader->rootDnList();
     }
 
     public function heldLinkValues(
@@ -484,10 +511,9 @@ final class InMemoryStorage implements
         Dn $owner,
         string $attribute,
     ): ?string {
-        return $this->linkIndex->anyLinkValue(
+        return $this->reader->anyLinkValue(
             $owner,
             $attribute,
-            $this->entries,
         );
     }
 
@@ -495,10 +521,9 @@ final class InMemoryStorage implements
         Dn $owner,
         string $attribute,
     ): array {
-        return $this->linkIndex->linkValues(
+        return $this->reader->linkValues(
             $owner,
             $attribute,
-            $this->entries,
         );
     }
 
