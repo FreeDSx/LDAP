@@ -19,8 +19,7 @@ use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
-
-use function count;
+use Throwable;
 
 /**
  * Drains a handler's ResponseStream to the queue and resolves its outcome.
@@ -75,27 +74,45 @@ final readonly class ResponseWriter
         ResponseStream $stream,
         int $messageId,
     ): void {
-        $config = $stream->writerConfig;
-        // Flush per message for liveness, else batch up to the poll interval.
-        $flushEvery = $config->flushPerMessage
-            ? 1
-            : max(1, $config->signalInterval);
-        $chunk = [];
+        $chunk = new ResponseChunk($stream->writerConfig->chunkSize());
+
+        try {
+            $this->stepThrough(
+                $stream,
+                $messageId,
+                $chunk,
+            );
+        } catch (Throwable $e) {
+            // What the producer made before it failed still goes out ahead of the result answering the failure.
+            $this->sendHeld($chunk);
+
+            throw $e;
+        }
+
+        if (!$chunk->isEmpty()) {
+            $this->queue->sendMessages($chunk->take());
+        }
+    }
+
+    private function stepThrough(
+        ResponseStream $stream,
+        int $messageId,
+        ResponseChunk $chunk,
+    ): void {
         $sincePoll = 0;
         $signalled = false;
 
         // The producer reads the offered signal from the Cancellation token when foreach resumes it.
         foreach ($stream->generator() as $message) {
-            $chunk[] = $message;
+            $chunk->add($message);
             $sincePoll++;
 
-            if (count($chunk) >= $flushEvery) {
-                $this->queue->sendMessages($chunk);
-                $chunk = [];
+            if ($chunk->isFull()) {
+                $this->queue->sendMessages($chunk->take());
             }
 
             // A producer holding a signal is winding down, so a later Abandon or Cancel is left for the dispatcher.
-            if (!$signalled && $config->isPollDue($sincePoll)) {
+            if (!$signalled && $stream->writerConfig->isPollDue($sincePoll)) {
                 $sincePoll = 0;
                 $signalled = $this->offerSignal(
                     $stream,
@@ -103,10 +120,18 @@ final readonly class ResponseWriter
                 );
             }
         }
+    }
 
-        if ($chunk !== []) {
-            $this->queue->sendMessages($chunk);
+    /**
+     * Sends what the chunk still holds, unless a write on the connection has already failed.
+     */
+    private function sendHeld(ResponseChunk $chunk): void
+    {
+        if ($chunk->isEmpty() || $this->queue->hasFailedWrite()) {
+            return;
         }
+
+        $this->queue->sendMessages($chunk->take());
     }
 
     /**

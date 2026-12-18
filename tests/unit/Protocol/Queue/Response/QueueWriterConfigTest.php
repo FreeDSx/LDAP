@@ -40,6 +40,37 @@ final class QueueWriterConfigTest extends TestCase
         self::assertFalse((new QueueWriterConfig(signalInterval: 1))->persistent);
     }
 
+    public function test_a_polled_stream_polls_at_the_shared_interval_and_ends_on_its_own(): void
+    {
+        $subject = QueueWriterConfig::polled();
+
+        self::assertSame(
+            [QueueWriterConfig::POLL_INTERVAL, false, false],
+            [$subject->signalInterval, $subject->flushPerMessage, $subject->persistent],
+        );
+    }
+
+    public function test_the_chunk_is_one_message_when_flushing_per_message(): void
+    {
+        $subject = new QueueWriterConfig(
+            signalInterval: 50,
+            flushPerMessage: true,
+        );
+
+        self::assertSame(
+            1,
+            $subject->chunkSize(),
+        );
+    }
+
+    public function test_the_chunk_is_the_poll_interval_otherwise(): void
+    {
+        self::assertSame(
+            50,
+            (new QueueWriterConfig(signalInterval: 50))->chunkSize(),
+        );
+    }
+
     public function test_a_persistent_stream_must_poll_for_signals(): void
     {
         $this->expectException(InvalidArgumentException::class);

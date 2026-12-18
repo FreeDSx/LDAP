@@ -64,21 +64,22 @@ class SyncEnding
     }
 
     /**
-     * The sync closed as canceled at its cookie, then the cancel request answered.
+     * The sync closed as canceled, at its cookie or with none partway through a refresh, then the cancel answered.
      *
      * @return Generator<LdapMessageResponse>
      */
     public static function canceled(
         int $messageId,
         int $cancelMessageId,
-        string $cookie,
+        ?string $cookie,
+        bool $refreshDeletes,
     ): Generator {
         yield new LdapMessageResponse(
             $messageId,
             new SearchResultDone(ResultCode::CANCELED),
             new SyncDoneControl(
                 $cookie,
-                true,
+                $refreshDeletes,
             ),
         );
         yield new LdapMessageResponse(

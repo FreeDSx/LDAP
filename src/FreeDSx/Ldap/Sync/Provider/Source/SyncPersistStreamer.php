@@ -122,6 +122,7 @@ final readonly class SyncPersistStreamer
                         $messageId,
                         $signal->getMessageId(),
                         $cookie,
+                        true,
                     );
                 }
 

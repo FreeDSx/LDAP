@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Response;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
@@ -194,6 +195,74 @@ final class ResponseWriterTest extends TestCase
                 $this->cancellation,
             ),
             2,
+        );
+    }
+
+    public function test_the_messages_collected_before_a_producer_fails_are_sent_before_the_failure_surfaces(): void
+    {
+        $sent = [];
+        $this->queue
+            ->method('sendMessages')
+            ->willReturnCallback(function (iterable $messages) use (&$sent): ServerQueue {
+                $sent[] = count([...$messages]);
+
+                return $this->queue;
+            });
+
+        try {
+            $this->subject->write(
+                $this->failingStream(chunkSize: 3),
+                2,
+            );
+            self::fail('The producer failure was not passed on.');
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            [1],
+            $sent,
+        );
+    }
+
+    public function test_a_failed_send_is_not_repeated(): void
+    {
+        $this->queue
+            ->expects(self::once())
+            ->method('sendMessages')
+            ->willThrowException(new ConnectionException('The connection was closed.'));
+
+        $this->expectException(ConnectionException::class);
+
+        $this->subject->write(
+            $this->failingStream(chunkSize: 1),
+            2,
+        );
+    }
+
+    public function test_nothing_collected_is_sent_once_a_write_on_the_connection_has_failed(): void
+    {
+        $this->queue
+            ->method('hasFailedWrite')
+            ->willReturn(true);
+        $this->queue
+            ->expects(self::never())
+            ->method('sendMessages');
+
+        $this->expectException(RuntimeException::class);
+
+        $this->subject->write(
+            $this->failingStream(chunkSize: 3),
+            2,
+        );
+    }
+
+    private function failingStream(int $chunkSize): ResponseStream
+    {
+        return ResponseStream::streaming(
+            $this->failingAfterOneMessage(),
+            static fn(): OperationOutcomeResult => OperationOutcomeResult::succeeded(),
+            new QueueWriterConfig(signalInterval: $chunkSize),
+            $this->cancellation,
         );
     }
 

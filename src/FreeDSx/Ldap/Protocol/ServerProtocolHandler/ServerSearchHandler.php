@@ -39,8 +39,6 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
 {
     use ServerSearchTrait;
 
-    private const CANCEL_CHECK_INTERVAL = 50;
-
     public function __construct(
         private readonly ReadBackendInterface $backend,
         private readonly SearchResultGateFactory $gateFactory,
@@ -120,7 +118,7 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
                 $message,
                 $state->entriesReturned,
             ),
-            new QueueWriterConfig(signalInterval: self::CANCEL_CHECK_INTERVAL),
+            QueueWriterConfig::polled(),
             $cancellation,
         );
     }
