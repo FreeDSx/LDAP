@@ -275,7 +275,7 @@ final readonly class SchemaViolationGate
      */
     private function typeIdentity(string $name): string
     {
-        $folded = Attribute::normalizeName(trim($name));
+        $folded = Attribute::normalizeName($name);
 
         return $this->schema->getAttributeType($folded)->oid ?? $folded;
     }

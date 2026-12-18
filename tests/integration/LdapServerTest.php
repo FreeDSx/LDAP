@@ -1147,6 +1147,28 @@ final class LdapServerTest extends ServerTestCase
                 'x',
             ),
         ];
+        yield 'a delete target with a null byte before a type' => [Operations::delete("cn=missing,\0dc=foo,dc=bar")];
+        yield 'a compare target with a tab before a type' => [
+            Operations::compare(
+                "cn=missing,\tdc=foo,dc=bar",
+                'cn',
+                'missing',
+            ),
+        ];
+        yield 'an add named with a null byte before the equals sign' => [
+            Operations::add(Entry::fromArray(
+                "cn\0=missing,dc=foo,dc=bar",
+                ['cn' => 'missing', 'sn' => 'missing', 'objectClass' => 'person'],
+            )),
+        ];
+        yield 'a delete target with a line feed before the equals sign' => [
+            Operations::delete("cn\n=missing,dc=foo,dc=bar"),
+        ];
+        yield 'a search base with a line feed before a type' => [
+            Operations::search(Filters::present('objectClass'))
+                ->base("cn=user,\ndc=foo,dc=bar")
+                ->useBaseScope(),
+        ];
         // The rename target is missing, so only the new superior can account for the refusal.
         yield 'a new superior' => [
             Operations::move(

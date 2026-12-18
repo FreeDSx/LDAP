@@ -59,6 +59,33 @@ trait AttributeTypeSpellingTestsTrait
         self::assertNull($this->ldapClient()->read('cn=Alias Spelled,dc=foo,dc=bar'));
     }
 
+    public function testAnAddSpelledWithAliasesAndSpacesAroundTheTypesIsStoredUnderThePrimaryNames(): void
+    {
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            'commonName =Spaced Alias, domainComponent =foo, dc=bar',
+            ['cn' => 'Spaced Alias', 'sn' => 'Alias', 'objectClass' => 'inetOrgPerson'],
+        )));
+
+        $found = $this->ldapClient()->search(
+            Operations::list(
+                Filters::equal(
+                    'cn',
+                    'Spaced Alias',
+                ),
+                'dc=foo,dc=bar',
+            ),
+        )->first();
+
+        self::assertNotNull($found);
+        self::assertSame(
+            'cn=Spaced Alias,dc=foo,dc=bar',
+            $found->getDn()->toString(),
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete('2.5.4.3 =Spaced Alias,dc=foo,dc=bar'));
+        self::assertNull($this->ldapClient()->read('cn=Spaced Alias,dc=foo,dc=bar'));
+    }
+
     public function testAnEntryCannotBeAddedAgainUnderANumericOidSpellingOfItsNamingType(): void
     {
         $this->authenticateAdmin();
@@ -146,6 +173,25 @@ trait AttributeTypeSpellingTestsTrait
         $entries = $this->ldapClient()->search(
             Operations::search(Filters::present('objectClass'))
                 ->base('commonName=alice,ou=people,dc=foo,dc=bar')
+                ->useBaseScope(),
+        );
+
+        self::assertSame(
+            ['cn=alice,ou=people,dc=foo,dc=bar'],
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->toString(),
+                $entries->toArray(),
+            ),
+        );
+    }
+
+    public function testASearchBaseSpelledByNumericOidWithSpacesAroundItsTypesFindsTheEntry(): void
+    {
+        $this->authenticateUser();
+
+        $entries = $this->ldapClient()->search(
+            Operations::search(Filters::present('objectClass'))
+                ->base('2.5.4.3 =alice, organizationalUnitName =people, dc=foo, dc=bar')
                 ->useBaseScope(),
         );
 

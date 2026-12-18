@@ -26,7 +26,6 @@ use Traversable;
 use function array_slice;
 use function count;
 use function implode;
-use function ltrim;
 use function str_ends_with;
 use function strlen;
 use function strpos;
@@ -386,7 +385,7 @@ class Dn implements IteratorAggregate, Countable, Stringable
 
         $rdns = [];
         foreach ($pieces as $i => $piece) {
-            $rdns[$i] = Rdn::create(ltrim($piece));
+            $rdns[$i] = Rdn::create($piece);
         }
 
         $this->pieces = $rdns;

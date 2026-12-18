@@ -50,6 +50,16 @@ final class AttributeTypeSpellingTest extends TestCase
         );
     }
 
+    public function test_a_dn_respells_types_written_with_spaces_around_them(): void
+    {
+        $result = $this->subject->dn(new Dn('2.5.4.3 =Alice, organizationalUnitName =People, dc=example,dc=com'));
+
+        self::assertSame(
+            'cn=Alice,ou=People,dc=example,dc=com',
+            $result->toString(),
+        );
+    }
+
     public function test_a_dn_naming_only_primary_names_is_returned_as_is(): void
     {
         $dn = new Dn('CN=Alice,dc=example,dc=com');
@@ -83,6 +93,16 @@ final class AttributeTypeSpellingTest extends TestCase
     public function test_a_multivalued_rdn_respells_each_component(): void
     {
         $result = $this->subject->rdn(Rdn::create('commonName=Alice+surname=Smith'));
+
+        self::assertSame(
+            'cn=Alice+sn=Smith',
+            $result->toString(),
+        );
+    }
+
+    public function test_a_multivalued_rdn_respells_components_written_with_spaces_around_their_types(): void
+    {
+        $result = $this->subject->rdn(Rdn::create('commonName =Alice+ 2.5.4.4=Smith'));
 
         self::assertSame(
             'cn=Alice+sn=Smith',
