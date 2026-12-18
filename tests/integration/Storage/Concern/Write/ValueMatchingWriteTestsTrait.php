@@ -356,4 +356,85 @@ trait ValueMatchingWriteTestsTrait
             $this->asAdmin(static fn(LdapClient $admin) => $admin->delete($dn));
         }
     }
+
+    public function testModifyDeleteOfAValueKeepsALongerValueWhoseIndexKeyOnlyAddsATrailingSpace(): void
+    {
+        $dn = $this->storePaddedDescriptionsAndDelete(
+            'padlong',
+            self::paddedDescription(),
+        );
+
+        try {
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::endsWith(
+                    'description',
+                    'tailvalue',
+                )),
+            );
+        } finally {
+            $this->asAdmin(static fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    public function testModifyDeleteOfAValueKeepsAShorterValueWhoseIndexKeyOnlyLacksATrailingSpace(): void
+    {
+        $dn = $this->storePaddedDescriptionsAndDelete(
+            'padshort',
+            self::paddedDescription() . ' tailvalue',
+        );
+
+        try {
+            self::assertSame(
+                [$dn],
+                $this->dnsMatching(Filters::equal(
+                    'description',
+                    self::paddedDescription(),
+                )),
+            );
+        } finally {
+            $this->asAdmin(static fn(LdapClient $admin) => $admin->delete($dn));
+        }
+    }
+
+    /**
+     * A value one character short of the index key length, which the longer value's key extends by a space.
+     */
+    private static function paddedDescription(): string
+    {
+        return str_repeat(
+            'q',
+            254,
+        );
+    }
+
+    private function storePaddedDescriptionsAndDelete(
+        string $cn,
+        string $deleted,
+    ): string {
+        $dn = "cn=$cn,dc=foo,dc=bar";
+        $this->asAdmin(static function (LdapClient $admin) use ($dn, $cn, $deleted): void {
+            $admin->create(Entry::fromArray(
+                $dn,
+                [
+                    'cn' => $cn,
+                    'sn' => 'Pad',
+                    'description' => [
+                        self::paddedDescription(),
+                        self::paddedDescription() . ' tailvalue',
+                    ],
+                    'objectClass' => 'inetOrgPerson',
+                ],
+            ));
+            $admin->send(Operations::modify(
+                $dn,
+                Change::delete(new Attribute(
+                    'description',
+                    $deleted,
+                )),
+            ));
+        });
+
+        return $dn;
+    }
 }

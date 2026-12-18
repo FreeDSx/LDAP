@@ -26,7 +26,7 @@ interface PdoSidecarDialectInterface
     public function querySidecarDelete(): string;
 
     /**
-     * Delete $count named values of an entry. Parameters: [owner_entry_id, then attr_name_lower, value_lower per pair]
+     * Delete $count named values of an entry. Parameters: [owner_entry_id, then the attr_name_lower, value_lower pairs twice]
      */
     public function querySidecarDeleteValues(int $count): string;
 
