@@ -71,4 +71,9 @@ readonly class InitializationWarning
     {
         return new self(ServerEvent::ReplicationConfidentialityUnsatisfiable);
     }
+
+    public static function credentialPolicyRefusesEveryone(): self
+    {
+        return new self(ServerEvent::CredentialPolicyRefusesEveryone);
+    }
 }

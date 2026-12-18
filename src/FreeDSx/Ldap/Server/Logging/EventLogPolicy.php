@@ -130,6 +130,7 @@ final readonly class EventLogPolicy
             ServerEvent::NodeTakenOver,
             ServerEvent::NodeRefused,
             ServerEvent::CredentialPolicyRefused,
+            ServerEvent::CredentialPolicyRefusesEveryone,
             ServerEvent::ConfidentialityUnsatisfiable,
             ServerEvent::ReplicationConfidentialityUnsatisfiable,
         );

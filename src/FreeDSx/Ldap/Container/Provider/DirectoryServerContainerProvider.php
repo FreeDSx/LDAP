@@ -161,6 +161,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
+use FreeDSx\Ldap\Server\Initialization\Advisory\AdministratorsRefuseEveryoneAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
@@ -1252,8 +1253,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
         $requirement = $options->getRequireConfidentiality();
         $protection = $container->get(ListenerProtection::class);
-
-        return [
+        $advisories = [
             new CleartextBindAdvisory(
                 $requirement,
                 $protection,
@@ -1267,6 +1267,19 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $protection,
             ),
         ];
+
+        if ($options->getConsumerConfig() === null) {
+            return $advisories;
+        }
+
+        // A reload is adopted before its rules are installed, which leaves the generation's own rules to judge.
+        $advisories[] = new AdministratorsRefuseEveryoneAdvisory(
+            $options->getAclRules()->getAdministrators(),
+            $container->get(DataSyncReadiness::class)->scope()->base,
+            $container->get(AclRuleNames::class),
+        );
+
+        return $advisories;
     }
 
     /**

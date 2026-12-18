@@ -103,6 +103,23 @@ trait ReplicaAccessTestsTrait
         );
     }
 
+    public function test_a_replica_warns_at_startup_when_its_administrators_refuse_every_account(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--log',
+                '--authenticated-administrators',
+            ],
+        );
+
+        self::assertStringContainsString(
+            ServerEvent::CredentialPolicyRefusesEveryone->messageTemplate(),
+            $output,
+        );
+    }
+
     public function test_a_replica_answers_an_accounts_bind_unavailable_until_its_data_sync_completes(): void
     {
         $this->createServerProcess(
