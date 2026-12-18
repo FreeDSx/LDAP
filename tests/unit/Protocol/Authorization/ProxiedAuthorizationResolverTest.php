@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Protocol\Authorization\ProxiedAuthorizationResolver;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -77,6 +78,7 @@ final class ProxiedAuthorizationResolverTest extends TestCase
                     $this->recordingLogger,
                     EventLogPolicy::all(),
                 ),
+                new NoCredentialPolicyGate(),
             ),
         );
         $this->boundToken = BindToken::fromDn(

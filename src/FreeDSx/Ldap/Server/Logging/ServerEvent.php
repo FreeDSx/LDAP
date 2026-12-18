@@ -117,6 +117,7 @@ enum ServerEvent: string
     case SharedConfigNotAdopted         = 'server.config.not_adopted';
     case NodeTakenOver                  = 'server.config.node_taken_over';
     case NodeRefused                    = 'server.config.node_refused';
+    case CredentialPolicyRefused        = 'server.config.credential_policy_refused';
 
     public function level(): string
     {
@@ -177,7 +178,8 @@ enum ServerEvent: string
             self::PasswordPolicyAccountDisabled,
             self::PasswordPolicyExpired,
             self::PasswordPolicyChangeRejected,
-            self::NodeRefused => LogLevel::NOTICE,
+            self::NodeRefused,
+            self::CredentialPolicyRefused => LogLevel::NOTICE,
             default => LogLevel::INFO,
         };
     }
@@ -281,6 +283,7 @@ enum ServerEvent: string
             self::SharedConfigNotAdopted => 'A replica could not adopt a section of the shared configuration.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
             self::NodeRefused => 'A node\'s bind or session was refused.',
+            self::CredentialPolicyRefused => 'A read-only node\'s credential policy refused an account.',
         };
     }
 

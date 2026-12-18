@@ -24,23 +24,27 @@ enum CredentialPolicyReason: string
 {
     case Allowed = 'allowed';
 
-    case ReservedContext = 'reserved context';
+    case ReservedContext = 'reserved_context';
 
     case Administrator = 'administrator';
 
-    case AdministratorsUndecided = 'administrators undecided';
+    case AdministratorsUndecided = 'administrators_undecided';
 
-    case AccountNotLocal = 'account not local';
+    case AccountNotLocal = 'account_not_local';
 
-    case UnusablePolicy = 'unusable policy';
+    case OwnNodeMissing = 'own_node_missing';
 
-    case UnresolvedDeny = 'unresolved deny value';
+    case PolicyUnreadable = 'policy_unreadable';
 
-    case DeniedSubtree = 'denied subtree';
+    case UnusablePolicy = 'unusable_policy';
 
-    case DeniedGroup = 'denied group';
+    case UnresolvedDeny = 'unresolved_deny';
 
-    case NotAllowed = 'not allowed';
+    case DeniedSubtree = 'denied_subtree';
+
+    case DeniedGroup = 'denied_group';
+
+    case NotAllowed = 'not_allowed';
 
     case Undecided = 'undecided';
 }

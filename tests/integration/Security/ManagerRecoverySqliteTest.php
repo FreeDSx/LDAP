@@ -31,11 +31,13 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
@@ -121,7 +123,12 @@ final class ManagerRecoverySqliteTest extends TestCase
         self::assertInstanceOf(
             ManagerToken::class,
             (new ConfigIdentityAuthenticator(
-                $container->get(PasswordAuthenticatableInterface::class),
+                $container
+                    ->forConnection(
+                        $this->createMock(Socket::class),
+                        new ConnectionContext(),
+                    )
+                    ->get(PasswordAuthenticatableInterface::class),
                 null,
                 new ManagerElevation(),
                 new NodeElevation(

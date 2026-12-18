@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -66,6 +68,7 @@ final class AuthzIdResolverTest extends TestCase
                 new RecordingLogger(),
                 EventLogPolicy::all(),
             ),
+            new NoCredentialPolicyGate(),
         );
         $this->boundToken = BindToken::fromDn(
             self::ADMIN_DN,
@@ -138,6 +141,54 @@ final class AuthzIdResolverTest extends TestCase
         self::assertNull($this->subject->resolve(
             AuthzId::fromString('dn:cn=edge1,' . ConfigDn::Nodes->value),
         ));
+    }
+
+    public function test_an_authz_id_naming_an_account_the_credential_policy_refuses_resolves_to_null(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(self::PROXIED_DN)));
+        $gate = $this->createStub(CredentialPolicyGateInterface::class);
+        $gate
+            ->method('refuses')
+            ->willReturn(true);
+
+        self::assertNull($this->subjectGatedBy($gate)->resolve(AuthzId::fromString('dn:' . self::PROXIED_DN)));
+    }
+
+    public function test_an_authz_id_naming_a_registered_node_is_not_put_to_the_credential_policy(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn('cn=edge1,' . ConfigDn::Nodes->value)));
+        $gate = $this->createMock(CredentialPolicyGateInterface::class);
+        $gate
+            ->expects(self::never())
+            ->method('refuses');
+
+        $this->subjectGatedBy($gate)->resolve(AuthzId::fromString('dn:cn=edge1,' . ConfigDn::Nodes->value));
+    }
+
+    public function test_assume_is_denied_for_an_account_the_credential_policy_refuses_even_with_the_proxy_grant(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(self::PROXIED_DN)));
+        $gate = $this->createStub(CredentialPolicyGateInterface::class);
+        $gate
+            ->method('refuses')
+            ->willReturn(true);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
+
+        $this->subjectGatedBy($gate)->assume(
+            $this->boundToken,
+            AuthzId::fromString('dn:' . self::PROXIED_DN),
+        );
     }
 
     public function test_it_resolves_an_anonymous_authz_id_to_null(): void
@@ -445,6 +496,18 @@ final class AuthzIdResolverTest extends TestCase
         $this->subject->assume(
             $this->boundToken,
             AuthzId::fromString($oversized),
+        );
+    }
+
+    private function subjectGatedBy(CredentialPolicyGateInterface $gate): AuthzIdResolver
+    {
+        return new AuthzIdResolver(
+            $this->accessControl,
+            $this->backend,
+            $this->identityResolver,
+            new AttributeTypeSpelling(SchemaResource::Core->load()),
+            new EventLogger(null),
+            $gate,
         );
     }
 }

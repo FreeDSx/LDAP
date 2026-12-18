@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Exception\UnexpectedValueException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -50,18 +51,23 @@ final readonly class AuthzIdResolver
         private BindNameResolverInterface $identityResolver,
         private AttributeTypeSpelling $spelling,
         private EventLogger $eventLogger,
+        private CredentialPolicyGateInterface $credentialPolicy,
         private ManagerElevation $elevation = new ManagerElevation(),
     ) {}
 
     /**
-     * Resolve an authzId to its directory entry, or null when anonymous, malformed, with no match, or naming a node.
+     * Resolve an authzId to its entry, or null when anonymous, malformed, unmatched, a node, or refused by the policy.
      */
     public function resolve(AuthzId $authzId): ?Entry
     {
         $entry = $this->find($authzId);
 
         // A node is only ever itself: neither a certificate mapping nor a proxy request may name one.
-        return $entry === null || NodeEntry::isNode($entry->getDn())
+        if ($entry === null || NodeEntry::isNode($entry->getDn())) {
+            return null;
+        }
+
+        return $this->credentialPolicy->refuses($entry->getDn())
             ? null
             : $entry;
     }

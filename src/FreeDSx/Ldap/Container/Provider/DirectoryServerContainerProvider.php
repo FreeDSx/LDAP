@@ -152,11 +152,11 @@ use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\OwnCredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverChain;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
@@ -306,10 +306,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             AccessControlInterface::class => $this->makeAccessControl(...),
             BindNameResolverInterface::class => $this->makeIdentityResolverChain(...),
-            PasswordAuthenticatableInterface::class => static fn(Container $c): PasswordAuthenticatableInterface => $c
-                ->get(ServerOptions::class)
-                ->getPasswordAuthenticator() ?? $c->get(PasswordAuthenticator::class),
-            PasswordAuthenticator::class => $this->makePasswordAuthenticator(...),
+            CredentialPolicyEvaluator::class => $this->makeCredentialPolicyEvaluator(...),
+            OwnCredentialPolicy::class => $this->makeOwnCredentialPolicy(...),
             FilterEvaluatorInterface::class => $this->makeFilterEvaluator(...),
             AssertionPreconditions::class => $this->makeAssertionPreconditions(...),
             UndefinedAttributeTypes::class => $this->makeUndefinedAttributeTypes(...),
@@ -520,14 +518,29 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * Reads userPassword from the entries the backend returns, the only authenticator the manager is checked by.
+     * The access control is resolved first, which hands its group administrators the backend they read members from.
      */
-    private function makePasswordAuthenticator(Container $container): PasswordAuthenticator
+    private function makeCredentialPolicyEvaluator(Container $container): CredentialPolicyEvaluator
     {
-        return new PasswordAuthenticator(
-            $container->get(BindNameResolverInterface::class),
+        $container->get(AccessControlInterface::class);
+
+        return new CredentialPolicyEvaluator(
             $container->get(ReadBackendInterface::class),
-            $container->get(PasswordStorageService::class),
+            $container->get(ReloadableAccessControl::class),
+            $container->get(AttributeTypeSpelling::class),
+        );
+    }
+
+    private function makeOwnCredentialPolicy(Container $container): OwnCredentialPolicy
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new OwnCredentialPolicy(
+            $container->get(ReadEntryInterface::class),
+            $options->getSchema(),
+            $container->get(AttributeTypeSpelling::class),
+            $options->getReplicationConfig()->getId()
+                ?? throw new RuntimeException('Only a node with an id has a credential policy of its own.'),
         );
     }
 

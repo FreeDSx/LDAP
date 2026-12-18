@@ -150,8 +150,16 @@ use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
@@ -783,6 +791,65 @@ class ContainerTest extends TestCase
         );
     }
 
+    public function test_a_replica_connection_is_given_the_credential_policy_gate(): void
+    {
+        $scope = $this->openConnectionScope(Container::forServer(TestServerOptions::replicaOn(
+            PdoConfig::forSqlite(':memory:'),
+        )));
+
+        self::assertInstanceOf(
+            CredentialPolicyGate::class,
+            $scope->get(CredentialPolicyGateInterface::class),
+        );
+    }
+
+    public function test_a_connection_to_a_server_that_is_not_a_replica_is_given_no_credential_policy_gate(): void
+    {
+        $scope = $this->openConnectionScope(Container::forServer(TestServerOptions::defaults()));
+
+        self::assertInstanceOf(
+            NoCredentialPolicyGate::class,
+            $scope->get(CredentialPolicyGateInterface::class),
+        );
+    }
+
+    public function test_the_credential_policy_evaluator_resolved_first_reads_a_nested_group_of_administrators(): void
+    {
+        $member = 'cn=bob,dc=foo,dc=bar';
+        $container = Container::forServer(
+            TestServerOptions::defaults()->setAclRules(
+                AclRules::fromEmpty()->withCredentialProtection(Subject::group('cn=admins,dc=foo,dc=bar')),
+            ),
+            [InMemoryStorage::class => EntryFixture::inMemoryStorage(
+                Entry::fromArray(
+                    'dc=foo,dc=bar',
+                    ['objectClass' => ['domain'], 'dc' => ['foo']],
+                ),
+                Entry::fromArray(
+                    $member,
+                    ['objectClass' => ['person'], 'cn' => ['bob'], 'sn' => ['bob']],
+                ),
+                Entry::fromArray(
+                    'cn=db-admins,dc=foo,dc=bar',
+                    ['objectClass' => ['groupOfNames'], 'cn' => ['db-admins'], 'member' => [$member]],
+                ),
+                Entry::fromArray(
+                    'cn=admins,dc=foo,dc=bar',
+                    ['objectClass' => ['groupOfNames'], 'cn' => ['admins'], 'member' => ['cn=db-admins,dc=foo,dc=bar']],
+                ),
+            )],
+        );
+
+        self::assertSame(
+            CredentialPolicyReason::Administrator,
+            $container->get(CredentialPolicyEvaluator::class)->decide(
+                new Dn($member),
+                new CredentialPolicy(),
+                new Dn('dc=foo,dc=bar'),
+            )->reason,
+        );
+    }
+
     public function test_a_replica_reload_carries_its_data_sync_readiness(): void
     {
         $container = Container::forServer((new ServerOptions(TestServerOptions::database(
@@ -1358,6 +1425,10 @@ class ContainerTest extends TestCase
             [AccountLockWriteHandler::class],
             [PasswordPolicyWriteHandler::class],
             [PasswordPolicyAwareAuthenticator::class],
+            [PasswordAuthenticatableInterface::class],
+            [PasswordAuthenticator::class],
+            [CredentialPolicyGateInterface::class],
+            [CredentialGatedBindNameResolver::class],
             [AuthzIdResolver::class],
             [ManagerElevation::class],
             [SimpleBind::class],
@@ -1445,7 +1516,6 @@ class ContainerTest extends TestCase
         return [
             [ServerProtocolFactory::class],
             [BindNameResolverInterface::class],
-            [PasswordAuthenticatableInterface::class],
             [SocketServerFactory::class],
             [MetricsRecorderInterface::class],
             [MetricsSnapshotProvider::class],

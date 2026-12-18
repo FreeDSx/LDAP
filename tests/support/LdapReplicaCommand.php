@@ -39,7 +39,9 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerOptionGroupInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Command\StorageOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\SingleCertificateMapper;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 /**
@@ -65,6 +67,10 @@ final class LdapReplicaCommand extends Command
 
     private const SEED = __DIR__ . '/../resources/seed/sync-seed.ldif';
 
+    private const SASL_SEED = __DIR__ . '/../resources/seed/server-sasl-seed.ldif';
+
+    private const EXTERNAL_CA_CERT = __DIR__ . '/../resources/cert/test-cases/ext-ca.crt';
+
     protected function configure(): void
     {
         $this
@@ -78,6 +84,19 @@ final class LdapReplicaCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'The provider listen port.',
                 (string) TestWorker::port(TestWorker::OFFSET_PROVIDER),
+            )
+            ->addOption(
+                'sasl',
+                null,
+                InputOption::VALUE_NONE,
+                'Serve SASL PLAIN and SCRAM-SHA-256 binds, over passwords the provider stores recoverably.',
+            )
+            ->addOption(
+                'external-identity',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Serve SASL EXTERNAL over StartTLS, mapping the test client certificate (CN=extuser) to this DN.',
+                '',
             )
             ->addOption(
                 'report-account-lock',
@@ -186,6 +205,25 @@ final class LdapReplicaCommand extends Command
             );
         }
 
+        if ($input->getOption('sasl') === true) {
+            $options->setSaslMechanisms(
+                ServerOptions::SASL_PLAIN,
+                ServerOptions::SASL_SCRAM_SHA_256,
+            );
+        }
+
+        $externalIdentity = $this->getStringOption(
+            $input,
+            'external-identity',
+        );
+
+        if ($externalIdentity !== '') {
+            $this->serveExternal(
+                $options,
+                $externalIdentity,
+            );
+        }
+
         $this->storage()->prepareStorage($input);
         $this->replicateFromProvider(
             $input,
@@ -250,6 +288,24 @@ final class LdapReplicaCommand extends Command
                 $providerPort,
                 $providerDown,
             ),
+        ));
+    }
+
+    /**
+     * A client upgrades with StartTLS and presents the test certificate, which leaves plain connections open to tests.
+     */
+    private function serveExternal(
+        ServerOptions $options,
+        string $identity,
+    ): void {
+        TlsMode::StartTls->applyTo($options->getNetworkConfig());
+        $options->getNetworkConfig()
+            ->setSslValidateCert(true)
+            ->setSslCaCert(self::EXTERNAL_CA_CERT);
+        $options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
+        $options->setExternalCredentialMapper(new SingleCertificateMapper(
+            'extuser',
+            $identity,
         ));
     }
 
@@ -362,9 +418,13 @@ final class LdapReplicaCommand extends Command
      */
     private function providerArgs(InputInterface $input): array
     {
+        // SCRAM on the replica needs a password stored recoverably, which only the SASL seed holds.
+        $seed = $input->getOption('sasl') === true
+            ? self::SASL_SEED
+            : self::SEED;
         $args = $input->getOption('keep-provider-db') === true
             ? ['--keep-db']
-            : ['--seed=' . self::SEED];
+            : ['--seed=' . $seed];
         // The manager registers this replica once the provider serves, under the lockout policy the replica applies.
         $args[] = '--manager';
         $args[] = '--lockout-policy';

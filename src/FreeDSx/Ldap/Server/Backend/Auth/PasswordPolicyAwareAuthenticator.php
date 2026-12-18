@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
@@ -39,6 +40,7 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         private ReadBackendInterface $backend,
         private PasswordPolicyResolver $policyResolver,
         private PasswordPolicyBindGuard $guard,
+        private CredentialPolicyGateInterface $credentialPolicy,
     ) {}
 
     public function authenticate(
@@ -60,10 +62,17 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         }
         if ($entry === null) {
             try {
-                return $this->decoratedAuthenticator->authenticate(
+                $token = $this->decoratedAuthenticator->authenticate(
                     $name,
                     $password,
                 );
+
+                // An authenticator of its own may admit a name the resolver refused.
+                if ($this->credentialPolicy->refuses($token->getResolvedDn())) {
+                    $this->refuseAsUnknown();
+                }
+
+                return $token;
             } catch (OperationException $cause) {
                 if ($cause->getCode() === ResultCode::INVALID_CREDENTIALS) {
                     // Otherwise a name that exists is measurably slower to refuse than one that does not.
@@ -85,9 +94,12 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
             );
         }
         if ($policy === null) {
-            return $this->decoratedAuthenticator->authenticate(
+            return $this->admitted(
                 $name,
-                $password,
+                $this->decoratedAuthenticator->authenticate(
+                    $name,
+                    $password,
+                ),
             );
         }
 
@@ -114,6 +126,11 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
             throw $cause;
         }
 
+        // Decided before the success is recorded, which a refused account must never leave behind.
+        $token = $this->admitted(
+            $name,
+            $token,
+        );
         $this->guard->preBind($attempt);
         $this->guard->recordSuccess($attempt);
 
@@ -131,6 +148,36 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         return $this->decoratedAuthenticator->getSaslIdentity(
             $username,
             $mechanism,
+        );
+    }
+
+    /**
+     * Refuses a token the credential policy refuses as a name that does not exist would be.
+     *
+     * @throws OperationException
+     */
+    private function admitted(
+        string $name,
+        AuthenticatedTokenInterface $token,
+    ): AuthenticatedTokenInterface {
+        if (!$this->credentialPolicy->refuses($token->getResolvedDn())) {
+            return $token;
+        }
+
+        $this->guard->delayUnknownIdentity($this->policyResolver->resolveForUnknownName($name));
+        $this->refuseAsUnknown();
+    }
+
+    /**
+     * Carries no cause, as a logged cause would tell the refusal apart from an unknown name.
+     *
+     * @throws OperationException
+     */
+    private function refuseAsUnknown(): never
+    {
+        throw new OperationException(
+            PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
+            ResultCode::INVALID_CREDENTIALS,
         );
     }
 

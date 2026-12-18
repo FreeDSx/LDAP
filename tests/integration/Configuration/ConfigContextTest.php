@@ -45,9 +45,11 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -107,7 +109,12 @@ final class ConfigContextTest extends TestCase
             $this->options,
         );
 
-        $stored = $this->graph->get(PasswordAuthenticatableInterface::class);
+        $stored = $this->graph
+            ->forConnection(
+                $this->createMock(Socket::class),
+                new ConnectionContext(),
+            )
+            ->get(PasswordAuthenticatableInterface::class);
         $this->authenticator = new ConfigIdentityAuthenticator(
             $stored,
             null,

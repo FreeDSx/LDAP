@@ -30,6 +30,14 @@ class DataSyncReadiness
     ) {}
 
     /**
+     * The scope the server started its data sync under, which a reload never moves.
+     */
+    public function scope(): DataSyncScope
+    {
+        return $this->scope;
+    }
+
+    /**
      * A match is kept for the process, as only a start under another scope or as another server moves the marker.
      */
     public function isReady(): bool

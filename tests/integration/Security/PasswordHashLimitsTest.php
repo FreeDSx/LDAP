@@ -25,9 +25,11 @@ use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
@@ -186,7 +188,12 @@ final class PasswordHashLimitsTest extends TestCase
                 $limits,
                 $logger,
             ),
-        )->get(PasswordAuthenticatableInterface::class);
+        )
+            ->forConnection(
+                $this->createMock(Socket::class),
+                new ConnectionContext(),
+            )
+            ->get(PasswordAuthenticatableInterface::class);
     }
 
     private function optionsWith(

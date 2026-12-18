@@ -41,6 +41,8 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
@@ -88,6 +90,7 @@ final class SaslBindTest extends TestCase
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
+            credentialPolicy: new NoCredentialPolicyGate(),
             mechanisms: [ServerOptions::SASL_PLAIN],
         );
     }
@@ -174,6 +177,43 @@ final class SaslBindTest extends TestCase
             'cn=user,dc=foo,dc=bar',
             $token->getUsername(),
         );
+    }
+
+    public function test_an_identity_the_credential_policy_refuses_is_refused_as_an_unknown_name(): void
+    {
+        $this->mockAuthenticator
+            ->method('getSaslIdentity')
+            ->willReturn(new SaslIdentity(
+                ['12345'],
+                new Dn('cn=user,dc=foo,dc=bar'),
+            ));
+        $enforcer = $this->createMock(SaslBindPolicyEnforcer::class);
+        $enforcer
+            ->expects(self::once())
+            ->method('delayUnknown')
+            ->with('cn=user,dc=foo,dc=bar');
+        $enforcer
+            ->expects(self::never())
+            ->method('preBind');
+        $credentialPolicy = $this->createStub(CredentialPolicyGateInterface::class);
+        $credentialPolicy
+            ->method('refuses')
+            ->willReturn(true);
+
+        self::expectException(ResponseAlreadySentException::class);
+        self::expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subjectWith(
+            $this->authzIdResolver(),
+            $enforcer,
+            credentialPolicy: $credentialPolicy,
+        )->bind(new LdapMessageRequest(
+            1,
+            new SaslBindRequest(
+                'PLAIN',
+                "\x00cn=user,dc=foo,dc=bar\x0012345",
+            ),
+        ));
     }
 
     public function test_it_honors_a_proxy_authz_id_when_the_grant_is_present(): void
@@ -421,6 +461,7 @@ final class SaslBindTest extends TestCase
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
+            credentialPolicy: new NoCredentialPolicyGate(),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
         );
 
@@ -474,6 +515,7 @@ final class SaslBindTest extends TestCase
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
+            credentialPolicy: new NoCredentialPolicyGate(),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
             policyEnforcer: $enforcer,
         );
@@ -542,6 +584,7 @@ final class SaslBindTest extends TestCase
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
+            credentialPolicy: new NoCredentialPolicyGate(),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
             policyEnforcer: $enforcer,
         );
@@ -587,6 +630,7 @@ final class SaslBindTest extends TestCase
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
+            credentialPolicy: new NoCredentialPolicyGate(),
             mechanisms: [ServerOptions::SASL_CRAM_MD5],
         );
 
@@ -665,6 +709,7 @@ final class SaslBindTest extends TestCase
             $this->createMock(BindNameResolverInterface::class),
             new AttributeTypeSpelling(SchemaResource::Core->load()),
             new EventLogger(null),
+            new NoCredentialPolicyGate(),
         );
     }
 
@@ -672,11 +717,13 @@ final class SaslBindTest extends TestCase
         AuthzIdResolver $resolver,
         ?SaslBindPolicyEnforcer $enforcer = null,
         ?EventLogger $eventLogger = null,
+        CredentialPolicyGateInterface $credentialPolicy = new NoCredentialPolicyGate(),
     ): SaslBind {
         return new SaslBind(
             queue: $this->mockQueue,
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($resolver),
+            credentialPolicy: $credentialPolicy,
             mechanisms: [ServerOptions::SASL_PLAIN],
             eventLogger: $eventLogger ?? new EventLogger(null),
             policyEnforcer: $enforcer,
