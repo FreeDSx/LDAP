@@ -153,6 +153,7 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
     {
         return $policy->lockout->enabled !== true
             && $policy->change->mustChange !== true
-            && ($policy->expiration->maxAge ?? 0) === 0;
+            && ($policy->expiration->maxAge ?? 0) === 0
+            && ($policy->expiration->maxIdle ?? 0) === 0;
     }
 }

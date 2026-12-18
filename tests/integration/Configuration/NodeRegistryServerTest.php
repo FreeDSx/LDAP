@@ -240,18 +240,44 @@ final class NodeRegistryServerTest extends ServerTestCase
         )));
     }
 
-    public function test_the_node_policy_cannot_be_tuned_to_lock_a_node_out(): void
-    {
+    #[DataProvider('lockingNodePolicySettingProvider')]
+    public function test_the_node_policy_cannot_be_tuned_to_lock_a_node_out(
+        string $attribute,
+        string $value,
+    ): void {
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
 
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
             ConfigDn::NodePolicy->value,
             Change::replace(
-                'pwdLockout',
-                'TRUE',
+                $attribute,
+                $value,
             ),
         )));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function lockingNodePolicySettingProvider(): iterable
+    {
+        yield 'lockout' => [
+            'pwdLockout',
+            'TRUE',
+        ];
+        yield 'a forced change' => [
+            'pwdMustChange',
+            'TRUE',
+        ];
+        yield 'expiry' => [
+            'pwdMaxAge',
+            '2',
+        ];
+        yield 'an idle lockout' => [
+            'pwdMaxIdle',
+            '2',
+        ];
     }
 
     public function test_the_role_of_a_registered_node_is_fixed(): void
