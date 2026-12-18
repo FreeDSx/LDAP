@@ -47,6 +47,8 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
@@ -69,6 +71,7 @@ use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
@@ -91,6 +94,10 @@ final class ServerSyncHandlerTest extends TestCase
     private const UUID_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
     private const UUID_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+    private const UUID_BASE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+    private const UUID_SHARED = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
     private ServerQueue&MockObject $queue;
 
@@ -136,6 +143,11 @@ final class ServerSyncHandlerTest extends TestCase
     private array $liveEntries = [];
 
     /**
+     * @var array<string, Entry> entries a sync's base can name, keyed by normalized DN
+     */
+    private array $bases = [];
+
+    /**
      * @var list<Entry> entries returned by backend::search() for a full refresh
      */
     private array $searchEntries = [];
@@ -172,6 +184,17 @@ final class ServerSyncHandlerTest extends TestCase
             ->willReturnCallback(fn(): EntryStream => EntryStream::of($this->stream(...$this->searchEntries)));
         $this->onFind = static function (): void {};
         $this->onSearchEntry = static function (): void {};
+        $this->storeBase(
+            'dc=example,dc=com',
+            self::UUID_BASE,
+        );
+        $this->storeBase(
+            ConfigDn::Shared->value,
+            self::UUID_SHARED,
+        );
+        $this->entries
+            ->method('find')
+            ->willReturnCallback(fn(Dn $dn): ?Entry => $this->bases[$dn->normalizedString()] ?? null);
         $this->entries
             ->method('findByUuid')
             ->willReturnCallback(function (string $uuid): ?Entry {
@@ -217,6 +240,14 @@ final class ServerSyncHandlerTest extends TestCase
             linked: $this->fromContainer(LinkedAttributes::class),
         );
         $checkpoints = new SyncCheckpoints($stream);
+        $bases = new SyncBaseLocator(
+            $this->entries,
+            new AliasResolver($this->entries),
+            new EntryLocator(
+                $this->entries,
+                $this->fromContainer(NamingContextRegistry::class),
+            ),
+        );
 
         $this->subject = new ServerSyncHandler(
             access: new SyncAccessGuard(
@@ -233,8 +264,11 @@ final class ServerSyncHandlerTest extends TestCase
                 changes: $changes,
                 checkpoints: $checkpoints,
                 poll: new PollInterval(new CallbackSleeper()),
+                bases: $bases,
             ),
             clock: $this->clock,
+            bases: $bases,
+            requestedBase: null,
         );
     }
 
@@ -1114,6 +1148,85 @@ final class ServerSyncHandlerTest extends TestCase
         self::assertSame(
             [[SyncStateControl::STATE_ADD, self::UUID_A]],
             $this->states(),
+        );
+    }
+
+    public function test_a_full_refresh_of_a_base_that_is_gone_answers_no_such_object(): void
+    {
+        $this->bases = [];
+
+        self::assertSame(
+            ResultCode::NO_SUCH_OBJECT,
+            $this->failureOf($this->syncMessage(null))->getCode(),
+        );
+    }
+
+    public function test_an_incremental_refresh_of_a_base_that_is_gone_answers_no_such_object(): void
+    {
+        $this->appendEntryA(ChangeType::Delete);
+        $this->bases = [];
+
+        self::assertSame(
+            ResultCode::NO_SUCH_OBJECT,
+            $this->failureOf($this->syncMessage($this->cookieAt(0)))->getCode(),
+        );
+    }
+
+    public function test_a_base_the_consumer_cannot_see_succeeds_alike_for_a_full_and_an_incremental_refresh(): void
+    {
+        $this->hiddenDns = ['dc=example,dc=com'];
+        $this->appendEntryA(ChangeType::Delete);
+
+        $this->handle(null);
+        $full = $this->lastResult();
+        $this->handle($this->cookieAt(0));
+
+        self::assertSame(
+            [
+                [ResultCode::SUCCESS, 1],
+                [ResultCode::SUCCESS, 1],
+            ],
+            [
+                $full,
+                $this->lastResult(),
+            ],
+        );
+    }
+
+    public function test_a_base_deleted_during_the_refresh_of_refresh_and_persist_ends_it_with_refresh_required(): void
+    {
+        $this->searchEntries = $this->numberedEntries(1);
+        $this->onSearchEntry = function (): void {
+            $this->bases = [];
+            $this->appendEntryA(ChangeType::Delete);
+        };
+
+        $this->handle(
+            null,
+            SyncRequestControl::MODE_REFRESH_AND_PERSIST,
+        );
+
+        self::assertSame(
+            [ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED, 1],
+            $this->lastResult(),
+        );
+        self::assertSame(
+            [
+                SearchResultEntry::class,
+                SyncRefreshPresent::class,
+                SearchResultDone::class,
+            ],
+            $this->sentTypes(),
+        );
+    }
+
+    private function storeBase(
+        string $dn,
+        string $uuid,
+    ): void {
+        $this->bases[(new Dn($dn))->normalizedString()] = $this->entry(
+            $dn,
+            $uuid,
         );
     }
 

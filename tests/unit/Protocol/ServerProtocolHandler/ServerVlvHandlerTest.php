@@ -62,6 +62,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
@@ -1187,6 +1188,10 @@ final class ServerVlvHandlerTest extends TestCase
         )->make(
             HandlerId::Vlv,
             $this->handlerContext(),
+            new ServerRequestContext(new LdapMessageRequest(
+                1,
+                Operations::read('dc=foo,dc=bar'),
+            )),
         );
         self::assertInstanceOf(
             ServerVlvHandler::class,

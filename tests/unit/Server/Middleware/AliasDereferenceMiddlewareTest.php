@@ -119,6 +119,36 @@ final class AliasDereferenceMiddlewareTest extends TestCase
         );
     }
 
+    public function test_a_base_rewritten_through_an_alias_passes_on_the_name_the_client_gave(): void
+    {
+        $this->subject->process(
+            $this->contextFor($this->searchFor(
+                'cn=ptr,' . self::BASE,
+                SearchRequest::DEREF_FINDING_BASE_OBJECT,
+            )),
+            $this->next,
+        );
+
+        self::assertSame(
+            'cn=ptr,' . self::BASE,
+            $this->next->received?->requestedBase()?->toString(),
+        );
+    }
+
+    public function test_a_base_naming_no_alias_passes_on_no_requested_base(): void
+    {
+        $this->subject->process(
+            $this->contextFor($this->searchFor(
+                'cn=target,' . self::BASE,
+                SearchRequest::DEREF_FINDING_BASE_OBJECT,
+            )),
+            $this->next,
+        );
+
+        self::assertNotNull($this->next->received);
+        self::assertNull($this->next->received->requestedBase());
+    }
+
     public function test_a_target_the_identity_cannot_see_is_refused_as_a_missing_base(): void
     {
         $this->visible = false;

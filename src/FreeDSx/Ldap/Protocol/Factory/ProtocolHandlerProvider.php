@@ -13,10 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Factory;
 
-use FreeDSx\Ldap\Control\ControlBag;
-use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
-use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 
 /**
  * Routes a request to its protocol handler; construction is delegated to the per-route factory map.
@@ -32,18 +30,15 @@ final readonly class ProtocolHandlerProvider implements ProtocolHandlerProviderI
         private HandlerContext $context,
     ) {}
 
-    public function get(
-        RequestInterface $request,
-        ControlBag $controls,
-        ?SearchLimits $searchLimits = null,
-    ): ServerProtocolHandlerInterface {
+    public function get(ServerRequestContext $request): ServerProtocolHandlerInterface
+    {
         return $this->factories->make(
             $this->routeResolver->routeIdFor(
-                $request,
-                $controls,
+                $request->message->getRequest(),
+                $request->message->controls(),
             ),
             $this->context,
-            $searchLimits,
+            $request,
         );
     }
 }

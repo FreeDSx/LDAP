@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 
 /**
  * Follows an alias to the entry it names, including aliases naming further aliases (RFC 4511 4.5.1.3).
@@ -49,6 +50,19 @@ final readonly class AliasResolver
             return null;
         }
 
+        return $this->follow($current);
+    }
+
+    /**
+     * The end of a chain from an entry already read, each hop projected to keep objectClass and aliasedObjectName.
+     *
+     * @throws OperationException
+     */
+    public function follow(
+        Entry $entry,
+        EntryProjection $projection = new EntryProjection(),
+    ): Entry {
+        $current = $entry;
         $hops = 0;
         while ($this->isAlias($current)) {
             if (++$hops > self::MAX_HOPS) {
@@ -58,11 +72,13 @@ final readonly class AliasResolver
                 );
             }
             $alias = $current;
-            $current = $this->storage->find($this->aliasedName($alias)->normalize())
-                ?? throw $this->aliasProblem(
-                    'An alias names an entry that does not exist.',
-                    $alias,
-                );
+            $current = $this->storage->find(
+                $this->aliasedName($alias)->normalize(),
+                $projection,
+            ) ?? throw $this->aliasProblem(
+                'An alias names an entry that does not exist.',
+                $alias,
+            );
         }
 
         return $current;

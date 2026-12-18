@@ -17,7 +17,9 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -63,6 +65,46 @@ final class AliasResolverTest extends TestCase
         self::assertSame(
             'cn=target,' . self::BASE,
             $subject->resolve(new Dn('cn=one,' . self::BASE))?->getDn()->toString(),
+        );
+    }
+
+    public function test_following_an_alias_already_read_reads_each_hop_with_the_projection_given(): void
+    {
+        $projection = new EntryProjection([
+            'objectclass',
+            'aliasedobjectname',
+        ]);
+        $target = $this->target();
+        $storage = $this->createMock(ReadEntryInterface::class);
+        $storage
+            ->expects(self::once())
+            ->method('find')
+            ->with(
+                self::anything(),
+                self::identicalTo($projection),
+            )
+            ->willReturn($target);
+
+        self::assertSame(
+            $target,
+            (new AliasResolver($storage))->follow(
+                $this->alias(
+                    'ptr',
+                    'cn=target,' . self::BASE,
+                ),
+                $projection,
+            ),
+        );
+    }
+
+    public function test_following_an_entry_that_is_no_alias_stays_on_it(): void
+    {
+        $subject = $this->resolverFor([]);
+        $target = $this->target();
+
+        self::assertSame(
+            $target,
+            $subject->follow($target),
         );
     }
 

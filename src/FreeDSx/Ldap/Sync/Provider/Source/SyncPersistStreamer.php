@@ -39,6 +39,7 @@ final readonly class SyncPersistStreamer
         private SyncChanges $changes,
         private SyncCheckpoints $checkpoints,
         private PollInterval $poll,
+        private SyncBaseLocator $bases,
         private TokenRevocationInterface $revocation = new NoTokenRevocation(),
         private SyncResultBatcher $batcher = new SyncResultBatcher(),
     ) {}
@@ -73,6 +74,13 @@ final readonly class SyncPersistStreamer
             if (!$head->equals($position)) {
                 // A trim past the consumer's position, or a restore that took its history away, needs a full re-sync.
                 if (!$this->checkpoints->canResumeFrom($position)) {
+                    yield SyncEnding::refreshRequired($messageId);
+
+                    return;
+                }
+
+                // A base that now names another entry, or none, ends the sync before changes judged by its old scope.
+                if (!$this->bases->isUnchanged($query->base)) {
                     yield SyncEnding::refreshRequired($messageId);
 
                     return;

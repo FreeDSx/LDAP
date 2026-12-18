@@ -15,12 +15,13 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Factory;
 
 use FreeDSx\Asn1\Asn1;
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\PagingControl;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Factory\HandlerContext;
@@ -53,6 +54,7 @@ use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
@@ -83,10 +85,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerPasswordModifyHandler::class,
-            $this->subject->get(
-                Operations::extended(ExtendedRequest::OID_PWD_MODIFY),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::extended(ExtendedRequest::OID_PWD_MODIFY)),
         );
     }
 
@@ -99,10 +98,10 @@ final class ProtocolHandlerProviderTest extends TestCase
             routeResolver: $container->get(ServerProtocolHandlerFactory::class),
             factories: $container->get(ProtocolHandlerFactoryMap::class),
             context: $this->handlerContext(),
-        ))->get(
+        ))->get(new ServerRequestContext(new LdapMessageRequest(
+            1,
             Operations::extended(ExtendedRequest::OID_PWD_MODIFY),
-            new ControlBag(),
-        );
+        )));
 
         $messages = [...$handler->handleRequest(
             new LdapMessageRequest(
@@ -139,10 +138,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerStartTlsHandler::class,
-            $this->subject->get(
-                Operations::extended(ExtendedRequest::OID_START_TLS),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::extended(ExtendedRequest::OID_START_TLS)),
         );
     }
 
@@ -150,10 +146,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerWhoAmIHandler::class,
-            $this->subject->get(
-                Operations::whoami(),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::whoami()),
         );
     }
 
@@ -161,10 +154,13 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerSearchHandler::class,
-            $this->subject->get(
-                Operations::list(new EqualityFilter('foo', 'bar'), 'cn=foo'),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::list(
+                new EqualityFilter(
+                    'foo',
+                    'bar',
+                ),
+                'cn=foo',
+            )),
         );
     }
 
@@ -172,9 +168,15 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerPagingHandler::class,
-            $this->subject->get(
-                Operations::list(new EqualityFilter('foo', 'bar'), 'cn=foo'),
-                new ControlBag(new PagingControl(10)),
+            $this->handlerFor(
+                Operations::list(
+                    new EqualityFilter(
+                        'foo',
+                        'bar',
+                    ),
+                    'cn=foo',
+                ),
+                new PagingControl(10),
             ),
         );
     }
@@ -183,10 +185,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerRootDseHandler::class,
-            $this->subject->get(
-                Operations::read(''),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::read('')),
         );
     }
 
@@ -194,10 +193,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerSubschemaHandler::class,
-            $this->subject->get(
-                Operations::read('cn=Subschema'),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::read('cn=Subschema')),
         );
     }
 
@@ -205,10 +201,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerUnsupportedExtendedHandler::class,
-            $this->subject->get(
-                Operations::extended('1.2.3.4.5.6.7.8.9'),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::extended('1.2.3.4.5.6.7.8.9')),
         );
     }
 
@@ -216,10 +209,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerUnbindHandler::class,
-            $this->subject->get(
-                Operations::unbind(),
-                new ControlBag(),
-            ),
+            $this->handlerFor(Operations::unbind()),
         );
     }
 
@@ -227,23 +217,29 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerDispatchHandler::class,
-            $this->subject->get(Operations::delete('cn=foo'), new ControlBag()),
+            $this->handlerFor(Operations::delete('cn=foo')),
         );
         self::assertInstanceOf(
             ServerDispatchHandler::class,
-            $this->subject->get(Operations::add(Entry::fromArray('cn=foo')), new ControlBag()),
+            $this->handlerFor(Operations::add(Entry::fromArray('cn=foo'))),
         );
         self::assertInstanceOf(
             ServerDispatchHandler::class,
-            $this->subject->get(Operations::modify('cn=foo'), new ControlBag()),
+            $this->handlerFor(Operations::modify('cn=foo')),
         );
         self::assertInstanceOf(
             ServerDispatchHandler::class,
-            $this->subject->get(Operations::move('cn=foo', 'foo=bar'), new ControlBag()),
+            $this->handlerFor(Operations::move(
+                'cn=foo',
+                'foo=bar',
+            )),
         );
         self::assertInstanceOf(
             ServerDispatchHandler::class,
-            $this->subject->get(Operations::rename('cn=foo', 'cn=foo'), new ControlBag()),
+            $this->handlerFor(Operations::rename(
+                'cn=foo',
+                'cn=foo',
+            )),
         );
     }
 
@@ -251,7 +247,45 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         self::assertInstanceOf(
             ServerCompareHandler::class,
-            $this->subject->get(Operations::compare('cn=foo', 'foo', 'bar'), new ControlBag()),
+            $this->handlerFor(Operations::compare(
+                'cn=foo',
+                'foo',
+                'bar',
+            )),
+        );
+    }
+
+    public function test_the_request_context_is_passed_to_the_factory_of_its_route(): void
+    {
+        $seen = null;
+        $handler = $this->createStub(ServerProtocolHandlerInterface::class);
+        $subject = new ProtocolHandlerProvider(
+            routeResolver: Container::forServer(TestServerOptions::defaults())->get(ServerProtocolHandlerFactory::class),
+            factories: new ProtocolHandlerFactoryMap([
+                HandlerId::WhoAmI->value => static function (
+                    HandlerContext $context,
+                    ServerRequestContext $request,
+                ) use (
+                    &$seen,
+                    $handler,
+                ): ServerProtocolHandlerInterface {
+                    $seen = $request;
+
+                    return $handler;
+                },
+            ]),
+            context: $this->handlerContext(),
+        );
+        $request = new ServerRequestContext(new LdapMessageRequest(
+            1,
+            Operations::whoami(),
+        ));
+
+        $subject->get($request);
+
+        self::assertSame(
+            $request,
+            $seen,
         );
     }
 
@@ -276,6 +310,7 @@ final class ProtocolHandlerProviderTest extends TestCase
             Container::forServer(TestServerOptions::provider())->get(ProtocolHandlerFactoryMap::class)->make(
                 HandlerId::Sync,
                 $this->handlerContext(),
+                $this->requestContext(),
             ),
         );
     }
@@ -287,6 +322,7 @@ final class ProtocolHandlerProviderTest extends TestCase
         Container::forServer(TestServerOptions::defaults())->get(ProtocolHandlerFactoryMap::class)->make(
             HandlerId::Sync,
             $this->handlerContext(),
+            $this->requestContext(),
         );
     }
 
@@ -300,8 +336,28 @@ final class ProtocolHandlerProviderTest extends TestCase
             $container->get(ProtocolHandlerFactoryMap::class)->make(
                 $handlerId,
                 $this->handlerContext(),
+                $this->requestContext(),
             ),
         );
+    }
+
+    private function handlerFor(
+        RequestInterface $request,
+        Control ...$controls,
+    ): ServerProtocolHandlerInterface {
+        return $this->subject->get(new ServerRequestContext(new LdapMessageRequest(
+            1,
+            $request,
+            ...$controls,
+        )));
+    }
+
+    private function requestContext(): ServerRequestContext
+    {
+        return new ServerRequestContext(new LdapMessageRequest(
+            1,
+            Operations::read('dc=foo,dc=bar'),
+        ));
     }
 
     private function handlerContext(): HandlerContext

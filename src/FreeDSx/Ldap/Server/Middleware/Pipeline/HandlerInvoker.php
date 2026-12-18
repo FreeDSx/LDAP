@@ -28,11 +28,7 @@ final readonly class HandlerInvoker implements MiddlewareHandlerInterface
 
     public function handle(ServerRequestContext $context): ResponseStream
     {
-        $handler = $this->protocolHandlerProvider->get(
-            $context->message->getRequest(),
-            $context->message->controls(),
-            $context->searchLimits(),
-        );
+        $handler = $this->protocolHandlerProvider->get($context);
 
         return $handler->handleRequest(
             $context->message,

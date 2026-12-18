@@ -45,6 +45,7 @@ use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -1088,6 +1089,7 @@ final class SyncChangesTest extends TestCase
             $throughSeq,
             new SyncQuery(
                 $this->guard->scopeFor($request),
+                SyncBase::root(),
                 $request,
                 $this->token,
                 1,

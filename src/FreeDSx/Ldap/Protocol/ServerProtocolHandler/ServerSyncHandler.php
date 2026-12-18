@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
@@ -36,6 +37,7 @@ use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
@@ -64,6 +66,8 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         private readonly SyncCheckpoints $checkpoints,
         private readonly SyncPersistStreamer $streamer,
         private readonly ClockInterface $clock,
+        private readonly SyncBaseLocator $bases,
+        private readonly ?Dn $requestedBase,
     ) {}
 
     /**
@@ -83,19 +87,26 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         $this->assertModeSupported($mode);
         $this->assertDereferenceAliasesSupported($request);
 
+        $baseDn = $this->assertBaseDnProvided($request);
         $this->access->assertServedTo(
             $request,
-            $this->assertBaseDnProvided($request),
+            $baseDn,
             $token,
         );
         $messageId = $message->getMessageId();
+        $head = $this->checkpoints->head();
+
+        // Anchored after the head, which leaves any base change the anchor misses in the journal past it.
         $query = new SyncQuery(
             $this->access->scopeFor($request),
+            $this->bases->anchor(
+                $request,
+                $this->requestedBase ?? $baseDn,
+            ),
             $request,
             $token,
             $messageId,
         );
-        $head = $this->checkpoints->head();
         $contentKey = SyncCookie::contentKey($request);
         $sinceSeq = $this->checkpoints->resumeFrom(
             $control,

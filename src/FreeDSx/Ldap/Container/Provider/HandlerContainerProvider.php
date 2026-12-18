@@ -47,6 +47,8 @@ use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\BacklinkReader;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
@@ -83,6 +85,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\JournalForwardAck
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\NoForwardAcknowledgement;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
@@ -94,6 +97,7 @@ use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
 use FreeDSx\Ldap\Sync\Provider\Source\PollInterval;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
@@ -121,6 +125,11 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             SyncAccessGuard::class => static fn(Container $c): SyncAccessGuard => new SyncAccessGuard(
                 $c->get(NamingContextRegistry::class),
                 $c->get(NodeWithholding::class),
+            ),
+            SyncBaseLocator::class => static fn(Container $c): SyncBaseLocator => new SyncBaseLocator(
+                $c->get(ReadEntryInterface::class),
+                $c->get(AliasResolver::class),
+                $c->get(EntryLocator::class),
             ),
         ];
     }
@@ -183,20 +192,37 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     snapshots: $container->get(MetricsSnapshotProvider::class),
                     responder: $this->makeGeneratedEntryResponder($container),
                 ),
-            HandlerId::Paging->value => fn(HandlerContext $context, ?SearchLimits $limits): ServerProtocolHandlerInterface
-                => $this->makePagingHandler($container, $context, $limits),
-            HandlerId::Sync->value => fn(HandlerContext $context, ?SearchLimits $limits): ServerProtocolHandlerInterface
-                => $this->makeSyncHandler($container, $context, $limits),
+            HandlerId::Paging->value => fn(
+                HandlerContext $context,
+                ServerRequestContext $request,
+            ): ServerProtocolHandlerInterface => $this->makePagingHandler(
+                $container,
+                $context,
+                $request->searchLimits(),
+            ),
+            HandlerId::Sync->value => fn(
+                HandlerContext $context,
+                ServerRequestContext $request,
+            ): ServerProtocolHandlerInterface => $this->makeSyncHandler(
+                $container,
+                $context,
+                $request,
+            ),
             HandlerId::Vlv->value => fn(
                 HandlerContext $context,
-                ?SearchLimits $limits,
+                ServerRequestContext $request,
             ): ServerProtocolHandlerInterface => $this->makeVlvHandler(
                 $container,
                 $context,
-                $limits,
+                $request->searchLimits(),
             ),
-            HandlerId::Search->value => fn(HandlerContext $context, ?SearchLimits $limits): ServerProtocolHandlerInterface
-                => $this->makeSearchHandler($container, $limits),
+            HandlerId::Search->value => fn(
+                HandlerContext $context,
+                ServerRequestContext $request,
+            ): ServerProtocolHandlerInterface => $this->makeSearchHandler(
+                $container,
+                $request->searchLimits(),
+            ),
             HandlerId::Unbind->value => static fn(): ServerProtocolHandlerInterface
                 => new ServerUnbindHandler(),
             HandlerId::Compare->value => fn(): ServerProtocolHandlerInterface
@@ -289,7 +315,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
     private function makeSyncHandler(
         Container $container,
         HandlerContext $context,
-        ?SearchLimits $searchLimits,
+        ServerRequestContext $request,
     ): ServerSyncHandler {
         $options = $container->get(ServerOptions::class);
         $provider = $options->getReplicationConfig()->getProvider();
@@ -328,7 +354,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 backend: $container->get(ReadBackendInterface::class),
                 projector: $projector,
                 changes: $changes,
-                limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
+                limits: $request->searchLimits() ?? $options->getSearchLimitsConfig()->toSearchLimits(),
             ),
             checkpoints: $checkpoints,
             // A persist sees every write, since a journal that is not shared belongs to a storage held to one process.
@@ -339,12 +365,15 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     $container->get(SleeperInterface::class),
                     $provider->getPollInterval(),
                 ),
+                bases: $container->get(SyncBaseLocator::class),
                 revocation: new NodeTokenRevocation(
                     $container->get(NodeIdentities::class),
                     $context->eventLogger,
                 ),
             ),
             clock: $container->get(ClockInterface::class),
+            bases: $container->get(SyncBaseLocator::class),
+            requestedBase: $request->requestedBase(),
         );
     }
 

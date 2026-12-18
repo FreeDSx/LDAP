@@ -28,6 +28,7 @@ readonly class SyncQuery
 {
     public function __construct(
         public ChangeScope $scope,
+        public SyncBase $base,
         public SearchRequest $request,
         public TokenInterface $token,
         public int $messageId,

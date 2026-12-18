@@ -15,12 +15,12 @@ namespace FreeDSx\Ldap\Protocol\Factory;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
-use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 
 use function sprintf;
 
 /**
- * A per-route handler factory keyed by HandlerId value; each factory finishes construction from a HandlerContext.
+ * Per-route handler factories keyed by HandlerId value, each built from a HandlerContext and the request.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -28,7 +28,7 @@ use function sprintf;
 final readonly class ProtocolHandlerFactoryMap
 {
     /**
-     * @param array<string, callable(HandlerContext, ?SearchLimits): ServerProtocolHandlerInterface> $factories keyed by HandlerId value.
+     * @param array<string, callable(HandlerContext, ServerRequestContext): ServerProtocolHandlerInterface> $factories
      */
     public function __construct(private array $factories) {}
 
@@ -38,7 +38,7 @@ final readonly class ProtocolHandlerFactoryMap
     public function make(
         HandlerId $handlerId,
         HandlerContext $context,
-        ?SearchLimits $searchLimits = null,
+        ServerRequestContext $request,
     ): ServerProtocolHandlerInterface {
         $factory = $this->factories[$handlerId->value]
             ?? throw new RuntimeException(sprintf(
@@ -48,7 +48,7 @@ final readonly class ProtocolHandlerFactoryMap
 
         return $factory(
             $context,
-            $searchLimits,
+            $request,
         );
     }
 }

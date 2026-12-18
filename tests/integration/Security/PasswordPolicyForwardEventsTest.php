@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
-use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
@@ -27,6 +26,7 @@ use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Socket\Socket;
@@ -212,14 +212,12 @@ final class PasswordPolicyForwardEventsTest extends TestCase
             new ConnectionContext(),
         )->get(ProtocolHandlerProvider::class);
 
-        $handlers->get(
+        $message = new LdapMessageRequest(
+            1,
             $request,
-            new ControlBag(),
-        )->handleRequest(
-            new LdapMessageRequest(
-                1,
-                $request,
-            ),
+        );
+        $handlers->get(new ServerRequestContext($message))->handleRequest(
+            $message,
             NodeFixture::token(NodeFixture::entry()),
         );
     }

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Middleware\Pipeline;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -32,6 +33,7 @@ final readonly class ServerRequestContext
         private ?TokenInterface $token = null,
         public ConnectionContext $connectionContext = new ConnectionContext(),
         private ?SearchLimits $searchLimits = null,
+        private ?Dn $requestedBase = null,
     ) {}
 
     /**
@@ -60,6 +62,14 @@ final readonly class ServerRequestContext
         return $this->searchLimits;
     }
 
+    /**
+     * The search base as the client named it, or null when no alias was followed to replace it.
+     */
+    public function requestedBase(): ?Dn
+    {
+        return $this->requestedBase;
+    }
+
     public function withToken(TokenInterface $token): self
     {
         return new self(
@@ -67,6 +77,7 @@ final readonly class ServerRequestContext
             $token,
             $this->connectionContext,
             $this->searchLimits,
+            $this->requestedBase,
         );
     }
 
@@ -77,6 +88,18 @@ final readonly class ServerRequestContext
             $this->token,
             $this->connectionContext,
             $searchLimits,
+            $this->requestedBase,
+        );
+    }
+
+    public function withRequestedBase(Dn $requestedBase): self
+    {
+        return new self(
+            $this->message,
+            $this->token,
+            $this->connectionContext,
+            $this->searchLimits,
+            $requestedBase,
         );
     }
 }
