@@ -21,6 +21,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ValidityWindow;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -59,98 +62,106 @@ final class AccountStateEvaluatorTest extends TestCase
                 AccountState::Active,
             ],
             'a permanent lock' => [
-                new UserPasswordState(permanentlyLocked: true),
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
                 self::lockoutPolicy(3600),
                 AccountState::Disabled,
             ],
             'a lock without a duration' => [
-                new UserPasswordState(accountLockedAt: self::at('-5 minutes')),
+                new UserPasswordState(lockout: new LockoutState(lockedAt: self::at('-5 minutes'))),
                 self::lockoutPolicy(null),
                 AccountState::LockedOut,
             ],
             'a lock within its duration' => [
-                new UserPasswordState(accountLockedAt: self::at('-5 minutes')),
+                new UserPasswordState(lockout: new LockoutState(lockedAt: self::at('-5 minutes'))),
                 self::lockoutPolicy(3600),
                 AccountState::LockedOut,
             ],
             'a lock exactly its duration ago' => [
-                new UserPasswordState(accountLockedAt: self::at('-3600 seconds')),
+                new UserPasswordState(lockout: new LockoutState(lockedAt: self::at('-3600 seconds'))),
                 self::lockoutPolicy(3600),
                 AccountState::Active,
             ],
             'a lock past its duration' => [
-                new UserPasswordState(accountLockedAt: self::at('-120 minutes')),
+                new UserPasswordState(lockout: new LockoutState(lockedAt: self::at('-120 minutes'))),
                 self::lockoutPolicy(3600),
                 AccountState::Active,
             ],
             'before the start time' => [
-                new UserPasswordState(startTime: self::at('+1 second')),
+                new UserPasswordState(validity: new ValidityWindow(startTime: self::at('+1 second'))),
                 new PasswordPolicy(),
                 AccountState::NotYetValid,
             ],
             'exactly at the start time' => [
-                new UserPasswordState(startTime: self::at('+0 seconds')),
+                new UserPasswordState(validity: new ValidityWindow(startTime: self::at('+0 seconds'))),
                 new PasswordPolicy(),
                 AccountState::Active,
             ],
             'exactly at the end time' => [
-                new UserPasswordState(endTime: self::at('+0 seconds')),
+                new UserPasswordState(validity: new ValidityWindow(endTime: self::at('+0 seconds'))),
                 new PasswordPolicy(),
                 AccountState::NoLongerValid,
             ],
             'before the end time' => [
-                new UserPasswordState(endTime: self::at('+1 second')),
+                new UserPasswordState(validity: new ValidityWindow(endTime: self::at('+1 second'))),
                 new PasswordPolicy(),
                 AccountState::Active,
             ],
             'no bind or change within the max idle time' => [
                 new UserPasswordState(
-                    changedAt: self::at('-120 minutes'),
-                    lastSuccess: self::at('-120 minutes'),
+                    expiration: new ExpirationState(
+                        changedAt: self::at('-120 minutes'),
+                        lastSuccess: self::at('-120 minutes'),
+                    ),
                 ),
                 self::idlePolicy(),
                 AccountState::Idle,
             ],
             'a last bind exactly the max idle time ago' => [
-                new UserPasswordState(lastSuccess: self::at('-60 minutes')),
+                new UserPasswordState(expiration: new ExpirationState(lastSuccess: self::at('-60 minutes'))),
                 self::idlePolicy(),
                 AccountState::Idle,
             ],
             'a recent password change after an old bind' => [
                 new UserPasswordState(
-                    changedAt: self::at('-1 minute'),
-                    lastSuccess: self::at('-120 minutes'),
+                    expiration: new ExpirationState(
+                        changedAt: self::at('-1 minute'),
+                        lastSuccess: self::at('-120 minutes'),
+                    ),
                 ),
                 self::idlePolicy(),
                 AccountState::Idle,
             ],
             'a recent password change before any bind' => [
-                new UserPasswordState(changedAt: self::at('-1 minute')),
+                new UserPasswordState(expiration: new ExpirationState(changedAt: self::at('-1 minute'))),
                 self::idlePolicy(),
                 AccountState::Active,
             ],
             'no bind or change since a creation past the max idle time' => [
-                new UserPasswordState(createdAt: self::at('-120 minutes')),
+                new UserPasswordState(expiration: new ExpirationState(createdAt: self::at('-120 minutes'))),
                 self::idlePolicy(),
                 AccountState::Idle,
             ],
             'no bind or change since a recent creation' => [
-                new UserPasswordState(createdAt: self::at('-1 minute')),
+                new UserPasswordState(expiration: new ExpirationState(createdAt: self::at('-1 minute'))),
                 self::idlePolicy(),
                 AccountState::Active,
             ],
             'a recent password change on an entry created long ago' => [
                 new UserPasswordState(
-                    changedAt: self::at('-1 minute'),
-                    createdAt: self::at('-120 minutes'),
+                    expiration: new ExpirationState(
+                        changedAt: self::at('-1 minute'),
+                        createdAt: self::at('-120 minutes'),
+                    ),
                 ),
                 self::idlePolicy(),
                 AccountState::Active,
             ],
             'a recent bind on an entry created long ago' => [
                 new UserPasswordState(
-                    lastSuccess: self::at('-1 minute'),
-                    createdAt: self::at('-120 minutes'),
+                    expiration: new ExpirationState(
+                        lastSuccess: self::at('-1 minute'),
+                        createdAt: self::at('-120 minutes'),
+                    ),
                 ),
                 self::idlePolicy(),
                 AccountState::Active,
@@ -179,38 +190,46 @@ final class AccountStateEvaluatorTest extends TestCase
         return [
             'a disable over a lockout and every other state' => [
                 new UserPasswordState(
-                    accountLockedAt: self::at('-5 minutes'),
-                    permanentlyLocked: true,
-                    startTime: self::at('+1 hour'),
-                    endTime: self::at('-1 hour'),
-                    lastSuccess: self::at('-120 minutes'),
+                    lockout: new LockoutState(
+                        lockedAt: self::at('-5 minutes'),
+                        permanentlyLocked: true,
+                    ),
+                    expiration: new ExpirationState(lastSuccess: self::at('-120 minutes')),
+                    validity: new ValidityWindow(
+                        startTime: self::at('+1 hour'),
+                        endTime: self::at('-1 hour'),
+                    ),
                 ),
                 $everyPolicy,
                 AccountState::Disabled,
             ],
             'a lockout over the validity window and idle' => [
                 new UserPasswordState(
-                    accountLockedAt: self::at('-5 minutes'),
-                    startTime: self::at('+1 hour'),
-                    endTime: self::at('-1 hour'),
-                    lastSuccess: self::at('-120 minutes'),
+                    lockout: new LockoutState(lockedAt: self::at('-5 minutes')),
+                    expiration: new ExpirationState(lastSuccess: self::at('-120 minutes')),
+                    validity: new ValidityWindow(
+                        startTime: self::at('+1 hour'),
+                        endTime: self::at('-1 hour'),
+                    ),
                 ),
                 $everyPolicy,
                 AccountState::LockedOut,
             ],
             'not yet valid over no longer valid and idle' => [
                 new UserPasswordState(
-                    startTime: self::at('+1 hour'),
-                    endTime: self::at('-1 hour'),
-                    lastSuccess: self::at('-120 minutes'),
+                    expiration: new ExpirationState(lastSuccess: self::at('-120 minutes')),
+                    validity: new ValidityWindow(
+                        startTime: self::at('+1 hour'),
+                        endTime: self::at('-1 hour'),
+                    ),
                 ),
                 $everyPolicy,
                 AccountState::NotYetValid,
             ],
             'no longer valid over idle' => [
                 new UserPasswordState(
-                    endTime: self::at('-1 hour'),
-                    lastSuccess: self::at('-120 minutes'),
+                    expiration: new ExpirationState(lastSuccess: self::at('-120 minutes')),
+                    validity: new ValidityWindow(endTime: self::at('-1 hour')),
                 ),
                 $everyPolicy,
                 AccountState::NoLongerValid,
@@ -254,9 +273,11 @@ final class AccountStateEvaluatorTest extends TestCase
             AccountState::Active,
             $this->subject->lockStateOf(
                 new UserPasswordState(
-                    startTime: self::at('+1 hour'),
-                    endTime: self::at('-1 hour'),
-                    lastSuccess: self::at('-120 minutes'),
+                    expiration: new ExpirationState(lastSuccess: self::at('-120 minutes')),
+                    validity: new ValidityWindow(
+                        startTime: self::at('+1 hour'),
+                        endTime: self::at('-1 hour'),
+                    ),
                 ),
                 self::idlePolicy(),
             ),
@@ -269,11 +290,11 @@ final class AccountStateEvaluatorTest extends TestCase
             [AccountState::Disabled, AccountState::LockedOut],
             [
                 $this->subject->lockStateOf(
-                    new UserPasswordState(permanentlyLocked: true),
+                    new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
                     self::lockoutPolicy(3600),
                 ),
                 $this->subject->lockStateOf(
-                    new UserPasswordState(accountLockedAt: self::at('-5 minutes')),
+                    new UserPasswordState(lockout: new LockoutState(lockedAt: self::at('-5 minutes'))),
                     self::lockoutPolicy(3600),
                 ),
             ],

@@ -48,16 +48,16 @@ readonly class ForwardedStateMerger
         PasswordPolicy $policy,
         UserPasswordState $forwarded,
     ): OperationalChanges {
-        if ($state->permanentlyLocked) {
+        if ($state->lockout->permanentlyLocked) {
             return OperationalChanges::none();
         }
 
         // State observed under a password since replaced says nothing about the current one, its success included.
-        if (!UserPasswordState::isSameVersion($forwarded->changedAt, $state->changedAt)) {
+        if (!UserPasswordState::isSameVersion($forwarded->expiration->changedAt, $state->expiration->changedAt)) {
             return OperationalChanges::none();
         }
 
-        $lastSuccess = $forwarded->lastSuccess;
+        $lastSuccess = $forwarded->expiration->lastSuccess;
         $counted = $this->mergedFailures(
             $state,
             $policy,
@@ -82,7 +82,7 @@ readonly class ForwardedStateMerger
             $changes,
             $state,
             $policy,
-            $forwarded->graceUseTimes,
+            $forwarded->expiration->graceUseTimes,
         );
 
         return OperationalChanges::of(...$this->appendForwardedLastSuccess(
@@ -110,14 +110,14 @@ readonly class ForwardedStateMerger
                     $this->priorFailures(
                         $state,
                         $policy,
-                        $observed->lastSuccess,
+                        $observed->expiration->lastSuccess,
                     ),
-                    $observed->failureTimes,
+                    $observed->lockout->failureTimes,
                 ),
                 $this->latestOf(
-                    $state->lastSuccess,
-                    $observed->lastSuccess,
-                    $state->unlockedAt,
+                    $state->expiration->lastSuccess,
+                    $observed->expiration->lastSuccess,
+                    $state->lockout->unlockedAt,
                 ),
             ),
         );
@@ -162,7 +162,7 @@ readonly class ForwardedStateMerger
             $policy,
         );
 
-        if (self::isSameTimes($kept, $state->failureTimes)) {
+        if (self::isSameTimes($kept, $state->lockout->failureTimes)) {
             return [];
         }
 
@@ -214,7 +214,7 @@ readonly class ForwardedStateMerger
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
                 GeneralizedTime::formatWithFraction($trippedAt),
             );
-        } elseif ($state->accountLockedAt !== null) {
+        } elseif ($state->lockout->lockedAt !== null) {
             $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
         }
 
@@ -234,10 +234,11 @@ readonly class ForwardedStateMerger
         PasswordPolicy $policy,
         ?DateTimeImmutable $lastSuccess,
     ): array {
-        if ($lastSuccess === null || ($state->lastSuccess !== null && $lastSuccess <= $state->lastSuccess)) {
+        $stored = $state->expiration->lastSuccess;
+        if ($lastSuccess === null || ($stored !== null && $lastSuccess <= $stored)) {
             return $changes;
         }
-        if ($changes === [] && $this->precision->covers($state->lastSuccess, $lastSuccess, $policy)) {
+        if ($changes === [] && $this->precision->covers($stored, $lastSuccess, $policy)) {
             return $changes;
         }
 
@@ -260,7 +261,7 @@ readonly class ForwardedStateMerger
         PasswordPolicy $policy,
         array $forwarded,
     ): array {
-        $room = ($policy->expiration->graceAuthnLimit ?? 0) - count($state->graceUseTimes);
+        $room = ($policy->expiration->graceAuthnLimit ?? 0) - count($state->expiration->graceUseTimes);
         $added = $this->missingGraceUses(
             $state,
             $forwarded,
@@ -275,7 +276,7 @@ readonly class ForwardedStateMerger
             ...array_map(
                 GeneralizedTime::formatWithFraction(...),
                 [
-                    ...$state->graceUseTimes,
+                    ...$state->expiration->graceUseTimes,
                     ...array_slice(
                         $added,
                         0,
@@ -300,10 +301,10 @@ readonly class ForwardedStateMerger
     ): array {
         $added = array_slice(
             UserPasswordState::unionTimes(
-                $state->graceUseTimes,
+                $state->expiration->graceUseTimes,
                 $forwarded,
             ),
-            count($state->graceUseTimes),
+            count($state->expiration->graceUseTimes),
         );
         usort(
             $added,
@@ -326,7 +327,7 @@ readonly class ForwardedStateMerger
         }
 
         // Failures after a success within the count interval cannot have aged out; the success alone left them short.
-        return $success >= $state->accountLockedAt
+        return $success >= $state->lockout->lockedAt
             || $this->lockout->isWithinFailureCountInterval(
                 $success,
                 $this->clock->now(),
@@ -341,17 +342,18 @@ readonly class ForwardedStateMerger
         UserPasswordState $state,
         DateTimeImmutable $success,
     ): bool {
-        if ($state->accountLockedAt === null) {
+        $lockedAt = $state->lockout->lockedAt;
+        if ($lockedAt === null) {
             return false;
         }
-        if ($success >= $state->accountLockedAt) {
+        if ($success >= $lockedAt) {
             return true;
         }
 
         return count($this->afterSuccess(
-            $state->failureTimes,
+            $state->lockout->failureTimes,
             $success,
-        )) !== count($state->failureTimes);
+        )) !== count($state->lockout->failureTimes);
     }
 
     /**
@@ -365,10 +367,10 @@ readonly class ForwardedStateMerger
         ?DateTimeImmutable $forwardedSuccess,
     ): array {
         if (!$this->lockout->hasExpiredLock($state, $policy)) {
-            return $state->failureTimes;
+            return $state->lockout->failureTimes;
         }
         if ($forwardedSuccess !== null && $this->successUndoesLock($state, $forwardedSuccess)) {
-            return $state->failureTimes;
+            return $state->lockout->failureTimes;
         }
 
         return [];

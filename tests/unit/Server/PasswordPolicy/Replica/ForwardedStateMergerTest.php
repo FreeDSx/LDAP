@@ -24,6 +24,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -48,9 +50,13 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_alone_leaves_a_recent_stamp_unwritten(): void
     {
         self::assertTrue($this->mergerWithin(60)->merge(
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-50 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-50 seconds')),
+            ),
             new PasswordPolicy(),
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-5 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-5 seconds')),
+            ),
         )->isEmpty());
     }
 
@@ -61,9 +67,11 @@ final class ForwardedStateMergerTest extends TestCase
         self::assertSame(
             ['pwdLastSuccess' => [GeneralizedTime::formatWithFraction($forwarded)]],
             $this->changesByAttribute($this->mergerWithin(60)->merge(
-                new UserPasswordState(lastSuccess: $this->clock->now()->modify('-65 seconds')),
+                new UserPasswordState(
+                    expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-65 seconds')),
+                ),
                 new PasswordPolicy(),
-                new UserPasswordState(lastSuccess: $forwarded),
+                new UserPasswordState(expiration: new ExpirationState(lastSuccess: $forwarded)),
             )),
         );
     }
@@ -79,14 +87,14 @@ final class ForwardedStateMergerTest extends TestCase
             ],
             $this->changesByAttribute($this->mergerWithin(60)->merge(
                 new UserPasswordState(
-                    failureTimes: [$this->clock->now()->modify('-10 seconds')],
-                    lastSuccess: $this->clock->now()->modify('-50 seconds'),
+                    lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-10 seconds')]),
+                    expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-50 seconds')),
                 ),
                 new PasswordPolicy(lockout: new PasswordLockoutRules(
                     enabled: true,
                     maxFailure: 3,
                 )),
-                new UserPasswordState(lastSuccess: $forwarded),
+                new UserPasswordState(expiration: new ExpirationState(lastSuccess: $forwarded)),
             )),
         );
     }
@@ -98,16 +106,16 @@ final class ForwardedStateMergerTest extends TestCase
 
         self::assertTrue($this->subject->merge(
             new UserPasswordState(
-                failureTimes: [$failure],
-                lastSuccess: $success,
+                lockout: new LockoutState(failureTimes: [$failure]),
+                expiration: new ExpirationState(lastSuccess: $success),
             ),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 3,
             )),
             new UserPasswordState(
-                failureTimes: [$failure],
-                lastSuccess: $success,
+                lockout: new LockoutState(failureTimes: [$failure]),
+                expiration: new ExpirationState(lastSuccess: $success),
             ),
         )->isEmpty());
     }
@@ -117,12 +125,12 @@ final class ForwardedStateMergerTest extends TestCase
         $existing = $this->clock->now()->modify('-1 minute');
         $forwarded = $this->clock->now();
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [$existing]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$existing])),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [$forwarded]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$forwarded])),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -142,15 +150,17 @@ final class ForwardedStateMergerTest extends TestCase
         $this->clock->setTo(GeneralizedTime::parse('20260520120000.123456Z'));
 
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [GeneralizedTime::parse('20260520115950.250000Z')]),
+            new UserPasswordState(
+                lockout: new LockoutState(failureTimes: [GeneralizedTime::parse('20260520115950.250000Z')]),
+            ),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 GeneralizedTime::parse('20260520115959.750000Z'),
                 GeneralizedTime::parse('20260520115955.500000Z'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -175,18 +185,20 @@ final class ForwardedStateMergerTest extends TestCase
         $locking = $this->subject->merge(
             new UserPasswordState(),
             $policy,
-            new UserPasswordState(failureTimes: $failures),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: $failures)),
         );
         $lockedAt = GeneralizedTime::parse($this->changesByAttribute($locking)['pwdAccountLockedTime'][0]);
 
         $this->clock->setTo(GeneralizedTime::parse('20260520120130.000000Z'));
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $lockedAt,
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $lockedAt,
                 failureTimes: $failures,
-            ),
+            )),
             $policy,
-            new UserPasswordState(lastSuccess: GeneralizedTime::parse('20260520115959.750000Z')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: GeneralizedTime::parse('20260520115959.750000Z')),
+            ),
         );
 
         self::assertSame(
@@ -205,7 +217,7 @@ final class ForwardedStateMergerTest extends TestCase
         $changes = $this->subject->merge(
             new UserPasswordState(),
             new PasswordPolicy(lockout: new PasswordLockoutRules()),
-            new UserPasswordState(failureTimes: $forwarded),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: $forwarded)),
         );
 
         self::assertCount(
@@ -223,7 +235,7 @@ final class ForwardedStateMergerTest extends TestCase
         $changes = $this->subject->merge(
             new UserPasswordState(),
             new PasswordPolicy(lockout: new PasswordLockoutRules(maxRecordedFailure: 1)),
-            new UserPasswordState(failureTimes: [$newest, $oldest]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$newest, $oldest])),
         );
 
         $retained = $this->changesByAttribute($changes)['pwdFailureTime'];
@@ -238,12 +250,12 @@ final class ForwardedStateMergerTest extends TestCase
     {
         $existing = $this->clock->now()->modify('-1 minute');
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [$existing]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$existing])),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [$existing]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$existing])),
         );
 
         self::assertTrue($changes->isEmpty());
@@ -254,12 +266,12 @@ final class ForwardedStateMergerTest extends TestCase
         $beforeSuccess = $this->clock->now()->modify('-2 minutes');
         $success = GeneralizedTime::parse('20260520115900.250000Z');
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [$beforeSuccess]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$beforeSuccess])),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(lastSuccess: $success),
+            new UserPasswordState(expiration: new ExpirationState(lastSuccess: $success)),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -284,11 +296,11 @@ final class ForwardedStateMergerTest extends TestCase
                 maxFailure: 2,
             )),
             new UserPasswordState(
-                failureTimes: [
+                lockout: new LockoutState(failureTimes: [
                     $success,
                     $success->modify('+1 microsecond'),
-                ],
-                lastSuccess: $success,
+                ]),
+                expiration: new ExpirationState(lastSuccess: $success),
             ),
         );
 
@@ -301,21 +313,23 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_at_the_instant_of_the_lock_ends_it(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-30 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-50 seconds'),
                     $this->clock->now()->modify('-40 seconds'),
                     $this->clock->now()->modify('-30 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
                 failureCountInterval: 20,
             )),
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-30 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-30 seconds')),
+            ),
         );
 
         self::assertSame(
@@ -330,14 +344,14 @@ final class ForwardedStateMergerTest extends TestCase
         $success = $this->clock->now()->modify('-1 minute');
         $afterSuccess = $this->clock->now();
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [$beforeSuccess]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$beforeSuccess])),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 1,
             )),
             new UserPasswordState(
-                failureTimes: [$afterSuccess],
-                lastSuccess: $success,
+                lockout: new LockoutState(failureTimes: [$afterSuccess]),
+                expiration: new ExpirationState(lastSuccess: $success),
             ),
         );
 
@@ -358,15 +372,15 @@ final class ForwardedStateMergerTest extends TestCase
         $beforeSuccess = $this->clock->now()->modify('-2 minutes');
         $success = $this->clock->now()->modify('-1 minute');
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-90 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-90 seconds'),
                 failureTimes: [$beforeSuccess],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(lastSuccess: $success),
+            new UserPasswordState(expiration: new ExpirationState(lastSuccess: $success)),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -384,21 +398,21 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_keeps_a_lock_whose_failures_aged_out_of_the_count_interval(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-10 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-10 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-12 seconds'),
                     $this->clock->now()->modify('-11 seconds'),
                     $this->clock->now()->modify('-10 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
                 failureCountInterval: 5,
             )),
-            new UserPasswordState(failureTimes: [$this->clock->now()]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->clock->now()])),
         );
 
         self::assertArrayNotHasKey(
@@ -410,20 +424,22 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_from_before_every_failure_of_a_lock_keeps_it(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-30 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-50 seconds'),
                     $this->clock->now()->modify('-40 seconds'),
                     $this->clock->now()->modify('-30 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
             )),
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-55 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-55 seconds')),
+            ),
         );
 
         self::assertArrayNotHasKey(
@@ -435,20 +451,22 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_between_the_failures_of_a_lock_ends_it(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-30 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-50 seconds'),
                     $this->clock->now()->modify('-40 seconds'),
                     $this->clock->now()->modify('-30 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
             )),
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-35 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-35 seconds')),
+            ),
         );
 
         self::assertSame(
@@ -460,21 +478,23 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_within_the_count_interval_between_the_failures_of_a_lock_ends_it(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-30 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-50 seconds'),
                     $this->clock->now()->modify('-40 seconds'),
                     $this->clock->now()->modify('-30 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
                 failureCountInterval: 60,
             )),
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-45 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-45 seconds')),
+            ),
         );
 
         self::assertSame(
@@ -486,21 +506,23 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_older_than_the_count_interval_keeps_the_lock(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-80 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-80 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-100 seconds'),
                     $this->clock->now()->modify('-90 seconds'),
                     $this->clock->now()->modify('-80 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
                 failureCountInterval: 60,
             )),
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-95 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-95 seconds')),
+            ),
         );
 
         self::assertArrayNotHasKey(
@@ -512,20 +534,20 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_clears_a_lock_whose_duration_has_lapsed(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-400 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-400 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-402 seconds'),
                     $this->clock->now()->modify('-401 seconds'),
                     $this->clock->now()->modify('-400 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 300,
                 maxFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [$this->clock->now()]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->clock->now()])),
         );
 
         self::assertSame(
@@ -537,19 +559,19 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_never_sets_a_lock_that_has_already_lapsed(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(25),
                 $this->minutesAgo(24),
-            ]),
+            ])),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 900,
                 maxFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(23),
                 $this->minutesAgo(5),
-            ]),
+            ])),
         );
 
         $byAttribute = $this->changesByAttribute($changes);
@@ -567,21 +589,21 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_counts_again_from_the_lapse_of_a_lock_it_would_have_set(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(25),
                 $this->minutesAgo(24),
-            ]),
+            ])),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 900,
                 maxFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(23),
                 $this->minutesAgo(5),
                 $this->minutesAgo(4),
                 $this->minutesAgo(3),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -599,11 +621,11 @@ final class ForwardedStateMergerTest extends TestCase
                 duration: 900,
                 maxFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(25),
                 $this->minutesAgo(24),
                 $this->minutesAgo(23),
-            ]),
+            ])),
         );
 
         self::assertTrue($changes->isEmpty());
@@ -618,14 +640,14 @@ final class ForwardedStateMergerTest extends TestCase
                 duration: 30,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-9 seconds'),
                 $this->clock->now()->modify('-150 seconds'),
                 $this->clock->now()->modify('-200 seconds'),
                 $this->clock->now()->modify('-10 seconds'),
                 $this->clock->now()->modify('-149 seconds'),
                 $this->clock->now()->modify('-199 seconds'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -643,14 +665,14 @@ final class ForwardedStateMergerTest extends TestCase
                 duration: 120,
                 maxFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-200 seconds'),
                 $this->clock->now()->modify('-199 seconds'),
                 $this->clock->now()->modify('-198 seconds'),
                 $this->clock->now()->modify('-150 seconds'),
                 $this->clock->now()->modify('-60 seconds'),
                 $this->clock->now()->modify('-59 seconds'),
-            ]),
+            ])),
         );
 
         self::assertArrayNotHasKey(
@@ -668,12 +690,12 @@ final class ForwardedStateMergerTest extends TestCase
                 duration: 30,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 GeneralizedTime::parse('20260520115911.000000Z'),
                 GeneralizedTime::parse('20260520115912.700000Z'),
                 GeneralizedTime::parse('20260520115942.200000Z'),
                 GeneralizedTime::parse('20260520115943.000000Z'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -692,10 +714,10 @@ final class ForwardedStateMergerTest extends TestCase
                 maxFailure: 2,
                 failureCountInterval: 60,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-70 seconds'),
                 $this->clock->now()->modify('-65 seconds'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -714,10 +736,10 @@ final class ForwardedStateMergerTest extends TestCase
                 maxFailure: 2,
                 failureCountInterval: 60,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-100 seconds'),
                 $this->clock->now()->modify('-30 seconds'),
-            ]),
+            ])),
         );
 
         self::assertArrayNotHasKey(
@@ -736,11 +758,11 @@ final class ForwardedStateMergerTest extends TestCase
                 maxFailure: 2,
                 failureCountInterval: 60,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-100 seconds'),
                 $this->clock->now()->modify('-95 seconds'),
                 $this->clock->now()->modify('-30 seconds'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -759,10 +781,10 @@ final class ForwardedStateMergerTest extends TestCase
                 maxFailure: 2,
                 failureCountInterval: 60,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 GeneralizedTime::parse('20260520115800.900000Z'),
                 GeneralizedTime::parse('20260520115900.100000Z'),
-            ]),
+            ])),
         );
 
         self::assertArrayNotHasKey(
@@ -781,12 +803,12 @@ final class ForwardedStateMergerTest extends TestCase
                 maxFailure: 3,
             )),
             new UserPasswordState(
-                failureTimes: [
+                lockout: new LockoutState(failureTimes: [
                     $this->clock->now()->modify('-250 seconds'),
                     $this->clock->now()->modify('-240 seconds'),
                     $this->clock->now()->modify('-230 seconds'),
-                ],
-                lastSuccess: $this->clock->now()->modify('-350 seconds'),
+                ]),
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-350 seconds')),
             ),
         );
 
@@ -806,8 +828,8 @@ final class ForwardedStateMergerTest extends TestCase
                 maxFailure: 3,
             )),
             new UserPasswordState(
-                failureTimes: [$this->clock->now()->modify('-250 seconds')],
-                lastSuccess: $this->clock->now()->modify('-415 seconds'),
+                lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-250 seconds')]),
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-415 seconds')),
             ),
         );
 
@@ -820,14 +842,14 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_older_than_the_count_interval_that_splits_a_lapsed_lock_keeps_the_later_failures(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-80 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-80 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-160 seconds'),
                     $this->clock->now()->modify('-90 seconds'),
                     $this->clock->now()->modify('-80 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 60,
@@ -835,8 +857,8 @@ final class ForwardedStateMergerTest extends TestCase
                 failureCountInterval: 100,
             )),
             new UserPasswordState(
-                failureTimes: [$this->clock->now()->modify('-10 seconds')],
-                lastSuccess: $this->clock->now()->modify('-150 seconds'),
+                lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-10 seconds')]),
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-150 seconds')),
             ),
         );
 
@@ -849,22 +871,22 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_failure_from_before_a_lapsed_entry_lock_still_counts(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-78 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-78 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-116 seconds'),
                     $this->clock->now()->modify('-78 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 30,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-118 seconds'),
                 $this->clock->now()->modify('-26 seconds'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -876,20 +898,20 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_does_not_count_the_entry_failures_of_a_lapsed_lock(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-92 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-92 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-92 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 20,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-19 seconds'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -906,19 +928,19 @@ final class ForwardedStateMergerTest extends TestCase
                 $this->clock->now()->modify('-10 seconds'),
             ],
             $this->subject->mergedFailures(
-                new UserPasswordState(failureTimes: [
+                new UserPasswordState(lockout: new LockoutState(failureTimes: [
                     $this->clock->now()->modify('-40 seconds'),
                     $this->clock->now()->modify('-20 seconds'),
-                ]),
+                ])),
                 new PasswordPolicy(lockout: new PasswordLockoutRules(
                     enabled: true,
                     maxFailure: 5,
                 )),
                 new UserPasswordState(
-                    failureTimes: [
+                    lockout: new LockoutState(failureTimes: [
                         $this->clock->now()->modify('-10 seconds'),
-                    ],
-                    lastSuccess: $this->clock->now()->modify('-30 seconds'),
+                    ]),
+                    expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-30 seconds')),
                 ),
             ),
         );
@@ -933,22 +955,22 @@ final class ForwardedStateMergerTest extends TestCase
             ],
             $this->subject->mergedFailures(
                 new UserPasswordState(
-                    failureTimes: [
+                    lockout: new LockoutState(failureTimes: [
                         $this->clock->now()->modify('-40 seconds'),
                         $this->clock->now()->modify('-28 seconds'),
                         $this->clock->now()->modify('-20 seconds'),
-                    ],
-                    lastSuccess: $this->clock->now()->modify('-25 seconds'),
+                    ]),
+                    expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-25 seconds')),
                 ),
                 new PasswordPolicy(lockout: new PasswordLockoutRules(
                     enabled: true,
                     maxFailure: 5,
                 )),
                 new UserPasswordState(
-                    failureTimes: [
+                    lockout: new LockoutState(failureTimes: [
                         $this->clock->now()->modify('-10 seconds'),
-                    ],
-                    lastSuccess: $this->clock->now()->modify('-30 seconds'),
+                    ]),
+                    expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-30 seconds')),
                 ),
             ),
         );
@@ -959,16 +981,18 @@ final class ForwardedStateMergerTest extends TestCase
         self::assertEquals(
             [$this->clock->now()->modify('-10 seconds')],
             $this->subject->mergedFailures(
-                new UserPasswordState(unlockedAt: $this->clock->now()->modify('-20 seconds')),
+                new UserPasswordState(
+                    lockout: new LockoutState(unlockedAt: $this->clock->now()->modify('-20 seconds')),
+                ),
                 new PasswordPolicy(lockout: new PasswordLockoutRules(
                     enabled: true,
                     maxFailure: 5,
                 )),
-                new UserPasswordState(failureTimes: [
+                new UserPasswordState(lockout: new LockoutState(failureTimes: [
                     $this->clock->now()->modify('-30 seconds'),
                     $this->clock->now()->modify('-20 seconds'),
                     $this->clock->now()->modify('-10 seconds'),
-                ]),
+                ])),
             ),
         );
     }
@@ -976,15 +1000,15 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_forwarded_failures_from_before_an_unlock_do_not_lock_again(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(unlockedAt: $this->clock->now()->modify('-10 seconds')),
+            new UserPasswordState(lockout: new LockoutState(unlockedAt: $this->clock->now()->modify('-10 seconds'))),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-30 seconds'),
                 $this->clock->now()->modify('-20 seconds'),
-            ]),
+            ])),
         );
 
         self::assertTrue($changes->isEmpty());
@@ -993,15 +1017,15 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_forwarded_failures_after_an_unlock_lock_again(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(unlockedAt: $this->clock->now()->modify('-30 seconds')),
+            new UserPasswordState(lockout: new LockoutState(unlockedAt: $this->clock->now()->modify('-30 seconds'))),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-20 seconds'),
                 $this->clock->now()->modify('-10 seconds'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -1014,13 +1038,15 @@ final class ForwardedStateMergerTest extends TestCase
     {
         $changes = $this->subject->merge(
             new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-30 seconds'),
-                failureTimes: [
-                    $this->clock->now()->modify('-50 seconds'),
-                    $this->clock->now()->modify('-40 seconds'),
-                    $this->clock->now()->modify('-30 seconds'),
-                ],
-                lastSuccess: $this->clock->now()->modify('-10 seconds'),
+                lockout: new LockoutState(
+                    lockedAt: $this->clock->now()->modify('-30 seconds'),
+                    failureTimes: [
+                        $this->clock->now()->modify('-50 seconds'),
+                        $this->clock->now()->modify('-40 seconds'),
+                        $this->clock->now()->modify('-30 seconds'),
+                    ],
+                ),
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-10 seconds')),
             ),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
@@ -1039,26 +1065,26 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_success_and_the_failures_after_it_restamp_the_lock(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now()->modify('-120 seconds'),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-120 seconds'),
                 failureTimes: [
                     $this->clock->now()->modify('-140 seconds'),
                     $this->clock->now()->modify('-130 seconds'),
                     $this->clock->now()->modify('-120 seconds'),
                 ],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 duration: 600,
                 maxFailure: 3,
             )),
             new UserPasswordState(
-                failureTimes: [
+                lockout: new LockoutState(failureTimes: [
                     $this->clock->now()->modify('-80 seconds'),
                     $this->clock->now()->modify('-70 seconds'),
                     $this->clock->now()->modify('-60 seconds'),
-                ],
-                lastSuccess: $this->clock->now()->modify('-90 seconds'),
+                ]),
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-90 seconds')),
             ),
         );
 
@@ -1071,19 +1097,19 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forwarded_lock_takes_the_tripping_failure_the_record_limit_trims_away(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-4 seconds'),
                 $this->clock->now()->modify('-3 seconds'),
-            ]),
+            ])),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 3,
                 maxRecordedFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('-2 seconds'),
                 $this->clock->now()->modify('-1 second'),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -1100,7 +1126,7 @@ final class ForwardedStateMergerTest extends TestCase
                 enabled: true,
                 maxFailure: 5,
             )),
-            new UserPasswordState(failureTimes: [$this->clock->now()]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->clock->now()])),
         );
 
         self::assertArrayNotHasKey(
@@ -1117,7 +1143,7 @@ final class ForwardedStateMergerTest extends TestCase
                 enabled: false,
                 maxFailure: 3,
             )),
-            new UserPasswordState(failureTimes: [$this->clock->now()]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->clock->now()])),
         );
 
         self::assertArrayNotHasKey(
@@ -1129,12 +1155,12 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_adds_the_grace_logins_the_entry_lacks(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(graceUseTimes: [$this->minutesAgo(3)]),
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [$this->minutesAgo(3)])),
             new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 3)),
-            new UserPasswordState(graceUseTimes: [
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [
                 $this->minutesAgo(3),
                 $this->minutesAgo(1),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -1151,11 +1177,11 @@ final class ForwardedStateMergerTest extends TestCase
         $changes = $this->subject->merge(
             new UserPasswordState(),
             new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 2)),
-            new UserPasswordState(graceUseTimes: [
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [
                 $this->minutesAgo(1),
                 $this->minutesAgo(3),
                 $this->minutesAgo(2),
-            ]),
+            ])),
         );
 
         self::assertSame(
@@ -1170,9 +1196,9 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_adds_no_grace_logins_once_the_grace_limit_is_reached(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(graceUseTimes: [$this->minutesAgo(3)]),
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [$this->minutesAgo(3)])),
             new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 1)),
-            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [$this->minutesAgo(1)])),
         );
 
         self::assertArrayNotHasKey(
@@ -1186,7 +1212,7 @@ final class ForwardedStateMergerTest extends TestCase
         $changes = $this->subject->merge(
             new UserPasswordState(),
             new PasswordPolicy(),
-            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [$this->minutesAgo(1)])),
         );
 
         self::assertArrayNotHasKey(
@@ -1198,9 +1224,9 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_of_grace_logins_the_entry_holds_changes_none(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [$this->minutesAgo(1)])),
             new PasswordPolicy(expiration: new PasswordExpirationRules(graceAuthnLimit: 3)),
-            new UserPasswordState(graceUseTimes: [$this->minutesAgo(1)]),
+            new UserPasswordState(expiration: new ExpirationState(graceUseTimes: [$this->minutesAgo(1)])),
         );
 
         self::assertArrayNotHasKey(
@@ -1212,16 +1238,16 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_permanent_lock_is_never_cleared_by_a_forward(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(
-                accountLockedAt: $this->clock->now(),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->clock->now(),
                 permanentlyLocked: true,
                 failureTimes: [$this->clock->now()],
-            ),
+            )),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 2,
             )),
-            new UserPasswordState(lastSuccess: $this->clock->now()),
+            new UserPasswordState(expiration: new ExpirationState(lastSuccess: $this->clock->now())),
         );
 
         self::assertTrue($changes->isEmpty());
@@ -1231,17 +1257,19 @@ final class ForwardedStateMergerTest extends TestCase
     {
         $changes = $this->subject->merge(
             new UserPasswordState(
-                changedAt: $this->clock->now(),
-                failureTimes: [$this->clock->now()->modify('-2 minutes')],
+                lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-2 minutes')]),
+                expiration: new ExpirationState(changedAt: $this->clock->now()),
             ),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 1,
             )),
             new UserPasswordState(
-                changedAt: $this->clock->now()->modify('-1 day'),
-                failureTimes: [$this->clock->now()->modify('-1 minute')],
-                lastSuccess: $this->clock->now(),
+                lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-1 minute')]),
+                expiration: new ExpirationState(
+                    changedAt: $this->clock->now()->modify('-1 day'),
+                    lastSuccess: $this->clock->now(),
+                ),
             ),
         );
 
@@ -1252,14 +1280,14 @@ final class ForwardedStateMergerTest extends TestCase
     {
         $version = $this->clock->now()->modify('-1 day');
         $changes = $this->subject->merge(
-            new UserPasswordState(changedAt: $version),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $version)),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 1,
             )),
             new UserPasswordState(
-                changedAt: $version,
-                failureTimes: [$this->clock->now()->modify('-1 minute')],
+                lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-1 minute')]),
+                expiration: new ExpirationState(changedAt: $version),
             ),
         );
 
@@ -1278,12 +1306,12 @@ final class ForwardedStateMergerTest extends TestCase
     public function test_a_forward_without_a_password_version_is_dropped_once_the_entry_has_one(): void
     {
         $changes = $this->subject->merge(
-            new UserPasswordState(changedAt: $this->clock->now()),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->clock->now())),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 1,
             )),
-            new UserPasswordState(failureTimes: [$this->clock->now()->modify('-1 minute')]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-1 minute')])),
         );
 
         self::assertTrue($changes->isEmpty());
@@ -1302,26 +1330,28 @@ final class ForwardedStateMergerTest extends TestCase
     private function lockedOnThreeFailuresSinceYesterday(): UserPasswordState
     {
         return new UserPasswordState(
-            accountLockedAt: $this->clock->now()->modify('-30 seconds'),
-            failureTimes: [
-                $this->clock->now()->modify('-50 seconds'),
-                $this->clock->now()->modify('-40 seconds'),
-                $this->clock->now()->modify('-30 seconds'),
-            ],
-            lastSuccess: $this->clock->now()->modify('-1 day'),
+            lockout: new LockoutState(
+                lockedAt: $this->clock->now()->modify('-30 seconds'),
+                failureTimes: [
+                    $this->clock->now()->modify('-50 seconds'),
+                    $this->clock->now()->modify('-40 seconds'),
+                    $this->clock->now()->modify('-30 seconds'),
+                ],
+            ),
+            expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-1 day')),
         );
     }
 
     private function lockedOnThreeFailuresLongAgo(): UserPasswordState
     {
-        return new UserPasswordState(
-            accountLockedAt: $this->clock->now()->modify('-400 seconds'),
+        return new UserPasswordState(lockout: new LockoutState(
+            lockedAt: $this->clock->now()->modify('-400 seconds'),
             failureTimes: [
                 $this->clock->now()->modify('-420 seconds'),
                 $this->clock->now()->modify('-410 seconds'),
                 $this->clock->now()->modify('-400 seconds'),
             ],
-        );
+        ));
     }
 
     private function mergerWithin(int $precision): ForwardedStateMerger

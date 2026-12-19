@@ -16,6 +16,8 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Account;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ValidityWindow;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -47,9 +49,9 @@ readonly class AccountStateEvaluator
             return $lockState;
         }
 
-        return $this->windowStateOf($state)
+        return $this->windowStateOf($state->validity)
             ?? $this->idleStateOf(
-                $state,
+                $state->expiration,
                 $policy,
             )
             ?? AccountState::Active;
@@ -62,7 +64,7 @@ readonly class AccountStateEvaluator
         UserPasswordState $state,
         PasswordPolicy $policy,
     ): AccountState {
-        if ($state->permanentlyLocked) {
+        if ($state->lockout->permanentlyLocked) {
             return AccountState::Disabled;
         }
 
@@ -79,15 +81,15 @@ readonly class AccountStateEvaluator
     /**
      * Outside its pwdStartTime / pwdEndTime validity window an account may not bind (draft-behera-11 §7.1, §8.1.1).
      */
-    private function windowStateOf(UserPasswordState $state): ?AccountState
+    private function windowStateOf(ValidityWindow $validity): ?AccountState
     {
         $now = $this->clock->now();
 
-        if ($state->startTime !== null && $now < $state->startTime) {
+        if ($validity->startTime !== null && $now < $validity->startTime) {
             return AccountState::NotYetValid;
         }
         // draft-behera-11 §7.1 locks at the instant pwdEndTime is reached, not the second after it.
-        if ($state->endTime !== null && $now >= $state->endTime) {
+        if ($validity->endTime !== null && $now >= $validity->endTime) {
             return AccountState::NoLongerValid;
         }
 
@@ -98,13 +100,13 @@ readonly class AccountStateEvaluator
      * An account with no successful bind within pwdMaxIdle seconds may not bind (draft-behera-10 §5.2.19, §5.3.x).
      */
     private function idleStateOf(
-        UserPasswordState $state,
+        ExpirationState $expiration,
         PasswordPolicy $policy,
     ): ?AccountState {
         $maxIdle = $policy->expiration->maxIdle;
 
         // draft-behera-11 §7.1 names only the last bind and the change time; an entry with neither idles from its creation.
-        $since = $state->lastSuccess ?? $state->changedAt ?? $state->createdAt;
+        $since = $expiration->lastSuccess ?? $expiration->changedAt ?? $expiration->createdAt;
 
         if ($maxIdle === null || $maxIdle === 0 || $since === null) {
             return null;

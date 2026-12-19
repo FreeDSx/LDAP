@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 
 /**
  * Records an accepted password change against the account, clearing the state the old password carried.
@@ -110,13 +111,13 @@ readonly class PasswordChangeRecorder
     {
         $resets = [];
 
-        if ($state->failureTimes !== []) {
+        if ($state->lockout->failureTimes !== []) {
             $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_FAILURE_TIME);
         }
         // Only the lockout values read are removed, keeping a disable whenever it was written.
         $lockout = array_values(array_filter(
-            $state->lockValues,
-            static fn(string $value): bool => !UserPasswordState::isPermanentLockValue($value),
+            $state->lockout->lockValues,
+            static fn(string $value): bool => !LockoutState::isPermanentLockValue($value),
         ));
 
         if ($lockout !== []) {
@@ -125,7 +126,7 @@ readonly class PasswordChangeRecorder
                 ...$lockout,
             );
         }
-        if ($state->graceUseTimes !== []) {
+        if ($state->expiration->graceUseTimes !== []) {
             $resets[] = Change::reset(PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME);
         }
 
@@ -146,7 +147,7 @@ readonly class PasswordChangeRecorder
                 'TRUE',
             );
         }
-        if ($state->mustChange) {
+        if ($state->change->mustChange) {
             return Change::reset(PasswordPolicyOid::NAME_PWD_RESET);
         }
 
@@ -205,7 +206,7 @@ readonly class PasswordChangeRecorder
         );
 
         return array_slice(
-            [...$newest, ...$state->history],
+            [...$newest, ...$state->change->history],
             0,
             $depth,
         );

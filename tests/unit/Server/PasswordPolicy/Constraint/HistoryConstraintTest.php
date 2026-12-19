@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -258,7 +259,7 @@ final class HistoryConstraintTest extends TestCase
         return new PasswordChangeAttempt(
             newPassword: $newPassword,
             oldPassword: null,
-            state: new UserPasswordState(history: $history),
+            state: new UserPasswordState(change: new ChangeState(history: $history)),
             policy: new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: $inHistory),
             ),

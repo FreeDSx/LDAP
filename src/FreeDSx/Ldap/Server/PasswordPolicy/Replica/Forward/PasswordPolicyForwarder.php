@@ -151,10 +151,10 @@ class PasswordPolicyForwarder
 
         return new ForwardPasswordPolicyStateRequest(
             $pending->uuid,
-            failureTimes: $state->failureTimes,
-            lastSuccess: $state->lastSuccess,
-            passwordVersion: $state->changedAt,
-            graceUseTimes: $state->graceUseTimes,
+            failureTimes: $state->lockout->failureTimes,
+            lastSuccess: $state->expiration->lastSuccess,
+            passwordVersion: $state->expiration->changedAt,
+            graceUseTimes: $state->expiration->graceUseTimes,
         );
     }
 }

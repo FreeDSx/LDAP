@@ -114,7 +114,7 @@ readonly class ReconcilingChangeApplier implements ChangeApplierInterface
         Entry $entry,
         UserPasswordState $authoritative,
     ): PasswordLockoutRules {
-        if ($authoritative->accountLockedAt === null) {
+        if ($authoritative->lockout->lockedAt === null) {
             return new PasswordLockoutRules();
         }
 

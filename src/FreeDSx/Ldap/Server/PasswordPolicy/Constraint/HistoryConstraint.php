@@ -53,7 +53,7 @@ final readonly class HistoryConstraint implements PasswordChangeConstraint
             }
         }
 
-        foreach ($attempt->state->history as $entry) {
+        foreach ($attempt->state->change->history as $entry) {
             if ($this->passwordStorage->verify($attempt->newPassword, $entry->data)) {
                 return $this->reused();
             }

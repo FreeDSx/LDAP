@@ -134,7 +134,7 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         $this->guard->preBind($attempt);
         $this->guard->recordSuccess($attempt);
 
-        if ($attempt->state->mustChangeUnder($policy)) {
+        if ($attempt->state->change->mustChangeUnder($policy)) {
             $token->markMustChangePassword();
         }
 

@@ -41,13 +41,13 @@ readonly class FailureLockout
         UserPasswordState $state,
         PasswordPolicy $policy,
     ): bool {
-        if ($state->permanentlyLocked) {
+        if ($state->lockout->permanentlyLocked) {
             return true;
         }
 
-        return $state->accountLockedAt !== null
+        return $state->lockout->lockedAt !== null
             && $policy->lockout->isLockInForce(
-                $state->accountLockedAt,
+                $state->lockout->lockedAt,
                 $this->clock->now(),
             );
     }
@@ -59,8 +59,8 @@ readonly class FailureLockout
         UserPasswordState $state,
         PasswordPolicy $policy,
     ): bool {
-        return $state->accountLockedAt !== null
-            && !$state->permanentlyLocked
+        return $state->lockout->lockedAt !== null
+            && !$state->lockout->permanentlyLocked
             && !$this->isLockoutEffective(
                 $state,
                 $policy,

@@ -32,6 +32,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Token\SystemToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -194,10 +196,12 @@ readonly class ForwardedStateRecorder
     private static function observedState(ForwardPasswordPolicyStateRequest $forward): UserPasswordState
     {
         return new UserPasswordState(
-            changedAt: $forward->getPasswordVersion(),
-            failureTimes: $forward->getFailureTimes(),
-            graceUseTimes: $forward->getGraceUseTimes(),
-            lastSuccess: $forward->getLastSuccess(),
+            lockout: new LockoutState(failureTimes: $forward->getFailureTimes()),
+            expiration: new ExpirationState(
+                changedAt: $forward->getPasswordVersion(),
+                graceUseTimes: $forward->getGraceUseTimes(),
+                lastSuccess: $forward->getLastSuccess(),
+            ),
         );
     }
 

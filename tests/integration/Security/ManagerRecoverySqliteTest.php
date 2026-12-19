@@ -166,7 +166,7 @@ final class ManagerRecoverySqliteTest extends TestCase
         $before = $this->storedManager();
         $uuid = $before->getUuid();
         self::assertNotNull($uuid);
-        $versionBefore = UserPasswordState::fromEntry($before)->changedAt;
+        $versionBefore = UserPasswordState::fromEntry($before)->expiration->changedAt;
         $store = Container::forServer($this->options(true))->get(ReplicaPasswordStateStoreInterface::class);
         $store->atomicMutate(
             $uuid,
@@ -178,7 +178,7 @@ final class ManagerRecoverySqliteTest extends TestCase
         );
 
         (new LdapServer($this->options(true)))->applyChanges(new StringLdifLoader(self::RECOVERY_LDIF));
-        $versionAfter = UserPasswordState::fromEntry($this->storedManager())->changedAt;
+        $versionAfter = UserPasswordState::fromEntry($this->storedManager())->expiration->changedAt;
 
         self::assertNotEquals(
             $versionBefore,

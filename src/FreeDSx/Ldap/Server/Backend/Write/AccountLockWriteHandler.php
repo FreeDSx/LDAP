@@ -27,7 +27,7 @@ use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
-use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 
 /**
  * Limits a client's writes of an account's lock to disabling or unlocking it, logging what a Modify stored to it.
@@ -246,7 +246,7 @@ final readonly class AccountLockWriteHandler implements WriteHandlerInterface
     {
         foreach ($attribute->getValues() as $value) {
             // A value that is not a time at all is left for schema validation to refuse.
-            if (UserPasswordState::isPermanentLockValue($value) || !self::isTime($value)) {
+            if (LockoutState::isPermanentLockValue($value) || !self::isTime($value)) {
                 continue;
             }
 

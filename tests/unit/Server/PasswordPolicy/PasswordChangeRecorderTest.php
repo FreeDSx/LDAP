@@ -23,6 +23,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -111,10 +114,10 @@ final class PasswordChangeRecorderTest extends TestCase
 
         $changes = $this->subject->record(
             ['{BCRYPT}replaced'],
-            new UserPasswordState(history: [
+            new UserPasswordState(change: new ChangeState(history: [
                 $newer,
                 $oldest,
-            ]),
+            ])),
             new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: 2),
             ),
@@ -144,11 +147,13 @@ final class PasswordChangeRecorderTest extends TestCase
         $changes = $this->subject->record(
             ['{BCRYPT}hashed'],
             new UserPasswordState(
-                accountLockedAt: $this->minutesAgo(5),
-                failureTimes: [$this->minutesAgo(2)],
-                graceUseTimes: [$this->minutesAgo(1)],
-                mustChange: true,
-                lockValues: ['20260520115500Z'],
+                lockout: new LockoutState(
+                    lockedAt: $this->minutesAgo(5),
+                    failureTimes: [$this->minutesAgo(2)],
+                    lockValues: ['20260520115500Z'],
+                ),
+                expiration: new ExpirationState(graceUseTimes: [$this->minutesAgo(1)]),
+                change: new ChangeState(mustChange: true),
             ),
             new PasswordPolicy(),
         );
@@ -181,10 +186,10 @@ final class PasswordChangeRecorderTest extends TestCase
     {
         $changes = $this->subject->record(
             ['{BCRYPT}hashed'],
-            new UserPasswordState(
+            new UserPasswordState(lockout: new LockoutState(
                 permanentlyLocked: true,
                 lockValues: [PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
-            ),
+            )),
             new PasswordPolicy(),
         );
 
@@ -201,14 +206,14 @@ final class PasswordChangeRecorderTest extends TestCase
     {
         $changes = $this->subject->record(
             ['{BCRYPT}hashed'],
-            new UserPasswordState(
-                accountLockedAt: $this->minutesAgo(5),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->minutesAgo(5),
                 permanentlyLocked: true,
                 lockValues: [
                     '20260520115500Z',
                     PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
                 ],
-            ),
+            )),
             new PasswordPolicy(),
         );
 
@@ -249,18 +254,20 @@ final class PasswordChangeRecorderTest extends TestCase
         $changes = $this->subject->recordRemoval(
             ['{BCRYPT}removed'],
             new UserPasswordState(
-                failureTimes: [$this->minutesAgo(2)],
-                mustChange: true,
-                history: [
-                    $this->historyEntry(
-                        $this->minutesAgo(60),
-                        '{BCRYPT}old2',
-                    ),
-                    $this->historyEntry(
-                        $this->minutesAgo(180),
-                        '{BCRYPT}old1',
-                    ),
-                ],
+                lockout: new LockoutState(failureTimes: [$this->minutesAgo(2)]),
+                change: new ChangeState(
+                    history: [
+                        $this->historyEntry(
+                            $this->minutesAgo(60),
+                            '{BCRYPT}old2',
+                        ),
+                        $this->historyEntry(
+                            $this->minutesAgo(180),
+                            '{BCRYPT}old1',
+                        ),
+                    ],
+                    mustChange: true,
+                ),
             ),
             new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: 2),
@@ -303,10 +310,10 @@ final class PasswordChangeRecorderTest extends TestCase
     {
         $changes = $this->subject->recordRemoval(
             [],
-            new UserPasswordState(history: [$this->historyEntry(
+            new UserPasswordState(change: new ChangeState(history: [$this->historyEntry(
                 $this->minutesAgo(60),
                 '{BCRYPT}old1',
-            )]),
+            )])),
             new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: 2),
             ),

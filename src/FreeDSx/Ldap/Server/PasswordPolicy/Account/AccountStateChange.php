@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use InvalidArgumentException;
 
@@ -99,8 +100,8 @@ readonly class AccountStateChange
         AccountChangeReason $unlockReason,
     ): self {
         return new self(
-            $before->lockValues,
-            $after->lockValues,
+            $before->lockout->lockValues,
+            $after->lockout->lockValues,
             $lockReason,
             $unlockReason,
         );
@@ -166,7 +167,7 @@ readonly class AccountStateChange
             self::instantOf(...),
             array_filter(
                 $values,
-                static fn(string $value): bool => !UserPasswordState::isPermanentLockValue($value),
+                static fn(string $value): bool => !LockoutState::isPermanentLockValue($value),
             ),
         ));
         sort($lockout);

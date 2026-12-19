@@ -24,6 +24,10 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ValidityWindow;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -34,24 +38,24 @@ final class UserPasswordStateTest extends TestCase
     {
         $state = UserPasswordState::fromEntry(Entry::fromArray('uid=alice,dc=example,dc=com'));
 
-        self::assertNull($state->changedAt);
-        self::assertNull($state->accountLockedAt);
-        self::assertFalse($state->permanentlyLocked);
+        self::assertNull($state->expiration->changedAt);
+        self::assertNull($state->lockout->lockedAt);
+        self::assertFalse($state->lockout->permanentlyLocked);
         self::assertSame(
             [],
-            $state->failureTimes,
+            $state->lockout->failureTimes,
         );
         self::assertSame(
             [],
-            $state->history,
+            $state->change->history,
         );
         self::assertSame(
             [],
-            $state->graceUseTimes,
+            $state->expiration->graceUseTimes,
         );
-        self::assertFalse($state->mustChange);
+        self::assertFalse($state->change->mustChange);
         self::assertNull($state->policySubentry);
-        self::assertFalse($state->isLocked());
+        self::assertFalse($state->lockout->isLocked());
     }
 
     public function test_from_entry_decodes_all_state(): void
@@ -78,34 +82,34 @@ final class UserPasswordStateTest extends TestCase
                 '2025-01-01T12:00:00Z',
                 new DateTimeZone('UTC'),
             ),
-            $state->changedAt,
+            $state->expiration->changedAt,
         );
         self::assertEquals(
             new DateTimeImmutable(
                 '2025-01-05T08:00:00Z',
                 new DateTimeZone('UTC'),
             ),
-            $state->accountLockedAt,
+            $state->lockout->lockedAt,
         );
-        self::assertFalse($state->permanentlyLocked);
-        self::assertTrue($state->isLocked());
+        self::assertFalse($state->lockout->permanentlyLocked);
+        self::assertTrue($state->lockout->isLocked());
         self::assertCount(
             3,
-            $state->failureTimes,
+            $state->lockout->failureTimes,
         );
         self::assertCount(
             1,
-            $state->history,
+            $state->change->history,
         );
         self::assertSame(
             '{SSHA}old',
-            $state->history[0]->data,
+            $state->change->history[0]->data,
         );
         self::assertCount(
             1,
-            $state->graceUseTimes,
+            $state->expiration->graceUseTimes,
         );
-        self::assertTrue($state->mustChange);
+        self::assertTrue($state->change->mustChange);
         self::assertSame(
             'cn=default,ou=policies,dc=example,dc=com',
             $state->policySubentry?->toString(),
@@ -124,7 +128,7 @@ final class UserPasswordStateTest extends TestCase
                 '2023-12-01T00:00:00Z',
                 new DateTimeZone('UTC'),
             ),
-            $state->createdAt,
+            $state->expiration->createdAt,
         );
     }
 
@@ -135,7 +139,7 @@ final class UserPasswordStateTest extends TestCase
             ['createTimestamp' => 'garbage'],
         ));
 
-        self::assertNull($state->createdAt);
+        self::assertNull($state->expiration->createdAt);
     }
 
     public function test_the_creation_time_survives_a_later_success(): void
@@ -150,7 +154,7 @@ final class UserPasswordStateTest extends TestCase
                 '2023-12-01T00:00:00Z',
                 new DateTimeZone('UTC'),
             ),
-            $state->createdAt,
+            $state->expiration->createdAt,
         );
     }
 
@@ -200,9 +204,9 @@ final class UserPasswordStateTest extends TestCase
 
         $state = UserPasswordState::fromEntry($entry);
 
-        self::assertTrue($state->permanentlyLocked);
-        self::assertTrue($state->isLocked());
-        self::assertNull($state->accountLockedAt);
+        self::assertTrue($state->lockout->permanentlyLocked);
+        self::assertTrue($state->lockout->isLocked());
+        self::assertNull($state->lockout->lockedAt);
     }
 
     #[DataProvider('permanentLockSpellingProvider')]
@@ -213,8 +217,8 @@ final class UserPasswordStateTest extends TestCase
             ['pwdAccountLockedTime' => $value],
         ));
 
-        self::assertTrue($state->permanentlyLocked);
-        self::assertNull($state->accountLockedAt);
+        self::assertTrue($state->lockout->permanentlyLocked);
+        self::assertNull($state->lockout->lockedAt);
     }
 
     public function test_a_permanent_lock_beside_a_lock_time_still_disables_the_account(): void
@@ -229,7 +233,7 @@ final class UserPasswordStateTest extends TestCase
             ],
         ));
 
-        self::assertTrue($state->permanentlyLocked);
+        self::assertTrue($state->lockout->permanentlyLocked);
     }
 
     #[DataProvider('taggedStateProvider')]
@@ -317,7 +321,7 @@ final class UserPasswordStateTest extends TestCase
 
         self::assertSame(
             ['20250105080000.5Z'],
-            $state->lockValues,
+            $state->lockout->lockValues,
         );
     }
 
@@ -329,32 +333,6 @@ final class UserPasswordStateTest extends TestCase
         yield 'with seconds' => ['00000101000000Z'];
         yield 'with a fraction' => ['000001010000.0Z'];
         yield 'with a zero offset' => ['000001010000+0000'];
-    }
-
-    public function test_failure_count_since_filters_old_entries(): void
-    {
-        $entry = Entry::fromArray(
-            'uid=alice,dc=example,dc=com',
-            [
-                'pwdFailureTime' => [
-                    '20250101000000Z',
-                    '20250105000000Z',
-                    '20250110000000Z',
-                ],
-            ],
-        );
-
-        $state = UserPasswordState::fromEntry($entry);
-
-        $threshold = new DateTimeImmutable(
-            '2025-01-04T00:00:00Z',
-            new DateTimeZone('UTC'),
-        );
-
-        self::assertSame(
-            2,
-            $state->failureCountSince($threshold),
-        );
     }
 
     public function test_from_entry_rejects_invalid_generalized_time(): void
@@ -444,12 +422,12 @@ final class UserPasswordStateTest extends TestCase
             ['{SSHA}old'],
             array_map(
                 static fn(HistoryEntry $entry): string => $entry->data,
-                $state->history,
+                $state->change->history,
             ),
         );
         self::assertSame(
             2,
-            $state->unreadableHistoryValues,
+            $state->change->unreadableHistoryValues,
         );
     }
 
@@ -462,7 +440,7 @@ final class UserPasswordStateTest extends TestCase
 
         self::assertEquals(
             $this->at('20250105080000.250000Z'),
-            UserPasswordState::fromEntry($entry)->unlockedAt,
+            UserPasswordState::fromEntry($entry)->lockout->unlockedAt,
         );
     }
 
@@ -477,62 +455,66 @@ final class UserPasswordStateTest extends TestCase
 
         self::assertSame(
             '2025-01-01T06:30:00+00:00',
-            $state->changedAt?->format('c'),
+            $state->expiration->changedAt?->format('c'),
         );
     }
 
     public function test_is_superseded_by_an_authoritative_lock(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000Z')]);
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->at('20250105080000Z')]));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(accountLockedAt: $this->at('20250105080100Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(lockedAt: $this->at('20250105080100Z')),
+        )));
     }
 
     public function test_is_superseded_by_an_authoritative_lock_at_its_newest_failure(): void
     {
-        $local = new UserPasswordState(failureTimes: [
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [
             $this->at('20250105080000Z'),
             $this->at('20250105080200Z'),
-        ]);
+        ]));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(accountLockedAt: $this->at('20250105080200Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(lockedAt: $this->at('20250105080200Z')),
+        )));
     }
 
     public function test_is_not_superseded_by_an_authoritative_lock_that_lapsed_before_its_newest_failure(): void
     {
-        $local = new UserPasswordState(
-            accountLockedAt: $this->at('20250105080200Z'),
+        $local = new UserPasswordState(lockout: new LockoutState(
+            lockedAt: $this->at('20250105080200Z'),
             failureTimes: [
                 $this->at('20250105080000Z'),
                 $this->at('20250105080200Z'),
             ],
-        );
+        ));
 
         self::assertFalse($local->isSupersededBy(
-            new UserPasswordState(accountLockedAt: $this->at('20250105080100Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->at('20250105080100Z'))),
             new PasswordLockoutRules(duration: 60),
         ));
     }
 
     public function test_is_superseded_by_an_authoritative_lock_in_force_at_its_newest_failure(): void
     {
-        $local = new UserPasswordState(failureTimes: [
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [
             $this->at('20250105080000Z'),
             $this->at('20250105080130Z'),
-        ]);
+        ]));
 
         self::assertTrue($local->isSupersededBy(
-            new UserPasswordState(accountLockedAt: $this->at('20250105080100Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->at('20250105080100Z'))),
             new PasswordLockoutRules(duration: 60),
         ));
     }
 
     public function test_is_superseded_by_an_authoritative_lock_without_a_duration_whatever_its_age(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105090000Z')]);
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->at('20250105090000Z')]));
 
         self::assertTrue($local->isSupersededBy(
-            new UserPasswordState(accountLockedAt: $this->at('20250105080000Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->at('20250105080000Z'))),
             new PasswordLockoutRules(duration: 0),
         ));
     }
@@ -540,102 +522,128 @@ final class UserPasswordStateTest extends TestCase
     public function test_local_lock_is_superseded_by_a_password_change(): void
     {
         $local = new UserPasswordState(
-            changedAt: $this->at('20250101120000Z'),
-            accountLockedAt: $this->at('20250105080000Z'),
-            failureTimes: [$this->at('20250105080000Z')],
+            lockout: new LockoutState(
+                lockedAt: $this->at('20250105080000Z'),
+                failureTimes: [$this->at('20250105080000Z')],
+            ),
+            expiration: new ExpirationState(changedAt: $this->at('20250101120000Z')),
         );
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(changedAt: $this->at('20250105090000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(changedAt: $this->at('20250105090000Z')),
+        )));
     }
 
     public function test_local_lock_is_superseded_by_a_reset_stamped_earlier_in_the_failures_second(): void
     {
         $local = new UserPasswordState(
-            changedAt: $this->at('20250101120000Z'),
-            accountLockedAt: $this->at('20250105080000Z'),
-            failureTimes: [$this->at('20250105080000.500000Z')],
+            lockout: new LockoutState(
+                lockedAt: $this->at('20250105080000Z'),
+                failureTimes: [$this->at('20250105080000.500000Z')],
+            ),
+            expiration: new ExpirationState(changedAt: $this->at('20250101120000Z')),
         );
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(changedAt: $this->at('20250105080000.100000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(changedAt: $this->at('20250105080000.100000Z')),
+        )));
     }
 
     public function test_local_lock_is_superseded_by_a_newer_success(): void
     {
-        $local = new UserPasswordState(
-            accountLockedAt: $this->at('20250105080000Z'),
+        $local = new UserPasswordState(lockout: new LockoutState(
+            lockedAt: $this->at('20250105080000Z'),
             failureTimes: [$this->at('20250105080000Z')],
-        );
+        ));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105090000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105090000Z')),
+        )));
     }
 
     public function test_local_lock_is_superseded_by_an_unlock_after_its_failures(): void
     {
-        $local = new UserPasswordState(
-            accountLockedAt: $this->at('20250105080000Z'),
+        $local = new UserPasswordState(lockout: new LockoutState(
+            lockedAt: $this->at('20250105080000Z'),
             failureTimes: [$this->at('20250105080000Z')],
-        );
+        ));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105090000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(unlockedAt: $this->at('20250105090000Z')),
+        )));
     }
 
     public function test_local_failures_are_superseded_by_an_unlock_at_the_instant_of_the_newest(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000.500000Z')]);
+        $local = new UserPasswordState(
+            lockout: new LockoutState(failureTimes: [$this->at('20250105080000.500000Z')]),
+        );
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105080000.500000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(unlockedAt: $this->at('20250105080000.500000Z')),
+        )));
     }
 
     public function test_a_failure_after_an_unlock_keeps_the_local_state(): void
     {
-        $local = new UserPasswordState(failureTimes: [
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [
             $this->at('20250105080000Z'),
             $this->at('20250105100000Z'),
-        ]);
+        ]));
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105090000Z'))));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(unlockedAt: $this->at('20250105090000Z')),
+        )));
     }
 
     public function test_a_local_lock_is_superseded_once_the_entry_holds_every_failure_after_an_unlock(): void
     {
-        $local = new UserPasswordState(
-            accountLockedAt: $this->at('20250105100000Z'),
+        $local = new UserPasswordState(lockout: new LockoutState(
+            lockedAt: $this->at('20250105100000Z'),
             failureTimes: [
                 $this->at('20250105080000Z'),
                 $this->at('20250105080100Z'),
                 $this->at('20250105100000Z'),
             ],
-        );
+        ));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(lockout: new LockoutState(
             failureTimes: [$this->at('20250105100000Z')],
             unlockedAt: $this->at('20250105090000Z'),
-        )));
+        ))));
     }
 
     public function test_a_local_lock_without_failures_is_superseded_by_an_unlock_after_it(): void
     {
-        $local = new UserPasswordState(accountLockedAt: $this->at('20250105080000Z'));
+        $local = new UserPasswordState(lockout: new LockoutState(lockedAt: $this->at('20250105080000Z')));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105090000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(unlockedAt: $this->at('20250105090000Z')),
+        )));
     }
 
     public function test_a_local_lock_without_failures_is_kept_over_an_unlock_before_it(): void
     {
-        $local = new UserPasswordState(accountLockedAt: $this->at('20250105090000Z'));
+        $local = new UserPasswordState(lockout: new LockoutState(lockedAt: $this->at('20250105090000Z')));
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(unlockedAt: $this->at('20250105080000Z'))));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(unlockedAt: $this->at('20250105080000Z')),
+        )));
     }
 
     public function test_local_lock_is_kept_while_the_entry_holds_the_same_password(): void
     {
         $local = new UserPasswordState(
-            changedAt: $this->at('20250101120000Z'),
-            accountLockedAt: $this->at('20250105080000Z'),
-            failureTimes: [$this->at('20250105080000Z')],
+            lockout: new LockoutState(
+                lockedAt: $this->at('20250105080000Z'),
+                failureTimes: [$this->at('20250105080000Z')],
+            ),
+            expiration: new ExpirationState(changedAt: $this->at('20250101120000Z')),
         );
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(changedAt: $this->at('20250101120000Z'))));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(changedAt: $this->at('20250101120000Z')),
+        )));
     }
 
     /**
@@ -687,37 +695,49 @@ final class UserPasswordStateTest extends TestCase
 
     public function test_sub_threshold_failures_are_kept_until_reset(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000Z')]);
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->at('20250105080000Z')]));
 
         self::assertFalse($local->isSupersededBy(new UserPasswordState()));
     }
 
     public function test_sub_threshold_failures_are_superseded_by_a_newer_success(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000Z')]);
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->at('20250105080000Z')]));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080100Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105080100Z')),
+        )));
     }
 
     public function test_a_success_predating_the_failure_does_not_supersede(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000Z')]);
+        $local = new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->at('20250105080000Z')]));
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105075900Z'))));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105075900Z')),
+        )));
     }
 
     public function test_failures_are_superseded_by_a_success_at_the_same_instant(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000.500000Z')]);
+        $local = new UserPasswordState(
+            lockout: new LockoutState(failureTimes: [$this->at('20250105080000.500000Z')]),
+        );
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.500000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105080000.500000Z')),
+        )));
     }
 
     public function test_a_success_a_microsecond_before_the_failure_does_not_supersede(): void
     {
-        $local = new UserPasswordState(failureTimes: [$this->at('20250105080000.500000Z')]);
+        $local = new UserPasswordState(
+            lockout: new LockoutState(failureTimes: [$this->at('20250105080000.500000Z')]),
+        );
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.499999Z'))));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105080000.499999Z')),
+        )));
     }
 
     public function test_empty_local_state_is_always_superseded(): void
@@ -727,67 +747,95 @@ final class UserPasswordStateTest extends TestCase
 
     public function test_a_grace_login_the_entry_lacks_keeps_the_local_state(): void
     {
-        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+        $local = new UserPasswordState(
+            expiration: new ExpirationState(graceUseTimes: [$this->at('20250105080000.250000Z')]),
+        );
 
         self::assertFalse($local->isSupersededBy(new UserPasswordState()));
     }
 
     public function test_grace_logins_the_entry_holds_retire_the_local_state(): void
     {
-        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+        $local = new UserPasswordState(
+            expiration: new ExpirationState(graceUseTimes: [$this->at('20250105080000.250000Z')]),
+        );
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(graceUseTimes: [
-            $this->at('20250105070000Z'),
-            $this->at('20250105080000.250000Z'),
-        ])));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(graceUseTimes: [
+                $this->at('20250105070000Z'),
+                $this->at('20250105080000.250000Z'),
+            ]),
+        )));
     }
 
     public function test_a_grace_login_in_the_second_of_one_the_entry_holds_keeps_the_local_state(): void
     {
-        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+        $local = new UserPasswordState(
+            expiration: new ExpirationState(graceUseTimes: [$this->at('20250105080000.250000Z')]),
+        );
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(graceUseTimes: [
-            $this->at('20250105080000.750000Z'),
-        ])));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(graceUseTimes: [
+                $this->at('20250105080000.750000Z'),
+            ]),
+        )));
     }
 
     public function test_a_success_newer_than_the_entrys_keeps_the_local_state(): void
     {
-        $local = new UserPasswordState(lastSuccess: $this->at('20250105080000.250000Z'));
+        $local = new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105080000.250000Z')),
+        );
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.249999Z'))));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105080000.249999Z')),
+        )));
     }
 
     public function test_a_success_the_entry_holds_retires_the_local_state(): void
     {
-        $local = new UserPasswordState(lastSuccess: $this->at('20250105080000.250000Z'));
+        $local = new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105080000.250000Z')),
+        );
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(lastSuccess: $this->at('20250105080000.250000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(lastSuccess: $this->at('20250105080000.250000Z')),
+        )));
     }
 
     public function test_owed_state_outlasts_a_lock_on_the_entry(): void
     {
-        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+        $local = new UserPasswordState(
+            expiration: new ExpirationState(graceUseTimes: [$this->at('20250105080000.250000Z')]),
+        );
 
-        self::assertFalse($local->isSupersededBy(new UserPasswordState(accountLockedAt: $this->at('20250105080100Z'))));
+        self::assertFalse($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(lockedAt: $this->at('20250105080100Z')),
+        )));
     }
 
     public function test_owed_state_is_retired_by_a_permanent_lock(): void
     {
-        $local = new UserPasswordState(graceUseTimes: [$this->at('20250105080000.250000Z')]);
+        $local = new UserPasswordState(
+            expiration: new ExpirationState(graceUseTimes: [$this->at('20250105080000.250000Z')]),
+        );
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(permanentlyLocked: true)));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            lockout: new LockoutState(permanentlyLocked: true),
+        )));
     }
 
     public function test_owed_state_is_retired_by_a_password_change(): void
     {
-        $local = new UserPasswordState(
+        $local = new UserPasswordState(expiration: new ExpirationState(
             changedAt: $this->at('20250101120000Z'),
             graceUseTimes: [$this->at('20250105080000.250000Z')],
             lastSuccess: $this->at('20250105080000.250000Z'),
-        );
+        ));
 
-        self::assertTrue($local->isSupersededBy(new UserPasswordState(changedAt: $this->at('20250105090000Z'))));
+        self::assertTrue($local->isSupersededBy(new UserPasswordState(
+            expiration: new ExpirationState(changedAt: $this->at('20250105090000Z')),
+        )));
     }
 
     public function test_union_times_keeps_one_of_each_instant(): void
@@ -833,26 +881,42 @@ final class UserPasswordStateTest extends TestCase
     public function test_a_state_without_its_last_success_keeps_everything_else(): void
     {
         $fields = [
-            'changedAt' => $this->at('20250105080000.000001Z'),
-            'accountLockedAt' => $this->at('20250105080000.000002Z'),
-            'permanentlyLocked' => true,
-            'failureTimes' => [$this->at('20250105080000.000003Z')],
-            'history' => [HistoryEntry::forStoredPassword(
-                $this->at('20250105080000.000004Z'),
-                '{SSHA}stored',
-            )],
-            'graceUseTimes' => [$this->at('20250105080000.000005Z')],
-            'mustChange' => true,
+            'lockout' => new LockoutState(
+                lockedAt: $this->at('20250105080000.000002Z'),
+                permanentlyLocked: true,
+                failureTimes: [$this->at('20250105080000.000003Z')],
+            ),
+            'change' => new ChangeState(
+                history: [HistoryEntry::forStoredPassword(
+                    $this->at('20250105080000.000004Z'),
+                    '{SSHA}stored',
+                )],
+                mustChange: true,
+            ),
+            'validity' => new ValidityWindow(
+                startTime: $this->at('20250105080000.000006Z'),
+                endTime: $this->at('20250105080000.000007Z'),
+            ),
             'policySubentry' => new Dn('cn=policy,dc=example,dc=com'),
-            'startTime' => $this->at('20250105080000.000006Z'),
-            'endTime' => $this->at('20250105080000.000007Z'),
         ];
+        $changedAt = $this->at('20250105080000.000001Z');
+        $graceUseTimes = [$this->at('20250105080000.000005Z')];
 
         self::assertEquals(
-            new UserPasswordState(...$fields),
+            new UserPasswordState(
+                ...$fields,
+                expiration: new ExpirationState(
+                    changedAt: $changedAt,
+                    graceUseTimes: $graceUseTimes,
+                ),
+            ),
             (new UserPasswordState(
                 ...$fields,
-                lastSuccess: $this->at('20250105080000.000008Z'),
+                expiration: new ExpirationState(
+                    changedAt: $changedAt,
+                    graceUseTimes: $graceUseTimes,
+                    lastSuccess: $this->at('20250105080000.000008Z'),
+                ),
             ))->withoutLastSuccess(),
         );
     }

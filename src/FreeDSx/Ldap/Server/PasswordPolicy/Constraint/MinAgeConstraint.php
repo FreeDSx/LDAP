@@ -30,14 +30,14 @@ final readonly class MinAgeConstraint implements PasswordChangeConstraint
     public function check(PasswordChangeAttempt $attempt): ?PasswordPolicyOutcome
     {
         $minAge = $attempt->policy->change->minAge;
-        $changedAt = $attempt->state->changedAt;
+        $changedAt = $attempt->state->expiration->changedAt;
         if (!$attempt->isSelf || $minAge === null || $minAge === 0 || $changedAt === null) {
             return null;
         }
 
         // draft-behera-11 §7.8: an identity that must change its password is exempt, since the reset gate
         // leaves it no other operation and the two rules would otherwise trap the account.
-        if ($attempt->state->mustChangeUnder($attempt->policy)) {
+        if ($attempt->state->change->mustChangeUnder($attempt->policy)) {
             return null;
         }
 

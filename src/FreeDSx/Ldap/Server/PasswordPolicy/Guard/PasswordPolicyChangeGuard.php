@@ -124,7 +124,7 @@ final readonly class PasswordPolicyChangeGuard
                 $policy,
                 $primary->isSelf,
             ),
-            $state->unreadableHistoryValues > 0 && ($policy->quality->inHistory ?? 0) > 0,
+            $state->change->unreadableHistoryValues > 0 && ($policy->quality->inHistory ?? 0) > 0,
         );
     }
 
@@ -151,7 +151,7 @@ final readonly class PasswordPolicyChangeGuard
 
         return new PasswordChangeDecision(
             $changes,
-            !$changes->isEmpty() && $state->unreadableHistoryValues > 0,
+            !$changes->isEmpty() && $state->change->unreadableHistoryValues > 0,
         );
     }
 

@@ -51,6 +51,8 @@ use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -250,7 +252,7 @@ final class ReplicaBindStrategyTest extends TestCase
         self::assertSame(
             AccountState::LockedOut,
             $this->strategy->accountState($this->attempt(
-                new UserPasswordState(lastSuccess: $this->secondsAgo(7200)),
+                new UserPasswordState(expiration: new ExpirationState(lastSuccess: $this->secondsAgo(7200))),
                 $policy,
             )),
         );
@@ -271,7 +273,7 @@ final class ReplicaBindStrategyTest extends TestCase
         self::assertSame(
             AccountState::Disabled,
             $this->strategy->accountState($this->attempt(
-                new UserPasswordState(permanentlyLocked: true),
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
                 $policy,
             )),
         );
@@ -285,7 +287,7 @@ final class ReplicaBindStrategyTest extends TestCase
         $this->subject->recordFailure($this->attempt(new UserPasswordState(), $policy));
 
         self::assertTrue(
-            $this->localState()->isLocked(),
+            $this->localState()->lockout->isLocked(),
             'The replica must lock locally once pwdMaxFailure is reached.',
         );
 
@@ -327,7 +329,7 @@ final class ReplicaBindStrategyTest extends TestCase
                 5,
             ),
         );
-        $held = $this->entryWithFailures($this->localState()->failureTimes[0]);
+        $held = $this->entryWithFailures($this->localState()->lockout->failureTimes[0]);
 
         $this->store->discardIfSuperseded(
             self::UUID,
@@ -347,7 +349,9 @@ final class ReplicaBindStrategyTest extends TestCase
     {
         $this->expectException(OperationException::class);
 
-        $this->subject->preBind($this->attempt(new UserPasswordState(permanentlyLocked: true)));
+        $this->subject->preBind($this->attempt(
+            new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
+        ));
     }
 
     public function test_preBind_denies_when_the_entry_locked_after_the_caller_read_it(): void
@@ -393,7 +397,9 @@ final class ReplicaBindStrategyTest extends TestCase
         $held = $this->entryWithPassword(self::PASSWORD_ONE);
         $this->serveHeld($held);
         $policy = $this->lockoutPolicy(2);
-        $before = new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE));
+        $before = new UserPasswordState(
+            expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+        );
 
         $this->subject->recordFailure($this->attempt(
             $before,
@@ -403,7 +409,7 @@ final class ReplicaBindStrategyTest extends TestCase
             $before,
             $policy,
         ));
-        self::assertTrue($this->localState()->isLocked());
+        self::assertTrue($this->localState()->lockout->isLocked());
         $held = $this->entryWithPassword(self::PASSWORD_TWO);
 
         $this->subject->preBind($this->attempt(
@@ -497,14 +503,18 @@ final class ReplicaBindStrategyTest extends TestCase
         $held = $this->entryWithPassword(self::PASSWORD_TWO);
         $this->serveHeld($held);
         $this->subject->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            ),
             $this->lockoutPolicy(3),
         ));
         $held = $this->entryWithPassword(self::PASSWORD_ONE);
 
         try {
             $this->subject->recordSuccess($this->attempt(
-                new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+                new UserPasswordState(
+                    expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+                ),
                 new PasswordPolicy(expiration: new PasswordExpirationRules(
                     maxAge: 86400,
                     graceAuthnLimit: 0,
@@ -526,18 +536,22 @@ final class ReplicaBindStrategyTest extends TestCase
         $held = $this->entryWithPassword(self::PASSWORD_TWO);
         $this->serveHeld($held);
         $this->subject->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            ),
             $this->lockoutPolicy(3),
         ));
         $held = $this->entryWithPassword(self::PASSWORD_ONE);
 
         $this->subject->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            ),
             $this->lockoutPolicy(1),
         ));
 
         self::assertNull($this->context->getOutcome());
-        self::assertFalse($this->localState()->isLocked());
+        self::assertFalse($this->localState()->lockout->isLocked());
     }
 
     public function test_a_failure_is_not_recorded_against_another_entry_now_at_the_dn(): void
@@ -576,7 +590,9 @@ final class ReplicaBindStrategyTest extends TestCase
         ));
 
         $this->storedEntryGuard()->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            ),
             $this->lockoutPolicy(3),
         ));
 
@@ -588,13 +604,17 @@ final class ReplicaBindStrategyTest extends TestCase
         $held = $this->entryWithPassword(self::PASSWORD_TWO);
         $this->serveHeld($held);
         $this->subject->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            ),
             $this->lockoutPolicy(3),
         ));
         $held = $this->entryWithPassword(self::PASSWORD_ONE);
 
         $this->subject->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            ),
             new PasswordPolicy(lockout: new PasswordLockoutRules(
                 enabled: true,
                 maxFailure: 3,
@@ -618,7 +638,9 @@ final class ReplicaBindStrategyTest extends TestCase
         $held = $this->entryWithPassword(self::PASSWORD_TWO);
         $this->serveHeld($held);
         $this->subject->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_TWO)),
+            ),
             $this->lockoutPolicy(5),
         ));
         $held = $this->failedEntry()->set(
@@ -680,7 +702,9 @@ final class ReplicaBindStrategyTest extends TestCase
             ->willReturn($this->entryWithPassword(self::PASSWORD_TWO));
 
         $this->subject->recordFailure($this->attempt(
-            new UserPasswordState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            new UserPasswordState(
+                expiration: new ExpirationState(changedAt: GeneralizedTime::parse(self::PASSWORD_ONE)),
+            ),
             $this->lockoutPolicy(3),
         ));
 
@@ -712,9 +736,9 @@ final class ReplicaBindStrategyTest extends TestCase
         $local = $this->localState();
         self::assertSame(
             [],
-            $local->failureTimes,
+            $local->lockout->failureTimes,
         );
-        self::assertNotNull($local->lastSuccess);
+        self::assertNotNull($local->expiration->lastSuccess);
     }
 
     public function test_a_success_stores_nothing_while_the_entry_holds_a_recent_one(): void
@@ -761,7 +785,7 @@ final class ReplicaBindStrategyTest extends TestCase
 
         self::assertEquals(
             $this->clock->now(),
-            $this->localState()->lastSuccess,
+            $this->localState()->expiration->lastSuccess,
         );
     }
 
@@ -783,7 +807,7 @@ final class ReplicaBindStrategyTest extends TestCase
 
         self::assertEquals(
             $this->clock->now(),
-            $this->localState()->lastSuccess,
+            $this->localState()->expiration->lastSuccess,
         );
     }
 
@@ -794,7 +818,7 @@ final class ReplicaBindStrategyTest extends TestCase
             $this->lockoutPolicy(3),
         ));
 
-        self::assertFalse($this->localState()->isLocked());
+        self::assertFalse($this->localState()->lockout->isLocked());
         self::assertNull($this->context->getOutcome());
     }
 
@@ -808,7 +832,7 @@ final class ReplicaBindStrategyTest extends TestCase
             $this->lockoutPolicy(3),
         ));
 
-        self::assertTrue($this->localState()->isLocked());
+        self::assertTrue($this->localState()->lockout->isLocked());
     }
 
     public function test_the_entrys_failures_count_toward_the_failed_bind_delay_on_a_replica(): void
@@ -845,7 +869,7 @@ final class ReplicaBindStrategyTest extends TestCase
             $this->lockoutPolicy(3),
         ));
 
-        self::assertTrue($this->localState()->isLocked());
+        self::assertTrue($this->localState()->lockout->isLocked());
     }
 
     public function test_a_replica_row_keeps_its_own_failures_and_not_the_entrys(): void
@@ -856,7 +880,7 @@ final class ReplicaBindStrategyTest extends TestCase
             new UserPasswordState(),
             $this->lockoutPolicy(5),
         ));
-        $own = $this->localState()->failureTimes[0];
+        $own = $this->localState()->lockout->failureTimes[0];
         $held = $this->entryWithFailures(
             $this->secondsAgo(20),
             $own,
@@ -872,7 +896,7 @@ final class ReplicaBindStrategyTest extends TestCase
                 $own,
                 $own->modify('+1 microsecond'),
             ],
-            $this->localState()->failureTimes,
+            $this->localState()->lockout->failureTimes,
         );
     }
 
@@ -888,7 +912,7 @@ final class ReplicaBindStrategyTest extends TestCase
 
         self::assertEquals(
             [new DateTimeImmutable(self::NOW)],
-            $this->localState()->failureTimes,
+            $this->localState()->lockout->failureTimes,
         );
     }
 
@@ -913,10 +937,10 @@ final class ReplicaBindStrategyTest extends TestCase
 
         $this->subject->recordFailure($attempt);
         $this->subject->recordFailure($attempt);
-        self::assertFalse($this->localState()->isLocked());
+        self::assertFalse($this->localState()->lockout->isLocked());
 
         $this->subject->recordFailure($attempt);
-        self::assertTrue($this->localState()->isLocked());
+        self::assertTrue($this->localState()->lockout->isLocked());
     }
 
     public function test_a_success_another_clock_stamped_ahead_leaves_the_lockout_on_a_replica_in_force(): void
@@ -935,7 +959,7 @@ final class ReplicaBindStrategyTest extends TestCase
         $this->subject->recordFailure($attempt);
         $this->subject->recordFailure($attempt);
 
-        self::assertTrue($this->localState()->isLocked());
+        self::assertTrue($this->localState()->lockout->isLocked());
     }
 
     public function test_a_success_elsewhere_the_replica_has_reached_clears_its_earlier_failures(): void
@@ -956,7 +980,7 @@ final class ReplicaBindStrategyTest extends TestCase
 
         $this->subject->recordFailure($attempt);
 
-        self::assertFalse($this->localState()->isLocked());
+        self::assertFalse($this->localState()->lockout->isLocked());
     }
 
     public function test_a_success_on_a_replica_clears_the_entrys_earlier_failures(): void
@@ -970,7 +994,7 @@ final class ReplicaBindStrategyTest extends TestCase
             $this->lockoutPolicy(3),
         ));
 
-        self::assertFalse($this->localState()->isLocked());
+        self::assertFalse($this->localState()->lockout->isLocked());
     }
 
     public function test_the_entrys_grace_logins_count_against_the_limit_on_a_replica(): void
@@ -1011,7 +1035,7 @@ final class ReplicaBindStrategyTest extends TestCase
         ));
 
         $this->subject->recordSuccess($this->attempt(
-            $this->expiredState(...$this->localState()->graceUseTimes),
+            $this->expiredState(...$this->localState()->expiration->graceUseTimes),
             $this->gracePolicy(),
         ));
 
@@ -1065,7 +1089,7 @@ final class ReplicaBindStrategyTest extends TestCase
 
         self::assertEquals(
             [new DateTimeImmutable(self::NOW)],
-            $this->localState()->graceUseTimes,
+            $this->localState()->expiration->graceUseTimes,
         );
     }
 
@@ -1084,10 +1108,10 @@ final class ReplicaBindStrategyTest extends TestCase
         ));
 
         $local = $this->localState();
-        self::assertNotNull($local->lastSuccess);
+        self::assertNotNull($local->expiration->lastSuccess);
         self::assertSame(
             [],
-            $local->graceUseTimes,
+            $local->expiration->graceUseTimes,
         );
     }
 
@@ -1191,8 +1215,10 @@ final class ReplicaBindStrategyTest extends TestCase
     private function expiredState(DateTimeImmutable ...$graceLogins): UserPasswordState
     {
         return new UserPasswordState(
-            changedAt: GeneralizedTime::parse(self::PASSWORD_ONE),
-            graceUseTimes: array_values($graceLogins),
+            expiration: new ExpirationState(
+                changedAt: GeneralizedTime::parse(self::PASSWORD_ONE),
+                graceUseTimes: array_values($graceLogins),
+            ),
         );
     }
 
