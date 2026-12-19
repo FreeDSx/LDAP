@@ -96,23 +96,10 @@ final readonly class PdoListQueryBuilder
         if ($spec->sortKeys !== []) {
             throw new RuntimeException('A sorted list is read by its sorted keys.');
         }
-        $streamed = $this->tryBuildStreamingQuery($spec);
 
-        if ($streamed !== null) {
-            return $streamed;
-        }
-        $query = $this->baseQuery(
-            $spec,
-            $spec->entryColumns(),
-        )->appending(' ORDER BY entry_id');
-
-        // Bound rather than inlined: an inlined limit makes every distinct client size limit its own prepared statement.
-        return $spec->limit === null
-            ? $query
-            : $query->appending(
-                ' LIMIT ?',
-                [$spec->limit],
-            );
+        return $this->tryBuildChildBatch($spec)
+            ?? $this->tryBuildStreamingQuery($spec)
+            ?? $this->buildOrderedList($spec);
     }
 
     /**
@@ -591,6 +578,52 @@ final readonly class PdoListQueryBuilder
             ) . ') u ORDER BY u.d LIMIT ?',
             $params,
         );
+    }
+
+    /**
+     * Keep stored attributes out of the sort over all the children of a parent.
+     */
+    private function tryBuildChildBatch(ListQuerySpec $spec): ?SqlQuery
+    {
+        if (!$this->shouldLimitChildKeysFirst($spec)) {
+            return null;
+        }
+        $keys = $this->buildKeys(
+            $spec,
+            $spec->limit,
+        );
+        $entries = $this->dialect->queryFetchAll($spec->entryColumns());
+
+        return new SqlQuery(
+            "$entries JOIN ($keys->sql) child_keys USING (entry_id) ORDER BY child_keys.entry_id",
+            $keys->params,
+        );
+    }
+
+    /**
+     * @phpstan-assert-if-true =int $spec->limit
+     */
+    private function shouldLimitChildKeysFirst(ListQuerySpec $spec): bool
+    {
+        return !$spec->scope->subtree
+            && $spec->limit !== null
+            && $this->dialect->limitsChildKeysFirst($spec->limit);
+    }
+
+    private function buildOrderedList(ListQuerySpec $spec): SqlQuery
+    {
+        $query = $this->baseQuery(
+            $spec,
+            $spec->entryColumns(),
+        )->appending(' ORDER BY entry_id');
+
+        // Binding the limit lets different client size limits share one prepared statement.
+        return $spec->limit === null
+            ? $query
+            : $query->appending(
+                ' LIMIT ?',
+                [$spec->limit],
+            );
     }
 
     /**
