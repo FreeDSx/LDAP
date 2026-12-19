@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
@@ -29,22 +30,23 @@ use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 readonly class HeldRequestSizeAdvisory implements AdvisoryInterface
 {
     /**
-     * @param int $heldRequestSize the bytes the requests of one process may hold at once, in effect, or 0 for no limit.
+     * @param RequestBudget $budget read when warning, after the baseline is recorded.
      */
     public function __construct(
         private NetworkConfig $network,
-        private int $heldRequestSize,
+        private RequestBudget $budget,
         private HeldRequestSize $size,
     ) {}
 
     public function warnings(): array
     {
+        $heldRequestSize = $this->budget->limitFor($this->network->getMaxHeldRequestSize());
         $largestHeld = $this->size->largestHeld(
             $this->network->getMaxRequestSize(),
             $this->network->getMaxRequestElements(),
         );
 
-        if ($this->heldRequestSize === 0 || $largestHeld <= $this->heldRequestSize) {
+        if ($heldRequestSize === 0 || $largestHeld <= $heldRequestSize) {
             return [];
         }
 
@@ -52,7 +54,7 @@ readonly class HeldRequestSizeAdvisory implements AdvisoryInterface
             InitializationWarning::concurrencyLimited(
                 ConcurrencyLimitReason::HeldRequestSize,
                 [
-                    'max_held_request_size' => $this->heldRequestSize,
+                    'max_held_request_size' => $heldRequestSize,
                     'max_request_size' => $this->network->getMaxRequestSize(),
                 ],
             ),

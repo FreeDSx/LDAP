@@ -32,12 +32,14 @@ use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryMinimumAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\OpenFileLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\WorkerClampAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
+use FreeDSx\Ldap\Server\Initialization\Requirement\MemoryHeadroomRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SwooleClientCertificatesRequirement;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
@@ -337,6 +339,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $listenerChecks->merge($contributor->checks()),
             $container->get(DirectoryPreparationInterface::class),
             $this->makeEventLogger($options),
+            $container->get(SystemResources::class),
+            new MemoryHeadroomRequirement(
+                $options,
+                $container->get(SystemResources::class),
+            ),
         );
     }
 
@@ -349,17 +356,18 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $network = $options->getNetworkConfig();
         $resources = $container->get(SystemResources::class);
         $contributor = $container->get(ListenerContributorInterface::class);
-        $heldRequestSize = $container->get(RequestBudget::class)->limitFor($network->getMaxHeldRequestSize());
+        $budget = $container->get(RequestBudget::class);
 
         return [
+            new MemoryMinimumAdvisory($resources->memoryLimit()),
             new NoMemoryLimitAdvisory(
                 $network,
                 $resources->memoryLimit(),
-                $heldRequestSize,
+                $budget,
             ),
             new HeldRequestSizeAdvisory(
                 $network,
-                $heldRequestSize,
+                $budget,
                 $container->get(HeldRequestSize::class),
             ),
             new WorkerClampAdvisory($container->get(WorkerLimit::class)),
@@ -374,8 +382,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             new MemoryLimitAdvisory(
                 $options,
-                $resources->memoryLimit(),
-                $heldRequestSize,
+                $resources,
+                $budget,
             ),
         ];
     }
@@ -441,6 +449,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             StoredMetricsRecorder::class => $container->get(StoredMetricsRecorder::class),
             // Kept so connections from before and after a reload count against one budget.
             RequestBudget::class => $container->get(RequestBudget::class),
+            // Kept so a reload sees the baseline recorded at startup.
+            SystemResources::class => $container->get(SystemResources::class),
             // Built once here, in the owner before it forks; a generation building its own would do so in a child.
             ReloadRequesterInterface::class => $this->makeReloadRequester($container),
         ];

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\System\Resources;
 
 use function gc_collect_cycles;
+use function memory_get_usage;
 
 /**
  * The resources this process may use.
@@ -29,6 +30,8 @@ class SystemResources
     private readonly OpenFileLimit $openFileLimit;
 
     private readonly MemoryLimit $memoryLimit;
+
+    private int $baseline = 0;
 
     public function __construct(
         private readonly CpuCount $cpus = new CpuCount(),
@@ -56,6 +59,34 @@ class SystemResources
     public function memoryLimit(): MemoryLimit
     {
         return $this->memoryLimit;
+    }
+
+    /**
+     * Records the memory the process holds once ready to serve, or the given bytes.
+     */
+    public function recordBaseline(?int $bytes = null): void
+    {
+        $this->baseline = $bytes ?? memory_get_usage(true);
+    }
+
+    /**
+     * The bytes the process held once ready to serve, or 0 before that is recorded.
+     */
+    public function baseline(): int
+    {
+        return $this->baseline;
+    }
+
+    /**
+     * The memory limit less the baseline, or null without a memory limit.
+     */
+    public function memoryHeadroom(): ?int
+    {
+        $limit = $this->memoryLimit->getBytes();
+
+        return $limit === null
+            ? null
+            : $limit - $this->baseline;
     }
 
     /**

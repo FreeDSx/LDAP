@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use PHPUnit\Framework\TestCase;
 
 final class NoMemoryLimitAdvisoryTest extends TestCase
@@ -67,7 +69,7 @@ final class NoMemoryLimitAdvisoryTest extends TestCase
         return new NoMemoryLimitAdvisory(
             $this->network,
             $memoryLimit,
-            self::HELD_REQUEST_SIZE,
+            new RequestBudget(resources: new SystemResources(memoryLimit: $memoryLimit)),
         );
     }
 }

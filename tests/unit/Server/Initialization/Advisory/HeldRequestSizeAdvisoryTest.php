@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -104,6 +107,22 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
         );
     }
 
+    public function test_an_unset_held_size_is_half_of_what_the_memory_limit_leaves_once_the_server_is_ready(): void
+    {
+        $resources = new SystemResources(memoryLimit: new MemoryLimit(8_000_000));
+        $advisory = new HeldRequestSizeAdvisory(
+            $this->network,
+            new RequestBudget(resources: $resources),
+            self::translatingSize(),
+        );
+        $resources->recordBaseline(6_000_000);
+
+        self::assertSame(
+            1_000_000,
+            $advisory->warnings()[0]->context['max_held_request_size'] ?? null,
+        );
+    }
+
     private static function largestHeldByDefault(): int
     {
         $network = new NetworkConfig();
@@ -121,9 +140,11 @@ final class HeldRequestSizeAdvisoryTest extends TestCase
 
     private function advisoryFor(int $heldSize): HeldRequestSizeAdvisory
     {
+        $this->network->setMaxHeldRequestSize($heldSize);
+
         return new HeldRequestSizeAdvisory(
             $this->network,
-            $heldSize,
+            new RequestBudget(),
             self::translatingSize(),
         );
     }

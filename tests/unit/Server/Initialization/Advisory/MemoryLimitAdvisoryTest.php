@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -68,12 +70,29 @@ final class MemoryLimitAdvisoryTest extends TestCase
         );
     }
 
-    private function advisoryFor(MemoryLimit $memoryLimit): MemoryLimitAdvisory
+    public function test_it_warns_when_what_the_process_held_once_ready_leaves_too_little(): void
     {
+        self::assertCount(
+            1,
+            $this->advisoryFor(
+                new MemoryLimit(1_073_741_824),
+                600_000_000,
+            )->warnings(),
+        );
+    }
+
+    private function advisoryFor(
+        MemoryLimit $memoryLimit,
+        int $baseline = 0,
+    ): MemoryLimitAdvisory {
+        $this->options->getNetworkConfig()->setMaxHeldRequestSize(self::HELD_REQUEST_SIZE);
+        $resources = new SystemResources(memoryLimit: $memoryLimit);
+        $resources->recordBaseline($baseline);
+
         return new MemoryLimitAdvisory(
             $this->options,
-            $memoryLimit,
-            self::HELD_REQUEST_SIZE,
+            $resources,
+            new RequestBudget(),
         );
     }
 }

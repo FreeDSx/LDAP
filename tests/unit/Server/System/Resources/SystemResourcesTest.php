@@ -101,6 +101,44 @@ final class SystemResourcesTest extends TestCase
         );
     }
 
+    public function test_the_memory_headroom_is_the_limit_less_what_the_process_held_once_ready(): void
+    {
+        $subject = new SystemResources(memoryLimit: new MemoryLimit(134_217_728));
+        $subject->recordBaseline(20_000_000);
+
+        self::assertSame(
+            114_217_728,
+            $subject->memoryHeadroom(),
+        );
+    }
+
+    public function test_the_memory_headroom_is_the_whole_limit_before_a_baseline_is_recorded(): void
+    {
+        self::assertSame(
+            134_217_728,
+            (new SystemResources(memoryLimit: new MemoryLimit(134_217_728)))->memoryHeadroom(),
+        );
+    }
+
+    public function test_there_is_no_memory_headroom_without_a_memory_limit(): void
+    {
+        $subject = new SystemResources(memoryLimit: new MemoryLimit(null));
+        $subject->recordBaseline(20_000_000);
+
+        self::assertNull($subject->memoryHeadroom());
+    }
+
+    public function test_the_baseline_defaults_to_what_the_process_has_taken_from_the_system(): void
+    {
+        $subject = new SystemResources();
+        $subject->recordBaseline();
+
+        self::assertSame(
+            memory_get_usage(true),
+            $subject->baseline(),
+        );
+    }
+
     public function test_macos_does_not_spread_connections_across_the_processes_sharing_a_port(): void
     {
         self::assertFalse((new SystemResources(osFamily: 'Darwin'))->spreadsSharedPortConnections());

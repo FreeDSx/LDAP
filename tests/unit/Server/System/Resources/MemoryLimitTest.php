@@ -72,6 +72,15 @@ final class MemoryLimitTest extends TestCase
         ));
     }
 
+    public function test_what_the_process_held_once_ready_leaves_less_room(): void
+    {
+        self::assertTrue((new MemoryLimit(1_000_000))->isReachedBefore(
+            20,
+            98_000,
+            1_000,
+        ));
+    }
+
     public function test_it_is_reached_without_a_connection_limit(): void
     {
         self::assertTrue((new MemoryLimit(1_000_000))->isReachedBefore(
@@ -94,5 +103,17 @@ final class MemoryLimitTest extends TestCase
             0,
             0,
         ));
+    }
+
+    public function test_a_limit_below_128_mib_is_below_the_recommended_minimum(): void
+    {
+        self::assertSame(
+            [true, false, false],
+            [
+                (new MemoryLimit(134_217_727))->isBelowRecommendedMinimum(),
+                (new MemoryLimit(134_217_728))->isBelowRecommendedMinimum(),
+                (new MemoryLimit(null))->isBelowRecommendedMinimum(),
+            ],
+        );
     }
 }

@@ -302,9 +302,17 @@ once. The `reason` says which of these applies.
 
 * `held_request_size`: [setMaxHeldRequestSize](#setmaxheldrequestsize) is smaller than the largest request allowed,
   or requests have no size limit.
+* `memory_below_minimum`: `memory_limit` is below the 128M a server process needs at least (see [Memory](#memory)).
 * `no_memory_limit`: `memory_limit` is `-1`, leaving the held request size at a fixed 512 MiB.
 * `sqlite_heap_limit`: the [SQLite heap limit](General-Usage.md#setsqliteheaplimit) is smaller than what one
   connection needs, its page cache plus about 1.25 MiB.
+
+### Memory
+
+Each server process needs a `memory_limit` of at least 128M, and more with in-memory storage, which keeps every entry
+in the process (roughly 8 to 10 KiB each for small entries). A server refuses to start when its limit leaves too
+little, once the directory is loaded, to hold one request of the largest size allowed. SQLite maps up to 256 MiB of its
+database file into memory, which counts toward the process's resident memory but not toward `memory_limit`.
 
 ### Signals
 
@@ -516,7 +524,7 @@ finds no room while other responses are held is answered with `BUSY`.
 $options->getNetworkConfig()->setMaxHeldRequestSize(134_217_728);
 ```
 
-**Default**: half of `memory_limit`, or 512 MiB when there is none
+**Default**: half of what `memory_limit` leaves once the server is ready, or 512 MiB when there is none
 
 ### TLS
 
@@ -646,8 +654,9 @@ Configurable:
   an extended operation's value.
 * **Time to arrive:** 30 seconds ([setRequestReadTimeout](#setrequestreadtimeout)). A slower request ends the
   connection.
-* **Memory held at once:** half of `memory_limit` per process ([setMaxHeldRequestSize](#setmaxheldrequestsize)), a
-  quarter of it per identity. A request with no room is refused with `BUSY`.
+* **Memory held at once:** half of what `memory_limit` leaves once the server is ready, per process
+  ([setMaxHeldRequestSize](#setmaxheldrequestsize)), a quarter of it per identity. A request with no room is refused
+  with `BUSY`.
 
 Fixed:
 

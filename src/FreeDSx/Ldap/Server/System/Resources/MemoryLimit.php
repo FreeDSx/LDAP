@@ -26,6 +26,11 @@ use function ini_parse_quantity;
 readonly class MemoryLimit
 {
     /**
+     * The documented minimum memory limit, in bytes (128 MiB, PHP's default).
+     */
+    public const RECOMMENDED_MINIMUM = 134_217_728;
+
+    /**
      * An idle connection's memory plus what it may always buffer, the floor and one read past it, in bytes.
      */
     private const BYTES_PER_CONNECTION = 45_056;
@@ -34,6 +39,12 @@ readonly class MemoryLimit
      * @param int|null $bytes the limit in bytes, or null when the process has none.
      */
     public function __construct(private ?int $bytes) {}
+
+    public function isBelowRecommendedMinimum(): bool
+    {
+        return $this->bytes !== null
+            && $this->bytes < self::RECOMMENDED_MINIMUM;
+    }
 
     public static function ofThisProcess(): self
     {
@@ -46,11 +57,14 @@ readonly class MemoryLimit
     }
 
     /**
-     * Whether the connections and the requests held at once can need more than the limit, where 0 means no limit.
+     * Whether the connections and the requests held at once can need more than the limit leaves, where 0 means no limit.
+     *
+     * @param int $baseline the bytes the process held once ready to serve.
      */
     public function isReachedBefore(
         int $maxConnections,
         int $maxHeldRequestSize,
+        int $baseline = 0,
     ): bool {
         if ($this->bytes === null) {
             return false;
@@ -58,7 +72,7 @@ readonly class MemoryLimit
 
         return $maxConnections <= 0
             || $maxHeldRequestSize <= 0
-            || $maxConnections * self::BYTES_PER_CONNECTION + $maxHeldRequestSize > $this->bytes;
+            || $maxConnections * self::BYTES_PER_CONNECTION + $maxHeldRequestSize > $this->bytes - $baseline;
     }
 
     /**

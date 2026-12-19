@@ -291,7 +291,7 @@ class HeldRequests
     /**
      * What a request declaring the bytes reserves while it arrives, before what it holds once decoded can be known.
      */
-    private static function admissionCost(int $pduLength): int
+    public static function admissionCost(int $pduLength): int
     {
         // Its kind is not yet known, so its bytes are counted twice in case it carries assertions to prepare.
         return self::estimate(

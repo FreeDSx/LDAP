@@ -80,6 +80,7 @@ enum ServerEvent: string
     case IdleTimeout                    = 'server.client.idle_timeout';
     case ReadTimeout                    = 'server.client.read_timeout';
     case ServerStarted                  = 'server.started';
+    case StartRefused                   = 'server.start_refused';
     case ServerAcceptFailed             = 'server.accept_failed';
     case ServerAcceptRecovered          = 'server.accept_recovered';
     case ShutdownStarted                = 'server.shutdown.started';
@@ -123,6 +124,7 @@ enum ServerEvent: string
     public function level(): string
     {
         return match ($this) {
+            self::StartRefused,
             self::ServerAcceptFailed,
             self::ClientError,
             self::ReloadFailed,
@@ -248,6 +250,7 @@ enum ServerEvent: string
             self::IdleTimeout => 'The connection was closed after being idle too long.',
             self::ReadTimeout => 'The connection was closed because a request took too long to arrive.',
             self::ServerStarted => 'The server process has started and is now accepting clients.',
+            self::StartRefused => 'The server refused to start with its configuration.',
             self::ServerAcceptFailed => 'Failed to accept incoming connection.',
             self::ServerAcceptRecovered => 'Accepting incoming connections recovered.',
             self::ShutdownStarted => 'The server shutdown process has started.',
