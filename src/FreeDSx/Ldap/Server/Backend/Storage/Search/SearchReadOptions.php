@@ -32,11 +32,13 @@ readonly class SearchReadOptions
      * @param ?PageSlice $slice Reads one bounded piece of the result, or null to read the whole of it.
      * @param bool $withDerived Whether entries carry the attributes computed per read that the request selects.
      * @param OperationSignalInterface $signal Stops the read once the client gives up on the operation it serves.
+     * @param bool $withSizeHint Whether the search size limit can guide the first batch of entries.
      */
     public function __construct(
         public ?SearchLimits $limits = null,
         public ?PageSlice $slice = null,
         public bool $withDerived = true,
         public OperationSignalInterface $signal = new NoOperationSignal(),
+        public bool $withSizeHint = true,
     ) {}
 }

@@ -250,7 +250,11 @@ readonly class VlvListWalker
                 $request,
             ),
             $controls,
-            new SearchReadOptions(limits: $deadline->limitsLeft($this->limits)),
+            new SearchReadOptions(
+                limits: $deadline->limitsLeft($this->limits),
+                // The size limit applies to the returned window, which can start anywhere in the list.
+                withSizeHint: false,
+            ),
         );
 
         foreach ($stream->entries() as $entry) {

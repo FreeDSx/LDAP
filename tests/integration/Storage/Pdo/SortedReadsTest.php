@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\PdoListFixtureTrait;
 
@@ -116,6 +117,107 @@ final class SortedReadsTest extends TestCase
                 count($this->pdo->runsMatching('WHERE entry_id IN (')),
             ],
         );
+    }
+
+    public function test_stopping_one_past_the_size_limit_reads_only_the_first_batch(): void
+    {
+        $this->storeNumbered(16);
+        $options = $this->sortedByCn(new ReadBounds(sizeHint: 2));
+        $dns = [];
+        foreach ($this->subject->stream($options)->entries() as $entry) {
+            $dns[] = $entry->getDn()->toString();
+            if (count($dns) === 3) {
+                break;
+            }
+        }
+
+        self::assertSame(
+            self::numberedRange(
+                0,
+                2,
+            ),
+            $dns,
+        );
+        self::assertSame(
+            [3],
+            $this->entriesPerRead(),
+        );
+    }
+
+    #[DataProvider('sortedBatches')]
+    public function test_only_the_first_entry_read_of_an_exact_sort_takes_the_size_hint(
+        string $filter,
+        int $sizeHint,
+        int $lookthrough,
+        int ...$batches,
+    ): void {
+        $this->storeNumbered(16);
+        $dns = $this->dns(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::raw($filter),
+            sortKeys: [new SortKey('cn')],
+            bounds: new ReadBounds(
+                lookthroughLimit: $lookthrough,
+                sizeHint: $sizeHint,
+            ),
+        ));
+
+        self::assertSame(
+            self::numberedRange(
+                0,
+                array_sum($batches) - 1,
+            ),
+            $dns,
+        );
+        self::assertSame(
+            $batches,
+            $this->entriesPerRead(),
+        );
+        self::assertCount(
+            1,
+            $this->pdo->runsMatching('LIMIT ? OFFSET ?'),
+        );
+    }
+
+    /**
+     * @return array<string, list<string|int>>
+     */
+    public static function sortedBatches(): array
+    {
+        return [
+            'one past the size limit then the rest of the window' => [
+                '(sn=x)',
+                2,
+                0,
+                3,
+                13,
+            ],
+            'one past the lookthrough limit across both reads' => [
+                '(sn=x)',
+                2,
+                6,
+                3,
+                4,
+            ],
+            'a tighter lookthrough limit' => [
+                '(sn=x)',
+                8,
+                3,
+                4,
+            ],
+            'an inexact filter' => [
+                '(cn=e*5)',
+                2,
+                0,
+                16,
+            ],
+            'no limits' => [
+                '(sn=x)',
+                0,
+                0,
+                16,
+            ],
+        ];
     }
 
     public function test_a_sorted_paged_walk_sorts_once_for_each_window_it_reads_through(): void
@@ -394,7 +496,7 @@ final class SortedReadsTest extends TestCase
         );
     }
 
-    private function sortedByCn(): StorageListOptions
+    private function sortedByCn(ReadBounds $bounds = new ReadBounds()): StorageListOptions
     {
         return new StorageListOptions(
             scope: $this->subtreeScope(),
@@ -403,6 +505,7 @@ final class SortedReadsTest extends TestCase
                 'x',
             ),
             sortKeys: [new SortKey('cn')],
+            bounds: $bounds,
         );
     }
 
@@ -425,18 +528,13 @@ final class SortedReadsTest extends TestCase
         int $size,
         ?PageCursor $after,
     ): array {
-        $options = $this->sortedByCn();
-        $fetched = $reads->stream(new StorageListOptions(
-            scope: $options->scope,
-            filter: $options->filter,
-            sortKeys: $options->sortKeys,
-            bounds: new ReadBounds(slice: new PageSlice(
-                $size,
-                $after,
-                null,
-                $after !== null,
-            )),
-        ))->fetched();
+        $bounds = new ReadBounds(slice: new PageSlice(
+            $size,
+            $after,
+            null,
+            $after !== null,
+        ));
+        $fetched = $reads->stream($this->sortedByCn($bounds))->fetched();
         $dns = [];
 
         foreach ($fetched as $entry) {
@@ -477,6 +575,31 @@ final class SortedReadsTest extends TestCase
         }
 
         return $pages;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function entriesPerRead(): array
+    {
+        $query = 'WHERE entry_id IN (';
+        $bindings = $this->pdo->bindingsMatching($query);
+        $counts = [];
+        foreach ($this->pdo->runsMatching($query) as $index => $sql) {
+            $keys = array_slice(
+                $bindings[$index],
+                0,
+                self::keysRead($sql),
+            );
+            $distinct = [];
+            foreach ($keys as [$key]) {
+                self::assertIsInt($key);
+                $distinct[$key] = true;
+            }
+            $counts[] = count($distinct);
+        }
+
+        return $counts;
     }
 
     /**
