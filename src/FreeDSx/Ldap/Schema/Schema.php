@@ -43,6 +43,21 @@ final class Schema
         MatchingRuleOid::OID_CASE_IGNORE_IA5_MATCH,
     ];
 
+    /**
+     * Value syntaxes whose values are binary data rather than text.
+     */
+    private const BINARY_SYNTAX_OIDS = [
+        SyntaxOid::OID_AUDIO,
+        SyntaxOid::OID_BINARY,
+        SyntaxOid::OID_CERTIFICATE,
+        SyntaxOid::OID_CERTIFICATE_LIST,
+        SyntaxOid::OID_CERTIFICATE_PAIR,
+        SyntaxOid::OID_FAX,
+        SyntaxOid::OID_JPEG,
+        SyntaxOid::OID_OCTET_STRING,
+        SyntaxOid::OID_SUPPORTED_ALGORITHM,
+    ];
+
     private const MAX_REMEMBERED_DESCRIPTIONS = 1024;
 
     /**
@@ -417,6 +432,18 @@ final class Schema
     public function isSubstringRule(string $ruleNameOrOid): bool
     {
         return $this->getMatchingRule($ruleNameOrOid)?->syntaxOid === SyntaxOid::OID_SUBSTRING_ASSERTION;
+    }
+
+    /**
+     * Whether the attribute's syntax, its own or one it inherits, holds binary data rather than text.
+     */
+    public function hasBinarySyntax(string $nameOrOid): bool
+    {
+        return in_array(
+            $this->getSyntaxOid($nameOrOid),
+            self::BINARY_SYNTAX_OIDS,
+            true,
+        );
     }
 
     /**

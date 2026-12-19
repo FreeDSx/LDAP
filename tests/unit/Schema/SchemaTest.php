@@ -591,6 +591,75 @@ final class SchemaTest extends TestCase
         );
     }
 
+    #[DataProvider('binarySyntaxProvider')]
+    public function test_it_answers_whether_a_type_holds_binary_data(
+        string $type,
+        bool $isBinary,
+    ): void {
+        $this->subject
+            ->addAttributeType(new AttributeType(
+                oid: '1.2.3.30',
+                names: ['photo'],
+                syntaxOid: SyntaxOid::OID_JPEG,
+            ))
+            ->addAttributeType(new AttributeType(
+                oid: '1.2.3.31',
+                names: ['childPhoto'],
+                superTypeOid: '1.2.3.30',
+            ))
+            ->addAttributeType(new AttributeType(
+                oid: '1.2.3.32',
+                names: ['certificate'],
+                syntaxOid: SyntaxOid::OID_CERTIFICATE,
+            ))
+            ->addAttributeType(new AttributeType(
+                oid: '1.2.3.33',
+                names: ['fax'],
+                syntaxOid: SyntaxOid::OID_FACSIMILE_TELEPHONE_NUMBER,
+            ))
+            ->addAttributeType(new AttributeType(
+                oid: '1.2.3.34',
+                names: ['custom'],
+                syntaxOid: '1.2.3.999',
+            ));
+
+        self::assertSame(
+            $isBinary,
+            $this->subject->hasBinarySyntax($type),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function binarySyntaxProvider(): iterable
+    {
+        yield 'a binary syntax of its own' => [
+            'photo',
+            true,
+        ];
+        yield 'a binary syntax inherited from its supertype' => [
+            'childPhoto',
+            true,
+        ];
+        yield 'a certificate syntax' => [
+            'certificate',
+            true,
+        ];
+        yield 'a text syntax' => [
+            'fax',
+            false,
+        ];
+        yield 'a syntax the server does not know' => [
+            'custom',
+            false,
+        ];
+        yield 'a type the schema does not define' => [
+            'shoeSize',
+            false,
+        ];
+    }
+
     public function test_is_integer_ordered_uses_an_ordering_rule_inherited_from_the_supertype(): void
     {
         $this->subject->addAttributeType(new AttributeType(

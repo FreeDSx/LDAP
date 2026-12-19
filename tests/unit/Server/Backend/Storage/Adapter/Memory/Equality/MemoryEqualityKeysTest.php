@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality;
 
+use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
@@ -70,6 +71,20 @@ final class MemoryEqualityKeysTest extends TestCase
     public function test_an_attribute_whose_rule_is_not_keyed_is_not_indexed(): void
     {
         self::assertNull($this->keysSearching('uidNumber')->indexedName('uidNumber'));
+    }
+
+    public function test_an_attribute_with_no_rule_is_recorded_by_how_its_values_are_keyed(): void
+    {
+        self::assertSame(
+            [
+                MatchingRuleOid::OID_OCTET_STRING_MATCH,
+                '',
+            ],
+            [
+                $this->keysSearching('jpegPhoto')->rules()['jpegphoto'] ?? null,
+                $this->keysSearching('telexNumber')->rules()['telexnumber'] ?? null,
+            ],
+        );
     }
 
     private function keysSearching(string $attribute): MemoryEqualityKeys

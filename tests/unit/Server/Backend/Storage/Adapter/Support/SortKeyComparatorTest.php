@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -99,6 +100,68 @@ final class SortKeyComparatorTest extends TestCase
         self::assertSame(
             ['Alice B', 'Alice  Zed'],
             $this->cnValues($sorted),
+        );
+    }
+
+    public function test_a_key_on_a_binary_type_without_an_ordering_rule_sorts_by_its_octets(): void
+    {
+        $lower = new Entry(
+            new Dn('cn=lower,dc=example,dc=com'),
+            new Attribute(
+                'jpegPhoto',
+                'a',
+            ),
+        );
+        $upper = new Entry(
+            new Dn('cn=upper,dc=example,dc=com'),
+            new Attribute(
+                'jpegPhoto',
+                'B',
+            ),
+        );
+
+        $sorted = (new SortKeyComparator(SchemaResource::Core->load()))->sort(
+            [$lower, $upper],
+            [SortKey::ascending('jpegPhoto')],
+        );
+
+        self::assertSame(
+            ['B', 'a'],
+            array_map(
+                static fn(Entry $entry): ?string => $entry->get('jpegPhoto')?->firstValue(),
+                $sorted,
+            ),
+        );
+    }
+
+    public function test_a_key_on_a_text_type_without_an_ordering_rule_sorts_ignoring_case(): void
+    {
+        $lower = new Entry(
+            new Dn('cn=lower,dc=example,dc=com'),
+            new Attribute(
+                'description',
+                'a',
+            ),
+        );
+        $upper = new Entry(
+            new Dn('cn=upper,dc=example,dc=com'),
+            new Attribute(
+                'description',
+                'B',
+            ),
+        );
+
+        $sorted = (new SortKeyComparator(SchemaResource::Core->load()))->sort(
+            [$upper, $lower],
+            [SortKey::ascending('description')],
+        );
+
+        self::assertSame(
+            ['a', 'B'],
+            array_map(
+                static fn(Entry $entry): ?string => $entry->get('description')?->firstValue(),
+                $sorted,
+            ),
         );
     }
 

@@ -62,6 +62,111 @@ trait StorageBoundsTestsTrait
         $this->asAdmin(fn(LdapClient $admin) => $admin->delete('cn=binary,dc=foo,dc=bar'));
     }
 
+    public function testAddKeepsTwoPhotosThatDifferOnlyInLetterCase(): void
+    {
+        $upper = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00ABC  DEF";
+        $lower = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00abc def";
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(new Entry(
+            'cn=twophotos,dc=foo,dc=bar',
+            new Attribute(
+                'objectClass',
+                'top',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                'twophotos',
+            ),
+            new Attribute(
+                'sn',
+                'Two Photos',
+            ),
+            new Attribute(
+                'jpegPhoto',
+                $upper,
+                $lower,
+            ),
+        )));
+
+        self::assertSame(
+            [$upper, $lower],
+            $this->ldapClient()->read('cn=twophotos,dc=foo,dc=bar')?->get('jpegPhoto')?->getValues(),
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete('cn=twophotos,dc=foo,dc=bar'));
+    }
+
+    public function testAnEqualitySearchOnAPhotoMatchesOnlyItsExactBytes(): void
+    {
+        $photo = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00ABC";
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(new Entry(
+            'cn=onephoto,dc=foo,dc=bar',
+            new Attribute(
+                'objectClass',
+                'top',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                'onephoto',
+            ),
+            new Attribute(
+                'sn',
+                'One Photo',
+            ),
+            new Attribute(
+                'jpegPhoto',
+                $photo,
+            ),
+        )));
+
+        self::assertSame(
+            [1, 0],
+            [
+                $this->photoMatches($photo),
+                $this->photoMatches("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00abc"),
+            ],
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete('cn=onephoto,dc=foo,dc=bar'));
+    }
+
+    public function testAnOrderingSearchOnAPhotoComparesItsBytes(): void
+    {
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(new Entry(
+            'cn=orderedphoto,dc=foo,dc=bar',
+            new Attribute(
+                'objectClass',
+                'top',
+                'inetOrgPerson',
+            ),
+            new Attribute(
+                'cn',
+                'orderedphoto',
+            ),
+            new Attribute(
+                'sn',
+                'Ordered Photo',
+            ),
+            new Attribute(
+                'jpegPhoto',
+                "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00B",
+            ),
+        )));
+
+        self::assertSame(
+            [1, 0],
+            [
+                $this->photosAtLeast("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00A"),
+                $this->photosAtLeast("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00a"),
+            ],
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete('cn=orderedphoto,dc=foo,dc=bar'));
+    }
+
     public function testAddStoresAValueLargerThanSixtyFourKilobytes(): void
     {
         $value = self::photoOf(70_000);
@@ -974,6 +1079,30 @@ trait StorageBoundsTestsTrait
             "\x01",
             $bytes - strlen($header),
         );
+    }
+
+    private function photoMatches(string $photo): int
+    {
+        return $this->ldapClient()->search(
+            Operations::search(Filters::equal(
+                'jpegPhoto',
+                $photo,
+            ))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+        )->count();
+    }
+
+    private function photosAtLeast(string $photo): int
+    {
+        return $this->ldapClient()->search(
+            Operations::search(Filters::greaterThanOrEqual(
+                'jpegPhoto',
+                $photo,
+            ))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+        )->count();
     }
 
     /**

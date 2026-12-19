@@ -52,7 +52,7 @@ final class EqualityComparatorResolver
     }
 
     /**
-     * Compares an undefined, non-derived type by its octets, and falls back to the default for a type with no rule.
+     * Compares an undefined type or a binary type with no rule by its octets, and other types with no rule by default.
      */
     public function for(string $attributeName): MatchingRuleComparatorInterface
     {
@@ -70,7 +70,13 @@ final class EqualityComparatorResolver
             ? $this->schema->getComparator($equalityOid)
             : null;
 
-        // Implementations disagree on whether a missing rule is undefined, so the permissive reading is taken.
-        return $comparator ?? $this->default;
+        if ($comparator !== null) {
+            return $comparator;
+        }
+
+        // Text with no rule takes the permissive reading, as implementations disagree on whether it is undefined.
+        return $this->schema->hasBinarySyntax($type)
+            ? $this->undefined
+            : $this->default;
     }
 }
