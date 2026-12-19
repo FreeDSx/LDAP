@@ -313,6 +313,25 @@ final class StorageListOptionsFactoryTest extends TestCase
         );
     }
 
+    public function test_a_read_without_a_size_hint_ignores_both_size_limits_for_its_first_batch(): void
+    {
+        $options = $this->subject->make(
+            $this->request->sizeLimit(2),
+            new Dn('dc=foo,dc=bar'),
+            new ControlBag(),
+            SubentryVisibility::All,
+            new SearchReadOptions(
+                limits: new SearchLimits(maxSearchSize: 3),
+                withSizeHint: false,
+            ),
+        );
+
+        self::assertSame(
+            1000,
+            $options->bounds->firstBatchSize(1000),
+        );
+    }
+
     #[DataProvider('searchSizes')]
     public function test_the_first_batch_allows_one_past_the_effective_size_limit(
         int $requested,

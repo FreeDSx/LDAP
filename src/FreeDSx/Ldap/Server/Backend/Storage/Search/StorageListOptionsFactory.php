@@ -97,10 +97,12 @@ final readonly class StorageListOptionsFactory
                 lookthroughLimit: $limits->maxSearchLookthrough(),
                 slice: $read->slice,
                 signal: $read->signal,
-                sizeHint: $this->effectiveLimit(
-                    $request->getSizeLimit(),
-                    $limits->maxSearchSize(),
-                ),
+                sizeHint: $read->withSizeHint
+                    ? $this->effectiveLimit(
+                        $request->getSizeLimit(),
+                        $limits->maxSearchSize(),
+                    )
+                    : 0,
             ),
         );
     }

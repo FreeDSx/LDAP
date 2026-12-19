@@ -103,14 +103,18 @@ readonly class SortedReads
         $read = 0;
 
         while (true) {
+            $firstBatch = $window === null;
+            $remaining = $maxRows === null
+                ? null
+                : $maxRows - $read;
             if ($window === null || $next >= $window->count()) {
                 $window = $this->nextWindow(
                     $spec,
                     $window,
                     $cursor,
-                    $keepsWindow || $maxRows === null
+                    $keepsWindow
                         ? null
-                        : $maxRows - $read,
+                        : $remaining,
                 );
                 $next = 0;
             }
@@ -120,12 +124,12 @@ readonly class SortedReads
                     $cursor,
                 );
             }
-            // No more keys are taken than the slice can still use, as each is read as a whole entry.
+            // A hidden match may require more entries from the same sorted window.
             $keys = $window->keysFrom(
                 $next,
-                $maxRows === null
-                    ? null
-                    : $maxRows - $read,
+                $firstBatch && $spec->filter?->isExact === true
+                    ? $options->bounds->firstBatchSize($remaining ?? $window->count())
+                    : $remaining,
             );
             $batch = yield from $this->sortedChunk(
                 $spec,

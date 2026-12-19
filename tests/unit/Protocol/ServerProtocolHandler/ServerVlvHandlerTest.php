@@ -1215,6 +1215,33 @@ final class ServerVlvHandlerTest extends TestCase
         );
     }
 
+    public function testBothPassesOfAWalkReadWithoutASizeHint(): void
+    {
+        $this->mockBackend
+            ->expects(self::exactly(2))
+            ->method('search')
+            ->with(
+                self::anything(),
+                self::anything(),
+                self::anything(),
+                self::callback(static fn(SearchReadOptions $read): bool => !$read->withSizeHint),
+            )
+            ->willReturnCallback(fn(): EntryStream => $this->streamOf($this->entries));
+        $this->subject = $this->makeHandler(limits: new SearchLimits(maxSearchSize: 2));
+
+        $responses = $this->responsesTo($this->vlvMessage(new VlvControl(
+            before: 0,
+            after: 2,
+            offset: 5,
+            count: 0,
+        )));
+
+        self::assertSame(
+            ['e', 'f'],
+            $this->entryNames($responses),
+        );
+    }
+
     public function testEachReadOfAWalkGetsOnlyTheTimeLeft(): void
     {
         /** @var ArrayObject<int, ?int> $timeLimits */

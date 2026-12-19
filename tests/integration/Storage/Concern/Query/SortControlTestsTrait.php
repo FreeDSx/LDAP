@@ -32,6 +32,37 @@ use FreeDSx\Ldap\Search\Filters;
  */
 trait SortControlTestsTrait
 {
+    public function test_a_sorted_search_counts_only_visible_entries_toward_its_size_limit(): void
+    {
+        $this->seedHiddenSortEntries();
+        $request = Operations::search(Filters::equal(
+            'sn',
+            'Seeded',
+        ))
+            ->base('ou=people,dc=foo,dc=bar')
+            ->useSingleLevelScope();
+        $sort = (new SortingControl(SortKey::ascending('cn')))->setCriticality(true);
+
+        $entries = $this->ldapClient()->search(
+            $request->sizeLimit(2),
+            $sort,
+        );
+        self::assertSame(
+            [
+                'cn=seed-1,ou=people,dc=foo,dc=bar',
+                'cn=seed-2,ou=people,dc=foo,dc=bar',
+            ],
+            $this->dnsInOrder($entries->toArray()),
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::SIZE_LIMIT_EXCEEDED);
+        $this->ldapClient()->search(
+            $request->sizeLimit(1),
+            $sort,
+        );
+    }
+
     public function testACriticalSortThatCannotBePerformedFailsTheSearch(): void
     {
         $this->authenticateUser();
@@ -833,6 +864,31 @@ trait SortControlTestsTrait
             static fn(Entry $entry): string => $entry->get('cn')?->firstValue() ?? '',
             $search->getEntries()->toArray(),
         ));
+    }
+
+    private function seedHiddenSortEntries(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--seed-entries=2',
+                '--slow-hidden-entries=1',
+            ],
+        );
+        $this->asAdmin(static function (LdapClient $admin): void {
+            foreach (['entry-a', 'entry-b', 'entry-c'] as $cn) {
+                $admin->create(Entry::fromArray(
+                    "cn={$cn},ou=people,dc=foo,dc=bar",
+                    [
+                        'objectClass' => 'inetOrgPerson',
+                        'cn' => $cn,
+                        'sn' => 'Seeded',
+                    ],
+                ));
+            }
+        });
     }
 
     private function sortThatCannotBePerformed(): SortingControl
