@@ -109,6 +109,29 @@ final class LinkKeysTest extends TestCase
         );
     }
 
+    public function test_a_large_batch_of_scattered_ids_reuses_one_statement_length(): void
+    {
+        $ids = range(
+            10,
+            1010,
+            10,
+        );
+        $keys = LinkKeys::covering($ids);
+
+        self::assertSame(
+            'id IN (' . $this->markers(250) . ')',
+            $keys->condition('id'),
+        );
+        self::assertSame(
+            array_pad(
+                $ids,
+                250,
+                1010,
+            ),
+            $keys->params(),
+        );
+    }
+
     private function markers(int $count): string
     {
         return implode(

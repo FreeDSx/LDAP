@@ -31,6 +31,8 @@ use function sprintf;
  */
 readonly class LinkKeys
 {
+    public const LARGE_BATCH = 250;
+
     /**
      * How many ids wide a span may be per id it covers before reading the ids themselves costs less.
      */
@@ -42,6 +44,7 @@ readonly class LinkKeys
     private const LIST_LENGTHS = [
         16,
         100,
+        self::LARGE_BATCH,
     ];
 
     /**

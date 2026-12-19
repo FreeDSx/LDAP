@@ -35,7 +35,10 @@ use function array_keys;
 use function array_slice;
 use function count;
 use function is_array;
+use function is_string;
+use function min;
 use function str_starts_with;
+use function strlen;
 use function strtolower;
 
 /**
@@ -52,6 +55,13 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
      */
     private const ENTRIES_PER_FETCH = 100;
 
+    private const SMALL_BATCH = 50;
+
+    /**
+     * Only read ahead past a normal batch while the stored attributes fit in half a MiB.
+     */
+    private const BATCH_BYTES = 524_288;
+
     /**
      * @param LinkReader $forward Reads from the entry holding the values.
      * @param LinkReader $backward Reads from the entry they name.
@@ -62,6 +72,7 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         private LinkedAttributes $declared,
         private LinkReader $forward,
         private LinkReader $backward,
+        private bool $expandSparseBatches = false,
     ) {}
 
     /**
@@ -198,25 +209,102 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
         EntryProjection $projection,
     ): Generator {
         $chunk = [];
+        $size = self::ENTRIES_PER_FETCH;
+        $bytes = 0;
 
         foreach ($rows as $row) {
             $chunk[] = $row;
+            if ($size > self::ENTRIES_PER_FETCH && is_array($row) && is_string($row['attributes'] ?? null)) {
+                $bytes += strlen($row['attributes']);
+            }
 
-            if (count($chunk) < self::ENTRIES_PER_FETCH) {
+            if ($this->canExtendBatch(count($chunk), $size, $bytes)) {
                 continue;
             }
-            yield from $this->paired(
+            $size = yield from $this->paired(
                 $chunk,
                 $projection,
             );
-
             $chunk = [];
+            $bytes = 0;
         }
 
         yield from $this->paired(
             $chunk,
             $projection,
         );
+    }
+
+    private function canExtendBatch(
+        int $entries,
+        int $size,
+        int $bytes,
+    ): bool {
+        return $entries < $size && ($bytes < self::BATCH_BYTES || $entries < self::ENTRIES_PER_FETCH);
+    }
+
+    /**
+     * Keep unbounded reads, small caps, backlinks and slices on their usual batches.
+     */
+    private function batchLimit(EntryProjection $projection): int
+    {
+        $capAllowsResizing = $projection->linkCap !== null
+            && $projection->linkCap >= LinkKeys::LARGE_BATCH;
+        if (!$capAllowsResizing || $projection->backlinks !== [] || $projection->windows !== []) {
+            return 0;
+        }
+
+        return $projection->linkCap;
+    }
+
+    private function readAheadLimit(int $limit): int
+    {
+        return min(
+            $limit,
+            EntryProjection::DEFAULT_LINK_CAP,
+        );
+    }
+
+    /**
+     * Estimate how many entries fit in one bounded link read at the observed number of values per entry.
+     *
+     * @param array<int, array<string, list<string>>> $links
+     */
+    private function nextBatchSize(
+        int $size,
+        array $links,
+        int $limit,
+    ): int {
+        if ($limit === 0) {
+            return self::ENTRIES_PER_FETCH;
+        }
+        $values = $this->valueCount($links);
+        $budget = $limit * $size;
+        $readAhead = $this->readAheadLimit($limit) * $size;
+
+        return match (true) {
+            $this->expandSparseBatches && $values * LinkKeys::LARGE_BATCH <= $readAhead => LinkKeys::LARGE_BATCH,
+            $values * self::ENTRIES_PER_FETCH <= $budget => self::ENTRIES_PER_FETCH,
+            $values * self::SMALL_BATCH <= $budget => self::SMALL_BATCH,
+            default => self::ENTRIES_PER_FETCH,
+        };
+    }
+
+    /**
+     * A span also reads the links of entries between matches, which count towards the same limit.
+     *
+     * @param array<int, array<string, list<string>>> $links
+     */
+    private function valueCount(array $links): int
+    {
+        $count = 0;
+        foreach ($links as $held) {
+            foreach ($held as $values) {
+                $count += count($values);
+            }
+        }
+
+        return $count;
     }
 
     /**
@@ -315,20 +403,60 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
 
     /**
      * @param list<mixed> $chunk
-     * @return Generator<int, array{mixed, array<string, list<string>>}>
+     * @return Generator<int, array{mixed, array<string, list<string>>}, mixed, int>
      */
     private function paired(
         array $chunk,
         EntryProjection $projection,
     ): Generator {
         if ($chunk === []) {
-            return;
+            return self::ENTRIES_PER_FETCH;
         }
+
+        $limit = $this->batchLimit($projection);
         $links = $this->forChunk(
             $chunk,
             $projection,
+            $limit,
+        );
+        if ($links === null) {
+            $parts = array_chunk(
+                $chunk,
+                self::ENTRIES_PER_FETCH,
+            );
+            foreach ($parts as $part) {
+                yield from $this->paired(
+                    $part,
+                    $projection,
+                );
+            }
+
+            return self::ENTRIES_PER_FETCH;
+        }
+
+        yield from $this->withLinks(
+            $chunk,
+            $links,
+            $projection,
         );
 
+        return $this->nextBatchSize(
+            count($chunk),
+            $links,
+            $limit,
+        );
+    }
+
+    /**
+     * @param list<mixed> $chunk
+     * @param array<int, array<string, list<string>>> $links
+     * @return Generator<int, array{mixed, array<string, list<string>>}>
+     */
+    private function withLinks(
+        array $chunk,
+        array $links,
+        EntryProjection $projection,
+    ): Generator {
         foreach ($chunk as $row) {
             $entryId = $this->entryIdOf($row);
             $held = $links[$entryId] ?? [];
@@ -347,12 +475,13 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
      * A filter or a sort scatters a chunk's ids, so they are read by whichever keys cover them most cheaply.
      *
      * @param list<mixed> $chunk
-     * @return array<int, array<string, list<string>>>
+     * @return array<int, array<string, list<string>>>|null
      */
     private function forChunk(
         array $chunk,
         EntryProjection $projection,
-    ): array {
+        int $limit,
+    ): ?array {
         $ids = [];
 
         foreach ($chunk as $row) {
@@ -362,12 +491,23 @@ final readonly class EntryLinks implements LinkedValueLookupInterface
             }
         }
 
-        return $ids === []
-            ? []
-            : $this->forKeys(
-                LinkKeys::covering($ids),
-                $projection,
+        if ($ids === []) {
+            return [];
+        }
+        $keys = LinkKeys::covering($ids);
+
+        // A sparse batch can be followed by large groups, so only grow when their links still fit in one read.
+        if (count($chunk) > self::ENTRIES_PER_FETCH && $limit > 0) {
+            return $this->forward->tryForKeys(
+                $keys,
+                $this->readAheadLimit($limit),
             );
+        }
+
+        return $this->forKeys(
+            $keys,
+            $projection,
+        );
     }
 
     /**

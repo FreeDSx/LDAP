@@ -128,6 +128,29 @@ final readonly class LinkReader
                 null,
             );
         }
+        return $this->tryForKeys(
+            $keys,
+            $cap,
+        ) ?? $this->grouped(
+            $this->cappedRows(
+                $keys,
+                $cap,
+            ),
+            $cap,
+        );
+    }
+
+    /**
+     * @return array<int, array<string, list<string>>>|null All links if they fit in one bounded read.
+     */
+    public function tryForKeys(
+        LinkKeys $keys,
+        int $cap,
+    ): ?array {
+        if ($this->isIdle()) {
+            return [];
+        }
+
         $rows = iterator_to_array(
             $this->rowsOf($this->connection->execute(
                 $this->queryUpTo($keys),
@@ -139,15 +162,12 @@ final readonly class LinkReader
             false,
         );
 
-        return $this->grouped(
-            count($rows) > $cap
-                ? $this->cappedRows(
-                    $keys,
-                    $cap,
-                )
-                : $rows,
-            $cap,
-        );
+        return count($rows) > $cap
+            ? null
+            : $this->grouped(
+                $rows,
+                $cap,
+            );
     }
 
     /**

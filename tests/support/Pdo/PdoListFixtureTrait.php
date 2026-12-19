@@ -188,6 +188,21 @@ trait PdoListFixtureTrait
     }
 
     /**
+     * @return list<string>
+     */
+    private function storeMembers(int $count): array
+    {
+        $members = [];
+        for ($i = 0; $i < $count; $i++) {
+            $dn = "cn=member$i," . self::BASE;
+            $this->store($dn);
+            $members[] = $dn;
+        }
+
+        return $members;
+    }
+
+    /**
      * Entries holding several values, none, or values spelled unlike their stored form, below the base and beside it.
      */
     private function storeTypedownList(): void
