@@ -178,6 +178,60 @@ trait UnsortedReadContractTests
         ];
     }
 
+    #[DataProvider('groupLinkReads')]
+    public function test_link_batches_shrink_only_when_the_smaller_span_fits_the_configured_cap(
+        int $members,
+        int $step,
+        int $cap,
+        int $reads,
+    ): void {
+        $expected = $this->storeGroups(
+            $this->storeMembers($members),
+            $step,
+        );
+        $this->pdo->forget();
+
+        self::assertSame(
+            $expected,
+            $this->groupMembers($cap),
+        );
+        self::assertCount(
+            $reads,
+            $this->pdo->runsMatching('FROM entry_attribute_links'),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, int, int, int}>
+     */
+    public static function groupLinkReads(): iterable
+    {
+        yield 'a smaller batch fits the default cap' => [
+            21,
+            1,
+            1500,
+            11,
+        ];
+        yield 'links between matches still count towards the cap' => [
+            21,
+            2,
+            1500,
+            15,
+        ];
+        yield 'a higher cap fits the usual batch' => [
+            21,
+            1,
+            3000,
+            5,
+        ];
+        yield 'a higher cap does not raise the read-ahead limit' => [
+            8,
+            1,
+            3000,
+            5,
+        ];
+    }
+
     public function test_an_object_class_held_under_either_spelling_is_read_once_in_key_order(): void
     {
         $numbers = range(
@@ -1144,6 +1198,59 @@ trait UnsortedReadContractTests
     private function readMatches(): bool
     {
         return $this->pdo->runsMatching('SELECT t.d FROM (') !== [];
+    }
+
+    /**
+     * @param list<string> $targets
+     * @return array<string, list<string>>
+     */
+    private function storeGroups(
+        array $targets,
+        int $step,
+    ): array {
+        $groups = [];
+        for ($i = 0; $i < 500 * $step; $i++) {
+            $matches = $i % $step === 0;
+            if ($matches) {
+                $groups[self::unsortedDn($i)] = $targets;
+            }
+            $this->storeUnsorted(
+                $i,
+                new Attribute(
+                    'sn',
+                    $matches
+                        ? 'team'
+                        : 'other',
+                ),
+                new Attribute(
+                    'member',
+                    ...$targets,
+                ),
+            );
+        }
+
+        return $groups;
+    }
+
+    /**
+     * @return array<string, string[]>
+     */
+    private function groupMembers(int $cap): array
+    {
+        $entries = $this->subject->stream(new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn(self::BASE),
+                subtree: false,
+            ),
+            filter: Filters::raw('(sn=team)'),
+            projection: new EntryProjection(linkCap: $cap),
+        ))->entries();
+        $groups = [];
+        foreach ($entries as $entry) {
+            $groups[$entry->getDn()->toString()] = $entry->get('member')?->getValues() ?? [];
+        }
+
+        return $groups;
     }
 
     private function storeUnsortedNumbered(

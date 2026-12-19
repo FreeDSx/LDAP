@@ -354,6 +354,75 @@ final class EntryListerTest extends TestCase
         );
     }
 
+    public function test_sqlite_keeps_a_sparse_list_at_the_usual_batch_size(): void
+    {
+        $this->groupOf(
+            'First',
+            99,
+        );
+        $this->groupOf(
+            'Next',
+            249,
+        );
+        $this->pdo->forget();
+
+        $members = $this->linkedValuesByDn(1500);
+
+        self::assertCount(
+            99,
+            $members['cn=First,dc=example,dc=com']['member'],
+        );
+        self::assertCount(
+            249,
+            $members['cn=Next,dc=example,dc=com']['member'],
+        );
+        self::assertCount(
+            4,
+            $this->pdo->runsMatching('SELECT l.owner_entry_id AS key_entry_id'),
+        );
+    }
+
+    public function test_a_dense_list_reads_fewer_entries_together_to_keep_their_links_within_the_cap(): void
+    {
+        $targets = [
+            'cn=a,dc=example,dc=com',
+            'cn=b,dc=example,dc=com',
+            'cn=c,dc=example,dc=com',
+        ];
+        foreach ($targets as $target) {
+            $this->store($target);
+        }
+        for ($i = 0; $i < 200; $i++) {
+            $this->store(
+                "cn=team$i,dc=example,dc=com",
+                new Attribute(
+                    'cn',
+                    "team$i",
+                ),
+                new Attribute(
+                    'member',
+                    ...$targets,
+                ),
+            );
+        }
+        $this->pdo->forget();
+
+        $members = $this->linkedValuesByDn(250);
+
+        self::assertCount(
+            200,
+            $members,
+        );
+        self::assertSame(
+            $targets,
+            $members['cn=team199,dc=example,dc=com']['member'],
+        );
+        self::assertCount(
+            1,
+            $this->pdo->runsMatching('HAVING COUNT(*) > ?'),
+        );
+    }
+
     public function test_a_list_materializing_nothing_asks_for_no_links(): void
     {
         $this->store(

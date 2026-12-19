@@ -540,6 +540,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 LinkDirection::Backward,
                 $linked,
             ),
+            expandSparseBatches: $this->requirePdoConfig($container)->getDriver() === PdoDriver::Mysql,
         );
     }
 
