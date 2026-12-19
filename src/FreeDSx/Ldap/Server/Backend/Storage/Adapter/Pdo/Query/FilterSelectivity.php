@@ -36,7 +36,8 @@ readonly class FilterSelectivity
 {
     public function __construct(
         private PdoConnection $connection,
-        private PdoListQueryBuilder $queryBuilder,
+        private EntryWalkQueries $queries,
+        private UnsortedListQueries $lists,
     ) {}
 
     /**
@@ -105,7 +106,7 @@ readonly class FilterSelectivity
         EntryWalk $walk,
         ?PageCursor $after,
     ): ?int {
-        $query = $this->queryBuilder->buildWalkBoundary(
+        $query = $this->queries->boundary(
             $after,
             $walk->budget,
         );
@@ -137,22 +138,12 @@ readonly class FilterSelectivity
         $leaf = $filter->shape->driver;
 
         if ($leaf !== null) {
-            return $this->queryBuilder->seeksEach($filter)
+            return $this->lists->seeksEach($filter)
                 ? null
-                : $this->queryBuilder->perRowCheck($leaf);
+                : $this->queries->perRowCheck($leaf);
         }
 
-        // Walking only pays off where each batch would otherwise re-read a composite's sets whole.
-        if (!$this->queryBuilder->readsSubqueriesWhole() || !$filter->shape->isComposite()) {
-            return null;
-        }
-
-        return $filter->correlatedSql === null
-            ? null
-            : new SqlQuery(
-                $filter->correlatedSql,
-                $filter->params,
-            );
+        return $this->queries->compositeCheck($filter);
     }
 
     /**
@@ -269,7 +260,7 @@ readonly class FilterSelectivity
         LeafRows $rows,
         int $cap,
     ): int {
-        $query = $this->queryBuilder->buildLeafCount(
+        $query = $this->queries->leafCount(
             $rows,
             $cap,
         );
@@ -295,7 +286,7 @@ readonly class FilterSelectivity
 
     private function lastKey(): int
     {
-        $query = $this->queryBuilder->buildLastKey();
+        $query = $this->queries->lastKey();
 
         return $this->connection
             ->execute(

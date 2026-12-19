@@ -51,7 +51,8 @@ readonly class UnsortedReads
      * @param int $keysPerWalk The most keys one walk of a subtree's parent links reads.
      */
     public function __construct(
-        private PdoListQueryBuilder $queryBuilder,
+        private UnsortedListQueries $queries,
+        private EntryWalkQueries $walks,
         private FilterTranslatorInterface $translator,
         private EntryRows $rows,
         private FilterSelectivity $selectivity,
@@ -134,7 +135,7 @@ readonly class UnsortedReads
             && $scope->subtree
             && $namingContext?->wholeContext !== true
             && (!$scope->baseDn->isRootDse() || $scope->excludedSuffixes !== [])
-            && $this->queryBuilder->seeksEach($filter);
+            && $this->queries->seeksEach($filter);
     }
 
     /**
@@ -160,7 +161,7 @@ readonly class UnsortedReads
             $namingContext,
         );
 
-        if ($this->queryBuilder->walksParentLinks($spec)) {
+        if ($this->queries->walksParentLinks($spec)) {
             return EntryStream::positioned(
                 $this->generateKeyedBatches(
                     $spec,
@@ -180,7 +181,7 @@ readonly class UnsortedReads
         return EntryStream::positioned(
             $walk === null
                 ? $this->generateBatches(
-                    $this->queryBuilder->build($spec),
+                    $this->queries->entries($spec),
                     $options,
                     $batchSize,
                     $spec,
@@ -218,7 +219,7 @@ readonly class UnsortedReads
         }
 
         // This bound cannot truncate the driver, as it was chosen for matching fewer rows than the probe cap.
-        return $this->queryBuilder->buildStreamingQuery(
+        return $this->queries->streaming(
             $driver,
             ListQuerySpec::fromOptions(
                 $options,
@@ -246,7 +247,7 @@ readonly class UnsortedReads
 
         foreach ($drivers as $leaves) {
             // An OR is held to the seek cap, as each leaf is a term of one compound select and a probe of its own.
-            if (count($leaves) > PdoListQueryBuilder::MAX_SEEKS) {
+            if (count($leaves) > UnsortedListQueries::MAX_SEEKS) {
                 continue;
             }
             $count = $this->selectivity->countTogether(
@@ -333,7 +334,7 @@ readonly class UnsortedReads
                 );
             }
 
-            $query = $this->queryBuilder->build($spec->resumingAfter($cursor));
+            $query = $this->queries->entries($spec->resumingAfter($cursor));
         }
     }
 
@@ -358,7 +359,7 @@ readonly class UnsortedReads
                     $this->keysPerWalk,
                     $maxRows - $read,
                 );
-            $keys = $this->keyedRows->keysOf($this->queryBuilder->buildKeys(
+            $keys = $this->keyedRows->keysOf($this->queries->keys(
                 $cursor === null
                     ? $spec
                     : $spec->resumingAfter($cursor),
@@ -429,12 +430,12 @@ readonly class UnsortedReads
                 : $limit - $read;
             $batch = yield from $this->rows->read(
                 $walking
-                    ? $this->queryBuilder->buildEntryWalk(
+                    ? $this->walks->entries(
                         $walk->check,
                         $resumed,
                         $boundary,
                     )
-                    : $this->queryBuilder->build($resumed),
+                    : $this->queries->entries($resumed),
                 $bounds->deadline,
                 $options->projection,
                 $remaining,

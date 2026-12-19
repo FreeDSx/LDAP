@@ -16,22 +16,21 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\LeafRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
-use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 
+use function array_filter;
 use function array_push;
 use function count;
 use function implode;
 
 /**
- * Builds queries for unsorted reads, sorted keys and filter selectivity.
+ * Lists entries or their keys in ascending key order.
  *
+ * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class PdoListQueryBuilder
+readonly class UnsortedListQueries
 {
     /**
      * The most values a leaf may hold and still read each on its own.
@@ -49,7 +48,7 @@ final readonly class PdoListQueryBuilder
      *
      * @throws RuntimeException when the list is sorted or walks parent links.
      */
-    public function build(ListQuerySpec $spec): SqlQuery
+    public function entries(ListQuerySpec $spec): SqlQuery
     {
         if ($spec->sortKeys !== []) {
             throw new RuntimeException('A sorted list is read by its sorted keys.');
@@ -73,7 +72,7 @@ final readonly class PdoListQueryBuilder
      *
      * @throws RuntimeException when the list is sorted.
      */
-    public function buildKeys(
+    public function keys(
         ListQuerySpec $spec,
         int $count,
     ): SqlQuery {
@@ -91,39 +90,14 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
-     * The keys of a sorted list from a position in it, sorting no stored attributes along with them.
-     */
-    public function buildSortedKeys(
-        ListQuerySpec $spec,
-        int $offset,
-        int $count,
-    ): SqlQuery {
-        return $this->applySort(
-            $this->scoped->build(
-                $spec,
-                ListColumns::Keys,
-            ),
-            $spec->sortKeys,
-        )->appending(
-            ' LIMIT ? OFFSET ?',
-            [
-                $count,
-                $offset,
-            ],
-        );
-    }
-
-    /**
-     * Bounds work to the spec's limit by reading each seek's candidates in key order up to it, wrapped in a derived
-     * table (portable: MySQL/MariaDB reject LIMIT directly inside IN, and it still streams on SQLite).
+     * Reads each seek's candidates in key order up to the list's limit.
      *
      * @param non-empty-list<SidecarLeaf> $seeks
      */
-    public function buildStreamingQuery(
+    public function streaming(
         array $seeks,
         ListQuerySpec $spec,
     ): SqlQuery {
-        // This shape exists to bound the candidate scan, so it is only ever built with a bound to spend.
         $limit = $spec->limit ?? throw new RuntimeException(
             'A streaming list query requires a row bound.',
         );
@@ -140,8 +114,13 @@ final readonly class PdoListQueryBuilder
             );
         $fetchAll = $this->dialect->queryFetchAll($spec->entryColumns());
 
+        // MySQL and MariaDB reject LIMIT directly inside IN.
         return new SqlQuery(
-            "$fetchAll WHERE entry_id IN (SELECT t.d FROM ($candidates->sql) t) ORDER BY entry_id",
+            <<<SQL
+                $fetchAll
+                WHERE entry_id IN (SELECT t.d FROM ($candidates->sql) t)
+                ORDER BY entry_id
+                SQL,
             $candidates->params,
         );
     }
@@ -156,139 +135,7 @@ final readonly class PdoListQueryBuilder
         // MySQL otherwise probes each arm of a mixed-attribute OR for every entry in scope.
         return $filter->sidecarSeeks !== []
             && count($filter->sidecarSeeks) <= self::MAX_SEEKS
-            && ($filter->sidecarCondition !== null || !$this->readsSubqueriesWhole());
-    }
-
-    /**
-     * Whether the dialect reads each `IN (subquery)` set whole on every statement rather than checking it per row.
-     */
-    public function readsSubqueriesWhole(): bool
-    {
-        return $this->dialect->readsSubqueriesWhole();
-    }
-
-    /**
-     * A sidecar leaf checked against each listed entry in turn.
-     */
-    public function perRowCheck(SidecarLeaf $leaf): SqlQuery
-    {
-        return new SqlQuery(
-            SqlFilterResult::correlatedLeaf(
-                $leaf->condition,
-                $this->dialect->perRowSubqueryHint(),
-            ),
-            $leaf->params,
-        );
-    }
-
-    /**
-     * The listed entries in key order, each passing a per-row check, up to a boundary key when given.
-     */
-    public function buildEntryWalk(
-        SqlQuery $check,
-        ListQuerySpec $spec,
-        ?int $boundary,
-    ): SqlQuery {
-        $limit = $spec->limit ?? throw new RuntimeException(
-            'A walk over the entries requires a row bound.',
-        );
-        $conditions = ['(' . $check->sql . ')'];
-        $params = $check->params;
-        $scope = $this->conditions->forEntry($spec);
-
-        if ($scope->sql !== '') {
-            $conditions[] = $scope->sql;
-            array_push(
-                $params,
-                ...$scope->params,
-            );
-        }
-        $excluded = $this->conditions->excludedSuffixes($spec);
-
-        if ($excluded->sql !== '') {
-            $conditions[] = $excluded->sql;
-            array_push(
-                $params,
-                ...$excluded->params,
-            );
-        }
-        $subentryCondition = $this->conditions->subentries($spec);
-
-        if ($subentryCondition !== null) {
-            $conditions[] = $subentryCondition;
-        }
-        $query = new SqlQuery(
-            $this->dialect->queryFetchAll($spec->entryColumns()) . ' WHERE ' . implode(
-                ' AND ',
-                $conditions,
-            ),
-            $params,
-        );
-
-        if ($spec->after !== null) {
-            $query = $query->appending(
-                ' AND entry_id > ?',
-                [$spec->after->position],
-            );
-        }
-
-        if ($boundary !== null) {
-            $query = $query->appending(
-                ' AND entry_id <= ?',
-                [$boundary],
-            );
-        }
-
-        return $query->appending(
-            ' ORDER BY entry_id LIMIT ?',
-            [$limit],
-        );
-    }
-
-    /**
-     * The key the given number of entries past a cursor, or none when fewer entries follow it.
-     */
-    public function buildWalkBoundary(
-        ?PageCursor $after,
-        int $steps,
-    ): SqlQuery {
-        $query = new SqlQuery('SELECT entry_id FROM entries');
-
-        if ($after !== null) {
-            $query = $query->appending(
-                ' WHERE entry_id > ?',
-                [$after->position],
-            );
-        }
-
-        return $query->appending(
-            ' ORDER BY entry_id LIMIT 1 OFFSET ?',
-            [$steps - 1],
-        );
-    }
-
-    /**
-     * The highest key held, the most entries a walk could pass over.
-     */
-    public function buildLastKey(): SqlQuery
-    {
-        return new SqlQuery('SELECT MAX(entry_id) FROM entries');
-    }
-
-    /**
-     * The rows a leaf matches, counted no further than the cap.
-     */
-    public function buildLeafCount(
-        LeafRows $rows,
-        int $cap,
-    ): SqlQuery {
-        return new SqlQuery(
-            "SELECT COUNT(*) FROM ($rows->select LIMIT ?) probe",
-            [
-                ...$rows->params,
-                $cap,
-            ],
-        );
+            && ($filter->sidecarCondition !== null || !$this->dialect->readsSubqueriesWhole());
     }
 
     /**
@@ -304,33 +151,16 @@ final readonly class PdoListQueryBuilder
             $spec,
             's.naming_context_id',
         );
-        $namingContextClause = $namingContext->sql === ''
-            ? ''
-            : "AND $namingContext->sql";
-        $source = $this->dialect->sidecarByValue($namingContext->sql !== '');
         $scope = $this->conditions->forCandidate($spec);
-
-        // The scope is checked through each candidate's entry, as the sidecar holds no DN.
+        $source = $this->dialect->sidecarByValue($namingContext->sql !== '');
         $scopeJoin = $scope->sql === ''
             ? ''
             : $this->dialect->joinInOrder() . ' entries scope ON scope.entry_id = s.owner_entry_id';
-        $scopeClause = $scope->sql === ''
-            ? ''
-            : "AND $scope->sql";
-
-        // Applied inside the candidate select, since the limit below it would otherwise be spent on excluded rows.
-        $subentryCondition = $this->conditions->subentries(
+        $conditions = $this->candidateConditions(
             $spec,
-            's.owner_entry_id',
+            $namingContext,
+            $scope,
         );
-        $subentryClause = $subentryCondition !== null
-            ? "AND $subentryCondition"
-            : '';
-
-        // Seeks and orders inside the candidate select as well, so the limit is spent on rows the caller has not seen.
-        $seekClause = $spec->after !== null
-            ? 'AND s.owner_entry_id > ?'
-            : '';
         $params = [
             ...$seek->params,
             ...$namingContext->params,
@@ -344,18 +174,44 @@ final readonly class PdoListQueryBuilder
 
         return new SqlQuery(
             <<<SQL
-                SELECT DISTINCT s.owner_entry_id AS d FROM $source
-                    $scopeJoin
-                    WHERE $seek->condition
-                    $namingContextClause
-                    $scopeClause
-                    $subentryClause
-                    $seekClause
-                    ORDER BY s.owner_entry_id
-                    LIMIT ?
+                SELECT DISTINCT s.owner_entry_id AS d
+                FROM $source
+                $scopeJoin
+                WHERE $seek->condition
+                $conditions
+                ORDER BY s.owner_entry_id
+                LIMIT ?
                 SQL,
             $params,
         );
+    }
+
+    /**
+     * Scope, visibility and the cursor must apply before the limit is spent on candidates.
+     */
+    private function candidateConditions(
+        ListQuerySpec $spec,
+        SqlQuery $namingContext,
+        SqlQuery $scope,
+    ): string {
+        $conditions = array_filter([
+            $namingContext->sql,
+            $scope->sql,
+            $this->conditions->subentries(
+                $spec,
+                's.owner_entry_id',
+            ),
+            $spec->after === null
+                ? null
+                : 's.owner_entry_id > ?',
+        ]);
+
+        return $conditions === []
+            ? ''
+            : 'AND ' . implode(
+                ' AND ',
+                $conditions,
+            );
     }
 
     /**
@@ -384,12 +240,17 @@ final readonly class PdoListQueryBuilder
             );
         }
         $params[] = $limit;
+        $union = implode(
+            ' UNION ',
+            $arms,
+        );
 
         return new SqlQuery(
-            'SELECT u.d FROM (' . implode(
-                ' UNION ',
-                $arms,
-            ) . ') u ORDER BY u.d LIMIT ?',
+            <<<SQL
+                SELECT u.d FROM ($union) u
+                ORDER BY u.d
+                LIMIT ?
+                SQL,
             $params,
         );
     }
@@ -402,14 +263,18 @@ final readonly class PdoListQueryBuilder
         if (!$this->shouldLimitChildKeysFirst($spec)) {
             return null;
         }
-        $keys = $this->buildKeys(
+        $keys = $this->keys(
             $spec,
             $spec->limit,
         );
         $entries = $this->dialect->queryFetchAll($spec->entryColumns());
 
         return new SqlQuery(
-            "$entries JOIN ($keys->sql) child_keys USING (entry_id) ORDER BY child_keys.entry_id",
+            <<<SQL
+                $entries
+                JOIN ($keys->sql) child_keys USING (entry_id)
+                ORDER BY child_keys.entry_id
+                SQL,
             $keys->params,
         );
     }
@@ -455,7 +320,7 @@ final readonly class PdoListQueryBuilder
             return null;
         }
 
-        return $this->buildStreamingQuery(
+        return $this->streaming(
             $separate
                 ? $filter->sidecarSeeks
                 : [new SidecarLeaf(
@@ -474,24 +339,5 @@ final readonly class PdoListQueryBuilder
         return $spec->scope->subtree
             && $spec->limit !== null
             && $spec->filter !== null;
-    }
-
-    /**
-     * @param list<SortKeySpec> $sortKeys
-     */
-    private function applySort(
-        SqlQuery $query,
-        array $sortKeys,
-    ): SqlQuery {
-        $sorted = $this->dialect->sortedKeysQuery(
-            $query->sql,
-            $query->params,
-            $sortKeys,
-        );
-
-        return new SqlQuery(
-            $sorted->sql,
-            $sorted->params,
-        );
     }
 }

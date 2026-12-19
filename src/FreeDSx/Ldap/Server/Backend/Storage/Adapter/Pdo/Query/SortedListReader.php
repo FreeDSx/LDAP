@@ -32,7 +32,7 @@ readonly class SortedListReader
      */
     public function __construct(
         private KeyedRows $keyedRows,
-        private PdoListQueryBuilder $queryBuilder,
+        private SortedListQuery $query,
         private int $keysPerSort = 10_000,
     ) {}
 
@@ -50,7 +50,7 @@ readonly class SortedListReader
                 $this->keysPerSort,
                 $wanted,
             );
-        $keys = $this->keyedRows->keysOf($this->queryBuilder->buildSortedKeys(
+        $keys = $this->keyedRows->keysOf($this->query->keys(
             $spec,
             $offset,
             $count,
