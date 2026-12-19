@@ -212,6 +212,31 @@ trait SearchLimitTestsTrait
         );
     }
 
+    public function test_an_inexact_filter_finds_a_late_match_past_the_size_limit_in_candidates(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--seed-entries=10',
+            ],
+        );
+        $this->authenticateUser();
+
+        $entries = $this->ldapClient()->search(
+            Operations::search(Filters::raw('(cn=seed-*9)'))
+                ->base('ou=people,dc=foo,dc=bar')
+                ->useSingleLevelScope()
+                ->sizeLimit(1),
+        );
+
+        self::assertSame(
+            'cn=seed-9,ou=people,dc=foo,dc=bar',
+            $entries->first()?->getDn()->toString(),
+        );
+    }
+
     private static function rangeProbeRequest(): SearchRequest
     {
         return Operations::search(Filters::present('objectClass'))

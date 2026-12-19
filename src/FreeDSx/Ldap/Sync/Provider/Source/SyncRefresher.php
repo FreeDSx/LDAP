@@ -90,9 +90,10 @@ readonly class SyncRefresher
             $this->withSyncUuid($request),
             SubentryVisibility::All,
             $controls,
-            // The privileged control lets its holder read its whole scope past the lookthrough and time limits.
+            // The privileged control lets its holder read the whole scope past the server's search limits.
             new SearchReadOptions(
                 limits: (new SearchLimits(
+                    maxSearchSize: 0,
                     maxSearchTimeLimit: 0,
                     maxSearchLookthrough: 0,
                     maxLinkedValues: 0,

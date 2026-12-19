@@ -107,12 +107,14 @@ final readonly class ListQuerySpec
     /**
      * The same spec seeking past $after, for the next batch of a walk.
      */
-    public function resumingAfter(PageCursor $after): self
-    {
+    public function resumingAfter(
+        PageCursor $after,
+        ?int $limit = null,
+    ): self {
         return new self(
             scope: $this->scope,
             filter: $this->filter,
-            limit: $this->limit,
+            limit: $limit ?? $this->limit,
             sortKeys: $this->sortKeys,
             after: $after,
             withChildFlag: $this->withChildFlag,

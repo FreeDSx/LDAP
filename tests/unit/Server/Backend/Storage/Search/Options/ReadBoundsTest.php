@@ -98,6 +98,35 @@ final class ReadBoundsTest extends TestCase
         );
     }
 
+    public function test_a_size_hint_leaves_room_for_overflow_without_bounding_the_read(): void
+    {
+        $bounds = new ReadBounds(sizeHint: 5);
+
+        self::assertSame(
+            6,
+            $bounds->firstBatchSize(1000),
+        );
+        self::assertNull($bounds->limit());
+        self::assertNull($bounds->rowsToRead());
+    }
+
+    public function test_a_size_hint_neither_expands_a_batch_nor_resizes_a_slice(): void
+    {
+        $page = new ReadBounds(
+            slice: new PageSlice(20),
+            sizeHint: 3,
+        );
+
+        self::assertSame(
+            [1000, 1000, 21],
+            [
+                (new ReadBounds())->firstBatchSize(1000),
+                (new ReadBounds(sizeHint: PHP_INT_MAX))->firstBatchSize(1000),
+                $page->firstBatchSize(21),
+            ],
+        );
+    }
+
     public function test_a_lookthrough_limit_is_known_to_be_passed_one_candidate_past_it(): void
     {
         self::assertSame(
