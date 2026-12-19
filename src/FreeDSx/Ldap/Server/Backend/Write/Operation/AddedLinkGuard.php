@@ -20,33 +20,38 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 use function sprintf;
 
 /**
- * Refuses a write that links an entry outside the server-owned naming contexts to an entry inside one.
+ * Refuses a write that links to an entry in a server-owned naming context, or to one the writer may not see.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ServerOwnedLinkGuard
+readonly class AddedLinkGuard
 {
     public function __construct(
         private ServerOwnedLinkTargets $targets,
         private NamingContextRegistry $registry,
         private LinkedAttributes $linked,
+        private LinkTargetVisibility $visibility,
     ) {}
 
     /**
      * @throws OperationException
      */
-    public function assertAddable(Entry $entry): void
-    {
-        $this->assertNoneServerOwned(
+    public function assertAddable(
+        Entry $entry,
+        WriteContext $context,
+    ): void {
+        $this->assertAllowed(
             $entry->getDn(),
             $this->linked->valuesOf($entry),
+            $context,
         );
     }
 
@@ -59,6 +64,7 @@ readonly class ServerOwnedLinkGuard
         Entry $before,
         Entry $after,
         LinkDelta $links,
+        WriteContext $context,
     ): void {
         // An entry stored without its links read keeps the links it held.
         if ($links->isUntouched()) {
@@ -73,9 +79,10 @@ readonly class ServerOwnedLinkGuard
             )
             : $links;
 
-        $this->assertNoneServerOwned(
+        $this->assertAllowed(
             $after->getDn(),
             $this->addedBy($added),
+            $context,
         );
     }
 
@@ -91,6 +98,31 @@ readonly class ServerOwnedLinkGuard
         }
 
         return $added;
+    }
+
+    /**
+     * @param array<string, list<string>> $values
+     *
+     * @throws OperationException
+     */
+    private function assertAllowed(
+        Dn $owner,
+        array $values,
+        WriteContext $context,
+    ): void {
+        $this->assertNoneServerOwned(
+            $owner,
+            $values,
+        );
+
+        // A write the server makes for itself has no identity whose view could hide an entry.
+        if ($context->isSystem()) {
+            return;
+        }
+        $this->assertEachVisible(
+            $values,
+            $context,
+        );
     }
 
     /**
@@ -111,16 +143,42 @@ readonly class ServerOwnedLinkGuard
         foreach ($values as $name => $targets) {
             foreach ($targets as $value) {
                 if ($this->targets->isServerOwned($name, $value)) {
-                    $this->refuse($name);
+                    $this->refuseServerOwned($name);
                 }
             }
         }
     }
 
     /**
+     * Also judged by name alone, which keeps an entry the writer may not see indistinguishable from a missing one.
+     *
+     * @param array<string, list<string>> $values
+     *
      * @throws OperationException
      */
-    private function refuse(string $name): never
+    private function assertEachVisible(
+        array $values,
+        WriteContext $context,
+    ): void {
+        foreach ($values as $name => $targets) {
+            foreach ($targets as $value) {
+                $isVisible = $this->visibility->isVisible(
+                    $context->getToken(),
+                    $name,
+                    $value,
+                );
+
+                if (!$isVisible) {
+                    $this->refuseHidden($name);
+                }
+            }
+        }
+    }
+
+    /**
+     * @throws OperationException always
+     */
+    private function refuseServerOwned(string $name): never
     {
         throw new OperationException(
             sprintf(
@@ -128,6 +186,20 @@ readonly class ServerOwnedLinkGuard
                 $this->linked->primaryName($name),
             ),
             ResultCode::UNWILLING_TO_PERFORM,
+        );
+    }
+
+    /**
+     * @throws OperationException always
+     */
+    private function refuseHidden(string $name): never
+    {
+        throw new OperationException(
+            sprintf(
+                'The attribute "%s" names an entry the identity may not see.',
+                $this->linked->primaryName($name),
+            ),
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
         );
     }
 }

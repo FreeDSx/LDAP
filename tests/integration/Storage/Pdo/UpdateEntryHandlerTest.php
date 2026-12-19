@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\UpdateEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Token\AnonToken;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -374,10 +375,7 @@ final class UpdateEntryHandlerTest extends TestCase
                     $this->dnOf('Carol'),
                 )],
             ),
-            new WriteContext(
-                new AnonToken(),
-                new ControlBag(),
-            ),
+            $this->writerContext(),
         );
 
         self::assertSame(
@@ -400,10 +398,7 @@ final class UpdateEntryHandlerTest extends TestCase
                     $this->dnOf('Bob'),
                 )],
             ),
-            new WriteContext(
-                new AnonToken(),
-                new ControlBag(),
-            ),
+            $this->writerContext(),
         );
 
         self::assertSame(
@@ -488,10 +483,18 @@ final class UpdateEntryHandlerTest extends TestCase
                 new Dn($dn),
                 $changes,
             ),
-            new WriteContext(
-                new AnonToken(),
-                new ControlBag(),
-            ),
+            $this->writerContext(),
+        );
+    }
+
+    /**
+     * A client write by an identity that may search the entries its links name.
+     */
+    private function writerContext(): WriteContext
+    {
+        return new WriteContext(
+            BindToken::fromDn($this->dnOf('Writer')),
+            new ControlBag(),
         );
     }
 

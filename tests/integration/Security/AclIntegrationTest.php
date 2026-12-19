@@ -175,6 +175,84 @@ final class AclIntegrationTest extends ServerTestCase
         $this->ldapClient()->update($entry);
     }
 
+    public function testALinkCannotTellAStoredEntryTheWriterMayNotSearchFromAMissingOne(): void
+    {
+        $this->authenticateUser();
+
+        try {
+            self::assertSame(
+                [
+                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                    [],
+                ],
+                [
+                    $this->seeAlsoLinkCodeFor(LdapAclCommand::VAULTED_DN),
+                    $this->seeAlsoLinkCodeFor(LdapAclCommand::UNSTORED_VAULTED_DN),
+                    $this->usersSeeAlso(),
+                ],
+            );
+        } finally {
+            $this->clearUsersSeeAlso();
+        }
+    }
+
+    public function testALinkToAnEntryTheWriterMaySearchIsStored(): void
+    {
+        $this->authenticateUser();
+
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                'cn=user,dc=foo,dc=bar',
+                Change::add(
+                    'seeAlso',
+                    LdapAclCommand::DELEGATE_DN,
+                ),
+            ));
+
+            self::assertSame(
+                [LdapAclCommand::DELEGATE_DN],
+                $this->usersSeeAlso(),
+            );
+        } finally {
+            $this->clearUsersSeeAlso();
+        }
+    }
+
+    public function testAWriterKeepsAHeldLinkToAnEntryItMayNotSearchWhileAddingAnother(): void
+    {
+        $this->authenticateAdmin();
+        $this->ldapClient()->send(Operations::modify(
+            'cn=user,dc=foo,dc=bar',
+            Change::add(
+                'seeAlso',
+                LdapAclCommand::VAULTED_DN,
+            ),
+        ));
+
+        try {
+            $this->authenticateUser();
+            $this->ldapClient()->send(Operations::modify(
+                'cn=user,dc=foo,dc=bar',
+                Change::replace(
+                    'seeAlso',
+                    LdapAclCommand::VAULTED_DN,
+                    LdapAclCommand::DELEGATE_DN,
+                ),
+            ));
+
+            self::assertEqualsCanonicalizing(
+                [
+                    LdapAclCommand::VAULTED_DN,
+                    LdapAclCommand::DELEGATE_DN,
+                ],
+                $this->usersSeeAlso(),
+            );
+        } finally {
+            $this->clearUsersSeeAlso();
+        }
+    }
+
     public function testGroupMemberCanAddEntry(): void
     {
         $this->authenticateAdmin();
@@ -1991,6 +2069,47 @@ final class AclIntegrationTest extends ServerTestCase
             $this->authenticateAdmin();
             $this->ldapClient()->delete($groupDn);
         }
+    }
+
+    private function seeAlsoLinkCodeFor(string $dn): int
+    {
+        try {
+            $this->ldapClient()->send(Operations::modify(
+                'cn=user,dc=foo,dc=bar',
+                Change::add(
+                    'seeAlso',
+                    $dn,
+                ),
+            ));
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        self::fail('Expected an OperationException was not thrown.');
+    }
+
+    /**
+     * The links cn=user holds, as an administrator reads them.
+     *
+     * @return list<string>
+     */
+    private function usersSeeAlso(): array
+    {
+        $this->authenticateAdmin();
+
+        return array_values($this->ldapClient()->read(
+            'cn=user,dc=foo,dc=bar',
+            ['seeAlso'],
+        )?->get('seeAlso')?->getValues() ?? []);
+    }
+
+    private function clearUsersSeeAlso(): void
+    {
+        $this->authenticateAdmin();
+        $this->ldapClient()->send(Operations::modify(
+            'cn=user,dc=foo,dc=bar',
+            Change::replace('seeAlso'),
+        ));
     }
 
     private function passwordModifyCodeFor(string $dn): int

@@ -74,6 +74,15 @@ cn: hidden
 sn: Hidden
 userPassword: {SHA}8Qf/KGk50GBzmcL51KhuYxOpMqY=
 
+dn: ou=vault,dc=foo,dc=bar
+objectClass: organizationalUnit
+ou: vault
+
+dn: cn=vaulted,ou=vault,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: vaulted
+sn: Vaulted
+
 dn: cn=nicknamed,dc=foo,dc=bar
 objectClass: inetOrgPerson
 cn: nicknamed

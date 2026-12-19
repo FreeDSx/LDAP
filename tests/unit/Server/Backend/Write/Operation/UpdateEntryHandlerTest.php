@@ -1137,7 +1137,10 @@ final class UpdateEntryHandlerTest extends TestCase
                 new Dn(self::ADMINS),
                 $changes,
             ),
-            $this->context(),
+            new WriteContext(
+                BindToken::fromDn(self::ALICE),
+                new ControlBag(),
+            ),
         );
     }
 
