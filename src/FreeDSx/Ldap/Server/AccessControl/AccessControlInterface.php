@@ -32,6 +32,11 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 interface AccessControlInterface
 {
     /**
+     * The diagnostic an access refusal answers with when it keeps its cause to itself.
+     */
+    public const ACCESS_DENIED = 'Access denied.';
+
+    /**
      * Assert that $token may perform $operation on $dn.
      *
      * @throws OperationException with ResultCode::INSUFFICIENT_ACCESS_RIGHTS on denial

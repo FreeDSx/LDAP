@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
@@ -65,7 +66,7 @@ final readonly class SyncPersistStreamer
         while (true) {
             if ($this->revocation->isRevoked($query->token)) {
                 throw new OperationException(
-                    'Insufficient access rights.',
+                    AccessControlInterface::ACCESS_DENIED,
                     ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
                 );
             }

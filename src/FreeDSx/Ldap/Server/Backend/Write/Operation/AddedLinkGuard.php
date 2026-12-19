@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
@@ -169,7 +170,7 @@ readonly class AddedLinkGuard
                 );
 
                 if (!$isVisible) {
-                    $this->refuseHidden($name);
+                    $this->refuseHidden();
                 }
             }
         }
@@ -192,13 +193,10 @@ readonly class AddedLinkGuard
     /**
      * @throws OperationException always
      */
-    private function refuseHidden(string $name): never
+    private function refuseHidden(): never
     {
         throw new OperationException(
-            sprintf(
-                'The attribute "%s" names an entry the identity may not see.',
-                $this->linked->primaryName($name),
-            ),
+            AccessControlInterface::ACCESS_DENIED,
             ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
         );
     }

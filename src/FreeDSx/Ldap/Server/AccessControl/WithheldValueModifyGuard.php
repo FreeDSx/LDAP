@@ -57,7 +57,7 @@ final readonly class WithheldValueModifyGuard
 
             if ($this->policy->isWithheldFromFilter($change->getAttribute()->getName(), $token)) {
                 throw new OperationException(
-                    'Insufficient access rights.',
+                    AccessControlInterface::ACCESS_DENIED,
                     ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
                 );
             }

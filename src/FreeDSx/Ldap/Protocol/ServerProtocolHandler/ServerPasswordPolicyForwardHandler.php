@@ -112,7 +112,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         $replica = new ReplicaNodeSubjectMatcher();
         if (!$replica->matches($token, null)) {
             throw new OperationException(
-                'Insufficient access rights.',
+                AccessControlInterface::ACCESS_DENIED,
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
             );
         }

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -37,8 +38,6 @@ use function in_array;
  */
 readonly class NodeSessionMiddleware implements MiddlewareInterface
 {
-    private const DIAGNOSTIC = 'Insufficient access rights.';
-
     /**
      * @var list<OperationType>
      */
@@ -71,7 +70,7 @@ readonly class NodeSessionMiddleware implements MiddlewareInterface
         }
         if ($this->revocation->isRevoked($token) || $this->isWrite($context)) {
             throw new OperationException(
-                self::DIAGNOSTIC,
+                AccessControlInterface::ACCESS_DENIED,
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
             );
         }
