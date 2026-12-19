@@ -574,7 +574,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
     private function deny(): never
     {
         throw new OperationException(
-            'Access denied.',
+            self::ACCESS_DENIED,
             ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
         );
     }
