@@ -32,12 +32,14 @@ final readonly class ReadBounds
      * @param int $lookthroughLimit Candidates the read may examine, or zero for no bound.
      * @param ?PageSlice $slice Where to resume and how many candidates to hand over, or null for the whole result.
      * @param OperationSignalInterface $signal Stops the read once the client gives up on the operation it serves.
+     * @param int $sizeHint The number of entries the caller can return, or zero for no hint.
      */
     public function __construct(
         public ?float $deadline = null,
         public int $lookthroughLimit = 0,
         private ?PageSlice $slice = null,
         public OperationSignalInterface $signal = new NoOperationSignal(),
+        private int $sizeHint = 0,
     ) {}
 
     /**
@@ -69,6 +71,18 @@ final readonly class ReadBounds
             $dueAt,
             $this->deadline ?? INF,
         );
+    }
+
+    /**
+     * Allow one more match to signal overflow, leaving the rest available if access checks hide entries.
+     */
+    public function firstBatchSize(int $batchSize): int
+    {
+        if ($this->slice !== null || $this->sizeHint <= 0 || $this->sizeHint >= $batchSize) {
+            return $batchSize;
+        }
+
+        return $this->sizeHint + 1;
     }
 
     /**

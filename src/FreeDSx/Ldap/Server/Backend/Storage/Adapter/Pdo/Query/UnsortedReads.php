@@ -147,16 +147,13 @@ readonly class UnsortedReads
         ?NamingContextScope $namingContext,
     ): EntryStream {
         $maxRows = $options->bounds->rowsToRead();
-        $batchSize = $maxRows === null
-            ? self::FETCH_BATCH_SIZE
-            : min(
-                $maxRows,
-                self::FETCH_BATCH_SIZE,
-            );
+        $batchSize = self::batchSize($maxRows);
         $spec = ListQuerySpec::fromOptions(
             $options,
             $filterResult,
-            $batchSize,
+            $filterResult?->isExact === true
+                ? $options->bounds->firstBatchSize($batchSize)
+                : $batchSize,
             [],
             $namingContext,
         );
@@ -183,14 +180,12 @@ readonly class UnsortedReads
                 ? $this->generateBatches(
                     $this->queries->entries($spec),
                     $options,
-                    $batchSize,
                     $spec,
                     $maxRows,
                 )
                 : $this->generateWalkedBatches(
                     $spec,
                     $options,
-                    $batchSize,
                     $maxRows,
                     $walk,
                 ),
@@ -300,7 +295,6 @@ readonly class UnsortedReads
     private function generateBatches(
         SqlQuery $query,
         StorageListOptions $options,
-        int $batchSize,
         ListQuerySpec $spec,
         ?int $maxRows,
     ): Generator {
@@ -323,7 +317,7 @@ readonly class UnsortedReads
             $cursor = $batch->cursor ?? $cursor;
 
             $pageIsFull = $batch->hasMore;
-            $resultIsExhausted = $batch->rows < $batchSize;
+            $resultIsExhausted = $batch->rows < $spec->limit;
             $ceilingIsReached = $maxRows !== null && $read >= $maxRows;
 
             if ($cursor === null || $pageIsFull || $resultIsExhausted || $ceilingIsReached) {
@@ -334,7 +328,14 @@ readonly class UnsortedReads
                 );
             }
 
-            $query = $this->queries->entries($spec->resumingAfter($cursor));
+            $spec = $spec->resumingAfter(
+                $cursor,
+                self::batchSize(
+                    $maxRows,
+                    $read,
+                ),
+            );
+            $query = $this->queries->entries($spec);
         }
     }
 
@@ -405,7 +406,6 @@ readonly class UnsortedReads
     private function generateWalkedBatches(
         ListQuerySpec $spec,
         StorageListOptions $options,
-        int $batchSize,
         ?int $maxRows,
         EntryWalk $walk,
     ): Generator {
@@ -417,7 +417,13 @@ readonly class UnsortedReads
         while (true) {
             $resumed = $cursor === null
                 ? $spec
-                : $spec->resumingAfter($cursor);
+                : $spec->resumingAfter(
+                    $cursor,
+                    self::batchSize(
+                        $maxRows,
+                        $read,
+                    ),
+                );
             $boundary = $walking
                 ? $this->selectivity->walkBoundary(
                     $walk,
@@ -442,7 +448,7 @@ readonly class UnsortedReads
             );
             $read += $batch->rows;
             $cursor = $batch->cursor ?? $cursor;
-            $isFull = $batch->rows >= $batchSize;
+            $isFull = $batch->rows >= $resumed->limit;
 
             $pageIsFull = $batch->hasMore;
             $ceilingIsReached = $maxRows !== null && $read >= $maxRows;
@@ -462,5 +468,17 @@ readonly class UnsortedReads
                 $cursor = PageCursor::afterEntry($boundary);
             }
         }
+    }
+
+    private static function batchSize(
+        ?int $maxRows,
+        int $read = 0,
+    ): int {
+        return $maxRows === null
+            ? self::FETCH_BATCH_SIZE
+            : min(
+                $maxRows - $read,
+                self::FETCH_BATCH_SIZE,
+            );
     }
 }

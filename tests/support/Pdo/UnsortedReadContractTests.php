@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 use function array_chunk;
+use function array_key_last;
 use function array_map;
 use function array_slice;
 use function count;
@@ -53,6 +54,129 @@ trait UnsortedReadContractTests
     use PdoListFixtureTrait;
 
     private UnsortedReads $subject;
+
+    #[DataProvider('childBatches')]
+    public function test_a_size_hint_shrinks_only_the_first_batch_of_an_exact_search(
+        string $filter,
+        int $sizeHint,
+        bool $exact,
+        int ...$limits,
+    ): void {
+        $this->storeUnsortedNumbered(
+            0,
+            5,
+        );
+        $stream = $this->subject->stream(new StorageListOptions(
+            scope: new ListScope(
+                new Dn(self::BASE),
+                subtree: false,
+            ),
+            filter: Filters::raw($filter),
+            bounds: new ReadBounds(sizeHint: $sizeHint),
+        ));
+
+        self::assertSame(
+            $exact,
+            $stream->isPreFiltered,
+        );
+        self::assertSame(
+            self::unsortedRange(
+                0,
+                5,
+            ),
+            self::dnsOf($stream),
+        );
+        self::assertSame(
+            $limits,
+            $this->batchLimits(),
+        );
+    }
+
+    /**
+     * @return array<string, list<string|int|bool>>
+     */
+    public static function childBatches(): array
+    {
+        return [
+            'exact filter' => [
+                '(sn=x)',
+                2,
+                true,
+                3,
+                1000,
+            ],
+            'inexact filter' => [
+                '(cn=e*5)',
+                1,
+                false,
+                1000,
+            ],
+            'no size or lookthrough limit' => [
+                '(sn=x)',
+                0,
+                true,
+                1000,
+            ],
+            'above the batch size' => [
+                '(sn=x)',
+                1500,
+                true,
+                1000,
+            ],
+        ];
+    }
+
+    #[DataProvider('hintedSubtrees')]
+    public function test_resuming_a_short_first_batch_stays_within_the_lookthrough_ceiling(
+        string $filter,
+        bool $walks,
+    ): void {
+        $this->storeUnsortedNumbered(
+            0,
+            39,
+        );
+        $stream = $this->subject->stream(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::raw($filter),
+            bounds: new ReadBounds(
+                lookthroughLimit: 6,
+                sizeHint: 2,
+            ),
+        ));
+
+        self::assertSame(
+            self::unsortedRange(
+                0,
+                6,
+            ),
+            self::dnsOf($stream),
+        );
+        self::assertSame(
+            [3, 4],
+            $this->batchLimits(),
+        );
+        self::assertSame(
+            $walks,
+            $this->walked(),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function hintedSubtrees(): array
+    {
+        return [
+            'seeking a value' => [
+                '(sn=x)',
+                false,
+            ],
+            'walking entries' => [
+                '(cn=*)',
+                true,
+            ],
+        ];
+    }
 
     public function test_an_object_class_held_under_either_spelling_is_read_once_in_key_order(): void
     {
@@ -995,6 +1119,21 @@ trait UnsortedReadContractTests
             true,
             $subentries,
         );
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function batchLimits(): array
+    {
+        $limits = [];
+        foreach ($this->pdo->bindingsMatching('SELECT entry_id, lc_dn, dn, attributes') as $bindings) {
+            $limit = $bindings[array_key_last($bindings)][0];
+            self::assertIsInt($limit);
+            $limits[] = $limit;
+        }
+
+        return $limits;
     }
 
     private function walked(): bool

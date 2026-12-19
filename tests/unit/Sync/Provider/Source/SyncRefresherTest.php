@@ -217,9 +217,10 @@ final class SyncRefresherTest extends TestCase
         self::assertFalse($this->searchedWithDerived);
     }
 
-    public function test_entries_are_read_past_the_servers_lookthrough_and_time_limits(): void
+    public function test_a_full_refresh_ignores_the_servers_size_time_and_lookthrough_limits(): void
     {
         $this->refresh(new SearchLimits(
+            maxSearchSize: 3,
             maxSearchTimeLimit: 120,
             maxSearchLookthrough: 5000,
         ));
@@ -228,10 +229,12 @@ final class SyncRefresherTest extends TestCase
             [
                 0,
                 0,
+                0,
             ],
             [
-                $this->searchedWithin?->maxSearchLookthrough(),
+                $this->searchedWithin?->maxSearchSize(),
                 $this->searchedWithin?->maxSearchTimeLimit(),
+                $this->searchedWithin?->maxSearchLookthrough(),
             ],
         );
     }

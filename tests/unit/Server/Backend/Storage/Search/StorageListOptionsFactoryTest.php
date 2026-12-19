@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -310,6 +311,57 @@ final class StorageListOptionsFactoryTest extends TestCase
             7,
             $bounds->limit(),
         );
+    }
+
+    #[DataProvider('searchSizes')]
+    public function test_the_first_batch_allows_one_past_the_effective_size_limit(
+        int $requested,
+        int $maximum,
+        int $expected,
+    ): void {
+        $bounds = $this->make(
+            $this->request->sizeLimit($requested),
+            limits: new SearchLimits(maxSearchSize: $maximum),
+        )->bounds;
+
+        self::assertSame(
+            $expected,
+            $bounds->firstBatchSize(1000),
+        );
+    }
+
+    /**
+     * @return array<string, array{int, int, int}>
+     */
+    public static function searchSizes(): array
+    {
+        return [
+            'no size limit' => [
+                0,
+                0,
+                1000,
+            ],
+            'client alone' => [
+                500,
+                0,
+                501,
+            ],
+            'server alone' => [
+                0,
+                10,
+                11,
+            ],
+            'client asks for fewer' => [
+                5,
+                10,
+                6,
+            ],
+            'server allows fewer' => [
+                10,
+                5,
+                6,
+            ],
+        ];
     }
 
     private function make(
