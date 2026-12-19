@@ -183,12 +183,12 @@ use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
-use FreeDSx\Ldap\Server\Middleware\AssertionValueSizeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
+use FreeDSx\Ldap\Server\Middleware\ValueSizeMiddleware;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Exception\RuntimeException;
@@ -1614,7 +1614,7 @@ class ContainerTest extends TestCase
             [MetricsMiddleware::class],
             [CriticalControlMiddleware::class],
             [AssertionMiddleware::class],
-            [AssertionValueSizeMiddleware::class],
+            [ValueSizeMiddleware::class],
             [ValueSizeLimits::class],
             [AttributeTypeCanonicalizationMiddleware::class],
             [ResourceLimitMiddleware::class],

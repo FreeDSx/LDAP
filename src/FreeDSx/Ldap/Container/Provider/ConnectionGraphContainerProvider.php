@@ -35,7 +35,6 @@ use FreeDSx\Ldap\Server\AccessControl\WithheldFilterRewriter;
 use FreeDSx\Ldap\Server\AccessControl\WithheldValueModifyGuard;
 use FreeDSx\Ldap\Server\Middleware\AliasDereferenceMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
-use FreeDSx\Ldap\Server\Middleware\AssertionValueSizeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
@@ -44,6 +43,7 @@ use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
+use FreeDSx\Ldap\Server\Middleware\ValueSizeMiddleware;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
@@ -74,7 +74,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
             AttributeTypeCanonicalizationMiddleware::class => static fn(Container $container): AttributeTypeCanonicalizationMiddleware => new AttributeTypeCanonicalizationMiddleware(
                 $container->get(AttributeTypeSpelling::class),
             ),
-            AssertionValueSizeMiddleware::class => $this->makeAssertionValueSizeMiddleware(...),
+            ValueSizeMiddleware::class => $this->makeValueSizeMiddleware(...),
             AliasDereferenceMiddleware::class => $this->makeAliasDereferenceMiddleware(...),
             WithheldAttributeMiddleware::class => $this->makeWithheldAttributeMiddleware(...),
             AssertionMiddleware::class => $this->makeAssertionMiddleware(...),
@@ -84,9 +84,9 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
         ];
     }
 
-    private function makeAssertionValueSizeMiddleware(Container $container): AssertionValueSizeMiddleware
+    private function makeValueSizeMiddleware(Container $container): ValueSizeMiddleware
     {
-        return new AssertionValueSizeMiddleware($container->get(ValueSizeLimits::class));
+        return new ValueSizeMiddleware($container->get(ValueSizeLimits::class));
     }
 
     private function makeReadOnlyMiddleware(Container $container): ReadOnlyMiddleware

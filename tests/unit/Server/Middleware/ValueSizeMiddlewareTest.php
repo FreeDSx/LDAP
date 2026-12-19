@@ -15,6 +15,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Controls;
+use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
@@ -26,8 +28,8 @@ use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Middleware\AssertionValueSizeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
+use FreeDSx\Ldap\Server\Middleware\ValueSizeMiddleware;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
@@ -35,9 +37,9 @@ use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
 
 use function str_repeat;
 
-final class AssertionValueSizeMiddlewareTest extends TestCase
+final class ValueSizeMiddlewareTest extends TestCase
 {
-    private AssertionValueSizeMiddleware $subject;
+    private ValueSizeMiddleware $subject;
 
     private RecordingMiddlewareHandler $next;
 
@@ -62,7 +64,7 @@ final class AssertionValueSizeMiddlewareTest extends TestCase
                 extensions: [AttributeType::EXTENSION_MAX_VALUE_BYTES => ['0']],
             ));
 
-        $this->subject = new AssertionValueSizeMiddleware(new ValueSizeLimits(
+        $this->subject = new ValueSizeMiddleware(new ValueSizeLimits(
             $schema,
             10,
         ));
@@ -70,7 +72,8 @@ final class AssertionValueSizeMiddlewareTest extends TestCase
     }
 
     #[DataProvider('oversizedAssertionProvider')]
-    public function test_a_request_asserting_a_value_past_its_types_limit_is_refused_as_an_administrative_limit(
+    #[DataProvider('oversizedWriteProvider')]
+    public function test_a_request_carrying_a_value_past_its_types_limit_is_refused_as_an_administrative_limit(
         LdapMessageRequest $request,
     ): void {
         try {
@@ -87,6 +90,68 @@ final class AssertionValueSizeMiddlewareTest extends TestCase
         }
 
         self::assertNull($this->next->received);
+    }
+
+    /**
+     * @return iterable<string, array{LdapMessageRequest}>
+     */
+    public static function oversizedWriteProvider(): iterable
+    {
+        yield 'an added entry value' => [
+            new LdapMessageRequest(
+                1,
+                Operations::add(Entry::fromArray(
+                    'cn=foo,dc=foo,dc=bar',
+                    ['gadgetPlain' => self::bytes(11)],
+                )),
+            ),
+        ];
+        yield 'an added entry value past its own type limit' => [
+            new LdapMessageRequest(
+                1,
+                Operations::add(Entry::fromArray(
+                    'cn=foo,dc=foo,dc=bar',
+                    ['gadgetLooser' => self::bytes(21)],
+                )),
+            ),
+        ];
+        yield 'a value a modify adds' => [
+            new LdapMessageRequest(
+                1,
+                Operations::modify(
+                    'cn=foo,dc=foo,dc=bar',
+                    Change::add(
+                        'gadgetPlain',
+                        'a',
+                        self::bytes(11),
+                    ),
+                ),
+            ),
+        ];
+        yield 'a value a modify replaces with' => [
+            new LdapMessageRequest(
+                1,
+                Operations::modify(
+                    'cn=foo,dc=foo,dc=bar',
+                    Change::replace(
+                        'gadgetPlain;lang-en',
+                        self::bytes(11),
+                    ),
+                ),
+            ),
+        ];
+        yield 'a value a modify deletes' => [
+            new LdapMessageRequest(
+                1,
+                Operations::modify(
+                    'cn=foo,dc=foo,dc=bar',
+                    Change::delete(
+                        'gadgetPlain',
+                        self::bytes(11),
+                    ),
+                ),
+            ),
+        ];
     }
 
     /**
@@ -224,7 +289,8 @@ final class AssertionValueSizeMiddlewareTest extends TestCase
     }
 
     #[DataProvider('withinLimitProvider')]
-    public function test_a_request_asserting_values_within_their_types_limits_passes_through(
+    #[DataProvider('writeWithinLimitProvider')]
+    public function test_a_request_carrying_values_within_their_types_limits_passes_through(
         LdapMessageRequest $request,
     ): void {
         $this->subject->process(
@@ -233,6 +299,55 @@ final class AssertionValueSizeMiddlewareTest extends TestCase
         );
 
         self::assertNotNull($this->next->received);
+    }
+
+    /**
+     * @return iterable<string, array{LdapMessageRequest}>
+     */
+    public static function writeWithinLimitProvider(): iterable
+    {
+        yield 'an added entry value at the default limit' => [
+            new LdapMessageRequest(
+                1,
+                Operations::add(Entry::fromArray(
+                    'cn=foo,dc=foo,dc=bar',
+                    ['gadgetPlain' => self::bytes(10)],
+                )),
+            ),
+        ];
+        yield 'an added entry value within its own type limit' => [
+            new LdapMessageRequest(
+                1,
+                Operations::add(Entry::fromArray(
+                    'cn=foo,dc=foo,dc=bar',
+                    ['gadgetLooser' => self::bytes(20)],
+                )),
+            ),
+        ];
+        yield 'a modify of a type without a limit' => [
+            new LdapMessageRequest(
+                1,
+                Operations::modify(
+                    'cn=foo,dc=foo,dc=bar',
+                    Change::replace(
+                        'gadgetUnbounded',
+                        self::bytes(1000),
+                    ),
+                ),
+            ),
+        ];
+        yield 'a modify deleting a value at the default limit' => [
+            new LdapMessageRequest(
+                1,
+                Operations::modify(
+                    'cn=foo,dc=foo,dc=bar',
+                    Change::delete(
+                        'gadgetPlain',
+                        self::bytes(10),
+                    ),
+                ),
+            ),
+        ];
     }
 
     /**
@@ -319,7 +434,7 @@ final class AssertionValueSizeMiddlewareTest extends TestCase
 
     public function test_the_refusal_is_answered_with_a_fixed_message(): void
     {
-        $this->expectExceptionMessage('An asserted value is larger than the server allows.');
+        $this->expectExceptionMessage('A value is larger than the server allows.');
 
         $this->subject->process(
             new ServerRequestContext(new LdapMessageRequest(

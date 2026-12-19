@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
@@ -256,6 +257,63 @@ trait RequestLimitsTestsTrait
                 SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
             ),
         );
+    }
+
+    public function testAModifyDeletingAValuePastItsTypesSizeLimitIsRefusedAndTheSessionContinues(): void
+    {
+        $this->authenticateUser();
+
+        try {
+            $this->ldapClient()->sendAndReceive(Operations::modify(
+                'cn=user,dc=foo,dc=bar',
+                Change::delete(
+                    'description',
+                    str_repeat(
+                        "\u{FDFA}",
+                        intdiv(
+                            SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                            3,
+                        ) + 1,
+                    ),
+                ),
+            ));
+            self::fail('The oversized delete value should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            'dn:cn=user,dc=foo,dc=bar',
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function testAnUnboundAddOfAValuePastItsTypesSizeLimitIsRefusedAsAnAdministrativeLimit(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->ldapClient()->create(Entry::fromArray(
+            'cn=oversized,dc=foo,dc=bar',
+            [
+                'objectClass' => [
+                    'top',
+                    'inetOrgPerson',
+                ],
+                'cn' => 'oversized',
+                'sn' => 'Oversized',
+                'member' => 'cn=' . str_repeat(
+                    "\u{FDFA}",
+                    intdiv(
+                        SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                        3,
+                    ) + 1,
+                ) . ',dc=foo,dc=bar',
+            ],
+        ));
     }
 
     public function testASearchAssertingAPhotoWithinItsOwnSizeLimitIsAnswered(): void
