@@ -232,7 +232,7 @@ readonly class SortedReads
                     $spec,
                     $keys,
                 ),
-                $options->bounds->deadline,
+                $options->bounds,
                 $limit === null
                     ? null
                     : $limit - $read,

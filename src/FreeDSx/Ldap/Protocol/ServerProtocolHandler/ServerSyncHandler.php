@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
@@ -101,6 +102,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $request,
             $token,
         );
+        $cancellation = new Cancellation();
 
         // Anchored after the head, which leaves any base change the anchor misses in the journal past it.
         $query = new SyncQuery(
@@ -116,6 +118,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             ),
             $messageId,
             $contentKey,
+            $cancellation,
         );
         $sinceSeq = $this->checkpoints->resumeFrom(
             $control,
@@ -147,7 +150,6 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $message,
             $state->entriesReturned,
         );
-        $cancellation = new Cancellation();
 
         // A delete phase only for an incremental sync that sent explicit deletes; a full refresh is a present phase.
         $refreshDeletes = $sinceSeq !== null;
@@ -175,7 +177,6 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
                             $this->streamer->stream(
                                 $head,
                                 $query,
-                                $cancellation,
                             ),
                         ),
                         $cancellation,
@@ -247,11 +248,18 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         int $messageId,
         bool $refreshDeletes,
     ): Generator {
-        foreach ($refresh as $response) {
-            yield $response;
+        try {
+            foreach ($refresh as $response) {
+                yield $response;
 
-            if ($cancellation->isSignalled()) {
-                break;
+                if ($cancellation->isSignalled()) {
+                    break;
+                }
+            }
+        } catch (OperationSignalledException $e) {
+            // A read that saw the signal before sending anything more stops here, and the signal decides the ending.
+            if (!$cancellation->holdsSignal()) {
+                throw $e;
             }
         }
 

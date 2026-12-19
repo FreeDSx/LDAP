@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
@@ -57,6 +58,7 @@ readonly class SyncChanges
      *
      * @throws JournalLapsedException
      * @throws OperationException
+     * @throws OperationSignalledException
      */
     public function since(
         int $sinceSeq,
@@ -65,22 +67,26 @@ readonly class SyncChanges
         bool $refresh,
         ?ReadDeadline $deadline = null,
     ): iterable {
+        $guard = new SyncReadGuard(
+            $query->cancellation,
+            $deadline,
+        );
         $window = $this->windowOf(
             $sinceSeq,
             $throughSeq,
             $query,
             $refresh,
-            $deadline,
+            $guard,
         );
 
         $records = $this->stream->since(
             $sinceSeq,
             $query->scope,
             $throughSeq,
+            $guard,
         );
 
         foreach ($records as $record) {
-            $deadline?->assertNotPassed();
             $change = $record->change;
 
             if (!$window->isLatest($record) || $window->wasSent($change->entryUuid)) {
@@ -108,7 +114,7 @@ readonly class SyncChanges
         int $throughSeq,
         SyncQuery $query,
         bool $refresh,
-        ?ReadDeadline $deadline,
+        SyncReadGuard $guard,
     ): ChangeWindow {
         $window = new ChangeWindow(
             $query->scope,
@@ -123,10 +129,10 @@ readonly class SyncChanges
             $sinceSeq,
             $query->scope,
             $throughSeq,
+            $guard,
         );
 
         foreach ($records as $record) {
-            $deadline?->assertNotPassed();
             $window->record($record);
         }
 

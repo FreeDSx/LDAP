@@ -12,6 +12,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
@@ -41,13 +42,15 @@ final class ProxyRequestPipelineTest extends TestCase
             $this->forwarder,
             new ResponseWriter(
                 $queue = $this->createMock(ServerQueue::class),
-                new DecodeFailureResponder(
-                    $queue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
-                ),
-                new OutOfSequenceResponder(
-                    $queue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                new SignalPoller(
+                    new DecodeFailureResponder(
+                        $queue,
+                        new ServerAuthorization(TestServerOptions::defaults()),
+                    ),
+                    new OutOfSequenceResponder(
+                        $queue,
+                        new ServerAuthorization(TestServerOptions::defaults()),
+                    ),
                 ),
             ),
         );

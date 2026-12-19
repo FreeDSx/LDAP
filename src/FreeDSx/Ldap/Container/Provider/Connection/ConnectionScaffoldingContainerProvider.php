@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\RequestDispatcher;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
@@ -68,6 +69,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             SessionEndPolicy::class => $this->makeSessionEndPolicy(...),
             AnonymousBind::class => $this->makeAnonymousBind(...),
             ResponseWriter::class => $this->makeResponseWriter(...),
+            SignalPoller::class => $this->makeSignalPoller(...),
             RequestValidationMiddleware::class => static fn(): RequestValidationMiddleware => new RequestValidationMiddleware(),
             ConnectionProtection::class => $this->makeConnectionProtection(...),
             ConfidentialityMiddleware::class => $this->makeConfidentialityMiddleware(...),
@@ -196,13 +198,18 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
 
     private function makeResponseWriter(Container $container): ResponseWriter
     {
-        $queue = $container->get(ServerQueue::class);
-
         return new ResponseWriter(
-            $queue,
+            $container->get(ServerQueue::class),
+            $container->get(SignalPoller::class),
+        );
+    }
+
+    private function makeSignalPoller(Container $container): SignalPoller
+    {
+        return new SignalPoller(
             $container->get(DecodeFailureResponder::class),
             new OutOfSequenceResponder(
-                $queue,
+                $container->get(ServerQueue::class),
                 $container->get(ServerAuthorization::class),
                 $container->get(EventLogger::class),
                 new OperationAuditor($container->get(EventLogger::class)),

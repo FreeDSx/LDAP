@@ -13,14 +13,65 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Search\Options;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Storage\ScriptedOperationSignal;
 
 final class ReadBoundsTest extends TestCase
 {
+    public function test_a_read_with_no_deadline_and_no_signal_never_checks_the_clock(): void
+    {
+        self::assertSame(
+            INF,
+            (new ReadBounds())->nextCheckAt(),
+        );
+    }
+
+    public function test_a_read_next_checks_at_the_earlier_of_its_deadline_and_its_signal(): void
+    {
+        self::assertSame(
+            0.0,
+            (new ReadBounds(
+                deadline: 50.0,
+                signal: new ScriptedOperationSignal(),
+            ))->nextCheckAt(),
+        );
+        self::assertSame(
+            50.0,
+            (new ReadBounds(deadline: 50.0))->nextCheckAt(),
+        );
+    }
+
+    public function test_a_check_past_the_deadline_stops_the_read_for_time(): void
+    {
+        $this->expectException(TimeLimitExceededException::class);
+
+        (new ReadBounds(deadline: 50.0))->check(60.0);
+    }
+
+    public function test_a_check_before_the_deadline_says_when_to_look_again(): void
+    {
+        self::assertSame(
+            50.0,
+            (new ReadBounds(deadline: 50.0))->check(40.0),
+        );
+    }
+
+    public function test_a_signal_due_with_an_expired_deadline_stops_the_read_for_the_signal(): void
+    {
+        $this->expectException(OperationSignalledException::class);
+
+        (new ReadBounds(
+            deadline: 50.0,
+            signal: new ScriptedOperationSignal(),
+        ))->check(60.0);
+    }
+
     public function test_without_a_slice_the_read_is_unbounded_and_starts_from_the_beginning(): void
     {
         $subject = new ReadBounds();

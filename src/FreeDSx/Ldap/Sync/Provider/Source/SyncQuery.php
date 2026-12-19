@@ -14,11 +14,12 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 
 /**
- * What one consumer syncs, who it syncs as, the message its responses answer, and the content its cookies name.
+ * What one consumer syncs, who as, the message it answers, the content its cookies name, and how it ends.
  *
  * @internal
  *
@@ -33,5 +34,6 @@ readonly class SyncQuery
         public SyncAudience $audience,
         public int $messageId,
         public string $contentKey,
+        public Cancellation $cancellation,
     ) {}
 }

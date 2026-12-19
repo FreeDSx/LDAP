@@ -13,13 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Queue\Response;
 
-use FreeDSx\Ldap\Exception\MessageDecodeException;
-use FreeDSx\Ldap\Protocol\DecodeFailureOutcome;
-use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
-use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use Throwable;
+
+use function microtime;
 
 /**
  * Drains a handler's ResponseStream to the queue and resolves its outcome.
@@ -27,12 +25,11 @@ use Throwable;
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ResponseWriter
+readonly class ResponseWriter
 {
     public function __construct(
         private ServerQueue $queue,
-        private DecodeFailureResponder $decodeFailures,
-        private OutOfSequenceResponder $outOfSequence,
+        private SignalPoller $poller,
     ) {}
 
     public function write(
@@ -40,6 +37,10 @@ final readonly class ResponseWriter
         int $messageId,
     ): OperationResult {
         if ($stream->writerConfig->mustFlushOrSignal()) {
+            $this->arm(
+                $stream,
+                $messageId,
+            );
             $this->step(
                 $stream,
                 $messageId,
@@ -54,6 +55,25 @@ final readonly class ResponseWriter
         }
 
         return $stream->outcome();
+    }
+
+    /**
+     * A polled stream's producer can then poll for itself while it reads without sending.
+     */
+    private function arm(
+        ResponseStream $stream,
+        int $messageId,
+    ): void {
+        if ($stream->writerConfig->signalInterval < 1) {
+            return;
+        }
+
+        $stream->cancellation?->arm(
+            $this->poller,
+            $messageId,
+            $stream->writerConfig,
+            microtime(true),
+        );
     }
 
     private function step(
@@ -84,12 +104,15 @@ final readonly class ResponseWriter
             );
         } catch (Throwable $e) {
             // What the producer made before it failed still goes out ahead of the result answering the failure.
-            $this->sendHeld($chunk);
+            $this->sendHeld(
+                $stream,
+                $chunk,
+            );
 
             throw $e;
         }
 
-        if (!$chunk->isEmpty()) {
+        if (!$chunk->isEmpty() && !self::isSilenced($stream)) {
             $this->queue->sendMessages($chunk->take());
         }
     }
@@ -104,12 +127,19 @@ final readonly class ResponseWriter
 
         // The producer reads the offered signal from the Cancellation token when foreach resumes it.
         foreach ($stream->generator() as $message) {
+            // RFC 4511 §4.11: nothing more goes out for an abandoned operation, whoever read the Abandon.
+            if (self::isSilenced($stream)) {
+                $chunk->take();
+
+                continue;
+            }
             $chunk->add($message);
             $sincePoll++;
 
             if ($chunk->isFull()) {
                 $this->queue->sendMessages($chunk->take());
             }
+            $signalled = $signalled || ($stream->cancellation?->holdsSignal() ?? false);
 
             // A producer holding a signal is winding down, so a later Abandon or Cancel is left for the dispatcher.
             if (!$signalled && $stream->writerConfig->isPollDue($sincePoll)) {
@@ -125,9 +155,11 @@ final readonly class ResponseWriter
     /**
      * Sends what the chunk still holds, unless a write on the connection has already failed.
      */
-    private function sendHeld(ResponseChunk $chunk): void
-    {
-        if ($chunk->isEmpty() || $this->queue->hasFailedWrite()) {
+    private function sendHeld(
+        ResponseStream $stream,
+        ResponseChunk $chunk,
+    ): void {
+        if ($chunk->isEmpty() || $this->queue->hasFailedWrite() || self::isSilenced($stream)) {
             return;
         }
 
@@ -141,13 +173,24 @@ final readonly class ResponseWriter
         ResponseStream $stream,
         int $messageId,
     ): bool {
-        $signal = $this->pollForSignal(
+        if ($stream->cancellation !== null) {
+            $stream->cancellation->poll(microtime(true));
+
+            return $stream->cancellation->holdsSignal();
+        }
+
+        return $this->poller->poll(
             $stream->writerConfig,
             $messageId,
-        );
-        $stream->cancellation?->offer($signal);
+        ) !== null;
+    }
 
-        return $signal !== null;
+    /**
+     * Nothing more is sent for the stream once an Abandon or Unbind leaves nobody to answer.
+     */
+    private static function isSilenced(ResponseStream $stream): bool
+    {
+        return $stream->cancellation?->holdsAbandonOrUnbind() ?? false;
     }
 
     /**
@@ -161,27 +204,5 @@ final readonly class ResponseWriter
         }
 
         $this->queue->buffer($cancel);
-    }
-
-    /**
-     * A request behind a persistent stream is refused at once, and one behind any other waits for it to end unless read-ahead is full.
-     *
-     * @throws MessageDecodeException When the message cannot be answered at all.
-     */
-    private function pollForSignal(
-        QueueWriterConfig $config,
-        int $messageId,
-    ): ?LdapMessageRequest {
-        try {
-            return $config->persistent
-                ? $this->outOfSequence->signalOrRefuse($messageId)
-                : $this->outOfSequence->signalOrBuffer($messageId);
-        } catch (MessageDecodeException $e) {
-            if ($this->decodeFailures->answer($e) !== DecodeFailureOutcome::Unanswerable) {
-                return null;
-            }
-
-            throw $e;
-        }
     }
 }

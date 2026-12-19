@@ -19,13 +19,19 @@ use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
+use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
@@ -1000,6 +1006,34 @@ final class SyncChangesTest extends TestCase
         );
     }
 
+    public function test_a_signal_held_before_the_window_is_read_stops_it_at_its_first_record(): void
+    {
+        $this->appendAddsOfThreeEntries();
+        $cancellation = $this->armedCancellation();
+        $cancellation->offer($this->cancel());
+
+        $this->readUntilTheSignal($cancellation);
+
+        self::assertSame(
+            0,
+            $this->visibilityChecks,
+        );
+    }
+
+    public function test_a_signal_offered_while_changes_are_sent_stops_before_the_next_record(): void
+    {
+        $this->appendAddsOfThreeEntries();
+        $cancellation = $this->armedCancellation();
+        $this->onFind = fn() => $cancellation->offer($this->cancel());
+
+        $this->readUntilTheSignal($cancellation);
+
+        self::assertSame(
+            ['aaaaaaaa-aaaa-4aaa-8aaa-000000000001'],
+            $this->reads,
+        );
+    }
+
     public function test_no_change_past_the_through_seq_is_read(): void
     {
         $this->liveEntries[self::ENTRY_DN] = $this->entry();
@@ -1116,6 +1150,52 @@ final class SyncChangesTest extends TestCase
         }
 
         self::fail('The read was expected to pass its deadline.');
+    }
+
+    private function readUntilTheSignal(Cancellation $cancellation): void
+    {
+        $request = $this->request();
+
+        try {
+            iterator_to_array($this->subject->since(
+                0,
+                $this->journal->latestSeq(),
+                SyncQueryFixture::faithful(
+                    $this->guard->scopeFor($request),
+                    SyncBase::root(),
+                    $request,
+                    $this->token,
+                    1,
+                    cancellation: $cancellation,
+                ),
+                true,
+            ));
+        } catch (OperationSignalledException) {
+            return;
+        }
+
+        self::fail('The read was expected to stop on the signal.');
+    }
+
+    private function armedCancellation(): Cancellation
+    {
+        $cancellation = new Cancellation();
+        $cancellation->arm(
+            $this->createStub(SignalPoller::class),
+            1,
+            QueueWriterConfig::polled(),
+            microtime(true),
+        );
+
+        return $cancellation;
+    }
+
+    private function cancel(): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            2,
+            new CancelRequest(1),
+        );
     }
 
     private static function passTheDeadlineOf(FrozenClock $clock): void

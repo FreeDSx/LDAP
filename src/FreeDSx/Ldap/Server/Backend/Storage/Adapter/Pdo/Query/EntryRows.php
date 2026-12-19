@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use Generator;
 
 use function is_array;
@@ -48,7 +49,7 @@ readonly class EntryRows
      */
     public function read(
         SqlQuery $query,
-        ?float $deadline,
+        ReadBounds $bounds,
         EntryProjection $projection,
         ?int $yieldCap = null,
     ): Generator {
@@ -58,7 +59,7 @@ readonly class EntryRows
                     $query->sql,
                     $query->params,
                 )->rows(),
-                $deadline,
+                $bounds,
                 $yieldCap,
             ),
             $projection,

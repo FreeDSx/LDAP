@@ -99,6 +99,7 @@ readonly class SyncRefresher
                 ))->mergedOver($this->limits),
                 // RFC 4533 §4.2: the attributes computed per read are left out of every entry sent.
                 withDerived: false,
+                signal: $query->cancellation,
             ),
         );
 

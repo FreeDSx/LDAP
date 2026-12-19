@@ -41,6 +41,7 @@ final readonly class ChangeStream
      * @api
      *
      * @param ?int $throughSeq The high-water mark the reader's cookie claims, or null to read to the end.
+     * @param ChangeReadGuardInterface $guard Checked before every record read, including those outside the scope.
      * @return iterable<ChangeRecord>
      *
      * @throws JournalLapsedException when a record not yet read is no longer retained
@@ -49,6 +50,7 @@ final readonly class ChangeStream
         int $afterSeq = 0,
         ?ChangeScope $scope = null,
         ?int $throughSeq = null,
+        ChangeReadGuardInterface $guard = new NoChangeReadGuard(),
     ): iterable {
         $position = $afterSeq;
 
@@ -59,6 +61,7 @@ final readonly class ChangeStream
             );
 
             foreach ($page as $record) {
+                $guard->beforeRecord();
                 $position = $record->seq;
 
                 if ($scope === null || $this->touchesScope($record->change, $scope)) {

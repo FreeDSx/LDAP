@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
@@ -423,6 +424,51 @@ final class SyncPersistStreamerTest extends TestCase
         );
     }
 
+    public function test_a_cancel_read_during_a_burst_ends_it_at_the_cookie_last_sent_without_reading_on(): void
+    {
+        $this->appendThreeLiveEntries();
+        $this->cancelSignals = [
+            $this->signal(new CancelRequest(5)),
+            $this->signal(new CancelRequest(5)),
+        ];
+
+        $this->drive($this->subject);
+
+        self::assertSame(
+            [
+                ResultCode::CANCELED,
+                0,
+                1,
+                1,
+            ],
+            [
+                $this->doneCode(),
+                SyncCookie::decode((string) $this->doneControl()?->getCookie())->seq,
+                count($this->entriesSent()),
+                count($this->cancelSignals),
+            ],
+        );
+    }
+
+    public function test_an_abandon_read_during_a_burst_ends_it_with_nothing_more_sent(): void
+    {
+        $this->appendThreeLiveEntries();
+        $this->cancelSignals = [$this->signal(new AbandonRequest(5))];
+
+        $this->drive($this->subject);
+
+        self::assertSame(
+            [
+                null,
+                1,
+            ],
+            [
+                $this->firstSent(fn(LdapMessageResponse $m): bool => !$m->getResponse() instanceof SearchResultEntry),
+                count($this->entriesSent()),
+            ],
+        );
+    }
+
     public function test_the_keepalive_cookie_names_the_seq_sent_through_and_a_cancel_ends_at_it(): void
     {
         $this->liveEntries[self::ENTRY_DN] = $this->entryAt(
@@ -472,6 +518,33 @@ final class SyncPersistStreamerTest extends TestCase
                 $this->doneControl()?->getCookie(),
             ],
         );
+    }
+
+    private function appendThreeLiveEntries(): void
+    {
+        foreach (['1', '2', '3'] as $n) {
+            $dn = "cn=e{$n},dc=example,dc=com";
+            $uuid = "aaaaaaaa-aaaa-4aaa-8aaa-00000000000{$n}";
+            $this->liveEntries[$dn] = $this->entryAt(
+                $dn,
+                $uuid,
+            );
+            $this->append(
+                $dn,
+                $uuid,
+            );
+        }
+    }
+
+    /**
+     * @return list<LdapMessageResponse>
+     */
+    private function entriesSent(): array
+    {
+        return array_values(array_filter(
+            $this->sent,
+            static fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
+        ));
     }
 
     private function streamerOver(ChangeStream $stream): SyncPersistStreamer
@@ -568,8 +641,8 @@ final class SyncPersistStreamerTest extends TestCase
                     $this->request(),
                     $this->token,
                     5,
+                    cancellation: $cancellation,
                 ),
-                $cancellation,
             ),
             fn(): OperationOutcomeResult => OperationOutcomeResult::succeeded(),
             new QueueWriterConfig(
@@ -582,13 +655,15 @@ final class SyncPersistStreamerTest extends TestCase
 
         (new ResponseWriter(
             $this->queue,
-            new DecodeFailureResponder(
-                $this->queue,
-                $this->fromConnectionScope(ServerAuthorization::class),
-            ),
-            new OutOfSequenceResponder(
-                $this->queue,
-                $this->fromConnectionScope(ServerAuthorization::class),
+            new SignalPoller(
+                new DecodeFailureResponder(
+                    $this->queue,
+                    $this->fromConnectionScope(ServerAuthorization::class),
+                ),
+                new OutOfSequenceResponder(
+                    $this->queue,
+                    $this->fromConnectionScope(ServerAuthorization::class),
+                ),
             ),
         ))->write(
             $stream,

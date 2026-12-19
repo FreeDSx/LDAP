@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\ServerOptions;
@@ -53,6 +56,13 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_NONE,
                 'Tighten cn=Subschema from the authenticated default to the administrators',
+            )
+            ->addOption(
+                'slow-hidden-entries',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Withhold the generated entries from searches, taking this many milliseconds over each one',
+                '0',
             );
     }
 
@@ -60,16 +70,73 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
+        $original = $options->getAclRules();
         $rules = $this->grantControls(
             $input,
-            $options->getAclRules(),
+            $original,
         );
-
-        $options->setAclRules($this->adjustEntryAccess(
+        $rules = $this->adjustEntryAccess(
             $input,
             $options,
             $rules,
+        );
+        $rules = $this->withholdSlowly(
+            $input,
+            $rules,
+        );
+
+        // Unchanged rules are left unset to keep the defaults following the administrators a later option sets.
+        if ($rules !== $original) {
+            $options->setAclRules($rules);
+        }
+    }
+
+    /**
+     * Keeps a scan over the generated entries reading without sending anything, for as long as the delay makes it.
+     */
+    private function withholdSlowly(
+        InputInterface $input,
+        AclRules $rules,
+    ): AclRules {
+        $delay = $input->getOption('slow-hidden-entries');
+        $milliseconds = is_numeric($delay)
+            ? (int) $delay
+            : 0;
+
+        if ($milliseconds <= 0) {
+            return $rules;
+        }
+        $slowly = static fn(
+            mixed $token,
+            mixed $dn,
+        ): bool => self::isWithheldAfter(
+            $dn,
+            $milliseconds,
+        );
+
+        // Prepended rather than appended, since a deny only takes effect if it is matched first.
+        return $rules->prepend(OperationRule::deny(
+            Subject::callback($slowly),
+            Target::any(),
+            OperationType::Search,
         ));
+    }
+
+    private static function isWithheldAfter(
+        mixed $dn,
+        int $milliseconds,
+    ): bool {
+        $isGenerated = $dn instanceof Dn && str_starts_with(
+            $dn->normalizedString(),
+            'cn=entry-',
+        );
+
+        if (!$isGenerated) {
+            return false;
+        }
+        usleep($milliseconds * 1000);
+
+        return true;
     }
 
     private function grantControls(

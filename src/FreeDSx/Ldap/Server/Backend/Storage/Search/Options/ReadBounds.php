@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Search\Options;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 
@@ -29,12 +31,45 @@ final readonly class ReadBounds
      * @param ?float $deadline When the read must stop, or null for no time bound.
      * @param int $lookthroughLimit Candidates the read may examine, or zero for no bound.
      * @param ?PageSlice $slice Where to resume and how many candidates to hand over, or null for the whole result.
+     * @param OperationSignalInterface $signal Stops the read once the client gives up on the operation it serves.
      */
     public function __construct(
         public ?float $deadline = null,
         public int $lookthroughLimit = 0,
         private ?PageSlice $slice = null,
+        public OperationSignalInterface $signal = new NoOperationSignal(),
     ) {}
+
+    /**
+     * When a read next has to look at the clock, as a microtime, or INF when it never does.
+     */
+    public function nextCheckAt(): float
+    {
+        return min(
+            $this->deadline ?? INF,
+            $this->signal->dueAt(),
+        );
+    }
+
+    /**
+     * Stops the read once the client gives up or time runs out, the client first, else says when to look again.
+     *
+     * @throws OperationSignalledException
+     * @throws TimeLimitExceededException
+     */
+    public function check(float $now): float
+    {
+        $dueAt = $this->signal->checkpoint($now);
+
+        if ($this->deadline !== null && $now >= $this->deadline) {
+            throw new TimeLimitExceededException();
+        }
+
+        return min(
+            $dueAt,
+            $this->deadline ?? INF,
+        );
+    }
 
     /**
      * Candidates this read may hand over, or null when it is not bounded to a slice.

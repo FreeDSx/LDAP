@@ -48,6 +48,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryIdentityStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\FailingTransactionListener;
 use Tests\Support\FreeDSx\Ldap\Storage\LinkedUidStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\RecordingTransactionListener;
+use Tests\Support\FreeDSx\Ldap\Storage\SignalledListStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeRenameStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
 
@@ -59,6 +60,7 @@ final class InMemoryStorageTest extends TestCase
     use EntryIdentityStorageContractTests;
     use LinkedUidStorageContractTests;
     use ServerContainerTrait;
+    use SignalledListStorageContractTests;
     use SubtreeRenameStorageContractTests;
     use SubtreeWalkStorageContractTests;
 

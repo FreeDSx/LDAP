@@ -16,11 +16,13 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Journal\Read;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeReadGuardInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
@@ -56,6 +58,51 @@ final class ChangeStreamTest extends TestCase
                 static fn(ChangeRecord $record): int => $record->seq,
                 $records,
             ),
+        );
+    }
+
+    public function test_the_guard_is_checked_before_every_record_read_including_those_outside_the_scope(): void
+    {
+        $this->append('cn=a,dc=other,dc=com');
+        $this->append('cn=b,dc=other,dc=com');
+        $this->append('cn=c,dc=example,dc=com');
+        $guard = $this->guardStoppingAfter(PHP_INT_MAX);
+
+        iterator_to_array($this->paged->since(
+            0,
+            ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
+            null,
+            $guard,
+        ));
+
+        self::assertSame(
+            3,
+            $guard->checks,
+        );
+    }
+
+    public function test_a_guard_stops_a_read_across_a_run_of_records_outside_the_scope(): void
+    {
+        for ($i = 1; $i <= 5; $i++) {
+            $this->append("cn=o{$i},dc=other,dc=com");
+        }
+        $this->append('cn=c,dc=example,dc=com');
+        $guard = $this->guardStoppingAfter(2);
+
+        try {
+            iterator_to_array($this->paged->since(
+                0,
+                ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
+                null,
+                $guard,
+            ));
+            self::fail('The guard did not stop the read.');
+        } catch (OperationSignalledException) {
+        }
+
+        self::assertSame(
+            3,
+            $guard->checks,
         );
     }
 
@@ -292,6 +339,27 @@ final class ChangeStreamTest extends TestCase
                 ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
             )),
         );
+    }
+
+    /**
+     * @return ChangeReadGuardInterface&object{checks: int}
+     */
+    private function guardStoppingAfter(int $records): ChangeReadGuardInterface
+    {
+        return new class ($records) implements ChangeReadGuardInterface {
+            public int $checks = 0;
+
+            public function __construct(private readonly int $stopsAfter) {}
+
+            public function beforeRecord(): void
+            {
+                $this->checks++;
+
+                if ($this->checks > $this->stopsAfter) {
+                    throw new OperationSignalledException();
+                }
+            }
+        };
     }
 
     private function appendMany(int $count): void

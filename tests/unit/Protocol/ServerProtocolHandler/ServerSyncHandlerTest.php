@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use Closure;
 use DateInterval;
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
@@ -36,9 +37,11 @@ use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
@@ -51,6 +54,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
@@ -61,10 +65,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
@@ -159,6 +166,8 @@ final class ServerSyncHandlerTest extends TestCase
 
     private Closure $onSearchEntry;
 
+    private ?OperationSignalInterface $searchSignal = null;
+
     private FrozenClock $clock;
 
     protected function setUp(): void
@@ -184,7 +193,16 @@ final class ServerSyncHandlerTest extends TestCase
             ->willReturnCallback(fn(): bool => $this->filterMatches);
         $this->backend
             ->method('search')
-            ->willReturnCallback(fn(): EntryStream => EntryStream::of($this->stream(...$this->searchEntries)));
+            ->willReturnCallback(function (
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                SearchReadOptions $read,
+            ): EntryStream {
+                $this->searchSignal = $read->signal;
+
+                return EntryStream::of($this->stream(...$this->searchEntries));
+            });
         $this->onFind = static function (): void {};
         $this->onSearchEntry = static function (): void {};
         $this->storeBase(
@@ -768,6 +786,43 @@ final class ServerSyncHandlerTest extends TestCase
         );
     }
 
+    public function test_a_cancel_a_full_refresh_finds_while_it_sends_nothing_ends_it_canceled_without_a_cookie(): void
+    {
+        $this->searchEntries = $this->numberedEntries(5);
+        $this->onSearchEntry = function (): void {
+            self::assertInstanceOf(
+                Cancellation::class,
+                $this->searchSignal,
+            );
+            $this->searchSignal->offer(self::cancelOfTheSync());
+
+            throw new OperationSignalledException();
+        };
+
+        $this->handle(null);
+
+        self::assertCount(
+            1,
+            $this->sentEntryDns(),
+        );
+        self::assertSame(
+            [ResultCode::CANCELED, null, false, 9, ExtendedResponse::class],
+            $this->canceledEnding(),
+        );
+    }
+
+    public function test_a_full_refresh_read_stopped_with_no_signal_held_is_not_ended_as_a_success(): void
+    {
+        $this->searchEntries = $this->numberedEntries(5);
+        $this->onSearchEntry = static function (): void {
+            throw new OperationSignalledException();
+        };
+
+        $this->expectException(OperationSignalledException::class);
+
+        $this->handle(null);
+    }
+
     public function test_a_cancel_during_an_incremental_refresh_only_ends_it_canceled_as_a_delete_phase(): void
     {
         foreach ($this->numberedEntries(QueueWriterConfig::POLL_INTERVAL + 10) as $entry) {
@@ -1297,13 +1352,15 @@ final class ServerSyncHandlerTest extends TestCase
     ): OperationResult {
         return (new ResponseWriter(
             $this->queue,
-            new DecodeFailureResponder(
-                $this->queue,
-                $this->fromConnectionScope(ServerAuthorization::class),
-            ),
-            new OutOfSequenceResponder(
-                $this->queue,
-                $this->fromConnectionScope(ServerAuthorization::class),
+            new SignalPoller(
+                new DecodeFailureResponder(
+                    $this->queue,
+                    $this->fromConnectionScope(ServerAuthorization::class),
+                ),
+                new OutOfSequenceResponder(
+                    $this->queue,
+                    $this->fromConnectionScope(ServerAuthorization::class),
+                ),
             ),
         ))->write(
             $handler->handleRequest(

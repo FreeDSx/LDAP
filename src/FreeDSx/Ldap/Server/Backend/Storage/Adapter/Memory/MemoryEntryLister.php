@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
-use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
@@ -166,13 +165,15 @@ readonly class MemoryEntryLister
     }
 
     /**
+     * Collects and sorts only once the stream is read, where the client's signal can stop the collection.
+     *
      * @param iterable<Entry> $entries
-     * @return list<Entry>
+     * @return Generator<int, Entry>
      */
     private function sorted(
         iterable $entries,
         StorageListOptions $options,
-    ): array {
+    ): Generator {
         /**
          * @var list<Entry> $collected
          */
@@ -181,7 +182,7 @@ readonly class MemoryEntryLister
             false,
         );
 
-        return $this->sortKeyComparator->sort(
+        yield from $this->sortKeyComparator->sort(
             $collected,
             $options->sortKeys,
         );
@@ -447,12 +448,13 @@ readonly class MemoryEntryLister
         StorageListOptions $options,
         iterable $entries,
     ): Generator {
-        $deadline = $options->bounds->deadline;
+        $bounds = $options->bounds;
+        $checkAt = $bounds->nextCheckAt();
         $scope = $options->scope;
 
         foreach ($entries as $normDn => $entry) {
-            if ($deadline !== null && microtime(true) >= $deadline) {
-                throw new TimeLimitExceededException();
+            if ($checkAt !== INF && ($now = microtime(true)) >= $checkAt) {
+                $checkAt = $bounds->check($now);
             }
 
             $entryDn = Dn::fromCanonical((string) $normDn);

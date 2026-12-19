@@ -11,6 +11,7 @@ use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AccessOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AdministrationOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\DirectoryDataOptionGroup;
@@ -81,6 +82,7 @@ final class LdapServerCommand extends Command
                 new PasswordOptionGroup(),
                 new SyncOptionGroup(),
                 new JournalOptionGroup(),
+                new AccessOptionGroup(),
             ],
             [new DirectoryDataOptionGroup()],
         );
