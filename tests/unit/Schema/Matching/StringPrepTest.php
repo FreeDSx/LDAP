@@ -265,4 +265,98 @@ final class StringPrepTest extends TestCase
             (new StringPrep(foldCase: false))->prepareForEquality("\u{2121}"),
         );
     }
+
+    public function test_an_expanding_value_folding_leaves_unchanged_is_prepared_as_its_normal_form(): void
+    {
+        if (!class_exists(\Normalizer::class)) {
+            self::markTestSkipped('NFKC requires ext-intl or symfony/polyfill-intl-normalizer.');
+        }
+
+        self::assertSame(
+            "\u{635}\u{644}\u{649} \u{627}\u{644}\u{644}\u{647} "
+            . "\u{639}\u{644}\u{64A}\u{647} \u{648}\u{633}\u{644}\u{645}",
+            $this->subject->prepareForEquality("\u{FDFA}"),
+        );
+    }
+
+    public function test_bytes_that_are_not_utf8_are_lowercased_and_their_spaces_collapsed(): void
+    {
+        self::assertSame(
+            "ab\xFF c",
+            $this->subject->prepareForEquality(" AB\xFF  C "),
+        );
+    }
+
+    public function test_ascii_control_characters_are_mapped_without_folding_case(): void
+    {
+        self::assertSame(
+            'Foo BarBaz',
+            (new StringPrep(foldCase: false))->prepareForEquality("Foo\tBar\x01Baz"),
+        );
+    }
+
+    public function test_preparing_an_expanding_value_peaks_little_above_normalizing_and_folding_it_once(): void
+    {
+        if (!extension_loaded('intl') || !extension_loaded('mbstring')) {
+            self::markTestSkipped('The peak is measured with ext-intl and ext-mbstring.');
+        }
+        $value = str_repeat(
+            "\u{FDFA}",
+            100_000,
+        );
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $normalized = \Normalizer::normalize(
+            $value,
+            \Normalizer::FORM_KC,
+        );
+        self::assertIsString($normalized);
+        $folded = mb_convert_case(
+            $normalized,
+            MB_CASE_FOLD,
+            'UTF-8',
+        );
+        $normalizingAndFolding = memory_get_peak_usage() - $before;
+        unset(
+            $normalized,
+            $folded,
+        );
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $prepared = $this->subject->prepareForEquality($value);
+
+        self::assertLessThan(
+            $normalizingAndFolding + 4 * strlen($value),
+            memory_get_peak_usage() - $before,
+        );
+        self::assertSame(
+            11 * strlen($value),
+            strlen($prepared),
+        );
+    }
+
+    public function test_preparing_an_ascii_value_already_in_prepared_form_copies_nothing(): void
+    {
+        $value = str_repeat(
+            'hello world ',
+            100_000,
+        ) . 'end';
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $prepared = $this->subject->prepareForEquality($value);
+
+        self::assertLessThan(
+            intdiv(
+                strlen($value),
+                2,
+            ),
+            memory_get_peak_usage() - $before,
+        );
+        self::assertSame(
+            $value,
+            $prepared,
+        );
+    }
 }
