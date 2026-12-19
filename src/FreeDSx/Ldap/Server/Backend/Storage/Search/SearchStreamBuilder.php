@@ -72,8 +72,7 @@ final readonly class SearchStreamBuilder
     public function buildForList(
         EntryStream $stream,
         SearchRequest $request,
-        ?SearchLimits $effectiveLimits = null,
-        bool $withDerived = true,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): EntryStream {
         // In-search alias dereferencing is not implemented, so an alias is returned as the ordinary entry it is
         // rather than failing the search. This is a deliberate RFC difference.
@@ -84,8 +83,8 @@ final readonly class SearchStreamBuilder
                 $stream->isPreFiltered
                     ? null
                     : $request->getFilter(),
-                ($effectiveLimits ?? $this->limits)->maxSearchLookthrough(),
-                $withDerived,
+                ($read->limits ?? $this->limits)->maxSearchLookthrough(),
+                $read->withDerived,
             ),
             true,
         );

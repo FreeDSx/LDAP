@@ -57,7 +57,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
@@ -511,9 +511,9 @@ final class ServerVlvHandlerTest extends TestCase
                 SearchRequest $request,
                 SubentryVisibility $subentries,
                 ControlBag $controls,
-                ?SearchLimits $limits = null,
-                ?PageSlice $slice = null,
+                SearchReadOptions $read = new SearchReadOptions(),
             ) use ($keepsWindow): EntryStream {
+                $slice = $read->slice;
                 $keepsWindow[] = $slice->keepsWindow ?? false;
 
                 return $this->streamOf(array_slice(
@@ -1150,9 +1150,9 @@ final class ServerVlvHandlerTest extends TestCase
                 SearchRequest $request,
                 SubentryVisibility $subentries,
                 ControlBag $controls,
-                ?SearchLimits $limits = null,
+                SearchReadOptions $read = new SearchReadOptions(),
             ) use ($lookthroughs): int {
-                $lookthroughs[] = 'count ' . $limits?->maxSearchLookthrough();
+                $lookthroughs[] = 'count ' . $read->limits?->maxSearchLookthrough();
 
                 return count($this->entries);
             });
@@ -1162,9 +1162,9 @@ final class ServerVlvHandlerTest extends TestCase
                 SearchRequest $request,
                 SubentryVisibility $subentries,
                 ControlBag $controls,
-                ?SearchLimits $limits = null,
+                SearchReadOptions $read = new SearchReadOptions(),
             ) use ($lookthroughs): EntryStream {
-                $lookthroughs[] = 'walk ' . $limits?->maxSearchLookthrough();
+                $lookthroughs[] = 'walk ' . $read->limits?->maxSearchLookthrough();
 
                 return $this->streamOf($this->entries);
             });
@@ -1225,9 +1225,9 @@ final class ServerVlvHandlerTest extends TestCase
                 SearchRequest $request,
                 SubentryVisibility $subentries,
                 ControlBag $controls,
-                ?SearchLimits $limits,
+                SearchReadOptions $read,
             ) use ($timeLimits): EntryStream {
-                $timeLimits[] = $limits?->maxSearchTimeLimit();
+                $timeLimits[] = $read->limits?->maxSearchTimeLimit();
 
                 return $this->streamOf($this->entries);
             });
@@ -1593,14 +1593,13 @@ final class ServerVlvHandlerTest extends TestCase
                 SearchRequest $request,
                 SubentryVisibility $subentries,
                 ControlBag $controls,
-                ?SearchLimits $limits = null,
-                ?PageSlice $slice = null,
-            ): EntryStream => $this->streamOf($slice === null
+                SearchReadOptions $read = new SearchReadOptions(),
+            ): EntryStream => $this->streamOf($read->slice === null
                 ? $entries
                 : array_slice(
                     $entries,
-                    $slice->after->position ?? 0,
-                    $slice->limit,
+                    $read->slice->after->position ?? 0,
+                    $read->slice->limit,
                 )));
     }
 

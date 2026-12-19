@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
 use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use Generator;
@@ -249,7 +250,7 @@ readonly class VlvListWalker
                 $request,
             ),
             $controls,
-            $deadline->limitsLeft($this->limits),
+            new SearchReadOptions(limits: $deadline->limitsLeft($this->limits)),
         );
 
         foreach ($stream->entries() as $entry) {

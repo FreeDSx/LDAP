@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -88,7 +89,7 @@ final class StorageListOptionsFactoryTest extends TestCase
             EntryProjection::DEFAULT_LINK_CAP,
             $this->subject->projectionFor(
                 $this->request,
-                new SearchLimits(),
+                read: new SearchReadOptions(limits: new SearchLimits()),
             )->linkCap,
         );
     }
@@ -98,7 +99,7 @@ final class StorageListOptionsFactoryTest extends TestCase
         self::assertNull(
             $this->subject->projectionFor(
                 $this->request,
-                new SearchLimits(maxLinkedValues: 0),
+                read: new SearchReadOptions(limits: new SearchLimits(maxLinkedValues: 0)),
             )->linkCap,
         );
     }
@@ -109,7 +110,7 @@ final class StorageListOptionsFactoryTest extends TestCase
             250,
             $this->subject->projectionFor(
                 $this->request,
-                new SearchLimits(maxLinkedValues: 250),
+                read: new SearchReadOptions(limits: new SearchLimits(maxLinkedValues: 250)),
             )->linkCap,
         );
     }
@@ -145,7 +146,6 @@ final class StorageListOptionsFactoryTest extends TestCase
             ],
             $this->subject->projectionFor(
                 $request,
-                null,
                 $this->typedownOn('sn'),
             )->attributes,
         );
@@ -165,7 +165,6 @@ final class StorageListOptionsFactoryTest extends TestCase
             ],
             $this->subject->projectionFor(
                 $request,
-                null,
                 new ControlBag(new SortingControl(SortKey::descending('sn'))),
             )->attributes,
         );
@@ -177,7 +176,6 @@ final class StorageListOptionsFactoryTest extends TestCase
             ['memberof'],
             $this->subject->projectionFor(
                 $this->request->setAttributes(SearchRequest::ATTRIBUTES_NONE),
-                null,
                 $this->typedownOn('memberOf'),
             )->backlinks,
         );
@@ -325,8 +323,10 @@ final class StorageListOptionsFactoryTest extends TestCase
             new Dn('dc=foo,dc=bar'),
             new ControlBag(),
             $subentries,
-            $limits,
-            $slice,
+            new SearchReadOptions(
+                limits: $limits,
+                slice: $slice,
+            ),
         );
     }
 

@@ -30,7 +30,6 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDescription;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkWindow;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
-use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -62,20 +61,16 @@ final readonly class StorageListOptionsFactory
     ) {}
 
     /**
-     * @param ?SearchLimits $effectiveLimits Per-request limits, or null for the ones this factory was configured with.
-     * @param ?PageSlice $slice Reads one bounded piece of the result rather than the whole of it.
-     * @param bool $withDerived Whether entries carry the attributes computed per read that the request selects.
+     * @param SearchReadOptions $read Limits left unset fall back to the ones this factory was configured with.
      */
     public function make(
         SearchRequest $request,
         Dn $baseDn,
         ControlBag $controls,
         SubentryVisibility $subentries,
-        ?SearchLimits $effectiveLimits = null,
-        ?PageSlice $slice = null,
-        bool $withDerived = true,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): StorageListOptions {
-        $limits = $effectiveLimits ?? $this->limits;
+        $limits = $read->limits ?? $this->limits;
         $timeLimit = $this->effectiveTimeLimit(
             $request->getTimeLimit(),
             $limits,
@@ -91,17 +86,16 @@ final readonly class StorageListOptionsFactory
             filter: $request->getFilter(),
             projection: $this->projectionFor(
                 $request,
-                $limits,
                 $controls,
-                $withDerived,
+                $read,
             ),
             sortKeys: $this->sortKeysOf($controls),
             bounds: new ReadBounds(
-                deadline: $slice->deadline ?? ($timeLimit > 0
+                deadline: $read->slice->deadline ?? ($timeLimit > 0
                     ? microtime(true) + $timeLimit
                     : null),
                 lookthroughLimit: $limits->maxSearchLookthrough(),
-                slice: $slice,
+                slice: $read->slice,
             ),
         );
     }
@@ -109,14 +103,12 @@ final readonly class StorageListOptionsFactory
     /**
      * What each entry the request reads materializes, which a base object read needs without the rest of the options.
      *
-     * @param ?SearchLimits $effectiveLimits Per-request limits, or null for the ones this factory was configured with.
-     * @param bool $withDerived Whether entries carry the attributes computed per read that the request selects.
+     * @param SearchReadOptions $read Limits left unset fall back to the ones this factory was configured with.
      */
     public function projectionFor(
         SearchRequest $request,
-        ?SearchLimits $effectiveLimits = null,
         ControlBag $controls = new ControlBag(),
-        bool $withDerived = true,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): EntryProjection {
         $typedownKeys = $this->typedownKeysOf($controls);
 
@@ -125,8 +117,8 @@ final readonly class StorageListOptionsFactory
                 $request,
                 $typedownKeys,
             ),
-            linkCap: EntryProjection::linkCapFor(($effectiveLimits ?? $this->limits)->maxLinkedValues()),
-            withHasSubordinates: $withDerived && $this->wantsHasSubordinates($request),
+            linkCap: EntryProjection::linkCapFor(($read->limits ?? $this->limits)->maxLinkedValues()),
+            withHasSubordinates: $read->withDerived && $this->wantsHasSubordinates($request),
             windows: $this->linkWindows($request),
             backlinks: $this->linked
                 ->backlinks()

@@ -28,12 +28,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\CompareEvaluator;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\GroupMembership;
-use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchStreamBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
-use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryDetector;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use Generator;
@@ -117,26 +116,21 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls = new ControlBag(),
-        ?SearchLimits $effectiveLimits = null,
-        ?PageSlice $slice = null,
-        bool $withDerived = true,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): EntryStream {
         if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
             return $this->searchBaseObject(
                 $request,
                 $subentries,
                 $controls,
-                $effectiveLimits,
-                $withDerived,
+                $read,
             );
         }
         $options = $this->listOptionsFor(
             $request,
             $subentries,
             $controls,
-            $effectiveLimits,
-            $slice,
-            $withDerived,
+            $read,
         );
 
         if (Filters::isAbsoluteFalse($request->getFilter())) {
@@ -146,8 +140,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         return $this->searchStream->buildForList(
             $this->lister->list($options),
             $request,
-            $effectiveLimits,
-            $withDerived,
+            $read,
         );
     }
 
@@ -158,13 +151,13 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls = new ControlBag(),
-        ?SearchLimits $effectiveLimits = null,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): ?int {
         $options = $this->countedListOptions(
             $request,
             $subentries,
             $controls,
-            $effectiveLimits,
+            $read,
         );
         if ($options === null) {
             return null;
@@ -194,13 +187,13 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         SubentryVisibility $subentries,
         ControlBag $controls,
         string $assertion,
-        ?SearchLimits $effectiveLimits = null,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): ?int {
         $options = $this->countedListOptions(
             $request,
             $subentries,
             $controls,
-            $effectiveLimits,
+            $read,
         );
         if ($options === null) {
             return null;
@@ -224,17 +217,18 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls,
-        ?SearchLimits $effectiveLimits,
+        SearchReadOptions $read,
     ): ?StorageListOptions {
         if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
             return null;
         }
 
+        // A count reads the whole list, whatever piece or derived attributes a search would ask for.
         return $this->listOptionsFor(
             $request,
             $subentries,
             $controls,
-            $effectiveLimits,
+            new SearchReadOptions(limits: $read->limits),
         );
     }
 
@@ -247,16 +241,14 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls,
-        ?SearchLimits $effectiveLimits,
-        bool $withDerived,
+        SearchReadOptions $read,
     ): EntryStream {
         $baseDn = $request->getBaseDn() ?? new Dn('');
         $normBase = $baseDn->normalize();
         $projection = $this->listOptions->projectionFor(
             $request,
-            $effectiveLimits,
             $controls,
-            $withDerived,
+            $read,
         );
         $entry = $this->reader->find(
             $normBase,
@@ -277,7 +269,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         return $this->searchStream->buildForBaseObject(
             $entry,
             $request,
-            $withDerived,
+            $read->withDerived,
         );
     }
 
@@ -290,9 +282,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls,
-        ?SearchLimits $effectiveLimits,
-        ?PageSlice $slice = null,
-        bool $withDerived = true,
+        SearchReadOptions $read,
     ): StorageListOptions {
         $baseDn = $request->getBaseDn() ?? new Dn('');
         $normBase = $baseDn->normalize();
@@ -306,9 +296,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
             $normBase,
             $controls,
             $subentries,
-            $effectiveLimits,
-            $slice,
-            $withDerived,
+            $read,
         );
     }
 
