@@ -75,7 +75,7 @@ class DecodeContext
     ): AbstractType {
         $this->capAt(
             $atMost,
-            strlen($type->getValue()),
+            $type->getLength(),
         );
 
         try {

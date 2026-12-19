@@ -372,6 +372,40 @@ final class RequestMessageDecoderTest extends TestCase
         );
     }
 
+    public function testDecodingADeeplyNestedSearchFilterDoesNotCopyItAtEachLevel(): void
+    {
+        $value = str_repeat(
+            'a',
+            1_048_576,
+        );
+        $filter = Filters::equal(
+            'cn',
+            $value,
+        );
+        for ($i = 0; $i < 29; $i++) {
+            $filter = Filters::not($filter);
+        }
+        $encoder = new LdapEncoder();
+        $bytes = $encoder->encode((new LdapMessageRequest(
+            1,
+            Operations::search($filter)->base('dc=foo,dc=bar'),
+        ))->toAsn1());
+        unset($filter);
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $message = $this->subject->decode($encoder->decode($bytes));
+
+        self::assertLessThan(
+            4 * strlen($value),
+            memory_get_peak_usage() - $before,
+        );
+        self::assertInstanceOf(
+            SearchRequest::class,
+            $message->getRequest(),
+        );
+    }
+
     public function testAnAssertionFilterNestedTooDeeplyIsAnsweredAsUnwillingToPerform(): void
     {
         $e = $this->decodeFailureOf(self::received(new LdapMessageRequest(
