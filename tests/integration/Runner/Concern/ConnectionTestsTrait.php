@@ -13,18 +13,25 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
+use FreeDSx\Ldap\Operation\Response\AddResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\DripsRequestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Storage\HeldWriterQueue;
 
 use function microtime;
 use function substr_count;
+use function touch;
+use function unlink;
 use function usleep;
 
 trait ConnectionTestsTrait
@@ -61,15 +68,66 @@ trait ConnectionTestsTrait
 
         $this->sendServerSignal(SIGTERM);
         try {
-            $queue->getMessage();
-            self::fail('The connection ended without a notice of disconnection.');
-        } catch (UnsolicitedNotificationException $e) {
-            self::assertTrue($e->isNoticeOfDisconnection());
-            self::assertSame(
-                ResultCode::UNAVAILABLE,
-                $e->getCode(),
-            );
+            $this->expectNoticeOfShutdown($queue);
         } finally {
+            $queue->close();
+        }
+    }
+
+    public function testAWriteInFlightAtShutdownIsAnsweredBeforeTheNoticeOfDisconnection(): void
+    {
+        $cueFile = $this->makeFlagFile();
+        unlink($cueFile);
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--shutdown-timeout=10',
+                '--hold-writes-while=' . $cueFile,
+            ],
+        );
+
+        $queue = $this->rawQueue();
+        try {
+            $queue->sendMessage(new LdapMessageRequest(
+                1,
+                new SimpleBindRequest(
+                    'cn=admin,dc=foo,dc=bar',
+                    '12345',
+                ),
+            ));
+            $queue->getMessage(1);
+            touch($cueFile);
+            $queue->sendMessage(new LdapMessageRequest(
+                2,
+                Operations::add(Entry::fromArray(
+                    'cn=held,dc=foo,dc=bar',
+                    [
+                        'cn' => 'held',
+                        'sn' => 'Test',
+                        'objectClass' => 'inetOrgPerson',
+                    ],
+                )),
+            ));
+            $this->waitForServerOutput(HeldWriterQueue::HELD_MARKER);
+            $this->sendServerSignal(SIGTERM);
+            $this->waitForServerOutput(ServerEvent::ShutdownDraining->messageTemplate());
+            // A pcntl child acts on the signal its parent forwards at its own pace, which this wait leaves room for.
+            usleep(200_000);
+            unlink($cueFile);
+
+            $response = $queue->getMessage(2)->getResponse();
+            self::assertInstanceOf(
+                AddResponse::class,
+                $response,
+            );
+            self::assertSame(
+                ResultCode::SUCCESS,
+                $response->getResultCode(),
+            );
+            $this->expectNoticeOfShutdown($queue);
+        } finally {
+            @unlink($cueFile);
             $queue->close();
         }
     }
@@ -277,5 +335,19 @@ trait ConnectionTestsTrait
         } while (microtime(true) < $deadline);
 
         return $counted;
+    }
+
+    private function expectNoticeOfShutdown(ClientQueue $queue): void
+    {
+        try {
+            $queue->getMessage();
+            self::fail('The connection ended without a notice of disconnection.');
+        } catch (UnsolicitedNotificationException $e) {
+            self::assertTrue($e->isNoticeOfDisconnection());
+            self::assertSame(
+                ResultCode::UNAVAILABLE,
+                $e->getCode(),
+            );
+        }
     }
 }

@@ -96,6 +96,7 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
+use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Search\Filters;
@@ -1499,6 +1500,7 @@ class ContainerTest extends TestCase
             [NodeAdmission::class],
             [ReplicationConfidentialityMiddleware::class],
             [RequestDispatcher::class],
+            [SessionEnding::class],
             [SessionCloser::class],
             [ServerProtocolHandler::class],
             [SessionTeardownInterface::class],
@@ -1561,6 +1563,7 @@ class ContainerTest extends TestCase
             [ConfidentialityMiddleware::class],
             [BindMiddleware::class],
             [RequestDispatcher::class],
+            [SessionEnding::class],
             [SessionCloser::class],
             [ServerProtocolHandler::class],
             [LdapClient::class],

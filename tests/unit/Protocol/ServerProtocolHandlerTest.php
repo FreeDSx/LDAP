@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Protocol;
 
+use Closure;
 use FreeDSx\Asn1\Exception\EncoderException;
 use FreeDSx\Ldap\Exception\MessageDecodeException;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -36,6 +37,7 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\Session\NoSessionTeardown;
+use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
@@ -46,7 +48,9 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
+use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
+use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
 use FreeDSx\Socket\Exception\WriteTimeoutException;
@@ -54,6 +58,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Middleware\CallbackMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -62,6 +67,16 @@ use WeakReference;
 final class ServerProtocolHandlerTest extends TestCase
 {
     private ServerQueue&MockObject $mockQueue;
+
+    /**
+     * @var list<int>
+     */
+    private array $dispatched = [];
+
+    /**
+     * @var list<int|string>
+     */
+    private array $sent = [];
 
     protected function setUp(): void
     {
@@ -508,6 +523,57 @@ final class ServerProtocolHandlerTest extends TestCase
             ->endAsUnavailable();
     }
 
+    public function test_a_shutdown_while_a_request_is_processed_answers_it_before_the_notice(): void
+    {
+        $this->recordQueue();
+        $this->queueReturns([
+            $this->modifyDnMessage(1),
+            $this->modifyDnMessage(2),
+        ]);
+        $handler = $this->answeringHandler(static fn(ServerProtocolHandler $handler) => $handler->shutdown());
+
+        $handler->handle();
+
+        self::assertSame(
+            [1],
+            $this->dispatched,
+        );
+        self::assertSame(
+            [1, 'notice: The server is shutting down.', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_shutdown_after_a_request_was_answered_is_sent_at_once_and_stops_the_next_request(): void
+    {
+        $this->recordQueue();
+        $messages = [
+            $this->modifyDnMessage(1),
+            $this->modifyDnMessage(2),
+        ];
+        $handler = $this->answeringHandler(static function (): void {});
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnCallback(static function () use (&$messages, $handler): LdapMessageRequest {
+                if (count($messages) === 1) {
+                    $handler->shutdown();
+                }
+
+                return array_shift($messages) ?? throw new ConnectionException();
+            });
+
+        $handler->handle();
+
+        self::assertSame(
+            [1],
+            $this->dispatched,
+        );
+        self::assertSame(
+            [1, 'notice: The server is shutting down.', 'close'],
+            $this->sent,
+        );
+    }
+
     public function test_a_notice_that_stalls_while_ending_the_session_ends_it_as_a_write_timeout(): void
     {
         $this->mockQueue
@@ -658,6 +724,79 @@ final class ServerProtocolHandlerTest extends TestCase
     }
 
     /**
+     * Swaps in a queue that records, in order, the ID of each response sent, each notice and the close.
+     */
+    private function recordQueue(): void
+    {
+        $this->mockQueue = $this->createMock(ServerQueue::class);
+        $this->mockQueue
+            ->method('isConnected')
+            ->willReturnCallback(fn(): bool => !in_array(
+                'close',
+                $this->sent,
+                true,
+            ));
+        $this->mockQueue
+            ->method('sendMessage')
+            ->willReturnCallback(function (LdapMessageResponse ...$responses): ServerQueue {
+                foreach ($responses as $response) {
+                    $result = $response->getResponse();
+                    $this->sent[] = $result instanceof ExtendedResponse
+                        ? 'notice: ' . $result->getDiagnosticMessage()
+                        : $response->getMessageId();
+                }
+
+                return $this->mockQueue;
+            });
+        $this->mockQueue
+            ->method('close')
+            ->willReturnCallback(function (): void {
+                $this->sent[] = 'close';
+            });
+    }
+
+    /**
+     * A handler whose pipeline records each request, runs the given action mid-request, then answers it.
+     *
+     * @param Closure(ServerProtocolHandler): void $midRequest
+     */
+    private function answeringHandler(Closure $midRequest): ServerProtocolHandler
+    {
+        $handler = null;
+        $handler = $this->handlerWith(new CallbackMiddlewareHandler(
+            function (ServerRequestContext $context) use (&$handler, $midRequest): OperationResult {
+                $id = $context->message->getMessageId();
+                $this->dispatched[] = $id;
+                /** @var ServerProtocolHandler $handler */
+                $midRequest($handler);
+                // A real queue refuses a response once it has closed.
+                if ($this->mockQueue->isConnected()) {
+                    $this->mockQueue->sendMessage(new LdapMessageResponse(
+                        $id,
+                        new ModifyDnResponse(ResultCode::SUCCESS),
+                    ));
+                }
+
+                return OperationOutcomeResult::succeeded();
+            },
+        ));
+
+        return $handler;
+    }
+
+    private function modifyDnMessage(int $id): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            $id,
+            new ModifyDnRequest(
+                'cn=' . $id . ',dc=bar',
+                'cn=renamed' . $id,
+                true,
+            ),
+        );
+    }
+
+    /**
      * @param list<LdapMessageRequest> $messages
      */
     private function queueReturns(array $messages): void
@@ -707,6 +846,7 @@ final class ServerProtocolHandlerTest extends TestCase
                     ),
                     $eventLogger,
                 ),
+                new SessionEnding(),
             ),
             new DecodeFailureResponder(
                 $this->mockQueue,
