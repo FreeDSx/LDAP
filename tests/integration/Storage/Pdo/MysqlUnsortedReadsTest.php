@@ -13,11 +13,17 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
+use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 use Tests\Support\FreeDSx\Ldap\Pdo\UnsortedReadContractTests;
+
+use function array_chunk;
 
 /**
  * Holds MySQL to the unsorted read contract, in a database of its own per test and gated on MYSQL_DSN.
@@ -46,6 +52,53 @@ final class MysqlUnsortedReadsTest extends TestCase
     protected function tearDown(): void
     {
         $this->database?->drop();
+    }
+
+    public function test_a_child_list_filters_and_resumes_before_limiting_each_page_of_keys(): void
+    {
+        $this->storePeople(
+            0,
+            201,
+        );
+        $pages = $this->pagesWithin(
+            self::childScope(self::BASE),
+            Filters::raw('(title=second)'),
+            100,
+        );
+
+        self::assertSame(
+            array_chunk(
+                self::unsortedRange(
+                    100,
+                    201,
+                ),
+                100,
+            ),
+            $pages,
+        );
+        self::assertCount(
+            2,
+            $this->pdo->runsMatching('child_keys USING (entry_id)'),
+        );
+    }
+
+    public function test_a_child_list_reads_the_child_flag_without_returning_grandchildren(): void
+    {
+        $this->storeTeam();
+        $entries = $this->subject->stream(new StorageListOptions(
+            scope: self::childScope('ou=team,dc=example,dc=com'),
+            filter: Filters::present('cn'),
+            projection: new EntryProjection(withHasSubordinates: true),
+        ))->entries();
+        $flags = [];
+        foreach ($entries as $entry) {
+            $flags[] = $entry->get('hasSubordinates')?->firstValue();
+        }
+
+        self::assertSame(
+            ['TRUE', 'FALSE', 'FALSE', 'FALSE', 'FALSE', 'FALSE'],
+            $flags,
+        );
     }
 
     public function test_an_or_across_attributes_merges_overlapping_seeks_before_paging(): void
@@ -145,6 +198,14 @@ final class MysqlUnsortedReadsTest extends TestCase
                 $pages,
                 $this->walked(),
             ],
+        );
+    }
+
+    private static function childScope(string $base): ListScope
+    {
+        return new ListScope(
+            new Dn($base),
+            subtree: false,
         );
     }
 }

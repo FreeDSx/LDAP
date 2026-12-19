@@ -71,6 +71,11 @@ final class MysqlDialect implements PdoDialectInterface
     private const LOCK_BATCH_SIZE = 500;
 
     /**
+     * Small batches can stop early on the primary key without joining the entries a second time.
+     */
+    private const MIN_CHILD_KEY_BATCH = 100;
+
+    /**
      * MariaDB has no FOR SHARE, and both servers take this older spelling as the same shared row lock.
      */
     private const SHARE_LOCK = 'LOCK IN SHARE MODE';
@@ -206,6 +211,11 @@ final class MysqlDialect implements PdoDialectInterface
     public function joinInOrder(): string
     {
         return 'STRAIGHT_JOIN';
+    }
+
+    public function limitsChildKeysFirst(int $limit): bool
+    {
+        return $limit >= self::MIN_CHILD_KEY_BATCH;
     }
 
     /**

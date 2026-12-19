@@ -35,6 +35,11 @@ interface PdoEntryListDialectInterface
     public function queryFetchChildren(ListColumns $columns): string;
 
     /**
+     * Whether a one-level list should limit the matching keys before fetching the entries.
+     */
+    public function limitsChildKeysFirst(int $limit): bool;
+
+    /**
      * The keys of the base entry and the descendants its stored parent links reach. Parameters: [lc_dn]
      */
     public function querySubtree(): string;

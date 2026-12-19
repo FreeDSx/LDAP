@@ -132,6 +132,11 @@ final class SqliteDialect implements PdoDialectInterface
         return 'CROSS JOIN';
     }
 
+    public function limitsChildKeysFirst(int $limit): bool
+    {
+        return false;
+    }
+
     public function perRowSubqueryHint(): string
     {
         return '';

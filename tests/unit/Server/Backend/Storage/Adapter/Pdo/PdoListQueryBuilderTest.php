@@ -1046,6 +1046,70 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
+    public function test_mysql_limits_the_matching_child_keys_before_reading_the_entries_in_order(): void
+    {
+        $spec = self::querySpec(
+            base: 'ou=people,dc=foo,dc=bar',
+            subtree: false,
+            filter: $this->sidecarLeaf(),
+            limit: 100,
+            subentries: SubentryVisibility::Hide,
+        )->resumingAfter(PageCursor::afterEntry(41));
+        $query = (new PdoListQueryBuilder(new MysqlDialect()))->build($spec);
+
+        self::assertStringContainsString(
+            'SELECT entry_id FROM entries WHERE lc_parent_dn = ? AND (EXISTS (',
+            self::flat($query->sql),
+        );
+        self::assertStringEndsWith(
+            'AND entry_id > ? ORDER BY entry_id LIMIT ?) child_keys USING (entry_id) ORDER BY child_keys.entry_id',
+            self::flat($query->sql),
+        );
+        self::assertSame(
+            ['ou=people,dc=foo,dc=bar', 'smith', 41, 100],
+            $query->params,
+        );
+    }
+
+    #[DataProvider('directChildReads')]
+    public function test_a_child_list_reads_entries_directly_when_limiting_the_keys_cannot_help(
+        PdoEntryListDialectInterface $dialect,
+        ?int $limit,
+    ): void {
+        $query = (new PdoListQueryBuilder($dialect))->build(self::querySpec(
+            subtree: false,
+            limit: $limit,
+        ));
+
+        self::assertStringContainsString(
+            'FROM entries WHERE lc_parent_dn = ? ORDER BY entry_id',
+            self::flat($query->sql),
+        );
+        self::assertStringNotContainsString(
+            'JOIN (',
+            $query->sql,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{PdoEntryListDialectInterface, ?int}>
+     */
+    public static function directChildReads(): iterable
+    {
+        yield 'small MySQL batch' => [
+            new MysqlDialect(),
+            99,
+        ];
+        yield 'unbounded MySQL read' => [
+            new MysqlDialect(),
+            null,
+        ];
+        yield 'bounded SQLite read' => [
+            new SqliteDialect(),
+            1000,
+        ];
+    }
+
     public function test_child_scope_disables_the_streaming_fast_path(): void
     {
         $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
