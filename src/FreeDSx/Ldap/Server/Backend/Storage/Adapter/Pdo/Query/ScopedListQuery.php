@@ -1,0 +1,228 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
+
+use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
+
+use function array_filter;
+use function implode;
+
+/**
+ * Selects the scoped and filtered rows shared by list reads and counts.
+ *
+ * @internal
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+readonly class ScopedListQuery
+{
+    public function __construct(
+        private PdoEntryListDialectInterface $dialect,
+        private ListScopeConditions $conditions,
+        private DescendantScope $subtreeScope = DescendantScope::ParentLinks,
+    ) {}
+
+    /**
+     * @throws RuntimeException when a parent link walk is asked for more than keys.
+     */
+    public function build(
+        ListQuerySpec $spec,
+        ListColumns $columns,
+    ): SqlQuery {
+        return match ($this->descendants($spec)) {
+            DescendantScope::ParentLinks => $this->parentLinks(
+                $spec,
+                $columns,
+            ),
+            DescendantScope::DnSuffix => $this->suffix(
+                $spec,
+                $columns,
+            ),
+            null => $this->rows(
+                $spec,
+                $columns,
+            ),
+        };
+    }
+
+    public function walksParentLinks(ListQuerySpec $spec): bool
+    {
+        return $this->descendants($spec) === DescendantScope::ParentLinks;
+    }
+
+    /**
+     * A parent key or a whole naming context can scope the rows without a descendant search.
+     */
+    private function descendants(ListQuerySpec $spec): ?DescendantScope
+    {
+        if (!$spec->scope->subtree || $spec->base() === '') {
+            return null;
+        }
+        if ($spec->readsWholeContext() && ($spec->filter === null || $this->dialect->filtersWholeContextByKey())) {
+            return null;
+        }
+
+        return $spec->filter === null
+            ? $this->subtreeScope
+            : DescendantScope::DnSuffix;
+    }
+
+    private function rows(
+        ListQuerySpec $spec,
+        ListColumns $columns,
+    ): SqlQuery {
+        $children = !$spec->scope->subtree;
+        $select = $children
+            ? $this->dialect->queryFetchChildren($columns)
+            : $this->dialect->queryFetchAll($columns);
+        $where = $this->rowConditions($spec);
+        $params = $children
+            ? [$spec->base(), ...$where->params]
+            : $where->params;
+
+        return $this->appendSeek(
+            new SqlQuery(
+                $select . $where->sql,
+                $params,
+            ),
+            $spec,
+            $children || $where->sql !== '',
+        );
+    }
+
+    private function rowConditions(ListQuerySpec $spec): SqlQuery
+    {
+        $scope = $spec->scope->subtree && $spec->base() !== ''
+            ? $this->conditions->namingContext($spec)
+            : $this->conditions->excludedSuffixes($spec);
+        $conditions = array_filter([
+            $this->rowFilter($spec),
+            $this->conditions->subentries($spec),
+            $scope->sql,
+        ]);
+
+        if ($conditions === []) {
+            return new SqlQuery('');
+        }
+        $prefix = $spec->scope->subtree
+            ? ' WHERE '
+            : ' AND ';
+
+        return new SqlQuery(
+            $prefix . implode(
+                ' AND ',
+                $conditions,
+            ),
+            [...($spec->filter->params ?? []), ...$scope->params],
+        );
+    }
+
+    private function rowFilter(ListQuerySpec $spec): string
+    {
+        $filter = $spec->filter;
+        if ($filter === null) {
+            return '';
+        }
+
+        // A correlated check can stop with the child scan instead of reading every match in the directory.
+        $sql = $spec->scope->subtree
+            ? $filter->sql
+            : $filter->correlatedSql ?? $filter->sql;
+
+        return "($sql)";
+    }
+
+    private function parentLinks(
+        ListQuerySpec $spec,
+        ListColumns $columns,
+    ): SqlQuery {
+        if ($columns !== ListColumns::Keys) {
+            throw new RuntimeException('A subtree walked by its parent links is read by its keys.');
+        }
+        $query = new SqlQuery(
+            $this->dialect->querySubtree(),
+            [$spec->base()],
+        );
+
+        $subentries = $this->conditions->subentries($spec);
+        if ($subentries !== null) {
+            $query = $query->appending(' WHERE ' . $subentries);
+        }
+
+        return $this->appendSeek(
+            $query,
+            $spec,
+            $subentries !== null,
+        );
+    }
+
+    private function suffix(
+        ListQuerySpec $spec,
+        ListColumns $columns,
+    ): SqlQuery {
+        $base = $spec->base();
+        $select = $this->dialect->queryFetchAll($columns);
+        $filter = $spec->filter === null
+            ? ''
+            : '(' . $spec->filter->sql . ') AND';
+        $context = $this->conditions->namingContext($spec);
+        $contextClause = $context->sql === ''
+            ? ''
+            : "AND $context->sql";
+        $subentries = $this->conditions->subentries($spec);
+        $visibility = $subentries === null
+            ? ''
+            : "AND $subentries";
+        $query = new SqlQuery(
+            <<<SQL
+                $select WHERE $filter
+                (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')
+                $contextClause
+                $visibility
+                SQL,
+            [
+                ...($spec->filter->params ?? []),
+                $base,
+                DescendantScope::DnSuffix->bindingFor($base),
+                ...$context->params,
+            ],
+        );
+
+        return $this->appendSeek(
+            $query,
+            $spec,
+            true,
+        );
+    }
+
+    private function appendSeek(
+        SqlQuery $query,
+        ListQuerySpec $spec,
+        bool $hasWhere,
+    ): SqlQuery {
+        // Sorted lists resume by position instead of entry key.
+        if ($spec->after === null || $spec->sortKeys !== []) {
+            return $query;
+        }
+
+        return $query->appending(
+            $hasWhere
+                ? ' AND entry_id > ?'
+                : ' WHERE entry_id > ?',
+            [$spec->after->position],
+        );
+    }
+}

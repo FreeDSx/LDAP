@@ -15,9 +15,9 @@ namespace Tests\Support\FreeDSx\Ldap\Pdo;
 
 use ArrayObject;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use Generator;
 use LogicException;
 
@@ -39,12 +39,12 @@ final readonly class DroppingKeyedRows extends KeyedRows
      */
     public function __construct(
         PdoConnection $connection,
-        PdoListQueryBuilder $queryBuilder,
+        KeyedQueries $queries,
         private array $droppedDns,
     ) {
         parent::__construct(
             $connection,
-            $queryBuilder,
+            $queries,
         );
         $this->requested = new ArrayObject(self::noKeys());
     }

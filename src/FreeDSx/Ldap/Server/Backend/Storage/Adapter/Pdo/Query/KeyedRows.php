@@ -31,7 +31,7 @@ readonly class KeyedRows
 {
     public function __construct(
         private PdoConnection $connection,
-        private PdoListQueryBuilder $queryBuilder,
+        private KeyedQueries $queries,
     ) {}
 
     /**
@@ -66,7 +66,7 @@ readonly class KeyedRows
     ): Generator {
         $chunks = array_chunk(
             $keys,
-            PdoListQueryBuilder::KEYS_PER_READ,
+            KeyedQueries::KEYS_PER_READ,
         );
 
         foreach ($chunks as $chunk) {
@@ -93,7 +93,7 @@ readonly class KeyedRows
         ListQuerySpec $spec,
         array $keys,
     ): array {
-        $query = $this->queryBuilder->buildEntriesByKey(
+        $query = $this->queries->entries(
             $spec,
             $keys,
         );

@@ -30,7 +30,7 @@ readonly class ListCounts
 {
     public function __construct(
         private PdoConnection $connection,
-        private PdoListQueryBuilder $queryBuilder,
+        private ListCountQueries $queries,
         private FilterTranslatorInterface $translator,
         private SqlSortKeys $sortKeys,
     ) {}
@@ -51,7 +51,7 @@ readonly class ListCounts
             return null;
         }
 
-        $query = $this->queryBuilder->buildCount(new ListQuerySpec(
+        $query = $this->queries->listed(new ListQuerySpec(
             scope: $options->scope,
             filter: $filterResult,
             limit: $options->bounds->lookthroughCeiling(),
@@ -98,7 +98,7 @@ readonly class ListCounts
             return null;
         }
 
-        $query = $this->queryBuilder->buildAheadCount(
+        $query = $this->queries->ahead(
             new ListQuerySpec(
                 scope: $options->scope,
                 filter: $filterResult,

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
@@ -534,7 +535,7 @@ trait UnsortedReadContractTests
             3,
             new DroppingKeyedRows(
                 $this->container->get(PdoConnection::class),
-                $this->container->get(PdoListQueryBuilder::class),
+                $this->container->get(KeyedQueries::class),
                 [
                     'cn=m1,ou=team,dc=example,dc=com',
                     'cn=m2,ou=team,dc=example,dc=com',
