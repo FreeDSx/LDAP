@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Control\ReadEntry\ReadEntryControl;
 use FreeDSx\Ldap\Control\Sorting\SortingControl;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
 use FreeDSx\Ldap\Operation\Request\DeleteRequest;
@@ -29,6 +30,7 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
+use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
@@ -58,8 +60,13 @@ readonly class AttributeTypeCanonicalizationMiddleware implements MiddlewareInte
         ServerRequestContext $context,
         MiddlewareHandlerInterface $next,
     ): ResponseStream {
-        $this->rewriteRequest($context->message->getRequest());
-        $this->rewriteControls($context->message->controls());
+        $request = $context->message->getRequest();
+        $this->rewriteRequest($request);
+
+        // An unbind or abandon never evaluates its controls.
+        if (!$request instanceof UnbindRequest && !$request instanceof AbandonRequest) {
+            $this->rewriteControls($context->message->controls());
+        }
 
         return $next->handle($context);
     }

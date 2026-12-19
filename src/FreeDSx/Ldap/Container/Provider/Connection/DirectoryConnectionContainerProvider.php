@@ -84,6 +84,7 @@ use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Middleware\AliasDereferenceMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
+use FreeDSx\Ldap\Server\Middleware\AssertionValueSizeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AuthorizationResolutionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
@@ -683,6 +684,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 // Outermost: times and records every message, binds included, whatever the outcome.
                 $container->get(MetricsMiddleware::class),
                 $container->get(RequestValidationMiddleware::class),
+                // Ahead of the canonicalization below, which prepares asserted DNs before anything checks the identity.
+                $container->get(AssertionValueSizeMiddleware::class),
                 // Settles each type's spelling and each asserted DN's form before any later step reads them.
                 $container->get(AttributeTypeCanonicalizationMiddleware::class),
                 // Refuses a credential sent without confidentiality before the bind reads it.

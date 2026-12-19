@@ -139,6 +139,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
+use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
@@ -182,6 +183,7 @@ use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
+use FreeDSx\Ldap\Server\Middleware\AssertionValueSizeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
 use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
@@ -1612,6 +1614,8 @@ class ContainerTest extends TestCase
             [MetricsMiddleware::class],
             [CriticalControlMiddleware::class],
             [AssertionMiddleware::class],
+            [AssertionValueSizeMiddleware::class],
+            [ValueSizeLimits::class],
             [AttributeTypeCanonicalizationMiddleware::class],
             [ResourceLimitMiddleware::class],
             [TargetDnSyntaxMiddleware::class],

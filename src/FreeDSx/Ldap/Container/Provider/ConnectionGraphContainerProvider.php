@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\Queue\Response\MetricsResponseInterceptor;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
@@ -34,6 +35,7 @@ use FreeDSx\Ldap\Server\AccessControl\WithheldFilterRewriter;
 use FreeDSx\Ldap\Server\AccessControl\WithheldValueModifyGuard;
 use FreeDSx\Ldap\Server\Middleware\AliasDereferenceMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
+use FreeDSx\Ldap\Server\Middleware\AssertionValueSizeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
@@ -72,6 +74,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
             AttributeTypeCanonicalizationMiddleware::class => static fn(Container $container): AttributeTypeCanonicalizationMiddleware => new AttributeTypeCanonicalizationMiddleware(
                 $container->get(AttributeTypeSpelling::class),
             ),
+            AssertionValueSizeMiddleware::class => $this->makeAssertionValueSizeMiddleware(...),
             AliasDereferenceMiddleware::class => $this->makeAliasDereferenceMiddleware(...),
             WithheldAttributeMiddleware::class => $this->makeWithheldAttributeMiddleware(...),
             AssertionMiddleware::class => $this->makeAssertionMiddleware(...),
@@ -79,6 +82,11 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
             TargetDnSyntaxMiddleware::class => static fn(): TargetDnSyntaxMiddleware => new TargetDnSyntaxMiddleware(),
             ReadOnlyMiddleware::class => $this->makeReadOnlyMiddleware(...),
         ];
+    }
+
+    private function makeAssertionValueSizeMiddleware(Container $container): AssertionValueSizeMiddleware
+    {
+        return new AssertionValueSizeMiddleware($container->get(ValueSizeLimits::class));
     }
 
     private function makeReadOnlyMiddleware(Container $container): ReadOnlyMiddleware

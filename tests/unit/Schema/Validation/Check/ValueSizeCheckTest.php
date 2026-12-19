@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Schema\Validation\ObjectClassChain;
 use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
 use FreeDSx\Ldap\Schema\Validation\SchemaWrite;
+use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use PHPUnit\Framework\TestCase;
 
 use function str_repeat;
@@ -81,10 +82,10 @@ final class ValueSizeCheckTest extends TestCase
                     'gadgetUnbounded',
                 ],
             ));
-        $this->subject = new ValueSizeCheck(
+        $this->subject = new ValueSizeCheck(new ValueSizeLimits(
             $this->schema,
             10,
-        );
+        ));
     }
 
     public function test_an_add_of_a_value_beyond_the_default_size_is_refused(): void

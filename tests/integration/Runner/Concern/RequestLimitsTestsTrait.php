@@ -35,11 +35,14 @@ use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 use function array_fill;
 use function array_map;
+use function intdiv;
 use function range;
+use function str_repeat;
 
 trait RequestLimitsTestsTrait
 {
@@ -167,6 +170,109 @@ trait RequestLimitsTestsTrait
             'cn',
             'user',
             Controls::assertion(self::filterOfItems(FilterDecoder::MAX_ITEMS + 1)),
+        );
+    }
+
+    public function testASearchAssertingAValuePastItsTypesSizeLimitIsRefusedAndTheSessionContinues(): void
+    {
+        $this->authenticateUser();
+
+        try {
+            $this->ldapClient()->search(Operations::search(Filters::equal(
+                'cn',
+                str_repeat(
+                    'x',
+                    SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+                ),
+            ))->base('dc=foo,dc=bar'));
+            self::fail('The oversized assertion value should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                $e->getCode(),
+            );
+        }
+
+        $entries = $this->ldapClient()->search(Operations::search(Filters::equal(
+            'cn',
+            str_repeat(
+                'x',
+                SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+            ),
+        ))->base('dc=foo,dc=bar'));
+        self::assertCount(
+            0,
+            $entries,
+        );
+    }
+
+    public function testAnUnboundSearchAssertingAnOversizedDnIsRefusedAsAnAdministrativeLimit(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->ldapClient()->search(Operations::search(Filters::equal(
+            'member',
+            'cn=' . str_repeat(
+                "\u{FDFA}",
+                intdiv(
+                    SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                    3,
+                ) + 1,
+            ) . ',dc=foo,dc=bar',
+        ))->base('dc=foo,dc=bar'));
+    }
+
+    public function testAnUnboundMatchNamingARuleIsHeldToTheDefaultValueLimit(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->ldapClient()->search(Operations::search(Filters::extensible(
+            'jpegPhoto',
+            'cn=' . str_repeat(
+                "\u{FDFA}",
+                intdiv(
+                    SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                    3,
+                ) + 1,
+            ) . ',dc=foo,dc=bar',
+            '2.5.13.1',
+        ))->base('dc=foo,dc=bar'));
+    }
+
+    public function testACompareOfAValuePastItsTypesSizeLimitIsRefusedAsAnAdministrativeLimit(): void
+    {
+        $this->authenticateUser();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->ldapClient()->compare(
+            'cn=user,dc=foo,dc=bar',
+            'cn',
+            str_repeat(
+                'x',
+                SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+            ),
+        );
+    }
+
+    public function testASearchAssertingAPhotoWithinItsOwnSizeLimitIsAnswered(): void
+    {
+        $this->authenticateUser();
+
+        $entries = $this->ldapClient()->search(Operations::search(Filters::equal(
+            'jpegPhoto',
+            str_repeat(
+                "\x01",
+                SchemaConfig::DEFAULT_MAX_VALUE_BYTES * 2,
+            ),
+        ))->base('dc=foo,dc=bar'));
+
+        self::assertCount(
+            0,
+            $entries,
         );
     }
 
