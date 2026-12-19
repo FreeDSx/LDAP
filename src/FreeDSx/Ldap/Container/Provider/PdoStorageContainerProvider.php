@@ -51,17 +51,19 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLookupQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryWalkQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListCountQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListCounts;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListScopeConditions;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ScopedListQuery;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlSortKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedListQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\PdoReplicaPasswordStateStore;
@@ -173,7 +175,15 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(PdoDialectInterface::class),
                 $container->get(ScopedListQuery::class),
             ),
-            PdoListQueryBuilder::class => static fn(Container $container): PdoListQueryBuilder => new PdoListQueryBuilder(
+            SortedListQuery::class => static fn(Container $container): SortedListQuery => new SortedListQuery(
+                $container->get(PdoDialectInterface::class),
+                $container->get(ScopedListQuery::class),
+            ),
+            EntryWalkQueries::class => static fn(Container $container): EntryWalkQueries => new EntryWalkQueries(
+                $container->get(PdoDialectInterface::class),
+                $container->get(ListScopeConditions::class),
+            ),
+            UnsortedListQueries::class => static fn(Container $container): UnsortedListQueries => new UnsortedListQueries(
                 $container->get(PdoDialectInterface::class),
                 $container->get(ScopedListQuery::class),
                 $container->get(ListScopeConditions::class),
@@ -185,11 +195,12 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             ),
             SortedListReader::class => static fn(Container $container): SortedListReader => new SortedListReader(
                 $container->get(KeyedRows::class),
-                $container->get(PdoListQueryBuilder::class),
+                $container->get(SortedListQuery::class),
             ),
             FilterSelectivity::class => static fn(Container $container): FilterSelectivity => new FilterSelectivity(
                 $container->get(PdoConnection::class),
-                $container->get(PdoListQueryBuilder::class),
+                $container->get(EntryWalkQueries::class),
+                $container->get(UnsortedListQueries::class),
             ),
             EntryRows::class => static fn(Container $container): EntryRows => new EntryRows(
                 $container->get(PdoConnection::class),
@@ -197,7 +208,8 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(EntryLinks::class),
             ),
             UnsortedReads::class => static fn(Container $container): UnsortedReads => new UnsortedReads(
-                $container->get(PdoListQueryBuilder::class),
+                $container->get(UnsortedListQueries::class),
+                $container->get(EntryWalkQueries::class),
                 $container->get(FilterTranslatorInterface::class),
                 $container->get(EntryRows::class),
                 $container->get(FilterSelectivity::class),

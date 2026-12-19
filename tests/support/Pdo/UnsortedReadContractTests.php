@@ -19,10 +19,11 @@ use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryWalkQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedListQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
@@ -900,7 +901,8 @@ trait UnsortedReadContractTests
         ?KeyedRows $keyedRows = null,
     ): UnsortedReads {
         return new UnsortedReads(
-            $this->container->get(PdoListQueryBuilder::class),
+            $this->container->get(UnsortedListQueries::class),
+            $this->container->get(EntryWalkQueries::class),
             $this->container->get(FilterTranslatorInterface::class),
             $this->container->get(EntryRows::class),
             $this->container->get(FilterSelectivity::class),

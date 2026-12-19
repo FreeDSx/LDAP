@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
@@ -410,7 +410,7 @@ final class SortedReadsTest extends TestCase
     {
         return $this->listContainer([SortedListReader::class => new SortedListReader(
             $this->container->get(KeyedRows::class),
-            $this->container->get(PdoListQueryBuilder::class),
+            $this->container->get(SortedListQuery::class),
             $keys,
         )])->get(SortedReads::class);
     }
