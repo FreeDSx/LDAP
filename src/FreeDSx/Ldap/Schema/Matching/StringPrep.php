@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Matching;
 
-use FreeDSx\Ldap\Schema\Text;
 use Normalizer;
 
 /**
@@ -44,6 +43,8 @@ final readonly class StringPrep
         // Every code point carrying a Separator property.
         . '\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}-\x{2029}\x{202F}\x{205F}\x{3000}'
         . ']/u';
+
+    private const NON_ASCII = '/[^\x00-\x7F]/u';
 
     private bool $canFoldUnicode;
 
@@ -82,23 +83,23 @@ final readonly class StringPrep
         string $value,
         bool $trim,
     ): string {
-        if (!Text::isUtf8($value)) {
+        // False for bytes that are not UTF-8 and 0 for ASCII.
+        $nonAscii = preg_match(
+            self::NON_ASCII,
+            $value,
+        );
+
+        if ($nonAscii === false) {
             return $this->prepareRawBytes(
                 $value,
                 $trim,
             );
         }
 
-        $folded = $this->caseFold($this->map($value));
-        $prepared = $this->normalize($folded);
-
-        // RFC 3454 B.2 also folds what NFKC produces with case, such as the TEL a telephone sign normalizes to.
-        if ($this->foldCase && $prepared !== $folded) {
-            $prepared = $this->normalize($this->caseFold($prepared));
-        }
-
         $prepared = $this->squeeze(
-            $prepared,
+            $nonAscii === 0
+                ? $this->prepareAscii($value)
+                : $this->prepareUnicode($value),
             $trim,
         );
 
@@ -106,6 +107,41 @@ final readonly class StringPrep
         return $prepared === $value
             ? $value
             : $prepared;
+    }
+
+    /**
+     * Normalization leaves ASCII unchanged, and folding it is lowercasing.
+     */
+    private function prepareAscii(string $value): string
+    {
+        $mapped = $this->map($value);
+
+        return $this->foldCase
+            ? strtolower($mapped)
+            : $mapped;
+    }
+
+    private function prepareUnicode(string $value): string
+    {
+        $folded = $this->caseFold($this->map($value));
+        $normalized = $this->normalize($folded);
+
+        if (!$this->foldCase || $normalized === $folded) {
+            return $normalized;
+        }
+        // Each intermediate form is released before the next is made.
+        unset($folded);
+
+        // RFC 3454 B.2 also folds what NFKC produces with case, such as the TEL a telephone sign normalizes to.
+        $refolded = $this->caseFold($normalized);
+
+        // A normalized value that folding leaves unchanged is already in its normal form.
+        if ($refolded === $normalized) {
+            return $normalized;
+        }
+        unset($normalized);
+
+        return $this->normalize($refolded);
     }
 
     private function prepareRawBytes(
@@ -178,8 +214,9 @@ final readonly class StringPrep
         string $value,
         bool $trim,
     ): string {
+        // Matching only runs of two or more spaces leaves a value without one uncopied.
         $collapsed = preg_replace(
-            '/ +/',
+            '/  +/',
             ' ',
             $value,
         ) ?? $value;
