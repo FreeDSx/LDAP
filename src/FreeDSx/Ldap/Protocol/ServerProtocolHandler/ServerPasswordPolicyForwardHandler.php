@@ -24,6 +24,8 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialAdmissionInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoNodeCredentialAdmission;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
@@ -56,6 +58,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
         private NamingContextRegistry $registry,
         private ClockInterface $clock = new SystemClock(),
         private ForwardAcknowledgementInterface $acknowledgement = new NoForwardAcknowledgement(),
+        private NodeCredentialAdmissionInterface $credentialPolicy = new NoNodeCredentialAdmission(),
     ) {}
 
     /**
@@ -170,6 +173,15 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
             PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
             AttributeAccess::Write,
         );
+        $admitted = $this->credentialPolicy->admits(
+            $token,
+            $target->getDn(),
+        );
+
+        // A node never sent the account's credentials keeps any state it recorded for it to itself.
+        if (!$admitted) {
+            return ForwardOutcome::NotApplied;
+        }
 
         // Resolved before the transaction opens to avoid potential write locks in atomic.
         $policy = $this->policyResolver->resolveFor($target);

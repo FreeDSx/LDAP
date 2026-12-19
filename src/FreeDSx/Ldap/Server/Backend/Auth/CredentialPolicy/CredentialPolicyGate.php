@@ -17,10 +17,12 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\CredentialPolicyUnavailableException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
+use Throwable;
 
 /**
  * Refuses on a read-only node each account its own credential policy refuses, deciding each one once per request.
@@ -36,11 +38,12 @@ class CredentialPolicyGate implements CredentialPolicyGateInterface
      */
     private array $refused = [];
 
-    private ?CredentialPolicy $policy = null;
+    private ?ResolvedCredentialPolicy $policy = null;
 
     public function __construct(
         private readonly CredentialPolicyEvaluator $evaluator,
-        private readonly OwnCredentialPolicy $ownPolicy,
+        private readonly NodeCredentialPolicies $policies,
+        private readonly NodeId $id,
         private readonly DataSyncReadiness $readiness,
         private readonly ManagerElevation $manager,
         private readonly AttributeTypeSpelling $spelling,
@@ -86,15 +89,20 @@ class CredentialPolicyGate implements CredentialPolicyGateInterface
     private function decision(Dn $account): CredentialPolicyDecision
     {
         try {
-            $this->policy ??= $this->ownPolicy->read();
+            $this->policy ??= $this->evaluator->resolve(
+                $this->policies->read($this->id),
+                $this->readiness->scope()->base,
+            );
         } catch (CredentialPolicyUnavailableException $e) {
             return CredentialPolicyDecision::refuse($e->reason);
+        } catch (Throwable) {
+            // Any answer to a failure but a refusal would reveal that the name exists.
+            return CredentialPolicyDecision::refuse(CredentialPolicyReason::Undecided);
         }
 
         return $this->evaluator->decide(
             $account,
             $this->policy,
-            $this->readiness->scope()->base,
         );
     }
 

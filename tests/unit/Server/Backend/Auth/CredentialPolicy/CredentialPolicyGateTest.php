@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\CredentialPolicyUnavailableException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
@@ -22,8 +23,9 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\OwnCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -44,7 +46,7 @@ final class CredentialPolicyGateTest extends TestCase
 
     private CredentialPolicyEvaluator&MockObject $evaluator;
 
-    private OwnCredentialPolicy&MockObject $policy;
+    private NodeCredentialPolicies&MockObject $policy;
 
     private RecordingLogger $logger;
 
@@ -53,7 +55,7 @@ final class CredentialPolicyGateTest extends TestCase
     protected function setUp(): void
     {
         $this->evaluator = $this->createMock(CredentialPolicyEvaluator::class);
-        $this->policy = $this->createMock(OwnCredentialPolicy::class);
+        $this->policy = $this->createMock(NodeCredentialPolicies::class);
         $this->policy
             ->method('read')
             ->willReturn(new CredentialPolicy());
@@ -68,6 +70,7 @@ final class CredentialPolicyGateTest extends TestCase
         $this->subject = new CredentialPolicyGate(
             $this->evaluator,
             $this->policy,
+            new NodeId('edge1'),
             $readiness,
             new ManagerElevation(),
             new AttributeTypeSpelling(SchemaResource::Core->load()),
@@ -144,7 +147,7 @@ final class CredentialPolicyGateTest extends TestCase
 
     public function test_the_policy_is_read_once_per_request_whatever_the_accounts_decided(): void
     {
-        $policy = $this->createMock(OwnCredentialPolicy::class);
+        $policy = $this->createMock(NodeCredentialPolicies::class);
         $policy
             ->expects(self::exactly(2))
             ->method('read')
@@ -157,11 +160,15 @@ final class CredentialPolicyGateTest extends TestCase
                 '(objectClass=*)',
             ));
         $this->evaluator
+            ->expects(self::exactly(2))
+            ->method('resolve');
+        $this->evaluator
             ->method('decide')
             ->willReturn(CredentialPolicyDecision::allow());
         $subject = new CredentialPolicyGate(
             $this->evaluator,
             $policy,
+            new NodeId('edge1'),
             $readiness,
             new ManagerElevation(),
             new AttributeTypeSpelling(SchemaResource::Core->load()),
@@ -172,6 +179,30 @@ final class CredentialPolicyGateTest extends TestCase
         $subject->refuses(new Dn('cn=bob,dc=foo,dc=bar'));
         $subject->clear();
         $subject->refuses(new Dn(self::ACCOUNT));
+    }
+
+    public function test_a_policy_whose_groups_cannot_be_looked_up_refuses_and_logs_it_as_undecided(): void
+    {
+        $this->evaluator
+            ->method('resolve')
+            ->willThrowException(new OperationException('The read failed.'));
+        $this->evaluator
+            ->expects(self::never())
+            ->method('decide');
+
+        self::assertSame(
+            [
+                true,
+                [CredentialPolicyReason::Undecided->value],
+            ],
+            [
+                $this->subject->refuses(new Dn(self::ACCOUNT)),
+                $this->logger->valuesOf(
+                    ServerEvent::CredentialPolicyRefused,
+                    EventContext::REASON,
+                ),
+            ],
+        );
     }
 
     public function test_the_manager_is_never_refused(): void
@@ -227,7 +258,7 @@ final class CredentialPolicyGateTest extends TestCase
 
     public function test_a_policy_that_cannot_be_read_refuses_with_its_reason(): void
     {
-        $policy = $this->createMock(OwnCredentialPolicy::class);
+        $policy = $this->createMock(NodeCredentialPolicies::class);
         $policy
             ->method('read')
             ->willThrowException(new CredentialPolicyUnavailableException(CredentialPolicyReason::OwnNodeMissing));
@@ -235,6 +266,7 @@ final class CredentialPolicyGateTest extends TestCase
         $subject = new CredentialPolicyGate(
             $this->evaluator,
             $policy,
+            new NodeId('edge1'),
             $readiness,
             new ManagerElevation(),
             new AttributeTypeSpelling(SchemaResource::Core->load()),

@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Container\Provider\Connection;
 use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Protocol\Authorization\DispatchAuthorizer;
@@ -53,10 +54,11 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\OwnCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolver;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\HeldPasswordBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
@@ -169,6 +171,11 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             CredentialPolicyGate::class => $this->makeCredentialPolicyGate(...),
             NoCredentialPolicyGate::class => static fn(): NoCredentialPolicyGate => new NoCredentialPolicyGate(),
             CredentialGatedBindNameResolver::class => $this->makeCredentialGatedBindNameResolver(...),
+            HeldPasswordBindNameResolver::class => static fn(
+                Container $container,
+            ): HeldPasswordBindNameResolver => new HeldPasswordBindNameResolver(
+                $container->get(CredentialGatedBindNameResolver::class),
+            ),
             CredentialPolicyRequestMiddleware::class => $this->makeCredentialPolicyRequestMiddleware(...),
             PasswordAuthenticator::class => $this->makePasswordAuthenticator(...),
             PasswordAuthenticatableInterface::class => $this->makePasswordAuthenticatable(...),
@@ -362,7 +369,9 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return new CredentialPolicyGate(
             $container->get(CredentialPolicyEvaluator::class),
-            $container->get(OwnCredentialPolicy::class),
+            $container->get(NodeCredentialPolicies::class),
+            $container->get(ServerOptions::class)->getReplicationConfig()->getId()
+                ?? throw new RuntimeException('Only a node with an id has a credential policy of its own.'),
             $container->get(DataSyncReadiness::class),
             $container->get(ManagerElevation::class),
             $container->get(AttributeTypeSpelling::class),
@@ -378,6 +387,18 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         );
     }
 
+    /**
+     * The resolver a password is checked through, which on a replica finds no entry that holds no password.
+     */
+    private function bindNameResolverFor(Container $container): BindNameResolverInterface
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return $options->getConsumerConfig() !== null && $options->getPasswordAuthenticator() === null
+            ? $container->get(HeldPasswordBindNameResolver::class)
+            : $container->get(CredentialGatedBindNameResolver::class);
+    }
+
     private function makeCredentialPolicyRequestMiddleware(Container $container): CredentialPolicyRequestMiddleware
     {
         return new CredentialPolicyRequestMiddleware($container->get(CredentialPolicyGateInterface::class));
@@ -389,7 +410,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makePasswordAuthenticator(Container $container): PasswordAuthenticator
     {
         return new PasswordAuthenticator(
-            $container->get(CredentialGatedBindNameResolver::class),
+            $this->bindNameResolverFor($container),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordStorageService::class),
         );
@@ -435,7 +456,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     ): PasswordPolicyAwareAuthenticator {
         return new PasswordPolicyAwareAuthenticator(
             $authenticator,
-            $container->get(CredentialGatedBindNameResolver::class),
+            $this->bindNameResolverFor($container),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordPolicyBindGuard::class),
@@ -484,7 +505,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeSaslBindPolicyEnforcer(Container $container): SaslBindPolicyEnforcer
     {
         return new SaslBindPolicyEnforcer(
-            $container->get(CredentialGatedBindNameResolver::class),
+            $this->bindNameResolverFor($container),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordPolicyBindGuard::class),

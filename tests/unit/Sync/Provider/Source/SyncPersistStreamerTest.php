@@ -60,6 +60,8 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialWithholdingInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\NoCredentialWithholding;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
@@ -297,6 +299,83 @@ final class SyncPersistStreamerTest extends TestCase
             fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
         ));
         self::assertNull($this->doneControl()?->getCookie());
+    }
+
+    public function test_a_reload_of_the_access_rules_ends_with_refresh_required(): void
+    {
+        $reloaded = false;
+        $credentials = $this->createStub(CredentialWithholdingInterface::class);
+        $credentials
+            ->method('isAccessReloaded')
+            ->willReturnCallback(static function () use (&$reloaded): bool {
+                return $reloaded;
+            });
+        $this->onSleep = static function () use (&$reloaded): void {
+            $reloaded = true;
+        };
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
+        self::assertNull($this->doneControl()?->getCookie());
+    }
+
+    public function test_a_policy_changed_when_a_change_lands_ends_with_refresh_required_before_the_change(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entryAt(
+            self::ENTRY_DN,
+            self::ENTRY_UUID,
+        );
+        $credentials = $this->createStub(CredentialWithholdingInterface::class);
+        $credentials
+            ->method('isPolicyChanged')
+            ->willReturn(true);
+        $this->onSleep = function (): void {
+            $this->append(
+                self::ENTRY_DN,
+                self::ENTRY_UUID,
+            );
+        };
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
+        self::assertNull($this->firstSent(
+            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
+        ));
+    }
+
+    public function test_an_idle_stream_does_not_read_its_policy(): void
+    {
+        $credentials = $this->createMock(CredentialWithholdingInterface::class);
+        $credentials
+            ->expects(self::never())
+            ->method('isPolicyChanged');
+        $this->onSleep = function (): void {
+            $this->cancelSignals[] = $this->signal(new CancelRequest(5));
+        };
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            ResultCode::CANCELED,
+            $this->doneCode(),
+        );
     }
 
     public function test_an_idle_stream_does_not_read_its_base(): void
@@ -623,6 +702,7 @@ final class SyncPersistStreamerTest extends TestCase
             0,
             '',
         ),
+        CredentialWithholdingInterface $credentials = new NoCredentialWithholding(),
     ): void {
         $cancellation = new Cancellation();
         $stream = ResponseStream::streaming(
@@ -642,6 +722,7 @@ final class SyncPersistStreamerTest extends TestCase
                     $this->token,
                     5,
                     cancellation: $cancellation,
+                    credentials: $credentials,
                 ),
             ),
             fn(): OperationOutcomeResult => OperationOutcomeResult::succeeded(),

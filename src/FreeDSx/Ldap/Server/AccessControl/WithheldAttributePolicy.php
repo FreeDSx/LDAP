@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialAttributes;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
@@ -48,6 +49,15 @@ final readonly class WithheldAttributePolicy
     ): bool {
         if (!$this->isConfidential($attribute)) {
             return false;
+        }
+        $isNodeCredential = CredentialAttributes::areRestrictedFor($token) && CredentialAttributes::isCredential(
+            $attribute,
+            $this->schema,
+        );
+
+        // A read-only node receives credentials only through its sync, where its credential policy decides them.
+        if ($isNodeCredential) {
+            return true;
         }
 
         // Matched on the base type, so "userPassword;binary" cannot evade a rule naming userPassword.

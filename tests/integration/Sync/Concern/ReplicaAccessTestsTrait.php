@@ -48,6 +48,10 @@ trait ReplicaAccessTestsTrait
 
     private const POLICY_ACCOUNT = 'cn=user,dc=foo,dc=bar';
 
+    private const ADMITTED_ACCOUNT = 'cn=lockme,ou=people,dc=foo,dc=bar';
+
+    private const PROVIDER_ADMINISTRATOR = 'cn=admin,dc=foo,dc=bar';
+
     private const CLIENT_CERT = __DIR__ . '/../../../resources/cert/test-cases/ext-client.crt';
 
     private const CLIENT_KEY = __DIR__ . '/../../../resources/cert/test-cases/ext-client.key';
@@ -420,6 +424,53 @@ trait ReplicaAccessTestsTrait
                 $refused,
             ],
         );
+    }
+
+    public function test_a_replica_holds_no_hash_of_a_provider_administrator(): void
+    {
+        self::assertSame(
+            [false, true],
+            [
+                $this->replicaHoldsPasswordOf(self::PROVIDER_ADMINISTRATOR),
+                $this->replicaHoldsPasswordOf(self::POLICY_ACCOUNT),
+            ],
+        );
+    }
+
+    public function test_a_replica_holds_no_hash_of_an_account_its_credential_policy_refuses_until_it_is_lifted(): void
+    {
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            self::POLICY_ACCOUNT,
+        );
+        $withheld = $this->pollUntil(fn(): bool => !$this->replicaHoldsPasswordOf(self::POLICY_ACCOUNT));
+        $admittedHeld = $this->replicaHoldsPasswordOf(self::ADMITTED_ACCOUNT);
+
+        $this->setReplicaCredentialPolicy(
+            NodeEntry::ATTRIBUTE_DENY_SUBTREE,
+            null,
+        );
+        $restored = $this->pollUntil(fn(): bool => $this->replicaHoldsPasswordOf(self::POLICY_ACCOUNT));
+
+        self::assertSame(
+            [true, true, true],
+            [
+                $withheld,
+                $admittedHeld,
+                $restored,
+            ],
+        );
+    }
+
+    /**
+     * Whether the replica's own copy of the entry holds a password, read past every access rule.
+     */
+    private function replicaHoldsPasswordOf(string $dn): bool
+    {
+        return $this->asManager(static fn(LdapClient $manager): bool => $manager->read(
+            $dn,
+            ['userPassword'],
+        )?->has('userPassword') === true);
     }
 
     /**

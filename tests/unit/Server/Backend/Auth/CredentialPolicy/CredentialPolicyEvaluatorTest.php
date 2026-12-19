@@ -624,6 +624,135 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         );
     }
 
+    public function test_a_policy_resolved_once_decides_each_account_held_here(): void
+    {
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()));
+        $policy = $subject->resolve(
+            new CredentialPolicy(denyGroups: [new Dn(self::ADMINS)]),
+            new Dn(self::BASE),
+        );
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::DeniedGroup,
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+            ),
+            $subject->decideHeld(
+                new Dn(self::BOB),
+                $policy,
+            ),
+        );
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $subject->decideHeld(
+                new Dn(self::ALICE),
+                $policy,
+            ),
+        );
+    }
+
+    public function test_an_account_decided_as_held_is_not_refused_for_its_entry_missing_here(): void
+    {
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()));
+        $policy = new CredentialPolicy(denyGroups: [new Dn(self::ADMINS)]);
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AccountNotLocal),
+            $this->decideBy(
+                $subject,
+                self::GHOST,
+                $policy,
+            ),
+        );
+        $this->assertDecision(
+            CredentialPolicyDecision::allow(),
+            $subject->decideHeld(
+                new Dn(self::GHOST),
+                $subject->resolve(
+                    $policy,
+                    new Dn(self::BASE),
+                ),
+            ),
+        );
+    }
+
+    public function test_an_account_held_in_a_reserved_context_is_refused(): void
+    {
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()));
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::ReservedContext),
+            $subject->decideHeld(
+                new Dn('cn=edge1,cn=nodes,cn=shared'),
+                $subject->resolve(
+                    new CredentialPolicy(),
+                    new Dn(self::BASE),
+                ),
+            ),
+        );
+    }
+
+    public function test_a_failure_resolving_a_policy_is_thrown(): void
+    {
+        $backend = $this->createMock(ReadBackendInterface::class);
+        $backend
+            ->method('get')
+            ->willThrowException(new OperationException('The read failed.'));
+        $subject = $this->evaluator(
+            $this->accessControl(AclRules::fromEmpty()),
+            $backend,
+        );
+
+        $this->expectException(OperationException::class);
+
+        $subject->resolve(
+            new CredentialPolicy(denyGroups: [new Dn(self::ADMINS)]),
+            new Dn(self::BASE),
+        );
+    }
+
+    public function test_a_failure_deciding_an_account_held_here_is_undecided(): void
+    {
+        $backend = $this->createMock(ReadBackendInterface::class);
+        $backend
+            ->method('get')
+            ->willReturn(Entry::create(
+                self::ADMINS,
+                ['objectClass' => ['groupOfNames'], 'member' => [self::BOB]],
+            ));
+        $backend
+            ->method('isGroupMember')
+            ->willThrowException(new OperationException('The read failed.'));
+        $subject = $this->evaluator(
+            $this->accessControl(AclRules::fromEmpty()),
+            $backend,
+        );
+
+        $decision = $subject->decideHeld(
+            new Dn(self::BOB),
+            $subject->resolve(
+                new CredentialPolicy(denyGroups: [new Dn(self::ADMINS)]),
+                new Dn(self::BASE),
+            ),
+        );
+
+        self::assertTrue($decision->isUndecided());
+    }
+
+    public function test_the_administrators_generation_counts_each_reload(): void
+    {
+        $accessControl = $this->accessControl(AclRules::fromEmpty());
+        $subject = $this->evaluator($accessControl);
+        $before = $subject->administratorsGeneration();
+
+        $accessControl->replace(new RuleBasedAccessControl(AclRules::fromEmpty()));
+
+        self::assertSame(
+            $before + 1,
+            $subject->administratorsGeneration(),
+        );
+    }
+
     private function decide(
         string $account,
         CredentialPolicy $policy = new CredentialPolicy(),
@@ -648,8 +777,10 @@ final class CredentialPolicyEvaluatorTest extends TestCase
     ): CredentialPolicyDecision {
         return $evaluator->decide(
             new Dn($account),
-            $policy,
-            new Dn($base),
+            $evaluator->resolve(
+                $policy,
+                new Dn($base),
+            ),
         );
     }
 

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
 use FreeDSx\Ldap\Server\Token\NodeToken;
@@ -31,18 +32,21 @@ readonly class SyncAudience
     private function __construct(
         public TokenInterface $token,
         private AttributeProjection|SearchResultGate $content,
+        public CredentialWithholdingInterface $credentials,
     ) {}
 
     /**
-     * A node of the topology, sent each visible entry whole but for the selection.
+     * A node of the topology, sent each visible entry whole but for the selection and the credentials it is denied.
      */
     public static function node(
         TokenInterface $token,
         AttributeProjection $projection,
+        CredentialWithholdingInterface $credentials,
     ): self {
         return new self(
             $token,
             $projection,
+            $credentials,
         );
     }
 
@@ -56,6 +60,7 @@ readonly class SyncAudience
         return new self(
             $token,
             $gate,
+            new NoCredentialWithholding(),
         );
     }
 
@@ -69,12 +74,16 @@ readonly class SyncAudience
 
     /**
      * The entry as sent, or null when the identity may not see it or it stops matching once stripped.
+     *
+     * @throws OperationException when the credentials a node may be sent cannot be decided
      */
     public function admit(Entry $entry): ?Entry
     {
-        return $this->content instanceof SearchResultGate
-            ? $this->content->admit($entry)
-            : $this->content->project($entry);
+        if ($this->content instanceof SearchResultGate) {
+            return $this->content->admit($entry);
+        }
+
+        return $this->credentials->withheldFrom($this->content->project($entry));
     }
 
     /**

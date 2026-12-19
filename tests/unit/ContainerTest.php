@@ -172,6 +172,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolver;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\HeldPasswordBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
@@ -926,12 +927,16 @@ class ContainerTest extends TestCase
             )],
         );
 
+        $evaluator = $container->get(CredentialPolicyEvaluator::class);
+
         self::assertSame(
             CredentialPolicyReason::Administrator,
-            $container->get(CredentialPolicyEvaluator::class)->decide(
+            $evaluator->decide(
                 new Dn($member),
-                new CredentialPolicy(),
-                new Dn('dc=foo,dc=bar'),
+                $evaluator->resolve(
+                    new CredentialPolicy(),
+                    new Dn('dc=foo,dc=bar'),
+                ),
             )->reason,
         );
     }
@@ -1519,6 +1524,7 @@ class ContainerTest extends TestCase
             [PasswordAuthenticator::class],
             [CredentialPolicyGateInterface::class],
             [CredentialGatedBindNameResolver::class],
+            [HeldPasswordBindNameResolver::class],
             [AuthzIdResolver::class],
             [ManagerElevation::class],
             [SimpleBind::class],
