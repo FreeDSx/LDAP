@@ -103,8 +103,8 @@ readonly class AccountStateEvaluator
     ): ?AccountState {
         $maxIdle = $policy->expiration->maxIdle;
 
-        // draft-behera-11 §7.1 counts idleness from the last successful bind, or the change time before any bind.
-        $since = $state->lastSuccess ?? $state->changedAt;
+        // draft-behera-11 §7.1 names only the last bind and the change time; an entry with neither idles from its creation.
+        $since = $state->lastSuccess ?? $state->changedAt ?? $state->createdAt;
 
         if ($maxIdle === null || $maxIdle === 0 || $since === null) {
             return null;

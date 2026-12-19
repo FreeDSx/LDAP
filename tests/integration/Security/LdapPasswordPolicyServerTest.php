@@ -66,6 +66,10 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const HELPDESK_DN = 'cn=helpdesk,dc=foo,dc=bar';
 
+    private const CREATED_LONG_AGO_DN = 'cn=created-long-ago-user,dc=foo,dc=bar';
+
+    private const CREATED_BY_SEED_DN = 'cn=created-by-seed-user,dc=foo,dc=bar';
+
     private const LOCKING_FAILURES = 2;
 
     private const OUTSIDE_THE_WINDOW_DNS = [
@@ -1153,6 +1157,34 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 $dn,
             );
         }
+    }
+
+    public function testASeededAccountThatNeverBoundIsIdleOnceItsCreationIsPastTheMaxIdle(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            ['--report-account-lock'],
+        );
+
+        self::assertSame(
+            [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', PwdPolicyError::ACCOUNT_LOCKED],
+            $this->policyBind(
+                self::CREATED_LONG_AGO_DN,
+                self::PASSWORD,
+            ),
+        );
+    }
+
+    public function testASeededAccountThatNeverBoundIsNotIdleWithinTheMaxIdleOfItsCreation(): void
+    {
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                self::CREATED_BY_SEED_DN,
+                self::PASSWORD,
+            )[0],
+        );
     }
 
     public function testAnAdministratorMayResetAPasswordToTheCurrentOrAPreviousOne(): void

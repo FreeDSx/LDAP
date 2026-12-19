@@ -112,6 +112,48 @@ final class UserPasswordStateTest extends TestCase
         );
     }
 
+    public function test_from_entry_reads_the_creation_time(): void
+    {
+        $state = UserPasswordState::fromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            ['createTimestamp' => '20231201000000Z'],
+        ));
+
+        self::assertEquals(
+            new DateTimeImmutable(
+                '2023-12-01T00:00:00Z',
+                new DateTimeZone('UTC'),
+            ),
+            $state->createdAt,
+        );
+    }
+
+    public function test_an_unparseable_creation_time_counts_as_absent(): void
+    {
+        $state = UserPasswordState::fromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            ['createTimestamp' => 'garbage'],
+        ));
+
+        self::assertNull($state->createdAt);
+    }
+
+    public function test_the_creation_time_survives_a_later_success(): void
+    {
+        $state = UserPasswordState::fromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            ['createTimestamp' => '20231201000000Z'],
+        ))->withLaterSuccess(new DateTimeImmutable('2025-01-04T00:00:00Z'));
+
+        self::assertEquals(
+            new DateTimeImmutable(
+                '2023-12-01T00:00:00Z',
+                new DateTimeZone('UTC'),
+            ),
+            $state->createdAt,
+        );
+    }
+
     public function test_its_attribute_list_holds_everything_a_state_is_read_from(): void
     {
         $entry = Entry::fromArray(
@@ -128,6 +170,7 @@ final class UserPasswordStateTest extends TestCase
                 'pwdStartTime' => '20240101000000Z',
                 'pwdEndTime' => '20300101000000Z',
                 'pwdLastSuccess' => '20250104000000Z',
+                'createTimestamp' => '20231201000000Z',
             ],
         );
         $projected = new Entry(
