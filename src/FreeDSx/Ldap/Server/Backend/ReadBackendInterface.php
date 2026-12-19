@@ -20,9 +20,8 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
-use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
-use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 
 /**
@@ -34,35 +33,32 @@ interface ReadBackendInterface
 {
     /**
      * @param SubentryVisibility $subentries Which entry population is in scope; callers state it, as no default is safe for all.
-     * @param ?SearchLimits $effectiveLimits Per-request effective limits (time/lookthrough); null uses backend defaults.
-     * @param ?PageSlice $slice Read one bounded piece, so the stream reports where it stopped; null reads the result.
-     * @param bool $withDerived Whether entries carry the attributes computed per read that the request selects.
+     * @param SearchReadOptions $read A bounded piece reports where it stopped; no slice reads the whole result.
      */
     public function search(
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls = new ControlBag(),
-        ?SearchLimits $effectiveLimits = null,
-        ?PageSlice $slice = null,
-        bool $withDerived = true,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): EntryStream;
 
     /**
      * The entries a search would match before access control, or null when only reading them can tell.
      *
-     * @param ?SearchLimits $effectiveLimits Per-request effective limits (lookthrough); null uses backend defaults.
+     * @param SearchReadOptions $read Only its limits apply to a count.
      * @throws OperationException when more match than the lookthrough limit allows
      */
     public function countMatches(
         SearchRequest $request,
         SubentryVisibility $subentries,
         ControlBag $controls = new ControlBag(),
-        ?SearchLimits $effectiveLimits = null,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): ?int;
 
     /**
      * The matches ordered ahead of a typedown assertion on the primary sort key, or null when only reading can tell.
      *
+     * @param SearchReadOptions $read Only its limits apply to a count.
      * @throws OperationException
      */
     public function countAhead(
@@ -70,7 +66,7 @@ interface ReadBackendInterface
         SubentryVisibility $subentries,
         ControlBag $controls,
         string $assertion,
-        ?SearchLimits $effectiveLimits = null,
+        SearchReadOptions $read = new SearchReadOptions(),
     ): ?int;
 
     /**

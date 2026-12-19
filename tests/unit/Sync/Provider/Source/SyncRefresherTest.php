@@ -34,8 +34,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
-use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -89,13 +89,11 @@ final class SyncRefresherTest extends TestCase
                 SearchRequest $request,
                 SubentryVisibility $subentries,
                 ControlBag $controls = new ControlBag(),
-                ?SearchLimits $limits = null,
-                ?PageSlice $slice = null,
-                bool $withDerived = true,
+                SearchReadOptions $read = new SearchReadOptions(),
             ): EntryStream {
                 $this->searched = $request;
-                $this->searchedWithin = $limits;
-                $this->searchedWithDerived = $withDerived;
+                $this->searchedWithin = $read->limits;
+                $this->searchedWithDerived = $read->withDerived;
 
                 return EntryStream::of($this->stream(...$this->stored));
             });

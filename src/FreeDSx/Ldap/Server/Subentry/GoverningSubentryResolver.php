@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\SearchLimits;
 use Generator;
 use SensitiveParameter;
@@ -280,7 +281,7 @@ final readonly class GoverningSubentryResolver
             $request,
             $visibility,
             new ControlBag(),
-            new SearchLimits(),
+            new SearchReadOptions(limits: new SearchLimits()),
         )->entries();
     }
 

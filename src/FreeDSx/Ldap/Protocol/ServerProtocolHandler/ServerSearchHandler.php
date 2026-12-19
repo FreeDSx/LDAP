@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -90,7 +91,7 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
                 $message,
                 $sortResponse,
             ),
-            $this->limits,
+            new SearchReadOptions(limits: $this->limits),
         );
 
         $searchResult = SearchResult::makeSuccessResult(

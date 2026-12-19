@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
@@ -587,7 +588,7 @@ final class StorageReadBackendTest extends TestCase
             $this->derivedNamesByDn($this->subject->search(
                 $request,
                 SubentryVisibility::All,
-                withDerived: false,
+                read: new SearchReadOptions(withDerived: false),
             )),
         );
     }
@@ -607,7 +608,7 @@ final class StorageReadBackendTest extends TestCase
             $this->derivedNamesByDn($this->subject->search(
                 $request,
                 SubentryVisibility::All,
-                withDerived: false,
+                read: new SearchReadOptions(withDerived: false),
             )),
         );
     }

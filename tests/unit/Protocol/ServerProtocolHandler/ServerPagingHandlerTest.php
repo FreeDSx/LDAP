@@ -66,6 +66,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingRequest;
 use FreeDSx\Ldap\Server\Paging\PagingRequestFingerprint;
@@ -781,10 +782,10 @@ class ServerPagingHandlerTest extends TestCase
         $this->mockBackend
             ->method('search')
             ->willReturnCallback(function (mixed ...$args) use ($entries, &$deadlines): EntryStream {
-                foreach ($args as $arg) {
-                    if ($arg instanceof PageSlice) {
-                        $deadlines[] = $arg->deadline;
-                    }
+                $slice = self::readOptionsIn($args)?->slice;
+
+                if ($slice !== null) {
+                    $deadlines[] = $slice->deadline;
                 }
 
                 return ($this->sliceAware(...$entries))(...$args);
@@ -2088,14 +2089,8 @@ class ServerPagingHandlerTest extends TestCase
     {
         return fn(mixed ...$args): EntryStream => EntryStream::positioned($this->sliceOf(
             array_values($entries),
-            array_values(array_filter(
-                $args,
-                static fn(mixed $arg): bool => $arg instanceof PageSlice,
-            ))[0] ?? null,
-            array_values(array_filter(
-                $args,
-                static fn(mixed $arg): bool => $arg instanceof SearchLimits,
-            ))[0] ?? null,
+            self::readOptionsIn($args)?->slice,
+            self::readOptionsIn($args)?->limits,
         ));
     }
 
@@ -2159,10 +2154,7 @@ class ServerPagingHandlerTest extends TestCase
         array $args,
         ArrayObject $slices,
     ): PageSlice {
-        $slice = array_values(array_filter(
-            $args,
-            static fn(mixed $arg): bool => $arg instanceof PageSlice,
-        ))[0] ?? null;
+        $slice = self::readOptionsIn($args)?->slice;
         self::assertInstanceOf(
             PageSlice::class,
             $slice,
@@ -2170,6 +2162,19 @@ class ServerPagingHandlerTest extends TestCase
         $slices[] = $slice;
 
         return $slice;
+    }
+
+    /**
+     * The read options a mocked search was called with.
+     *
+     * @param array<array-key, mixed> $args
+     */
+    private static function readOptionsIn(array $args): ?SearchReadOptions
+    {
+        return array_values(array_filter(
+            $args,
+            static fn(mixed $arg): bool => $arg instanceof SearchReadOptions,
+        ))[0] ?? null;
     }
 
     /**

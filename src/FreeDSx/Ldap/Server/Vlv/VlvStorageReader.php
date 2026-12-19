@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\AccessControl\Read\ReadVerdict;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -81,7 +82,7 @@ readonly class VlvStorageReader
             $request,
             $subentries,
             $controls,
-            $this->limits,
+            new SearchReadOptions(limits: $this->limits),
         );
         if ($listSize === null) {
             return null;
@@ -237,7 +238,7 @@ readonly class VlvStorageReader
             $subentries,
             $controls,
             $target->assertion,
-            $this->limits,
+            new SearchReadOptions(limits: $this->limits),
         );
 
         // The two counts share no snapshot, and a write between them could count more ahead than the list holds.
@@ -271,11 +272,13 @@ readonly class VlvStorageReader
             $request,
             $subentries,
             $controls,
-            $deadline->limitsLeft($this->limits),
-            new PageSlice(
-                $span->length(),
-                PageCursor::afterSorted($span->first - 1),
-                $deadline->at,
+            new SearchReadOptions(
+                limits: $deadline->limitsLeft($this->limits),
+                slice: new PageSlice(
+                    $span->length(),
+                    PageCursor::afterSorted($span->first - 1),
+                    $deadline->at,
+                ),
             ),
         );
         $entries = [];

@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -90,13 +91,15 @@ readonly class SyncRefresher
             SubentryVisibility::All,
             $controls,
             // The privileged control lets a replica read its whole scope past the server's lookthrough and time limits.
-            (new SearchLimits(
-                maxSearchTimeLimit: 0,
-                maxSearchLookthrough: 0,
-                maxLinkedValues: 0,
-            ))->mergedOver($this->limits),
-            // RFC 4533 §4.2: the attributes computed per read are left out of every entry sent.
-            withDerived: false,
+            new SearchReadOptions(
+                limits: (new SearchLimits(
+                    maxSearchTimeLimit: 0,
+                    maxSearchLookthrough: 0,
+                    maxLinkedValues: 0,
+                ))->mergedOver($this->limits),
+                // RFC 4533 §4.2: the attributes computed per read are left out of every entry sent.
+                withDerived: false,
+            ),
         );
 
         foreach ($result->entries() as $entry) {

@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
@@ -289,12 +290,14 @@ final readonly class PageFiller
                 $pagingRequest->getSearchRequest(),
             ),
             $pagingRequest->controls(),
-            new SearchLimits(
-                maxSearchTimeLimit: $this->limits->maxSearchTimeLimit(),
-                maxSearchLookthrough: $lookthrough,
-                maxLinkedValues: $this->limits->maxLinkedValues(),
+            new SearchReadOptions(
+                limits: new SearchLimits(
+                    maxSearchTimeLimit: $this->limits->maxSearchTimeLimit(),
+                    maxSearchLookthrough: $lookthrough,
+                    maxLinkedValues: $this->limits->maxLinkedValues(),
+                ),
+                slice: $slice,
             ),
-            $slice,
         );
     }
 }
