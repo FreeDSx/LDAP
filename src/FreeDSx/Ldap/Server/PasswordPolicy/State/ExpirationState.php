@@ -50,6 +50,20 @@ readonly class ExpirationState
         );
     }
 
+    /**
+     * Whether two password versions, the pwdChangedTime values a state was recorded against, name the same password.
+     */
+    public static function isSameVersion(
+        ?DateTimeImmutable $version,
+        ?DateTimeImmutable $other,
+    ): bool {
+        if ($version === null || $other === null) {
+            return $version === $other;
+        }
+
+        return $version->format('U.u') === $other->format('U.u');
+    }
+
     public function withLastSuccess(?DateTimeImmutable $lastSuccess): self
     {
         return new self(

@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterfac
 use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
 use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
 use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\PolicyInstants;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -230,14 +231,14 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         return $changes
             ->withoutTimes(
                 PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-                UserPasswordState::timesWithout(
+                PolicyInstants::without(
                     $entry->lockout->failureTimes,
                     $local->lockout->failureTimes,
                 ),
             )
             ->withoutTimes(
                 PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
-                UserPasswordState::timesWithout(
+                PolicyInstants::without(
                     $entry->expiration->graceUseTimes,
                     $local->expiration->graceUseTimes,
                 ),
@@ -313,7 +314,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             expiration: new ExpirationState(
                 changedAt: $entry->expiration->changedAt,
                 // The entry holds the grace logins a replicated change has retired from the local state.
-                graceUseTimes: UserPasswordState::unionTimes(
+                graceUseTimes: PolicyInstants::union(
                     $entry->expiration->graceUseTimes,
                     $local->expiration->graceUseTimes,
                 ),

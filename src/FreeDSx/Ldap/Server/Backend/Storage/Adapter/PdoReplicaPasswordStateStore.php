@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\LocalStateSupersession;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaForwardState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
@@ -53,6 +54,7 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
     public function __construct(
         private PdoConnection $connection,
         private PdoRowLockDialectInterface $dialect,
+        private LocalStateSupersession $supersession,
     ) {}
 
     public function load(string $uuid): ReplicaPasswordState
@@ -219,7 +221,7 @@ final readonly class PdoReplicaPasswordStateStore implements ReplicaPasswordStat
 
             $local = $record->state->toUserPasswordState($record->dn);
 
-            if (!$local->isSupersededBy($authoritative, $lockout)) {
+            if (!$this->supersession->isSuperseded($local, $authoritative, $lockout)) {
                 return;
             }
 

@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\SafeModifyConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\LocalStateSupersession;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
@@ -79,6 +80,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             LastSuccessPrecision::class => $this->makeLastSuccessPrecision(...),
             UniquePolicyTimeFactory::class => $this->makeUniquePolicyTimeFactory(...),
             ForwardedStateMerger::class => $this->makeForwardedStateMerger(...),
+            LocalStateSupersession::class => static fn(): LocalStateSupersession => new LocalStateSupersession(),
             ReplicaPasswordStateStoreInterface::class => $this->makeReplicaPasswordStateStore(...),
             TargetLookup::class => $this->makeTargetLookup(...),
             PasswordModifyRequestReader::class => $this->makePasswordModifyRequestReader(...),

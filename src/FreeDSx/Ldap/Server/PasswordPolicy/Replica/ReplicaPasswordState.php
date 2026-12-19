@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -136,7 +137,7 @@ final readonly class ReplicaPasswordState
 
     public function isRecordedAgainst(?DateTimeImmutable $version): bool
     {
-        return UserPasswordState::isSameVersion(
+        return ExpirationState::isSameVersion(
             $this->version(),
             $version,
         );
