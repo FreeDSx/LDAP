@@ -319,6 +319,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
                 $entry,
                 $local,
             ),
+            createdAt: $entry->createdAt,
         );
     }
 

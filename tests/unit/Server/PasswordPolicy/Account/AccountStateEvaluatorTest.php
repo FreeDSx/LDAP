@@ -129,6 +129,37 @@ final class AccountStateEvaluatorTest extends TestCase
                 self::idlePolicy(),
                 AccountState::Active,
             ],
+            'no bind or change since a creation past the max idle time' => [
+                new UserPasswordState(createdAt: self::at('-120 minutes')),
+                self::idlePolicy(),
+                AccountState::Idle,
+            ],
+            'no bind or change since a recent creation' => [
+                new UserPasswordState(createdAt: self::at('-1 minute')),
+                self::idlePolicy(),
+                AccountState::Active,
+            ],
+            'a recent password change on an entry created long ago' => [
+                new UserPasswordState(
+                    changedAt: self::at('-1 minute'),
+                    createdAt: self::at('-120 minutes'),
+                ),
+                self::idlePolicy(),
+                AccountState::Active,
+            ],
+            'a recent bind on an entry created long ago' => [
+                new UserPasswordState(
+                    lastSuccess: self::at('-1 minute'),
+                    createdAt: self::at('-120 minutes'),
+                ),
+                self::idlePolicy(),
+                AccountState::Active,
+            ],
+            'no bind, change or creation time' => [
+                new UserPasswordState(),
+                self::idlePolicy(),
+                AccountState::Active,
+            ],
         ];
     }
 

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -44,6 +45,7 @@ final readonly class UserPasswordState
         PasswordPolicyOid::NAME_PWD_START_TIME,
         PasswordPolicyOid::NAME_PWD_END_TIME,
         PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+        AttributeTypeOid::NAME_CREATE_TIMESTAMP,
     ];
 
     /**
@@ -77,6 +79,7 @@ final readonly class UserPasswordState
         public int $unreadableHistoryValues = 0,
         public ?DateTimeImmutable $unlockedAt = null,
         public array $lockValues = [],
+        public ?DateTimeImmutable $createdAt = null,
     ) {}
 
     /**
@@ -316,6 +319,7 @@ final readonly class UserPasswordState
                 $entry,
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
             ),
+            createdAt: self::readCreatedAt($entry),
         );
     }
 
@@ -336,6 +340,7 @@ final readonly class UserPasswordState
             unreadableHistoryValues: $this->unreadableHistoryValues,
             unlockedAt: $this->unlockedAt,
             lockValues: $this->lockValues,
+            createdAt: $this->createdAt,
         );
     }
 
@@ -515,6 +520,27 @@ final readonly class UserPasswordState
             $entry,
             $name,
         );
+    }
+
+    /**
+     * An unparseable creation time counts as absent, as only an unvalidated write can store one.
+     */
+    private static function readCreatedAt(Entry $entry): ?DateTimeImmutable
+    {
+        $raw = self::readValues(
+            $entry,
+            AttributeTypeOid::NAME_CREATE_TIMESTAMP,
+        )[0] ?? null;
+
+        if ($raw === null) {
+            return null;
+        }
+
+        try {
+            return GeneralizedTime::parse($raw);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**

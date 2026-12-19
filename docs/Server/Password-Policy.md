@@ -348,7 +348,9 @@ Note: Either value unset or `0` disables the delay (the default).
 When `pwdMaxIdle` is set, an account with no successful bind within that many seconds is locked and answers as a locked
 account does. Idleness is measured from `pwdLastSuccess` (stamped by successful binds, to within
 [setLastSuccessPrecision](Configuration.md#passwordconfigsetlastsuccessprecision)), falling back to `pwdChangedTime`
-when no successful bind has been recorded yet.
+when no successful bind has been recorded yet. An account with neither, such as a seeded one that has never bound, is
+measured from its `createTimestamp`. Setting `pwdMaxIdle` on an existing directory therefore locks every account that
+has never bound and was created longer ago than the limit.
 
 ### Change After Reset
 

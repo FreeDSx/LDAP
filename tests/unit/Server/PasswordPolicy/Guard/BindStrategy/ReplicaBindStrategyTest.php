@@ -79,6 +79,8 @@ final class ReplicaBindStrategyTest extends TestCase
 
     private const PASSWORD_FRESH = '20260520110000.500000Z';
 
+    private const CREATED = '20260101000000Z';
+
     private const GRACE_ONE = '20260519120000.250000Z';
 
     private const GRACE_TWO = '20260519130000.250000Z';
@@ -426,6 +428,37 @@ final class ReplicaBindStrategyTest extends TestCase
     public function test_preBind_counts_a_success_this_replica_recorded_toward_idleness(): void
     {
         $held = $this->entryWithPassword(self::PASSWORD_ONE);
+        $this->serveHeld($held);
+        $state = UserPasswordState::fromEntry($held);
+        $this->subject->recordSuccess($this->attempt(
+            $state,
+            $this->idlePolicy(),
+        ));
+
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->preBind($this->attempt(
+            $state,
+            $this->idlePolicy(),
+        ));
+    }
+
+    public function test_preBind_refuses_an_account_idle_since_its_creation_with_no_bind_or_change(): void
+    {
+        $held = $this->entryCreatedAt(self::CREATED);
+        $this->serveHeld($held);
+
+        $this->expectException(OperationException::class);
+
+        $this->subject->preBind($this->attempt(
+            UserPasswordState::fromEntry($held),
+            $this->idlePolicy(),
+        ));
+    }
+
+    public function test_preBind_counts_a_success_this_replica_recorded_against_an_account_idle_since_its_creation(): void
+    {
+        $held = $this->entryCreatedAt(self::CREATED);
         $this->serveHeld($held);
         $state = UserPasswordState::fromEntry($held);
         $this->subject->recordSuccess($this->attempt(
@@ -1160,6 +1193,21 @@ final class ReplicaBindStrategyTest extends TestCase
         return new UserPasswordState(
             changedAt: GeneralizedTime::parse(self::PASSWORD_ONE),
             graceUseTimes: array_values($graceLogins),
+        );
+    }
+
+    private function entryCreatedAt(string $createTimestamp): Entry
+    {
+        return new Entry(
+            new Dn(self::DN),
+            new Attribute(
+                'entryUUID',
+                self::UUID,
+            ),
+            new Attribute(
+                'createTimestamp',
+                $createTimestamp,
+            ),
         );
     }
 
