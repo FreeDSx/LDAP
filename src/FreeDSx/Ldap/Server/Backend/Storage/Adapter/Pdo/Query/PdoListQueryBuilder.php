@@ -301,12 +301,16 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
-     * Whether the leaf's values are few enough for each to be read in key order on its own.
+     * Whether the filter's values are few enough for each to be read in key order on its own.
+     *
+     * @phpstan-assert-if-true non-empty-list<SidecarLeaf> $filter->sidecarSeeks
      */
     public function seeksEach(SqlFilterResult $filter): bool
     {
+        // MySQL otherwise probes each arm of a mixed-attribute OR for every entry in scope.
         return $filter->sidecarSeeks !== []
-            && count($filter->sidecarSeeks) <= self::MAX_SEEKS;
+            && count($filter->sidecarSeeks) <= self::MAX_SEEKS
+            && ($filter->sidecarCondition !== null || !$this->readsSubqueriesWhole());
     }
 
     /**
@@ -668,33 +672,39 @@ final readonly class PdoListQueryBuilder
     }
 
     /**
-     * The streaming fast path, or null when it does not apply.
-     *
-     * A single drivable sidecar leaf under a bounded, unsorted subtree/root search drives off the sidecar index so the
-     * limit short-circuits candidate scanning.
+     * A bounded subtree search driven by a sidecar leaf or a small union of equality seeks.
      */
     private function tryBuildStreamingQuery(ListQuerySpec $spec): ?SqlQuery
     {
-        if (!$spec->scope->subtree || $spec->limit === null) {
+        if (!$this->isBoundedSubtreeWithFilter($spec)) {
             return null;
         }
 
         $filter = $spec->filter;
-
-        if ($filter === null || $filter->sidecarCondition === null) {
+        $separate = $this->seeksEach($filter);
+        if (!$separate && $filter->sidecarCondition === null) {
             return null;
         }
-        $seeks = $filter->sidecarSeeks;
 
         return $this->buildStreamingQuery(
-            $seeks !== [] && $this->seeksEach($filter)
-                ? $seeks
+            $separate
+                ? $filter->sidecarSeeks
                 : [new SidecarLeaf(
                     $filter->sidecarCondition,
                     $filter->params,
                 )],
             $spec,
         );
+    }
+
+    /**
+     * @phpstan-assert-if-true =SqlFilterResult $spec->filter
+     */
+    private function isBoundedSubtreeWithFilter(ListQuerySpec $spec): bool
+    {
+        return $spec->scope->subtree
+            && $spec->limit !== null
+            && $spec->filter !== null;
     }
 
     private function buildChildQuery(

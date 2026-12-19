@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use Generator;
 
@@ -37,7 +38,7 @@ use function min;
 readonly class UnsortedReads
 {
     /**
-     * A composed AND's driver leads the read only when it matches fewer rows than this, as counted by near-free probes.
+     * A composite driver probed for selectivity leads the read only when it matches fewer rows than this.
      */
     private const COMPOSED_DRIVER_PROBE_LIMIT = 128;
 
@@ -65,9 +66,9 @@ readonly class UnsortedReads
         StorageListOptions $options,
         ?NamingContextScope $namingContext = null,
     ): EntryStream {
-        $filterResult = $this->translator->translate(
-            $options->filter,
-            $namingContext?->key,
+        $filterResult = $this->filterForScope(
+            $options,
+            $namingContext,
         );
 
         // A composed filter with a narrow driver streams off it; PHP re-evaluates the full filter.
@@ -91,6 +92,49 @@ readonly class UnsortedReads
             $filterResult,
             $namingContext,
         );
+    }
+
+    private function filterForScope(
+        StorageListOptions $options,
+        ?NamingContextScope $namingContext,
+    ): ?SqlFilterResult {
+        $filter = $this->translator->translate(
+            $options->filter,
+            $namingContext?->key,
+        );
+        $probe = $filter !== null && $this->shouldProbeOr(
+            $filter,
+            $options->scope,
+            $namingContext,
+        );
+        if (!$probe) {
+            return $filter;
+        }
+
+        $matches = $this->selectivity->countTogether(
+            $filter->sidecarSeeks,
+            self::COMPOSED_DRIVER_PROBE_LIMIT,
+            $namingContext?->key,
+        );
+
+        return $matches < self::COMPOSED_DRIVER_PROBE_LIMIT
+            ? $filter
+            : $filter->withoutSeeks();
+    }
+
+    /**
+     * A broad OR arm can revisit every match outside the subtree on each page.
+     */
+    private function shouldProbeOr(
+        SqlFilterResult $filter,
+        ListScope $scope,
+        ?NamingContextScope $namingContext,
+    ): bool {
+        return $filter->sidecarCondition === null
+            && $scope->subtree
+            && $namingContext?->wholeContext !== true
+            && (!$scope->baseDn->isRootDse() || $scope->excludedSuffixes !== [])
+            && $this->queryBuilder->seeksEach($filter);
     }
 
     /**

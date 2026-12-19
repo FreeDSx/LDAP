@@ -243,6 +243,26 @@ final class TrigramSubstringIndexTest extends TestCase
         );
     }
 
+    public function test_one_distinct_trigram_reads_uncovered_values_in_the_same_context_without_grouping(): void
+    {
+        $result = (new TrigramSubstringIndex(['cn']))->buildSubstringPredicate(
+            'cn',
+            ['aaaa'],
+            self::NAMING_CONTEXT_ID,
+        );
+
+        self::assertNotNull($result);
+        self::assertStringContainsString(
+            't.trigram IN (?, ?) AND t.naming_context_id = 7',
+            $result->sql,
+        );
+        self::assertSame(
+            ['cn', 'aaa', "\x01"],
+            $result->params,
+        );
+        self::assertFalse($result->isExact);
+    }
+
     public function test_build_substring_predicate_narrows_by_trigrams(): void
     {
         $result = (new TrigramSubstringIndex(['cn']))->buildSubstringPredicate(
@@ -258,6 +278,14 @@ final class TrigramSubstringIndexTest extends TestCase
         );
         self::assertStringContainsString(
             'HAVING COUNT(DISTINCT t.trigram) = 3',
+            $result->sql,
+        );
+        self::assertStringContainsString(
+            'SELECT candidates.owner_entry_id FROM (',
+            $result->sql,
+        );
+        self::assertStringContainsString(
+            'UNION ALL',
             $result->sql,
         );
         self::assertStringNotContainsString(

@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Search\Filter\OrFilter;
 use FreeDSx\Ldap\Search\Filter\PresentFilter;
 use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
@@ -779,6 +780,33 @@ final class MysqlFilterTranslatorTest extends TestCase
         self::assertNull($result);
     }
 
+    public function test_an_or_across_attributes_keeps_a_seek_for_each_distinct_equality(): void
+    {
+        $result = $this->subject->translate(new OrFilter(
+            new EqualityFilter(
+                'cn',
+                'Alice',
+            ),
+            new EqualityFilter(
+                'sn',
+                'Smith',
+            ),
+            new EqualityFilter(
+                'cn',
+                'alice',
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [['alice'], ['smith']],
+            array_map(
+                static fn(SidecarLeaf $seek): array => $seek->params,
+                $result->sidecarSeeks,
+            ),
+        );
+    }
+
     public function test_or_filter_all_translatable_is_exact(): void
     {
         $result = $this->subject->translate(new OrFilter(
@@ -793,6 +821,10 @@ final class MysqlFilterTranslatorTest extends TestCase
         self::assertStringContainsString(
             ' OR ',
             $result->sql,
+        );
+        self::assertSame(
+            [],
+            $result->sidecarSeeks,
         );
         self::assertTrue($result->isExact);
     }
