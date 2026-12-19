@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
@@ -19,9 +20,10 @@ use Tests\Support\FreeDSx\Ldap\Server\FailingAcceptSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\FailingBindSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\FaultFileTask;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\FailingChildForker;
+use Tests\Support\FreeDSx\Ldap\Storage\HeldWriterQueue;
 
 /**
- * Forks, accepts, binds and background tasks that fail on cue, swapped into the server's container.
+ * Forks, accepts, binds, background tasks and writes that fail or stall on cue, swapped into the server's container.
  */
 final class FaultOptionGroup implements OptionGroupInterface
 {
@@ -63,6 +65,13 @@ final class FaultOptionGroup implements OptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Run only a long-lived background task that kills its own process while this file exists',
+                '',
+            )
+            ->addOption(
+                'hold-writes-while',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Hold each storage write before it runs while this file exists',
                 '',
             );
     }
@@ -124,6 +133,14 @@ final class FaultOptionGroup implements OptionGroupInterface
                 $killTaskProcessWhen,
                 killsProcess: true,
             );
+        }
+
+        $holdWritesWhile = $this->getStringOption(
+            $input,
+            'hold-writes-while',
+        );
+        if ($holdWritesWhile !== '') {
+            $instances[WriterQueueInterface::class] = new HeldWriterQueue($holdWritesWhile);
         }
 
         return $instances;

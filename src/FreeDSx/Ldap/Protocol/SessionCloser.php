@@ -14,7 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol;
 
 use FreeDSx\Asn1\Exception\EncoderException;
+use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Protocol\Session\SessionEnd;
+use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Socket\Exception\ConnectionException as SocketException;
 use Throwable;
@@ -30,33 +34,53 @@ readonly class SessionCloser
     public function __construct(
         private ServerQueue $queue,
         private SessionEndPolicy $sessionEndPolicy,
+        private SessionEnding $ending,
     ) {}
 
     /**
-     * Ends the session because the server process is shutting down.
+     * Ends the session because the server process is shutting down, once the request being processed is answered.
      *
      * @throws EncoderException
      */
     public function shuttingDown(): void
     {
-        try {
-            $this->sessionEndPolicy->shuttingDown();
-        } finally {
-            $this->queue->close();
-        }
+        $this->end(SessionEnd::ShuttingDown);
     }
 
     /**
-     * Ends the session because the server can no longer serve it.
+     * Ends the session because the server can no longer serve it, once the request being processed is answered.
      *
      * @throws EncoderException
      */
     public function unavailable(): void
     {
-        try {
-            $this->sessionEndPolicy->unavailable();
-        } finally {
-            $this->queue->close();
+        $this->end(SessionEnd::Unavailable);
+    }
+
+    /**
+     * Holds back an end that arrives while the request is processed, since it may write before it is answered.
+     */
+    public function holdFor(LdapMessageRequest $message): void
+    {
+        if ($this->mayWaitOnTheClient($message)) {
+            return;
+        }
+
+        $this->ending->begin();
+    }
+
+    /**
+     * Sends the end held while the request was processed, now that it has been answered.
+     *
+     * @throws EncoderException
+     */
+    public function releaseHeld(): void
+    {
+        $end = $this->ending->finish();
+
+        # A request that closed the session itself, such as an unbind, leaves nobody to notify.
+        if ($end !== null && $this->queue->isConnected()) {
+            $this->send($end);
         }
     }
 
@@ -67,11 +91,52 @@ readonly class SessionCloser
      */
     public function failed(Throwable $failure): ?ConnectionObservation
     {
+        # The failure's own end replaces any end held for the request it broke.
+        $this->ending->finish();
+
         try {
             return $this->sessionEndPolicy->end($failure);
         } catch (SocketException $e) {
             # Ending a session for a socket failure writes nothing to the socket.
             return $this->sessionEndPolicy->end($e);
         }
+    }
+
+    /**
+     * @throws EncoderException
+     */
+    private function end(SessionEnd $end): void
+    {
+        if ($this->ending->hold($end)) {
+            return;
+        }
+
+        $this->send($end);
+    }
+
+    /**
+     * @throws EncoderException
+     */
+    private function send(SessionEnd $end): void
+    {
+        try {
+            match ($end) {
+                SessionEnd::ShuttingDown => $this->sessionEndPolicy->shuttingDown(),
+                SessionEnd::Unavailable => $this->sessionEndPolicy->unavailable(),
+            };
+        } finally {
+            $this->queue->close();
+        }
+    }
+
+    /**
+     * A search or a SASL bind is ended at once, since either may wait on the client without end.
+     */
+    private function mayWaitOnTheClient(LdapMessageRequest $message): bool
+    {
+        $request = $message->getRequest();
+
+        return $request instanceof SaslBindRequest
+            || OperationType::classify($request) === OperationType::Search;
     }
 }

@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\RequestDispatcher;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
+use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
@@ -75,6 +76,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             ConfidentialityMiddleware::class => $this->makeConfidentialityMiddleware(...),
             BindMiddleware::class => $this->makeBindMiddleware(...),
             RequestDispatcher::class => $this->makeRequestDispatcher(...),
+            SessionEnding::class => static fn(): SessionEnding => new SessionEnding(),
             SessionCloser::class => $this->makeSessionCloser(...),
             ServerProtocolHandler::class => $this->makeServerProtocolHandler(...),
         ];
@@ -258,6 +260,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         return new SessionCloser(
             queue: $container->get(ServerQueue::class),
             sessionEndPolicy: $container->get(SessionEndPolicy::class),
+            ending: $container->get(SessionEnding::class),
         );
     }
 

@@ -91,7 +91,7 @@ readonly class ServerProtocolHandler
                 continue;
             }
 
-            $this->dispatcher->dispatch($message);
+            $this->process($message);
             # A finished request is released before the wait for the next one.
             unset($message);
             # If a protocol handler closed the TCP connection, then just break here...
@@ -99,6 +99,21 @@ readonly class ServerProtocolHandler
                 return;
             }
         }
+    }
+
+    /**
+     * Answers a request before an end of the session that arrives while it is processed.
+     *
+     * @throws EncoderException
+     */
+    private function process(LdapMessageRequest $message): void
+    {
+        $this->closer->holdFor($message);
+        # An end that arrived after the read but before the hold has already closed the session.
+        if ($this->queue->isConnected()) {
+            $this->dispatcher->dispatch($message);
+        }
+        $this->closer->releaseHeld();
     }
 
     /**

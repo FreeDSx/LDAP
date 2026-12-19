@@ -14,19 +14,28 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol;
 
 use FreeDSx\Ldap\Exception\ProtocolException;
-use FreeDSx\Ldap\Operation\LdapResult;
+use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\DisconnectSender;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Socket\Exception\WriteTimeoutException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Throwable;
+
+use function in_array;
 
 final class SessionCloserTest extends TestCase
 {
@@ -34,12 +43,43 @@ final class SessionCloserTest extends TestCase
 
     private SessionCloser $subject;
 
+    /**
+     * @var list<string>
+     */
+    private array $sent = [];
+
+    private ?Throwable $sendFailure = null;
+
     protected function setUp(): void
     {
         $this->mockQueue = $this->createMock(ServerQueue::class);
         $this->mockQueue
             ->method('isConnected')
-            ->willReturn(true);
+            ->willReturnCallback(fn(): bool => !in_array(
+                'close',
+                $this->sent,
+                true,
+            ));
+        $this->mockQueue
+            ->method('sendMessage')
+            ->willReturnCallback(function (LdapMessageResponse ...$responses): ServerQueue {
+                if ($this->sendFailure !== null) {
+                    throw $this->sendFailure;
+                }
+                foreach ($responses as $response) {
+                    $result = $response->getResponse();
+                    $this->sent[] = $result instanceof ExtendedResponse
+                        ? 'notice ' . $result->getResultCode() . ': ' . $result->getDiagnosticMessage()
+                        : 'response';
+                }
+
+                return $this->mockQueue;
+            });
+        $this->mockQueue
+            ->method('close')
+            ->willReturnCallback(function (): void {
+                $this->sent[] = 'close';
+            });
         $eventLogger = new EventLogger(null);
 
         $this->subject = new SessionCloser(
@@ -51,38 +91,129 @@ final class SessionCloserTest extends TestCase
                 ),
                 $eventLogger,
             ),
+            new SessionEnding(),
         );
     }
 
-    public function test_an_unavailable_end_sends_its_notice_and_closes_the_queue(): void
+    public function test_a_shutdown_with_no_request_processed_sends_its_notice_and_closes_at_once(): void
     {
-        $this->mockQueue
-            ->expects(self::once())
-            ->method('sendMessage')
-            ->with(self::equalTo(new LdapMessageResponse(
-                0,
-                new ExtendedResponse(
-                    new LdapResult(
-                        ResultCode::UNAVAILABLE,
-                        '',
-                        'The server is unavailable.',
-                    ),
-                    ExtendedResponse::OID_NOTICE_OF_DISCONNECTION,
-                ),
-            )))
-            ->willReturnSelf();
-        $this->mockQueue
-            ->expects(self::once())
-            ->method('close');
+        $this->subject->shuttingDown();
 
+        self::assertSame(
+            ['notice 52: The server is shutting down.', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_an_unavailable_end_with_no_request_processed_sends_its_notice_and_closes_at_once(): void
+    {
         $this->subject->unavailable();
+
+        self::assertSame(
+            ['notice 52: The server is unavailable.', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_shutdown_while_a_request_is_processed_is_held_until_it_is_released(): void
+    {
+        $this->subject->holdFor($this->modifyDnMessage());
+        $this->subject->shuttingDown();
+        $heldUntilReleased = $this->sent;
+        $this->subject->releaseHeld();
+
+        self::assertSame(
+            [
+                [],
+                ['notice 52: The server is shutting down.', 'close'],
+            ],
+            [
+                $heldUntilReleased,
+                $this->sent,
+            ],
+        );
+    }
+
+    public function test_an_unavailable_end_while_a_request_is_processed_is_released_as_unavailable(): void
+    {
+        $this->subject->holdFor($this->modifyDnMessage());
+        $this->subject->unavailable();
+        $this->subject->releaseHeld();
+
+        self::assertSame(
+            ['notice 52: The server is unavailable.', 'close'],
+            $this->sent,
+        );
+    }
+
+    /**
+     * @return array<string, array{RequestInterface}>
+     */
+    public static function waitsOnTheClientProvider(): array
+    {
+        return [
+            'a search' => [new SearchRequest(Filters::present('objectClass'))],
+            'a SASL bind' => [new SaslBindRequest('SCRAM-SHA-256')],
+        ];
+    }
+
+    #[DataProvider('waitsOnTheClientProvider')]
+    public function test_a_shutdown_while_a_request_that_may_wait_on_the_client_is_processed_is_sent_at_once(
+        RequestInterface $request,
+    ): void {
+        $this->subject->holdFor(new LdapMessageRequest(
+            1,
+            $request,
+        ));
+        $this->subject->shuttingDown();
+
+        self::assertSame(
+            ['notice 52: The server is shutting down.', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_held_end_is_not_sent_when_the_request_closed_the_session_itself(): void
+    {
+        $this->subject->holdFor($this->modifyDnMessage());
+        $this->subject->shuttingDown();
+        $this->mockQueue->close();
+        $this->subject->releaseHeld();
+
+        self::assertSame(
+            ['close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_failure_replaces_an_end_held_for_the_request_it_broke(): void
+    {
+        $this->subject->holdFor($this->modifyDnMessage());
+        $this->subject->shuttingDown();
+        $this->subject->failed(new ProtocolException('The PDU is malformed.'));
+        $this->subject->releaseHeld();
+
+        self::assertSame(
+            ['notice 2: The message could not be processed.'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_shutdown_after_the_held_request_was_released_is_sent_at_once(): void
+    {
+        $this->subject->holdFor($this->modifyDnMessage());
+        $this->subject->releaseHeld();
+        $this->subject->shuttingDown();
+
+        self::assertSame(
+            ['notice 52: The server is shutting down.', 'close'],
+            $this->sent,
+        );
     }
 
     public function test_a_shutdown_notice_that_fails_still_closes_the_queue(): void
     {
-        $this->mockQueue
-            ->method('sendMessage')
-            ->willThrowException(new WriteTimeoutException('The write operation timed out after 30 seconds.'));
+        $this->sendFailure = new WriteTimeoutException('The write operation timed out after 30 seconds.');
         $this->mockQueue
             ->expects(self::once())
             ->method('close');
@@ -93,9 +224,7 @@ final class SessionCloserTest extends TestCase
 
     public function test_an_unavailable_notice_that_fails_still_closes_the_queue(): void
     {
-        $this->mockQueue
-            ->method('sendMessage')
-            ->willThrowException(new WriteTimeoutException('The write operation timed out after 30 seconds.'));
+        $this->sendFailure = new WriteTimeoutException('The write operation timed out after 30 seconds.');
         $this->mockQueue
             ->expects(self::once())
             ->method('close');
@@ -106,13 +235,23 @@ final class SessionCloserTest extends TestCase
 
     public function test_a_failure_whose_notice_stalls_ends_the_session_as_a_write_timeout(): void
     {
-        $this->mockQueue
-            ->method('sendMessage')
-            ->willThrowException(new WriteTimeoutException('The write operation timed out after 30 seconds.'));
+        $this->sendFailure = new WriteTimeoutException('The write operation timed out after 30 seconds.');
 
         self::assertSame(
             ConnectionObservation::WriteTimeout,
             $this->subject->failed(new ProtocolException('The PDU is malformed.')),
+        );
+    }
+
+    private function modifyDnMessage(): LdapMessageRequest
+    {
+        return new LdapMessageRequest(
+            1,
+            new ModifyDnRequest(
+                'cn=a,dc=bar',
+                'cn=b',
+                true,
+            ),
         );
     }
 }
