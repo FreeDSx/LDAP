@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\UpdateEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteControlEvaluator;
 use FreeDSx\Ldap\Server\Token\AnonToken;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -156,7 +157,7 @@ trait WriteHandlerTestTrait
      */
     private function controlledContext(Control ...$controls): WriteContext
     {
-        $token = new AnonToken();
+        $token = BindToken::fromDn('cn=writer,dc=example,dc=com');
         $controlBag = new ControlBag(...$controls);
 
         return new WriteContext(

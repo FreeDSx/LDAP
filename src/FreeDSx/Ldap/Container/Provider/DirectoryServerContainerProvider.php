@@ -99,9 +99,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\UnrecordedChanges;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\AddedLinkGuard;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\LinkTargetVisibility;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\LockedEntryAccess;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\ReferenceGuard;
-use FreeDSx\Ldap\Server\Backend\Write\Operation\ServerOwnedLinkGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\TransactionalEntryWrite;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\SubtreeMoveRecorder;
@@ -451,10 +452,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $c->get(LinkedAttributes::class),
                     $c->get(AttributeTypeSpelling::class),
                 ),
-            ServerOwnedLinkGuard::class => static fn(Container $c): ServerOwnedLinkGuard => new ServerOwnedLinkGuard(
+            LinkTargetVisibility::class => static fn(Container $c): LinkTargetVisibility => new LinkTargetVisibility(
+                $c->get(AccessControlInterface::class),
+                $c->get(LinkedAttributes::class),
+                $c->get(AttributeTypeSpelling::class),
+            ),
+            AddedLinkGuard::class => static fn(Container $c): AddedLinkGuard => new AddedLinkGuard(
                 $c->get(ServerOwnedLinkTargets::class),
                 $c->get(NamingContextRegistry::class),
                 $c->get(LinkedAttributes::class),
+                $c->get(LinkTargetVisibility::class),
             ),
             AddEntryHandler::class => $this->makeAddEntryHandler(...),
             DeleteEntryHandler::class => $this->makeDeleteEntryHandler(...),
@@ -1170,7 +1177,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             transaction: $container->get(TransactionalWriteInterface::class),
             locked: $container->get(LockedEntryAccess::class),
             references: new ReferenceGuard($container->get(ReferenceIntegrityInterface::class)),
-            serverOwnedLinks: $container->get(ServerOwnedLinkGuard::class),
+            addedLinks: $container->get(AddedLinkGuard::class),
             changeRecorder: $this->changeRecorderFor($container),
         );
     }

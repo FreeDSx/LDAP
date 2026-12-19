@@ -46,6 +46,13 @@ class LdapAclCommand extends Command
     public const HIDDEN_PASSWORD = 'hiddenpass';
 
     /**
+     * A stored entry only an administrator may search, to compare with the name beside it that is not stored.
+     */
+    public const VAULTED_DN = 'cn=vaulted,ou=vault,dc=foo,dc=bar';
+
+    public const UNSTORED_VAULTED_DN = 'cn=unstored,ou=vault,dc=foo,dc=bar';
+
+    /**
      * Holds every attribute write under ou=people, so the userPassword deny is the only thing stopping it.
      */
     public const DELEGATE_DN = 'cn=delegate,dc=foo,dc=bar';
@@ -209,6 +216,16 @@ class LdapAclCommand extends Command
                             OperationRule::deny(
                                 Subject::anyone(),
                                 Target::dn(self::HIDDEN_DN),
+                                OperationType::Search,
+                            ),
+                            OperationRule::deny(
+                                Subject::anyone(),
+                                Target::dn(self::VAULTED_DN),
+                                OperationType::Search,
+                            ),
+                            OperationRule::deny(
+                                Subject::anyone(),
+                                Target::dn(self::UNSTORED_VAULTED_DN),
                                 OperationType::Search,
                             ),
                             // Only bites if the member value spelled by OID is recognized as cn=user.
