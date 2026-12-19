@@ -13,13 +13,20 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Budget;
 
+use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Controls;
+use FreeDSx\Ldap\Operation\Request\AbandonRequest;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Budget\AssertionValues;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+
+use function array_filter;
 
 final class AssertionValuesTest extends TestCase
 {
@@ -134,5 +141,133 @@ final class AssertionValuesTest extends TestCase
             $values,
             AssertionValues::of($request),
         );
+    }
+
+    public function test_each_value_is_keyed_by_the_attribute_whose_rules_prepare_it(): void
+    {
+        $request = new LdapMessageRequest(
+            7,
+            Operations::search(Filters::and(
+                Filters::equal(
+                    'cn',
+                    'a',
+                ),
+                Filters::substring(
+                    'sn',
+                    'b',
+                    null,
+                ),
+                Filters::extensible(
+                    'mail',
+                    'c',
+                    null,
+                ),
+                Filters::extensible(
+                    null,
+                    'x',
+                    '2.5.13.2',
+                ),
+                Filters::extensible(
+                    'jpegPhoto',
+                    'y',
+                    '2.5.13.1',
+                ),
+            )),
+            Controls::sort('uid'),
+            Controls::vlvAssertion(
+                0,
+                10,
+                't',
+            ),
+        );
+
+        self::assertSame(
+            [
+                ['cn', 'a'],
+                ['sn', 'b'],
+                ['mail', 'c'],
+                [null, 'x'],
+                [null, 'y'],
+                ['uid', 't'],
+            ],
+            self::describedPairsOf($request),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Control|null}>
+     */
+    public static function typedownWithoutAnAttributeRuleProvider(): iterable
+    {
+        yield 'no sort control' => [null];
+        yield 'a sort key naming its own ordering rule' => [
+            Controls::sort(new SortKey(
+                'uid',
+                false,
+                '2.5.13.3',
+            )),
+        ];
+    }
+
+    #[DataProvider('typedownWithoutAnAttributeRuleProvider')]
+    public function test_a_typedown_target_no_attribute_prepares_is_keyed_by_none(?Control $sorting): void
+    {
+        $request = new LdapMessageRequest(
+            7,
+            Operations::search(Filters::present('cn')),
+            ...array_filter([
+                $sorting,
+                Controls::vlvAssertion(
+                    0,
+                    10,
+                    't',
+                ),
+            ]),
+        );
+
+        self::assertSame(
+            [[null, 't']],
+            self::describedPairsOf($request),
+        );
+    }
+
+    #[DataProvider('requestWithoutEvaluatedControlsProvider')]
+    public function test_the_controls_of_a_request_that_never_evaluates_them_assert_nothing(
+        RequestInterface $request,
+    ): void {
+        self::assertSame(
+            [],
+            AssertionValues::of(new LdapMessageRequest(
+                7,
+                $request,
+                Controls::assertion(Filters::equal(
+                    'cn',
+                    'a',
+                )),
+            )),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function requestWithoutEvaluatedControlsProvider(): iterable
+    {
+        yield 'an unbind' => [new UnbindRequest()];
+        yield 'an abandon' => [new AbandonRequest(2)];
+    }
+
+    /**
+     * @return list<array{string|null, string}>
+     */
+    private static function describedPairsOf(LdapMessageRequest $request): array
+    {
+        $pairs = [];
+
+        foreach (AssertionValues::describedOf($request) as $description => $value) {
+            $pairs[] = [$description, $value];
+        }
+
+        return $pairs;
     }
 }

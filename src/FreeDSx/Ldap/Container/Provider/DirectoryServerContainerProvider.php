@@ -45,6 +45,7 @@ use FreeDSx\Ldap\Schema\Validation\Check\ValueLimitCheck;
 use FreeDSx\Ldap\Schema\Validation\Check\ValueSizeCheck;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
+use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
@@ -295,6 +296,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             HeldRequestSize::class => $this->makeHeldRequestSize(...),
             AttributeTypeSpelling::class => static fn(Container $c): AttributeTypeSpelling => new AttributeTypeSpelling(
                 $c->get(ServerOptions::class)->getSchema(),
+            ),
+            ValueSizeLimits::class => static fn(Container $c): ValueSizeLimits => new ValueSizeLimits(
+                $c->get(ServerOptions::class)->getSchema(),
+                $c->get(ServerOptions::class)->getSchemaConfig()->getMaxValueBytes(),
             ),
             AclRuleNames::class => static fn(Container $c): AclRuleNames => new AclRuleNames(
                 $c->get(ServerOptions::class)->getSchema(),
@@ -1135,10 +1140,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container->get(LinkedAttributes::class),
                 $options->getSchemaConfig()->getMaxAttributeValues(),
             ),
-            new ValueSizeCheck(
-                $schema,
-                $options->getSchemaConfig()->getMaxValueBytes(),
-            ),
+            new ValueSizeCheck($container->get(ValueSizeLimits::class)),
         ];
     }
 

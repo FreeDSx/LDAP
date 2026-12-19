@@ -468,7 +468,7 @@ final class LdapProxyTest extends ServerTestCase
     private static function searchPastTheAnonymousSize(): SearchRequest
     {
         return Operations::search(Filters::equal(
-            'cn',
+            'jpegPhoto',
             str_repeat(
                 'x',
                 300_000,

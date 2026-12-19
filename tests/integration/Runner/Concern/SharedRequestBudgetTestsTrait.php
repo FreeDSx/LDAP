@@ -275,7 +275,7 @@ trait SharedRequestBudgetTestsTrait
             $queue->sendMessage(new LdapMessageRequest(
                 2,
                 Operations::search(Filters::equal(
-                    'cn',
+                    'jpegPhoto',
                     str_repeat(
                         'x',
                         100_000,

@@ -22,10 +22,12 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\DeleteRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
@@ -34,6 +36,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
@@ -302,6 +305,38 @@ final class AttributeTypeCanonicalizationMiddlewareTest extends TestCase
             '(sn=Smith)',
             $assertion->getFilter()->toString(),
         );
+    }
+
+    #[DataProvider('requestWithoutEvaluatedControlsProvider')]
+    public function test_the_controls_of_a_request_that_never_evaluates_them_are_left_alone(
+        RequestInterface $request,
+    ): void {
+        $assertion = Controls::assertion(Filters::equal(
+            'surname',
+            'Smith',
+        ));
+
+        $this->subject->process(
+            $this->contextFor(
+                $request,
+                $assertion,
+            ),
+            $this->next,
+        );
+
+        self::assertSame(
+            '(surname=Smith)',
+            $assertion->getFilter()->toString(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function requestWithoutEvaluatedControlsProvider(): iterable
+    {
+        yield 'an unbind' => [new UnbindRequest()];
+        yield 'an abandon' => [new AbandonRequest(2)];
     }
 
     public function test_a_read_entry_control_is_replaced_by_a_respelled_copy_keeping_its_criticality(): void

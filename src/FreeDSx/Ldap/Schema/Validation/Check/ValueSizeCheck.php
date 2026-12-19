@@ -19,13 +19,11 @@ use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
-use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\ObjectClassChain;
 use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
 use FreeDSx\Ldap\Schema\Validation\SchemaWrite;
-use FreeDSx\Ldap\Server\Utility\Memo\BoundedMemo;
-use FreeDSx\Ldap\Server\Utility\Memo\MemoScope;
+use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use Generator;
 
 use function sprintf;
@@ -40,32 +38,14 @@ use function strlen;
  */
 class ValueSizeCheck implements SchemaCheckInterface
 {
-    private const MAX_REMEMBERED_TYPES = 1024;
-
-    /**
-     * Keyed on the base type, resolved on first use since the schema is fixed after startup.
-     *
-     * @var BoundedMemo<string, int>
-     */
-    private readonly BoundedMemo $sizeLimits;
-
-    public function __construct(
-        private readonly Schema $schema,
-        private readonly int $maxValueBytes,
-    ) {
-        $this->sizeLimits = new BoundedMemo(
-            self::MAX_REMEMBERED_TYPES,
-            MemoScope::Process,
-            $this->resolveSizeLimit(...),
-        );
-    }
+    public function __construct(private readonly ValueSizeLimits $limits) {}
 
     public function check(
         SchemaWrite $write,
         ObjectClassChain $classes,
     ): array {
         foreach ($this->suppliedValues($write) as $type => $value) {
-            $limit = $this->sizeLimits->for(Attribute::normalizeName($type));
+            $limit = $this->limits->of($type);
             $size = strlen($value);
 
             if ($limit === AttributeType::EXTENSION_UNLIMITED_VALUES || $size <= $limit) {
@@ -130,10 +110,5 @@ class ValueSizeCheck implements SchemaCheckInterface
         }
 
         return $attributes;
-    }
-
-    private function resolveSizeLimit(string $type): int
-    {
-        return $this->schema->getAttributeType($type)?->maxValueBytes() ?? $this->maxValueBytes;
     }
 }

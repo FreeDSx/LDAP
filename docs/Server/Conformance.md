@@ -222,7 +222,8 @@ type is refused when it loads.
 
 RFC 4512 places no limit on the size of a value, and LDAP none on the size of an entry. A value here takes at most
 32 KiB by default (`jpegPhoto` 1 MiB), and an entry at most 8 MiB, linked attributes aside. A write beyond either is
-refused with `adminLimitExceeded`, and neither the Relax Rules control nor any validation mode waives it.
+refused with `adminLimitExceeded`, and neither the Relax Rules control nor any validation mode waives it. A value a
+filter, a Compare or a VLV target asserts is held to its type's value limit too, and refused the same way.
 
 See [Schema Validation](Schema.md#how-large-a-value-or-entry-may-be) for the configured defaults and the
 `X-MAX-VALUE-BYTES` extension if you need to override them.
