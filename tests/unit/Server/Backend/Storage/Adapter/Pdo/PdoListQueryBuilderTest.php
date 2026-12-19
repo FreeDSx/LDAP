@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo;
 
 use FreeDSx\Ldap\Control\Sorting\SortKey;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
@@ -23,21 +22,23 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListScopeConditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortBoundary;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ScopedListQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
-use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ListQueryFixtureTrait;
 
 final class PdoListQueryBuilderTest extends TestCase
 {
+    use ListQueryFixtureTrait;
+
     private const OFFSET = 20;
 
     private const COUNT = 10;
@@ -45,7 +46,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_no_sort_keys_orders_by_the_entry_key(): void
     {
         [$sql, $params] = $this->rootQuery(
-            new PdoListQueryBuilder(new SqliteDialect()),
+            self::queries(new SqliteDialect()),
             null,
         );
 
@@ -54,123 +55,10 @@ final class PdoListQueryBuilderTest extends TestCase
         self::assertSame([], $params);
     }
 
-    public function test_a_count_reads_the_scoped_and_filtered_rows_unordered_and_no_further_than_its_limit(): void
-    {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildCount(self::querySpec(
-            base: 'dc=foo,dc=bar',
-            filter: $this->sidecarLeaf(),
-            limit: 10,
-        ));
-
-        self::assertStringStartsWith(
-            'SELECT COUNT(*) FROM (SELECT scoped.entry_id FROM (',
-            $query->sql,
-        );
-        self::assertStringEndsWith(
-            ') scoped LIMIT ?) listed',
-            $query->sql,
-        );
-        self::assertStringNotContainsString(
-            'ORDER BY',
-            $query->sql,
-        );
-        self::assertSame(
-            [
-                'smith',
-                'dc=foo,dc=bar',
-                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
-                10,
-            ],
-            $query->params,
-        );
-    }
-
-    public function test_an_ahead_count_binds_the_key_then_the_list_then_the_boundary_and_orders_nothing(): void
-    {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildAheadCount(
-            self::querySpec(
-                base: 'dc=foo,dc=bar',
-                filter: $this->sidecarLeaf(),
-            ),
-            new SortBoundary(
-                self::spec(SortKey::ascending('sn')),
-                'smith',
-            ),
-        );
-
-        self::assertStringNotContainsString(
-            'ORDER BY',
-            $query->sql,
-        );
-        self::assertSame(
-            [
-                'sn',
-                'smith',
-                'dc=foo,dc=bar',
-                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
-                'smith',
-            ],
-            $query->params,
-        );
-    }
-
-    #[DataProvider('aheadConditions')]
-    public function test_an_ahead_count_compares_the_key_as_the_sort_orders_it(
-        PdoEntryListDialectInterface $dialect,
-        SortKeySpec $primary,
-        string $condition,
-    ): void {
-        $query = (new PdoListQueryBuilder($dialect))->buildAheadCount(
-            self::querySpec(),
-            new SortBoundary(
-                $primary,
-                '7',
-            ),
-        );
-
-        self::assertStringContainsString(
-            $condition,
-            $query->sql,
-        );
-    }
-
-    /**
-     * @return iterable<string, array{PdoEntryListDialectInterface, SortKeySpec, string}>
-     */
-    public static function aheadConditions(): iterable
-    {
-        yield 'ascending values' => [
-            new SqliteDialect(),
-            self::spec(SortKey::ascending('sn')),
-            'WHERE __k < ?',
-        ];
-        yield 'descending values, missing ones first' => [
-            new MysqlDialect(),
-            self::spec(SortKey::descending('sn')),
-            'WHERE COALESCE(__k > ?, 1)',
-        ];
-        yield 'sqlite integers' => [
-            new SqliteDialect(),
-            self::spec(
-                SortKey::ascending('uidNumber'),
-                numeric: true,
-            ),
-            'WHERE __k < CAST(? AS INTEGER)',
-        ];
-        yield 'mysql integers' => [
-            new MysqlDialect(),
-            self::spec(
-                SortKey::descending('uidNumber'),
-                numeric: true,
-            ),
-            'WHERE COALESCE(__k > CAST(? AS DECIMAL(65,0)), 1)',
-        ];
-    }
-
     public function test_sqlite_ascending_orders_nulls_last_with_one_sort_param(): void
     {
         [$sql, $params] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder(new SqliteDialect()),
+            self::queries(new SqliteDialect()),
             null,
             SortKey::ascending('CN'),
         );
@@ -186,11 +74,11 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_sqlite_orders_a_numeric_key_as_a_number(): void
     {
         $query = self::sortedKeys(
-            new PdoListQueryBuilder(new SqliteDialect()),
-            self::querySpec(sortKeys: [self::spec(
+            self::queries(new SqliteDialect()),
+            self::sortedBy(self::spec(
                 SortKey::ascending('uidNumber'),
                 numeric: true,
-            )]),
+            )),
         );
 
         self::assertStringContainsString(
@@ -202,11 +90,11 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_mysql_orders_a_numeric_key_as_a_number(): void
     {
         $query = self::sortedKeys(
-            new PdoListQueryBuilder(new MysqlDialect()),
-            self::querySpec(sortKeys: [self::spec(
+            self::queries(new MysqlDialect()),
+            self::sortedBy(self::spec(
                 SortKey::ascending('uidNumber'),
                 numeric: true,
-            )]),
+            )),
         );
 
         self::assertStringContainsString(
@@ -219,12 +107,12 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_a_linked_key_orders_by_the_least_dn_its_links_name(PdoEntryListDialectInterface $dialect): void
     {
         $query = self::sortedKeys(
-            new PdoListQueryBuilder($dialect),
-            self::querySpec(sortKeys: [new SortKeySpec(
+            self::queries($dialect),
+            self::sortedBy(new SortKeySpec(
                 'member',
                 'ASC',
                 source: SortKeySource::Links,
-            )]),
+            )),
         );
 
         self::assertStringContainsString(
@@ -246,12 +134,12 @@ final class PdoListQueryBuilderTest extends TestCase
         PdoEntryListDialectInterface $dialect,
     ): void {
         $query = self::sortedKeys(
-            new PdoListQueryBuilder($dialect),
-            self::querySpec(sortKeys: [new SortKeySpec(
+            self::queries($dialect),
+            self::sortedBy(new SortKeySpec(
                 'member',
                 'DESC',
                 source: SortKeySource::Backlinks,
-            )]),
+            )),
         );
 
         self::assertStringContainsString(
@@ -274,12 +162,12 @@ final class PdoListQueryBuilderTest extends TestCase
         string $key,
     ): void {
         $query = self::sortedKeys(
-            new PdoListQueryBuilder($dialect),
-            self::querySpec(sortKeys: [new SortKeySpec(
+            self::queries($dialect),
+            self::sortedBy(new SortKeySpec(
                 'uidlink',
                 'ASC',
                 source: SortKeySource::LinksWithUid,
-            )]),
+            )),
         );
 
         self::assertStringContainsString(
@@ -309,7 +197,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_a_sort_breaks_ties_by_the_entry_key(PdoEntryListDialectInterface $dialect): void
     {
         [$sql] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder($dialect),
+            self::queries($dialect),
             null,
             SortKey::descending('cn'),
         );
@@ -332,7 +220,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_sqlite_descending_orders_nulls_first_with_one_sort_param(): void
     {
         [$sql, $params] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder(new SqliteDialect()),
+            self::queries(new SqliteDialect()),
             null,
             SortKey::descending('cn'),
         );
@@ -347,7 +235,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_mysql_ascending_projects_the_key_once_and_orders_nulls_last(): void
     {
         [$sql, $params] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder(new MysqlDialect()),
+            self::queries(new MysqlDialect()),
             null,
             SortKey::ascending('cn'),
         );
@@ -363,7 +251,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_mysql_descending_projects_the_key_once_and_orders_nulls_first(): void
     {
         [$sql, $params] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder(new MysqlDialect()),
+            self::queries(new MysqlDialect()),
             null,
             SortKey::descending('cn'),
         );
@@ -378,7 +266,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_mysql_multi_key_projects_each_key_and_orders_in_sequence(): void
     {
         [$sql, $params] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder(new MysqlDialect()),
+            self::queries(new MysqlDialect()),
             null,
             SortKey::ascending('sn'),
             SortKey::descending('cn'),
@@ -397,7 +285,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_mysql_sort_params_bind_before_the_base_query_params(): void
     {
         [$sql, $params] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder(new MysqlDialect()),
+            self::queries(new MysqlDialect()),
             new SqlFilterResult('eav.value_lower = ?', ['smith']),
             SortKey::ascending('sn'),
         );
@@ -413,7 +301,7 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_filter_params_precede_sort_params(): void
     {
         [, $params] = $this->sortedKeysQuery(
-            new PdoListQueryBuilder(new SqliteDialect()),
+            self::queries(new SqliteDialect()),
             new SqlFilterResult('eav.value_lower = ?', ['smith']),
             SortKey::ascending('sn'),
         );
@@ -430,7 +318,7 @@ final class PdoListQueryBuilderTest extends TestCase
         ListQuerySpec $spec,
     ): void {
         $sql = self::sortedKeys(
-            new PdoListQueryBuilder($dialect),
+            self::queries($dialect),
             $spec,
         )->sql;
 
@@ -462,29 +350,33 @@ final class PdoListQueryBuilderTest extends TestCase
         foreach ($dialects as $name => $dialect) {
             yield "$name: a subtree walked by its parent links" => [
                 $dialect,
-                self::querySpec(
-                    base: 'ou=people,dc=foo,dc=bar',
+                new ListQuerySpec(
+                    scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
+                    filter: null,
+                    limit: null,
                     sortKeys: $sortKeys,
                     withChildFlag: true,
                 ),
             ];
             yield "$name: a filtered subtree" => [
                 $dialect,
-                self::querySpec(
-                    base: 'ou=people,dc=foo,dc=bar',
+                new ListQuerySpec(
+                    scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
                     filter: new SqlFilterResult(
                         'entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s WHERE s.value_lower = ?)',
                         ['smith'],
                     ),
+                    limit: null,
                     sortKeys: $sortKeys,
                     withChildFlag: true,
                 ),
             ];
             yield "$name: one level" => [
                 $dialect,
-                self::querySpec(
-                    base: 'ou=people,dc=foo,dc=bar',
-                    subtree: false,
+                new ListQuerySpec(
+                    scope: self::childrenOf('ou=people,dc=foo,dc=bar'),
+                    filter: null,
+                    limit: null,
                     sortKeys: $sortKeys,
                     withChildFlag: true,
                 ),
@@ -494,236 +386,17 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_sorted_list_is_not_built_as_an_unsorted_walk(): void
     {
+        $spec = self::sortedBy(self::spec(SortKey::ascending('cn')));
+
         $this->expectException(RuntimeException::class);
 
-        (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            sortKeys: [self::spec(SortKey::ascending('cn'))],
-        ));
-    }
-
-    /**
-     * @param list<string|int> $expectedParams
-     */
-    #[DataProvider('scopesReadByKey')]
-    public function test_entries_read_by_key_are_scoped_again_on_each_row(
-        ListQuerySpec $spec,
-        string $expectedScope,
-        array $expectedParams,
-    ): void {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
-            $spec,
-            [7],
-        );
-
-        self::assertStringContainsString(
-            $expectedScope,
-            $query->sql,
-        );
-        self::assertStringNotContainsString(
-            'WITH RECURSIVE',
-            $query->sql,
-        );
-        self::assertSame(
-            $expectedParams,
-            $query->params,
-        );
-    }
-
-    /**
-     * @return iterable<string, array{ListQuerySpec, string, list<string|int>}>
-     */
-    public static function scopesReadByKey(): iterable
-    {
-        $keys = array_fill(
-            0,
-            8,
-            7,
-        );
-
-        yield 'a subtree' => [
-            self::querySpec(base: 'ou=people,dc=foo,dc=bar'),
-            "AND (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')",
-            [
-                ...$keys,
-                'ou=people,dc=foo,dc=bar',
-                '%,ou=people,dc=foo,dc=bar',
-            ],
-        ];
-        yield 'one level' => [
-            self::querySpec(
-                base: 'ou=people,dc=foo,dc=bar',
-                subtree: false,
-            ),
-            'AND lc_parent_dn = ?',
-            [
-                ...$keys,
-                'ou=people,dc=foo,dc=bar',
-            ],
-        ];
-        yield 'the whole tree' => [
-            self::querySpec(),
-            'WHERE entry_id IN (?, ?, ?, ?, ?, ?, ?, ?)',
-            $keys,
-        ];
-    }
-
-    public function test_entries_read_by_key_are_filtered_again_by_an_exact_filters_correlated_form(): void
-    {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
-            self::querySpec(filter: $this->sidecarLeaf()),
-            [7],
-        );
-
-        self::assertStringEndsWith(
-            'AND (EXISTS ( SELECT 1 FROM entry_attribute_values s WHERE s.owner_entry_id = entry_id'
-                . " AND s.attr_name_lower = 'cn' AND s.value_lower = ?))",
-            self::flat($query->sql),
-        );
-        self::assertSame(
-            'smith',
-            $query->params[8],
-        );
-    }
-
-    public function test_entries_read_by_key_leave_a_filter_that_is_not_exact_to_each_entry_read(): void
-    {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
-            self::querySpec(filter: new SqlFilterResult(
-                'entry_id IN (SELECT f.rowid FROM entry_attribute_fts f WHERE f.value MATCH ?)',
-                ['smith'],
-                isExact: false,
-            )),
-            [7],
-        );
-
-        self::assertSame(
-            [
-                'SELECT entry_id, lc_dn, dn, attributes FROM entries WHERE entry_id IN (?, ?, ?, ?, ?, ?, ?, ?)',
-                8,
-            ],
-            [
-                self::flat($query->sql),
-                count($query->params),
-            ],
-        );
-    }
-
-    /**
-     * @param non-empty-string $expectedCondition
-     */
-    #[DataProvider('subentryVisibilitiesReadByKey')]
-    public function test_entries_read_by_key_check_subentry_visibility_again(
-        SubentryVisibility $subentries,
-        string $expectedCondition,
-    ): void {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
-            self::querySpec(subentries: $subentries),
-            [7],
-        );
-
-        self::assertStringEndsWith(
-            $expectedCondition,
-            self::flat($query->sql),
-        );
-    }
-
-    /**
-     * @return iterable<string, array{SubentryVisibility, non-empty-string}>
-     */
-    public static function subentryVisibilitiesReadByKey(): iterable
-    {
-        $subentries = '( SELECT sub.owner_entry_id FROM entry_attribute_values sub'
-            . " WHERE sub.attr_name_lower = 'objectclass' AND sub.value_lower = 'subentry' )";
-
-        yield 'subentries hidden' => [
-            SubentryVisibility::Hide,
-            'AND entry_id NOT IN ' . $subentries,
-        ];
-        yield 'subentries only' => [
-            SubentryVisibility::Only,
-            'AND entry_id IN ' . $subentries,
-        ];
-        yield 'every entry' => [
-            SubentryVisibility::All,
-            'WHERE entry_id IN (?, ?, ?, ?, ?, ?, ?, ?)',
-        ];
-    }
-
-    #[DataProvider('dialectProvider')]
-    public function test_entries_read_by_key_carry_the_child_flag_when_asked(
-        PdoEntryListDialectInterface $dialect,
-    ): void {
-        $query = (new PdoListQueryBuilder($dialect))->buildEntriesByKey(
-            self::querySpec(withChildFlag: true),
-            [7],
-        );
-
-        self::assertStringStartsWith(
-            'SELECT entry_id, lc_dn, dn, attributes, EXISTS ( SELECT 1 FROM entries child'
-                . ' WHERE child.lc_parent_dn = entries.lc_dn) AS has_children FROM entries WHERE entry_id IN (',
-            self::flat($query->sql),
-        );
-    }
-
-    #[DataProvider('keyReadSizes')]
-    public function test_entries_read_by_key_pad_the_keys_to_a_few_read_sizes(
-        int $keys,
-        int $expectedMarkers,
-    ): void {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
-            self::querySpec(),
-            range(
-                1,
-                $keys,
-            ),
-        );
-
-        self::assertCount(
-            $expectedMarkers,
-            $query->params,
-        );
-    }
-
-    /**
-     * @return iterable<string, array{int, int}>
-     */
-    public static function keyReadSizes(): iterable
-    {
-        yield 'one key' => [
-            1,
-            8,
-        ];
-        yield 'a full smallest read' => [
-            8,
-            8,
-        ];
-        yield 'one past the smallest read' => [
-            9,
-            64,
-        ];
-        yield 'a full largest read' => [
-            PdoListQueryBuilder::KEYS_PER_READ,
-            PdoListQueryBuilder::KEYS_PER_READ,
-        ];
-    }
-
-    public function test_entries_read_by_key_refuse_more_keys_than_one_read_takes(): void
-    {
-        $this->expectException(RuntimeException::class);
-
-        (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
-            self::querySpec(),
-            range(
-                1,
-                PdoListQueryBuilder::KEYS_PER_READ + 1,
-            ),
-        );
+        self::queries(new SqliteDialect())->build($spec);
     }
 
     public function test_streaming_subtree_pushes_limit_and_scope_into_the_sidecar_subquery(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 500,
         ));
@@ -757,7 +430,7 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_streaming_root_query_omits_the_subtree_scope(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
             filter: $this->sidecarLeaf(),
             limit: 500,
         ));
@@ -778,8 +451,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_mysql_produces_the_same_streaming_shape(): void
     {
-        $query = (new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $query = self::queries(new MysqlDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 500,
         ));
@@ -796,8 +469,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_single_seek_reads_the_value_index_ahead_of_the_scope(): void
     {
-        $sql = self::flat((new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $sql = self::flat(self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 500,
         ))->sql);
@@ -819,8 +492,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_mysql_pins_the_value_index_ahead_of_the_scope(): void
     {
-        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $sql = self::flat(self::queries(new MysqlDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 500,
         ))->sql);
@@ -833,7 +506,7 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_mysql_pins_the_value_index_with_no_scope_to_join(): void
     {
-        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
+        $sql = self::flat(self::queries(new MysqlDialect())->build(self::querySpec(
             filter: $this->sidecarLeaf(),
             limit: 500,
         ))->sql);
@@ -855,8 +528,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_several_seeks_read_each_value_in_key_order_and_merge_them(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->seekLeaf(
                 'a',
                 'b',
@@ -915,14 +588,14 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_an_entry_walk_checks_each_entry_in_key_order_up_to_its_boundary(): void
     {
-        $builder = new PdoListQueryBuilder(new SqliteDialect());
+        $builder = self::queries(new SqliteDialect());
         $query = $builder->buildEntryWalk(
             $builder->perRowCheck(new SidecarLeaf(
                 "s.attr_name_lower = 'cn'",
                 ['smith'],
             )),
             self::querySpec(
-                base: 'ou=people,dc=foo,dc=bar',
+                scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
                 limit: 500,
             )->resumingAfter(PageCursor::afterEntry(7)),
             20,
@@ -953,7 +626,7 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_mysql_keeps_a_leaf_checked_against_each_entry_in_turn(): void
     {
-        $check = (new PdoListQueryBuilder(new MysqlDialect()))->perRowCheck(new SidecarLeaf(
+        $check = self::queries(new MysqlDialect())->perRowCheck(new SidecarLeaf(
             "s.attr_name_lower = 'cn'",
             [],
         ));
@@ -966,7 +639,7 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_walk_boundary_lies_its_budget_past_the_cursor(): void
     {
-        $builder = new PdoListQueryBuilder(new SqliteDialect());
+        $builder = self::queries(new SqliteDialect());
         $resumed = $builder->buildWalkBoundary(
             PageCursor::afterEntry(7),
             15,
@@ -990,7 +663,7 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_leaf_count_binds_its_cap(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildLeafCount(
+        $query = self::queries(new SqliteDialect())->buildLeafCount(
             (new SidecarLeaf(
                 "s.attr_name_lower = 'cn' AND s.value_lower = ?",
                 ['smith'],
@@ -1013,8 +686,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_null_limit_disables_the_streaming_fast_path(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
         ));
 
@@ -1026,8 +699,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_absent_sidecar_condition_disables_the_streaming_fast_path(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: new SqlFilterResult('(a) AND (b)', ['x', 'y']),
             limit: 500,
         ));
@@ -1049,13 +722,14 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_mysql_limits_the_matching_child_keys_before_reading_the_entries_in_order(): void
     {
         $spec = self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
-            subtree: false,
+            scope: self::childrenOf(
+                'ou=people,dc=foo,dc=bar',
+                SubentryVisibility::Hide,
+            ),
             filter: $this->sidecarLeaf(),
             limit: 100,
-            subentries: SubentryVisibility::Hide,
         )->resumingAfter(PageCursor::afterEntry(41));
-        $query = (new PdoListQueryBuilder(new MysqlDialect()))->build($spec);
+        $query = self::queries(new MysqlDialect())->build($spec);
 
         self::assertStringContainsString(
             'SELECT entry_id FROM entries WHERE lc_parent_dn = ? AND (EXISTS (',
@@ -1076,8 +750,8 @@ final class PdoListQueryBuilderTest extends TestCase
         PdoEntryListDialectInterface $dialect,
         ?int $limit,
     ): void {
-        $query = (new PdoListQueryBuilder($dialect))->build(self::querySpec(
-            subtree: false,
+        $query = self::queries($dialect)->build(self::querySpec(
+            scope: self::childrenOf(),
             limit: $limit,
         ));
 
@@ -1112,9 +786,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_child_scope_disables_the_streaming_fast_path(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
-            subtree: false,
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::childrenOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 500,
         ));
@@ -1127,9 +800,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_child_scope_uses_the_correlated_exists_form(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
-            subtree: false,
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::childrenOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 5001,
         ));
@@ -1155,9 +827,8 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_child_scope_falls_back_to_the_in_form_without_a_correlated_form(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
-            subtree: false,
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::childrenOf('ou=people,dc=foo,dc=bar'),
             filter: new SqlFilterResult(
                 "entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s WHERE s.attr_name_lower = 'cn')",
                 [],
@@ -1177,11 +848,14 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_an_unfiltered_subtree_walks_the_stored_parent_links_for_its_keys_alone(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildKeys(
-            self::querySpec(
-                base: 'ou=people,dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->buildKeys(
+            new ListQuerySpec(
+                scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
+                filter: null,
+                limit: null,
+                after: PageCursor::afterEntry(41),
                 withChildFlag: true,
-            )->resumingAfter(PageCursor::afterEntry(41)),
+            ),
             500,
         );
 
@@ -1215,7 +889,7 @@ final class PdoListQueryBuilderTest extends TestCase
     {
         $this->expectException(RuntimeException::class);
 
-        (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(base: 'ou=people,dc=foo,dc=bar'));
+        self::queries(new SqliteDialect())->build(self::querySpec(self::subtreeOf('ou=people,dc=foo,dc=bar')));
     }
 
     #[DataProvider('parentLinkWalks')]
@@ -1226,10 +900,10 @@ final class PdoListQueryBuilderTest extends TestCase
     ): void {
         self::assertSame(
             $expected,
-            (new PdoListQueryBuilder(
+            self::queries(
                 new SqliteDialect(),
                 $subtreeScope,
-            ))->walksParentLinks($spec),
+            )->walksParentLinks($spec),
         );
     }
 
@@ -1243,20 +917,20 @@ final class PdoListQueryBuilderTest extends TestCase
         yield 'unfiltered below a context root' => [
             DescendantScope::ParentLinks,
             self::querySpec(
-                base: $base,
-                namingContextId: 7,
+                scope: self::subtreeOf($base),
+                namingContext: self::partialContext(7),
             ),
             true,
         ];
         yield 'scoped by DN suffix' => [
             DescendantScope::DnSuffix,
-            self::querySpec(base: $base),
+            self::querySpec(self::subtreeOf($base)),
             false,
         ];
         yield 'filtered' => [
             DescendantScope::ParentLinks,
             self::querySpec(
-                base: $base,
+                scope: self::subtreeOf($base),
                 filter: new SqlFilterResult(
                     '1 = 1',
                     [],
@@ -1267,8 +941,7 @@ final class PdoListQueryBuilderTest extends TestCase
         yield 'one level' => [
             DescendantScope::ParentLinks,
             self::querySpec(
-                base: $base,
-                subtree: false,
+                scope: self::childrenOf($base),
             ),
             false,
         ];
@@ -1280,9 +953,8 @@ final class PdoListQueryBuilderTest extends TestCase
         yield 'at a context root' => [
             DescendantScope::ParentLinks,
             self::querySpec(
-                base: 'dc=foo,dc=bar',
-                namingContextId: 7,
-                wholeContext: true,
+                scope: self::subtreeOf('dc=foo,dc=bar'),
+                namingContext: self::wholeContext(7),
             ),
             false,
         ];
@@ -1290,10 +962,10 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_an_unfiltered_subtree_scoped_by_dn_suffix_matches_every_dn_ending_in_the_base(): void
     {
-        $query = (new PdoListQueryBuilder(
+        $query = self::queries(
             new SqliteDialect(),
             DescendantScope::DnSuffix,
-        ))->build(self::querySpec(base: 'ou=people_a,dc=foo,dc=bar'));
+        )->build(self::querySpec(self::subtreeOf('ou=people_a,dc=foo,dc=bar')));
 
         self::assertStringContainsString(
             "(lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')",
@@ -1314,10 +986,10 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_filtered_subtree_search_prunes_to_its_naming_context(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
-            namingContextId: 7,
+            namingContext: self::partialContext(7),
         ));
 
         self::assertStringContainsString(
@@ -1332,11 +1004,11 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_bounded_filtered_subtree_search_prunes_its_candidates_to_the_naming_context(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 10,
-            namingContextId: 7,
+            namingContext: self::partialContext(7),
         ));
 
         self::assertStringContainsString(
@@ -1351,10 +1023,9 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_one_level_search_is_not_pruned_by_a_naming_context(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
-            subtree: false,
-            namingContextId: 7,
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::childrenOf('dc=foo,dc=bar'),
+            namingContext: self::partialContext(7),
         ));
 
         self::assertStringNotContainsString(
@@ -1365,11 +1036,11 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_bounded_scoped_search_seeks_its_candidate_values_within_the_naming_context(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 10,
-            namingContextId: 7,
+            namingContext: self::partialContext(7),
         ));
 
         self::assertStringContainsString(
@@ -1391,7 +1062,7 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_bounded_search_outside_any_naming_context_seeks_values_across_every_context(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
             filter: $this->sidecarLeaf(),
             limit: 10,
         ));
@@ -1404,11 +1075,11 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_mysql_pins_the_context_led_value_index_for_a_scoped_search(): void
     {
-        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $sql = self::flat(self::queries(new MysqlDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 500,
-            namingContextId: 7,
+            namingContext: self::partialContext(7),
         ))->sql);
 
         self::assertStringContainsString(
@@ -1419,11 +1090,10 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_filtered_subtree_search_at_its_naming_context_root_is_scoped_by_the_context_key_alone(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
-            namingContextId: 7,
-            wholeContext: true,
+            namingContext: self::wholeContext(7),
         ));
 
         self::assertStringNotContainsString(
@@ -1446,11 +1116,12 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_an_unfiltered_subtree_search_at_its_naming_context_root_reads_the_context_without_walking_the_tree(): void
     {
         $dialect = new SqliteDialect();
-        $query = (new PdoListQueryBuilder($dialect))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
-            subentries: SubentryVisibility::Hide,
-            namingContextId: 7,
-            wholeContext: true,
+        $query = self::queries($dialect)->build(self::querySpec(
+            scope: self::subtreeOf(
+                'dc=foo,dc=bar',
+                SubentryVisibility::Hide,
+            ),
+            namingContext: self::wholeContext(7),
         ));
 
         self::assertSame(
@@ -1470,12 +1141,11 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_bounded_search_at_its_naming_context_root_reads_its_candidates_without_joining_the_entries(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 10,
-            namingContextId: 7,
-            wholeContext: true,
+            namingContext: self::wholeContext(7),
         ));
 
         self::assertStringNotContainsString(
@@ -1492,52 +1162,13 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
-    public function test_mysql_keeps_the_dn_suffix_on_a_filtered_list_at_its_naming_context_root(): void
-    {
-        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildCount(self::querySpec(
-            base: 'dc=foo,dc=bar',
-            filter: $this->sidecarLeaf(),
-            namingContextId: 7,
-            wholeContext: true,
-        ));
-
-        self::assertSame(
-            [
-                'smith',
-                'dc=foo,dc=bar',
-                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
-                7,
-            ],
-            $query->params,
-        );
-    }
-
-    public function test_mysql_reads_an_unfiltered_list_at_its_naming_context_root_by_the_context_key_alone(): void
-    {
-        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildCount(self::querySpec(
-            base: 'dc=foo,dc=bar',
-            namingContextId: 7,
-            wholeContext: true,
-        ));
-
-        self::assertStringNotContainsString(
-            'WITH RECURSIVE',
-            $query->sql,
-        );
-        self::assertSame(
-            [7],
-            $query->params,
-        );
-    }
-
     public function test_mysql_reads_a_context_roots_candidates_off_the_context_led_value_index_alone(): void
     {
-        $sql = self::flat((new PdoListQueryBuilder(new MysqlDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $sql = self::flat(self::queries(new MysqlDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
             limit: 500,
-            namingContextId: 7,
-            wholeContext: true,
+            namingContext: self::wholeContext(7),
         ))->sql);
 
         self::assertStringContainsString(
@@ -1550,47 +1181,18 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
-    public function test_a_read_by_key_at_its_naming_context_root_checks_only_the_context_key(): void
-    {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildEntriesByKey(
-            self::querySpec(
-                base: 'dc=foo,dc=bar',
-                namingContextId: 7,
-                wholeContext: true,
-            ),
-            [3],
-        );
-
-        self::assertStringNotContainsString(
-            'LIKE',
-            $query->sql,
-        );
-        self::assertStringEndsWith(
-            ' AND naming_context_id = ?',
-            $query->sql,
-        );
-        self::assertSame(
-            [7],
-            array_slice(
-                $query->params,
-                -1,
-            ),
-        );
-    }
-
     public function test_an_entry_walk_at_its_naming_context_root_checks_only_the_context_key_up_to_its_boundary(): void
     {
-        $builder = new PdoListQueryBuilder(new SqliteDialect());
+        $builder = self::queries(new SqliteDialect());
         $query = $builder->buildEntryWalk(
             $builder->perRowCheck(new SidecarLeaf(
                 "s.attr_name_lower = 'cn'",
                 ['smith'],
             )),
             self::querySpec(
-                base: 'dc=foo,dc=bar',
+                scope: self::subtreeOf('dc=foo,dc=bar'),
                 limit: 500,
-                namingContextId: 9,
-                wholeContext: true,
+                namingContext: self::wholeContext(9),
             )->resumingAfter(PageCursor::afterEntry(7)),
             20,
         );
@@ -1619,11 +1221,10 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_list_at_its_naming_context_root_resumes_past_its_cursor_after_the_context_key(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             limit: 10,
-            namingContextId: 9,
-            wholeContext: true,
+            namingContext: self::wholeContext(9),
         )->resumingAfter(PageCursor::afterEntry(7)));
 
         self::assertStringEndsWith(
@@ -1642,15 +1243,14 @@ final class PdoListQueryBuilderTest extends TestCase
 
     public function test_a_bounded_search_at_its_naming_context_root_seeks_each_value_within_the_context_past_its_cursor(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->seekLeaf(
                 'a',
                 'b',
             ),
             limit: 10,
-            namingContextId: 9,
-            wholeContext: true,
+            namingContext: self::wholeContext(9),
         )->resumingAfter(PageCursor::afterEntry(7)));
 
         self::assertStringNotContainsString(
@@ -1676,13 +1276,13 @@ final class PdoListQueryBuilderTest extends TestCase
     public function test_sorted_keys_at_its_naming_context_root_are_scoped_by_the_context_key_alone(): void
     {
         $query = self::sortedKeys(
-            new PdoListQueryBuilder(new SqliteDialect()),
-            self::querySpec(
-                base: 'dc=foo,dc=bar',
+            self::queries(new SqliteDialect()),
+            new ListQuerySpec(
+                scope: self::subtreeOf('dc=foo,dc=bar'),
                 filter: $this->sidecarLeaf(),
+                limit: null,
                 sortKeys: [self::spec(SortKey::ascending('sn'))],
-                namingContextId: 9,
-                wholeContext: true,
+                namingContext: self::wholeContext(9),
             ),
         );
 
@@ -1702,70 +1302,12 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
-    public function test_an_ahead_count_at_its_naming_context_root_binds_the_context_key_in_place_of_the_dn_suffix(): void
-    {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->buildAheadCount(
-            self::querySpec(
-                base: 'dc=foo,dc=bar',
-                filter: $this->sidecarLeaf(),
-                namingContextId: 9,
-                wholeContext: true,
-            ),
-            new SortBoundary(
-                self::spec(SortKey::ascending('sn')),
-                'smith',
-            ),
-        );
-
-        self::assertStringNotContainsString(
-            'LIKE',
-            $query->sql,
-        );
-        self::assertSame(
-            [
-                'sn',
-                'smith',
-                9,
-                'smith',
-            ],
-            $query->params,
-        );
-    }
-
-    public function test_mysql_keeps_the_dn_suffix_on_an_ahead_count_at_its_naming_context_root(): void
-    {
-        $query = (new PdoListQueryBuilder(new MysqlDialect()))->buildAheadCount(
-            self::querySpec(
-                base: 'dc=foo,dc=bar',
-                filter: $this->sidecarLeaf(),
-                namingContextId: 9,
-                wholeContext: true,
-            ),
-            new SortBoundary(
-                self::spec(SortKey::ascending('sn')),
-                'smith',
-            ),
-        );
-
-        self::assertSame(
-            [
-                'sn',
-                'smith',
-                'dc=foo,dc=bar',
-                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
-                9,
-                'smith',
-            ],
-            $query->params,
-        );
-    }
-
     public function test_a_search_below_its_naming_context_root_still_matches_the_dn_suffix(): void
     {
-        $query = (new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
-            base: 'ou=people,dc=foo,dc=bar',
+        $query = self::queries(new SqliteDialect())->build(self::querySpec(
+            scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
-            namingContextId: 7,
+            namingContext: self::partialContext(7),
         ));
 
         self::assertSame(
@@ -1793,7 +1335,7 @@ final class PdoListQueryBuilderTest extends TestCase
         ));
 
         return substr_count(
-            self::flat((new PdoListQueryBuilder(new SqliteDialect()))->build(self::querySpec(
+            self::flat(self::queries(new SqliteDialect())->build(self::querySpec(
                 filter: $leaf,
                 limit: 500,
             ))->sql),
@@ -1827,15 +1369,6 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
-    private function sidecarLeaf(): SqlFilterResult
-    {
-        return new SqlFilterResult(
-            "entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s WHERE s.attr_name_lower = 'cn' AND s.value_lower = ?)",
-            ['smith'],
-            sidecarCondition: "s.attr_name_lower = 'cn' AND s.value_lower = ?",
-        );
-    }
-
     /**
      * @return array{0: string, 1: list<string|int>}
      */
@@ -1858,8 +1391,10 @@ final class PdoListQueryBuilderTest extends TestCase
     ): array {
         $query = self::sortedKeys(
             $builder,
-            self::querySpec(
+            new ListQuerySpec(
+                scope: self::subtreeOf(),
                 filter: $filter,
+                limit: null,
                 sortKeys: array_values(array_map(
                     self::spec(...),
                     $sortKeys,
@@ -1868,6 +1403,16 @@ final class PdoListQueryBuilderTest extends TestCase
         );
 
         return [$query->sql, $query->params];
+    }
+
+    private static function sortedBy(SortKeySpec $key): ListQuerySpec
+    {
+        return new ListQuerySpec(
+            scope: self::subtreeOf(),
+            filter: null,
+            limit: null,
+            sortKeys: [$key],
+        );
     }
 
     private static function sortedKeys(
@@ -1881,56 +1426,20 @@ final class PdoListQueryBuilderTest extends TestCase
         );
     }
 
-    private static function flat(string $sql): string
-    {
-        return trim(preg_replace(
-            '/\s+/',
-            ' ',
-            $sql,
-        ) ?? '');
-    }
+    private static function queries(
+        PdoEntryListDialectInterface $dialect,
+        DescendantScope $subtreeScope = DescendantScope::ParentLinks,
+    ): PdoListQueryBuilder {
+        $conditions = new ListScopeConditions($dialect);
 
-    /**
-     * @param list<SortKeySpec> $sortKeys
-     */
-    private static function querySpec(
-        string $base = '',
-        bool $subtree = true,
-        ?SqlFilterResult $filter = null,
-        ?int $limit = null,
-        array $sortKeys = [],
-        bool $withChildFlag = false,
-        SubentryVisibility $subentries = SubentryVisibility::All,
-        ?int $namingContextId = null,
-        bool $wholeContext = false,
-    ): ListQuerySpec {
-        return new ListQuerySpec(
-            scope: new ListScope(
-                baseDn: new Dn($base),
-                subtree: $subtree,
-                subentries: $subentries,
+        return new PdoListQueryBuilder(
+            $dialect,
+            new ScopedListQuery(
+                $dialect,
+                $conditions,
+                $subtreeScope,
             ),
-            filter: $filter,
-            limit: $limit,
-            sortKeys: $sortKeys,
-            withChildFlag: $withChildFlag,
-            namingContext: $namingContextId === null
-                ? null
-                : new NamingContextScope(
-                    $namingContextId,
-                    $wholeContext,
-                ),
-        );
-    }
-
-    private static function spec(
-        SortKey $sortKey,
-        bool $numeric = false,
-    ): SortKeySpec {
-        return new SortKeySpec(
-            strtolower($sortKey->getAttribute()),
-            $sortKey->getUseReverseOrder() ? 'DESC' : 'ASC',
-            $numeric,
+            $conditions,
         );
     }
 }

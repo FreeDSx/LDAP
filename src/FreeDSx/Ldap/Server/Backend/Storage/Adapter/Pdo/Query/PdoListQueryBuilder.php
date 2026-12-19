@@ -13,78 +13,36 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\LeafRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
-use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 
-use function array_merge;
-use function array_pad;
 use function array_push;
 use function count;
 use function implode;
-use function sprintf;
 
 /**
- * Builds the SQL query for EntryLister::list().
+ * Builds queries for unsorted reads, sorted keys and filter selectivity.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 final readonly class PdoListQueryBuilder
 {
     /**
-     * Keys one read by key takes, well inside the placeholder limits of every supported driver.
-     */
-    public const KEYS_PER_READ = 512;
-
-    /**
      * The most values a leaf may hold and still read each on its own.
      */
     public const MAX_SEEKS = 8;
 
-    /**
-     * Key counts a read by key is padded to, keeping every read to a few prepared statements.
-     */
-    private const KEY_READ_SIZES = [
-        8,
-        64,
-        self::KEYS_PER_READ,
-    ];
-
     public function __construct(
         private PdoEntryListDialectInterface $dialect,
-        private DescendantScope $subtreeScope = DescendantScope::ParentLinks,
+        private ScopedListQuery $scoped,
+        private ListScopeConditions $conditions,
     ) {}
-
-    /**
-     * @param list<string> $parents canonical DNs of the entries whose children are read
-     */
-    public function buildChildDns(array $parents): SqlQuery
-    {
-        return new SqlQuery(
-            $this->dialect->queryChildDns(count($parents)),
-            $parents,
-        );
-    }
-
-    /**
-     * @param list<string> $dns canonical DNs of the entries read
-     */
-    public function buildEntriesAt(array $dns): SqlQuery
-    {
-        return new SqlQuery(
-            $this->dialect->queryEntriesAt(count($dns)),
-            $dns,
-        );
-    }
 
     /**
      * An unsorted list in key order, resumed by seeking past the last key read.
@@ -107,11 +65,7 @@ final readonly class PdoListQueryBuilder
      */
     public function walksParentLinks(ListQuerySpec $spec): bool
     {
-        return $spec->scope->subtree
-            && $spec->filter === null
-            && $spec->base() !== ''
-            && !$this->scopesByKeyAlone($spec)
-            && $this->subtreeScope === DescendantScope::ParentLinks;
+        return $this->scoped->walksParentLinks($spec);
     }
 
     /**
@@ -127,7 +81,7 @@ final readonly class PdoListQueryBuilder
             throw new RuntimeException('A sorted list is read by its sorted keys.');
         }
 
-        return $this->baseQuery(
+        return $this->scoped->build(
             $spec,
             ListColumns::Keys,
         )->appending(
@@ -145,7 +99,7 @@ final readonly class PdoListQueryBuilder
         int $count,
     ): SqlQuery {
         return $this->applySort(
-            $this->baseQuery(
+            $this->scoped->build(
                 $spec,
                 ListColumns::Keys,
             ),
@@ -155,101 +109,6 @@ final readonly class PdoListQueryBuilder
             [
                 $count,
                 $offset,
-            ],
-        );
-    }
-
-    /**
-     * The listed entries among the keys, scoped and filtered again since an entry can change once its key is read.
-     *
-     * @param non-empty-list<int> $keys
-     * @throws RuntimeException when given more keys than one read takes.
-     */
-    public function buildEntriesByKey(
-        ListQuerySpec $spec,
-        array $keys,
-    ): SqlQuery {
-        $padded = self::padded($keys);
-        $query = new SqlQuery(
-            $this->dialect->queryFetchAll($spec->entryColumns())
-                . ' WHERE entry_id IN (' . SqlFilterUtility::markers(count($padded)) . ')',
-            $padded,
-        );
-        $scope = $this->scopeCondition($spec);
-
-        if ($scope !== null) {
-            $query = $query->appending(
-                ' AND ' . $scope->sql,
-                $scope->params,
-            );
-        }
-
-        // Only an exact filter is checked here, as any other is checked again on each entry read.
-        if ($spec->filter?->isExact === true) {
-            $query = $query->appending(
-                ' AND (' . ($spec->filter->correlatedSql ?? $spec->filter->sql) . ')',
-                $spec->filter->params,
-            );
-        }
-        $subentryCondition = $this->subentryCondition(
-            $spec->scope->subentries,
-            'entry_id',
-        );
-
-        return $subentryCondition === null
-            ? $query
-            : $query->appending(' AND ' . $subentryCondition);
-    }
-
-    /**
-     * The rows the list query yields, scoped and filtered but unordered, counting no further than the spec's limit.
-     */
-    public function buildCount(ListQuerySpec $spec): SqlQuery
-    {
-        $base = $this->baseQuery(
-            $spec,
-            ListColumns::Keys,
-        );
-        // A bounded count carries only the key past the filter and never copies the stored attributes.
-        $query = new SqlQuery(
-            "SELECT scoped.entry_id FROM ($base->sql) scoped",
-            $base->params,
-        );
-
-        if ($spec->limit !== null) {
-            $query = $query->appending(
-                ' LIMIT ?',
-                [$spec->limit],
-            );
-        }
-
-        return new SqlQuery(
-            "SELECT COUNT(*) FROM ($query->sql) listed",
-            $query->params,
-        );
-    }
-
-    /**
-     * The rows the list query yields ahead of a boundary on its primary sort key, keyed as the sort keys them.
-     */
-    public function buildAheadCount(
-        ListQuerySpec $spec,
-        SortBoundary $boundary,
-    ): SqlQuery {
-        $base = $this->baseQuery(
-            $spec,
-            ListColumns::Keys,
-        );
-
-        return new SqlQuery(
-            $this->dialect->queryAheadCount(
-                $base->sql,
-                $boundary->key,
-            ),
-            [
-                $boundary->key->attributeLower,
-                ...$base->params,
-                $boundary->value,
             ],
         );
     }
@@ -335,19 +194,16 @@ final readonly class PdoListQueryBuilder
         );
         $conditions = ['(' . $check->sql . ')'];
         $params = $check->params;
-        $scope = $this->scopeCondition($spec);
+        $scope = $this->conditions->forEntry($spec);
 
-        if ($scope !== null) {
+        if ($scope->sql !== '') {
             $conditions[] = $scope->sql;
             array_push(
                 $params,
                 ...$scope->params,
             );
         }
-        $excluded = $this->excludedSuffixClause(
-            $spec->scope->excludedSuffixes,
-            'lc_dn',
-        );
+        $excluded = $this->conditions->excludedSuffixes($spec);
 
         if ($excluded->sql !== '') {
             $conditions[] = $excluded->sql;
@@ -356,10 +212,7 @@ final readonly class PdoListQueryBuilder
                 ...$excluded->params,
             );
         }
-        $subentryCondition = $this->subentryCondition(
-            $spec->scope->subentries,
-            'entry_id',
-        );
+        $subentryCondition = $this->conditions->subentries($spec);
 
         if ($subentryCondition !== null) {
             $conditions[] = $subentryCondition;
@@ -447,15 +300,15 @@ final readonly class PdoListQueryBuilder
         int $limit,
     ): SqlQuery {
         // Read within the context first, for the scan to seek its matches rather than every context's.
-        $namingContext = $this->namingContextClause(
-            $spec->namingContextId(),
+        $namingContext = $this->conditions->namingContext(
+            $spec,
             's.naming_context_id',
         );
         $namingContextClause = $namingContext->sql === ''
             ? ''
             : "AND $namingContext->sql";
         $source = $this->dialect->sidecarByValue($namingContext->sql !== '');
-        $scope = $this->candidateScope($spec);
+        $scope = $this->conditions->forCandidate($spec);
 
         // The scope is checked through each candidate's entry, as the sidecar holds no DN.
         $scopeJoin = $scope->sql === ''
@@ -466,8 +319,8 @@ final readonly class PdoListQueryBuilder
             : "AND $scope->sql";
 
         // Applied inside the candidate select, since the limit below it would otherwise be spent on excluded rows.
-        $subentryCondition = $this->subentryCondition(
-            $spec->scope->subentries,
+        $subentryCondition = $this->conditions->subentries(
+            $spec,
             's.owner_entry_id',
         );
         $subentryClause = $subentryCondition !== null
@@ -503,45 +356,6 @@ final readonly class PdoListQueryBuilder
                 SQL,
             $params,
         );
-    }
-
-    /**
-     * The DN scope a candidate is checked against through its entry, or an empty query when every entry is in scope.
-     */
-    private function candidateScope(ListQuerySpec $spec): SqlQuery
-    {
-        $base = $spec->base();
-
-        // Only a root-spanning list carries reserved contexts to skip.
-        if ($base === '') {
-            return $this->excludedSuffixClause(
-                $spec->scope->excludedSuffixes,
-                'scope.lc_dn',
-            );
-        }
-
-        // The candidates are already read within the context, which holds exactly the entries below its root.
-        if ($spec->readsWholeContext()) {
-            return new SqlQuery('');
-        }
-        $query = new SqlQuery(
-            "(scope.lc_dn = ? OR scope.lc_dn LIKE ? ESCAPE '!')",
-            [
-                $base,
-                DescendantScope::DnSuffix->bindingFor($base),
-            ],
-        );
-        $namingContext = $this->namingContextClause(
-            $spec->namingContextId(),
-            'scope.naming_context_id',
-        );
-
-        return $namingContext->sql === ''
-            ? $query
-            : $query->appending(
-                ' AND ' . $namingContext->sql,
-                $namingContext->params,
-            );
     }
 
     /**
@@ -612,7 +426,7 @@ final readonly class PdoListQueryBuilder
 
     private function buildOrderedList(ListQuerySpec $spec): SqlQuery
     {
-        $query = $this->baseQuery(
+        $query = $this->scoped->build(
             $spec,
             $spec->entryColumns(),
         )->appending(' ORDER BY entry_id');
@@ -624,84 +438,6 @@ final readonly class PdoListQueryBuilder
                 ' LIMIT ?',
                 [$spec->limit],
             );
-    }
-
-    /**
-     * The scoped and filtered rows, before any order or bound.
-     */
-    private function baseQuery(
-        ListQuerySpec $spec,
-        ListColumns $columns,
-    ): SqlQuery {
-        $base = $spec->base();
-        $subentryCondition = $this->subentryCondition(
-            $spec->scope->subentries,
-            'entry_id',
-        );
-        // Only a root-spanning list carries reserved contexts to skip; other scopes get an empty, no-op clause.
-        $excluded = $this->excludedSuffixClause(
-            $spec->scope->excludedSuffixes,
-            'lc_dn',
-        );
-        // An unsorted list resumes past the last key read, while a sorted one resumes by its position in the sort.
-        $seek = $spec->after !== null && $spec->sortKeys === []
-            ? new SqlQuery(
-                'entry_id > ?',
-                [$spec->after->position],
-            )
-            : null;
-
-        return match (true) {
-            !$spec->scope->subtree => $this->buildChildQuery(
-                $base,
-                $spec->filter,
-                $subentryCondition,
-                $excluded,
-                $seek,
-                $columns,
-            ),
-            $base === '' => $this->buildRowScopedQuery(
-                $spec->filter,
-                $subentryCondition,
-                $excluded,
-                $seek,
-                $columns,
-            ),
-            // A context holds exactly the entries below its root, so its key alone scopes a list based there.
-            $this->scopesByKeyAlone($spec) => $this->buildRowScopedQuery(
-                $spec->filter,
-                $subentryCondition,
-                $this->namingContextClause(
-                    $spec->namingContextId(),
-                    'naming_context_id',
-                ),
-                $seek,
-                $columns,
-            ),
-            $this->walksParentLinks($spec) => $this->buildParentLinkQuery(
-                $base,
-                $subentryCondition,
-                $seek,
-                $columns,
-            ),
-            default => $this->buildSuffixScopedQuery(
-                $base,
-                $spec->filter,
-                $subentryCondition,
-                $seek,
-                $columns,
-                $spec->namingContextId(),
-            ),
-        };
-    }
-
-    /**
-     * Whether the list reads its whole naming context, scoped by the context's key in place of a DN suffix or tree walk.
-     */
-    private function scopesByKeyAlone(ListQuerySpec $spec): bool
-    {
-        return $spec->readsWholeContext()
-            && ($spec->filter === null || $this->dialect->filtersWholeContextByKey());
     }
 
     /**
@@ -740,290 +476,6 @@ final readonly class PdoListQueryBuilder
             && $spec->filter !== null;
     }
 
-    private function buildChildQuery(
-        string $base,
-        ?SqlFilterResult $filterResult,
-        ?string $subentryCondition,
-        SqlQuery $excluded,
-        ?SqlQuery $seek,
-        ListColumns $columns,
-    ): SqlQuery {
-        $query = new SqlQuery(
-            $this->dialect->queryFetchChildren($columns),
-            [$base],
-        );
-
-        if ($filterResult !== null) {
-            // short-circuits the child scan instead of an IN list materialising the whole match set (O(directory)).
-            $filterSql = $filterResult->correlatedSql ?? $filterResult->sql;
-            $query = $query->appending(
-                ' AND (' . $filterSql . ')',
-                $filterResult->params,
-            );
-        }
-
-        if ($subentryCondition !== null) {
-            $query = $query->appending(' AND ' . $subentryCondition);
-        }
-
-        if ($excluded->sql !== '') {
-            $query = $query->appending(
-                ' AND ' . $excluded->sql,
-                $excluded->params,
-            );
-        }
-
-        return $this->appendSeek(
-            $query,
-            $seek,
-            true,
-        );
-    }
-
-    /**
-     * A list whose scope each row's own columns decide, with no tree to walk or DN suffix to match.
-     */
-    private function buildRowScopedQuery(
-        ?SqlFilterResult $filterResult,
-        ?string $subentryCondition,
-        SqlQuery $scope,
-        ?SqlQuery $seek,
-        ListColumns $columns,
-    ): SqlQuery {
-        $conditions = [];
-        $params = [];
-
-        if ($filterResult !== null) {
-            $conditions[] = '(' . $filterResult->sql . ')';
-            $params = $filterResult->params;
-        }
-
-        if ($subentryCondition !== null) {
-            $conditions[] = $subentryCondition;
-        }
-
-        if ($scope->sql !== '') {
-            $conditions[] = $scope->sql;
-            $params = array_merge(
-                $params,
-                $scope->params,
-            );
-        }
-
-        if ($seek !== null) {
-            $conditions[] = $seek->sql;
-            $params = array_merge(
-                $params,
-                $seek->params,
-            );
-        }
-
-        if ($conditions === []) {
-            return new SqlQuery($this->dialect->queryFetchAll($columns));
-        }
-
-        return new SqlQuery(
-            $this->dialect->queryFetchAll($columns) . ' WHERE ' . implode(
-                ' AND ',
-                $conditions,
-            ),
-            $params,
-        );
-    }
-
-    /**
-     * The keys of a subtree its stored parent links reach.
-     *
-     * @throws RuntimeException when asked for more than the keys.
-     */
-    private function buildParentLinkQuery(
-        string $base,
-        ?string $subentryCondition,
-        ?SqlQuery $seek,
-        ListColumns $columns,
-    ): SqlQuery {
-        if ($columns !== ListColumns::Keys) {
-            throw new RuntimeException('A subtree walked by its parent links is read by its keys.');
-        }
-        $query = new SqlQuery(
-            $this->dialect->querySubtree(),
-            [$base],
-        );
-
-        if ($subentryCondition !== null) {
-            $query = $query->appending(' WHERE ' . $subentryCondition);
-        }
-
-        return $this->appendSeek(
-            $query,
-            $seek,
-            $subentryCondition !== null,
-        );
-    }
-
-    /**
-     * Scope is a DN suffix match, LIKE-checked per candidate when a filter drives via the sidecar index.
-     */
-    private function buildSuffixScopedQuery(
-        string $base,
-        ?SqlFilterResult $filterResult,
-        ?string $subentryCondition,
-        ?SqlQuery $seek,
-        ListColumns $columns,
-        ?int $namingContextId = null,
-    ): SqlQuery {
-        $fetchAll = $this->dialect->queryFetchAll($columns);
-        $filterClause = $filterResult !== null
-            ? "($filterResult->sql) AND"
-            : '';
-        $namingContext = $this->namingContextClause(
-            $namingContextId,
-            'naming_context_id',
-        );
-        $namingContextClause = $namingContext->sql === ''
-            ? ''
-            : "AND $namingContext->sql";
-        $subentryClause = $subentryCondition !== null
-            ? "AND $subentryCondition"
-            : '';
-        $sql = <<<SQL
-            $fetchAll WHERE $filterClause
-            (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')
-            $namingContextClause
-            $subentryClause
-            SQL;
-
-        $params = $filterResult->params ?? [];
-        $params[] = $base;
-        $params[] = DescendantScope::DnSuffix->bindingFor($base);
-        array_push(
-            $params,
-            ...$namingContext->params,
-        );
-
-        return $this->appendSeek(
-            new SqlQuery(
-                $sql,
-                $params,
-            ),
-            $seek,
-            true,
-        );
-    }
-
-    /**
-     * Appended last so its bindings follow every condition already in the query.
-     */
-    private function appendSeek(
-        SqlQuery $query,
-        ?SqlQuery $seek,
-        bool $hasWhere,
-    ): SqlQuery {
-        if ($seek === null) {
-            return $query;
-        }
-
-        return $query->appending(
-            ($hasWhere ? ' AND ' : ' WHERE ') . $seek->sql,
-            $seek->params,
-        );
-    }
-
-    /**
-     * The dialect condition for the given visibility, or null when both populations are selected.
-     */
-    private function subentryCondition(
-        SubentryVisibility $subentries,
-        string $dnColumn,
-    ): ?string {
-        return match ($subentries) {
-            SubentryVisibility::All => null,
-            SubentryVisibility::Hide => $this->dialect->querySubentryCondition($dnColumn, true),
-            SubentryVisibility::Only => $this->dialect->querySubentryCondition($dnColumn, false),
-        };
-    }
-
-    /**
-     * A conjunction keeping each reserved context's subtree out of the list, or an empty query when none apply.
-     *
-     * @param list<Dn> $excludedSuffixes
-     */
-    private function excludedSuffixClause(
-        array $excludedSuffixes,
-        string $dnColumn,
-    ): SqlQuery {
-        $conditions = [];
-        $params = [];
-        foreach ($excludedSuffixes as $suffix) {
-            $normalized = $suffix->normalizedString();
-            $conditions[] = "$dnColumn <> ? AND $dnColumn NOT LIKE ? ESCAPE '!'";
-            $params[] = $normalized;
-            $params[] = DescendantScope::DnSuffix->bindingFor($normalized);
-        }
-
-        return new SqlQuery(
-            implode(' AND ', $conditions),
-            $params,
-        );
-    }
-
-    /**
-     * The equality pruning a scope to one naming context, or an empty query when the search spans contexts.
-     */
-    private function namingContextClause(
-        ?int $namingContextId,
-        string $column,
-    ): SqlQuery {
-        if ($namingContextId === null) {
-            return new SqlQuery('');
-        }
-
-        return new SqlQuery(
-            "$column = ?",
-            [$namingContextId],
-        );
-    }
-
-    /**
-     * The scope checked on each row, as a read by key has no tree to walk.
-     */
-    private function scopeCondition(ListQuerySpec $spec): ?SqlQuery
-    {
-        $base = $spec->base();
-
-        if (!$spec->scope->subtree) {
-            return new SqlQuery(
-                'lc_parent_dn = ?',
-                [$base],
-            );
-        }
-        if ($base === '') {
-            return null;
-        }
-        $namingContext = $this->namingContextClause(
-            $spec->namingContextId(),
-            'naming_context_id',
-        );
-
-        if ($spec->readsWholeContext()) {
-            return $namingContext;
-        }
-        $query = new SqlQuery(
-            "(lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')",
-            [
-                $base,
-                DescendantScope::DnSuffix->bindingFor($base),
-            ],
-        );
-
-        return $namingContext->sql === ''
-            ? $query
-            : $query->appending(
-                ' AND ' . $namingContext->sql,
-                $namingContext->params,
-            );
-    }
-
     /**
      * @param list<SortKeySpec> $sortKeys
      */
@@ -1041,30 +493,5 @@ final readonly class PdoListQueryBuilder
             $sorted->sql,
             $sorted->params,
         );
-    }
-
-    /**
-     * The keys repeated up to the next read size, since a repeated key reads nothing more.
-     *
-     * @param non-empty-list<int> $keys
-     * @return non-empty-list<int>
-     * @throws RuntimeException when given more keys than one read takes.
-     */
-    private static function padded(array $keys): array
-    {
-        foreach (self::KEY_READ_SIZES as $size) {
-            if (count($keys) <= $size) {
-                return array_pad(
-                    $keys,
-                    $size,
-                    $keys[0],
-                );
-            }
-        }
-
-        throw new RuntimeException(sprintf(
-            'One read by key takes at most %d keys.',
-            self::KEYS_PER_READ,
-        ));
     }
 }

@@ -46,7 +46,7 @@ readonly class EntryLister implements ListEntryInterface
         private ListCounts $counts,
         private EntryRows $rows,
         private PdoConnection $connection,
-        private PdoListQueryBuilder $queryBuilder,
+        private EntryLookupQueries $queries,
         private NamingContextKeys $keys,
     ) {}
 
@@ -73,7 +73,7 @@ readonly class EntryLister implements ListEntryInterface
         $children = [];
 
         foreach (array_chunk($parents, self::DN_BATCH_SIZE) as $chunk) {
-            $query = $this->queryBuilder->buildChildDns($chunk);
+            $query = $this->queries->childDns($chunk);
             $statement = $this->connection->execute(
                 $query->sql,
                 $query->params,
@@ -95,7 +95,7 @@ readonly class EntryLister implements ListEntryInterface
 
         foreach (array_chunk($dns, self::DN_BATCH_SIZE) as $chunk) {
             $fetched = $this->rows->read(
-                $this->queryBuilder->buildEntriesAt(array_map(
+                $this->queries->entriesAt(array_map(
                     static fn(Dn $dn): string => $dn->normalizedString(),
                     $chunk,
                 )),

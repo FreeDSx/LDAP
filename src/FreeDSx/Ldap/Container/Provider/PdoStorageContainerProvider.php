@@ -48,12 +48,17 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLookupQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\KeyedRows;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListCountQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListCounts;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListScopeConditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\PdoListQueryBuilder;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ScopedListQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlSortKeys;
@@ -149,14 +154,34 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             DnKeyRebuilder::class => $this->makeDnKeyRebuilder(...),
             EntryRowCodec::class => $this->makeEntryRowCodec(...),
             EntryReader::class => $this->makeReader(...),
-            PdoListQueryBuilder::class => fn(Container $container): PdoListQueryBuilder => new PdoListQueryBuilder(
+            EntryLookupQueries::class => static fn(Container $container): EntryLookupQueries => new EntryLookupQueries(
                 $container->get(PdoDialectInterface::class),
+            ),
+            ListScopeConditions::class => static fn(Container $container): ListScopeConditions => new ListScopeConditions(
+                $container->get(PdoDialectInterface::class),
+            ),
+            ScopedListQuery::class => fn(Container $container): ScopedListQuery => new ScopedListQuery(
+                $container->get(PdoDialectInterface::class),
+                $container->get(ListScopeConditions::class),
                 $this->subtreeScope($container),
+            ),
+            KeyedQueries::class => static fn(Container $container): KeyedQueries => new KeyedQueries(
+                $container->get(PdoDialectInterface::class),
+                $container->get(ListScopeConditions::class),
+            ),
+            ListCountQueries::class => static fn(Container $container): ListCountQueries => new ListCountQueries(
+                $container->get(PdoDialectInterface::class),
+                $container->get(ScopedListQuery::class),
+            ),
+            PdoListQueryBuilder::class => static fn(Container $container): PdoListQueryBuilder => new PdoListQueryBuilder(
+                $container->get(PdoDialectInterface::class),
+                $container->get(ScopedListQuery::class),
+                $container->get(ListScopeConditions::class),
             ),
             SqlSortKeys::class => $this->makeSqlSortKeys(...),
             KeyedRows::class => static fn(Container $container): KeyedRows => new KeyedRows(
                 $container->get(PdoConnection::class),
-                $container->get(PdoListQueryBuilder::class),
+                $container->get(KeyedQueries::class),
             ),
             SortedListReader::class => static fn(Container $container): SortedListReader => new SortedListReader(
                 $container->get(KeyedRows::class),
@@ -187,7 +212,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             ),
             ListCounts::class => static fn(Container $container): ListCounts => new ListCounts(
                 $container->get(PdoConnection::class),
-                $container->get(PdoListQueryBuilder::class),
+                $container->get(ListCountQueries::class),
                 $container->get(FilterTranslatorInterface::class),
                 $container->get(SqlSortKeys::class),
             ),
@@ -542,7 +567,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(ListCounts::class),
             $container->get(EntryRows::class),
             $container->get(PdoConnection::class),
-            $container->get(PdoListQueryBuilder::class),
+            $container->get(EntryLookupQueries::class),
             $container->get(NamingContextKeys::class),
         );
     }
