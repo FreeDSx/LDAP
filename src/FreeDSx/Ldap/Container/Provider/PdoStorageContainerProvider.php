@@ -96,6 +96,7 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\LocalStateSupersession;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
@@ -641,6 +642,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         return new PdoReplicaPasswordStateStore(
             $container->get(PdoConnection::class),
             $container->get(PdoDialectInterface::class),
+            $container->get(LocalStateSupersession::class),
         );
     }
 

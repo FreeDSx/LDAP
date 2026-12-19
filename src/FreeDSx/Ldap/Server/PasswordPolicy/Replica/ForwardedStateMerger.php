@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\LastSuccessPrecision;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\PolicyInstants;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -53,7 +55,7 @@ readonly class ForwardedStateMerger
         }
 
         // State observed under a password since replaced says nothing about the current one, its success included.
-        if (!UserPasswordState::isSameVersion($forwarded->expiration->changedAt, $state->expiration->changedAt)) {
+        if (!ExpirationState::isSameVersion($forwarded->expiration->changedAt, $state->expiration->changedAt)) {
             return OperationalChanges::none();
         }
 
@@ -106,7 +108,7 @@ readonly class ForwardedStateMerger
         return $this->countedFailures(
             $policy,
             $this->afterSuccess(
-                UserPasswordState::unionTimes(
+                PolicyInstants::union(
                     $this->priorFailures(
                         $state,
                         $policy,
@@ -183,8 +185,17 @@ readonly class ForwardedStateMerger
         array $times,
         array $others,
     ): bool {
-        return UserPasswordState::timesWithout($times, $others) === []
-            && UserPasswordState::timesWithout($others, $times) === [];
+        $extra = PolicyInstants::without(
+            $times,
+            $others,
+        );
+        $missing = PolicyInstants::without(
+            $others,
+            $times,
+        );
+
+        return $extra === []
+            && $missing === [];
     }
 
     /**
@@ -300,7 +311,7 @@ readonly class ForwardedStateMerger
         array $forwarded,
     ): array {
         $added = array_slice(
-            UserPasswordState::unionTimes(
+            PolicyInstants::union(
                 $state->expiration->graceUseTimes,
                 $forwarded,
             ),
