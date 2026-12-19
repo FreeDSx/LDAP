@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Budget;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
-use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -59,14 +58,14 @@ final class RequestBudgetTest extends TestCase
         );
     }
 
-    public function test_the_limit_is_half_of_the_memory_limit_when_no_size_is_configured(): void
+    public function test_the_limit_is_half_of_what_the_memory_limit_leaves_when_no_size_is_configured(): void
     {
         $this->resources
-            ->method('memoryLimit')
-            ->willReturn(new MemoryLimit(134_217_728));
+            ->method('memoryHeadroom')
+            ->willReturn(100_000_000);
 
         self::assertSame(
-            67_108_864,
+            50_000_000,
             $this->subject->limitFor(null),
         );
     }
@@ -74,11 +73,23 @@ final class RequestBudgetTest extends TestCase
     public function test_the_limit_is_512_mib_without_a_memory_limit_or_a_size_configured(): void
     {
         $this->resources
-            ->method('memoryLimit')
-            ->willReturn(new MemoryLimit(null));
+            ->method('memoryHeadroom')
+            ->willReturn(null);
 
         self::assertSame(
             536_870_912,
+            $this->subject->limitFor(null),
+        );
+    }
+
+    public function test_a_memory_limit_leaving_no_room_still_limits_requests_to_one_byte(): void
+    {
+        $this->resources
+            ->method('memoryHeadroom')
+            ->willReturn(-1_000);
+
+        self::assertSame(
+            1,
             $this->subject->limitFor(null),
         );
     }

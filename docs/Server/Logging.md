@@ -105,6 +105,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | Event                                | Default | Level   | Fires when                                                |
 |--------------------------------------|---------|---------|-----------------------------------------------------------|
 | `server.started`                     | on      | info    | The server is listening and accepting clients             |
+| `server.start_refused`               | on      | error   | The configuration was refused; the cause names why        |
 | `server.accept_failed`               | on      | error   | Accepting failed; retried unless the error was unexpected |
 | `server.accept_recovered`            | on      | info    | Accepting connections works again                         |
 | `server.shutdown.started`            | on      | info    | A shutdown signal was received, or a pool worker started after the pool began stopping |
@@ -194,6 +195,7 @@ Every event carries a structured `context` array with a stable shape:
 | `max_connections`, `active_connections`                    | `server.client.rejected`, `server.shutdown.forced`                 | The connection limit reached, and the connections force closed.                                    |
 | `open_file_limit`, `descriptors_per_client`                | `server.concurrency_limited`                                       | The open-file limit, and the open files each client holds.                                         |
 | `memory_limit`, `max_held_request_size`, `max_request_size` | `server.concurrency_limited`                                      | The memory limit, what requests may hold at once, and the largest request allowed, in bytes.       |
+| `recommended_memory_limit`                                 | `server.concurrency_limited`                                       | The least memory limit a server process needs, in bytes.                                           |
 | `sqlite_heap_limit`, `connection_minimum`                  | `server.concurrency_limited`                                       | The SQLite heap limit, and the least one connection needs, in bytes.                               |
 | `failures`                                                 | `server.accept_recovered`                                          | Accepts that failed before it recovered.                                                           |
 | `validation_mode`                                          | `ldap.schema.violation`                                            | How it was handled: `strict` (rejected), `lenient` (allowed by policy), or `relaxed` (Relax control). |

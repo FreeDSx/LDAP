@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
@@ -28,13 +29,10 @@ use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
  */
 readonly class NoMemoryLimitAdvisory implements AdvisoryInterface
 {
-    /**
-     * @param int $heldRequestSize the bytes the requests of one process may hold at once, in effect.
-     */
     public function __construct(
         private NetworkConfig $network,
         private MemoryLimit $memoryLimit,
-        private int $heldRequestSize,
+        private RequestBudget $budget,
     ) {}
 
     public function warnings(): array
@@ -46,7 +44,7 @@ readonly class NoMemoryLimitAdvisory implements AdvisoryInterface
         return [
             InitializationWarning::concurrencyLimited(
                 ConcurrencyLimitReason::NoMemoryLimit,
-                ['max_held_request_size' => $this->heldRequestSize],
+                ['max_held_request_size' => $this->budget->limitFor(null)],
             ),
         ];
     }

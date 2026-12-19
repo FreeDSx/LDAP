@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 
 use function intdiv;
+use function max;
 use function microtime;
 
 /**
@@ -52,20 +53,24 @@ class RequestBudget
     ) {}
 
     /**
-     * The limit in bytes for a configured size, or half of the memory limit when none is set.
+     * The limit in bytes for a configured size, or half of what the memory limit leaves once the server is ready.
      */
     public function limitFor(?int $configured): int
     {
         if ($configured !== null) {
             return $configured;
         }
-        $bytes = $this->resources->memoryLimit()->getBytes();
+        $headroom = $this->resources->memoryHeadroom();
 
-        return $bytes === null
+        // At least one byte, as 0 means no limit.
+        return $headroom === null
             ? self::LIMIT_WITHOUT_MEMORY_LIMIT
-            : intdiv(
-                $bytes,
-                2,
+            : max(
+                1,
+                intdiv(
+                    $headroom,
+                    2,
+                ),
             );
     }
 

@@ -18,9 +18,13 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use Symfony\Component\Process\Process;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\RequestBudgetClientTrait;
 
+use function str_contains;
 use function str_repeat;
 
 trait RequestBudgetTestsTrait
@@ -91,5 +95,53 @@ trait RequestBudgetTestsTrait
         } finally {
             $queue->close();
         }
+    }
+
+    public function testAServerWhoseMemoryLimitCannotHoldTheLargestRequestRefusesToStart(): void
+    {
+        $this->stopServer();
+        $process = new Process([
+            'php',
+            '-dpcov.enabled=0',
+            $this->serverScript(),
+            '--transport=tcp',
+            '--log',
+            '--memory-limit=64M',
+            '--max-request-size=60000000',
+            ...static::runnerArgs(),
+        ]);
+        $process->run();
+        $output = $process->getOutput() . $process->getErrorOutput();
+
+        self::assertSame(
+            [false, true, true],
+            [
+                $process->isSuccessful(),
+                str_contains(
+                    $output,
+                    ServerEvent::StartRefused->messageTemplate(),
+                ),
+                str_contains(
+                    $output,
+                    'too little to hold a request of the largest size allowed',
+                ),
+            ],
+        );
+    }
+
+    public function testAServerBelowTheRecommendedMemoryLimitStartsWithAWarning(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--memory-limit=96M',
+            ],
+        );
+
+        self::assertStringContainsString(
+            "reason='" . ConcurrencyLimitReason::MemoryBelowMinimum->value . "'",
+            $output,
+        );
     }
 }

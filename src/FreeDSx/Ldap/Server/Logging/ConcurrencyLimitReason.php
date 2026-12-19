@@ -61,6 +61,11 @@ enum ConcurrencyLimitReason: string
     case NoMemoryLimit = 'no_memory_limit';
 
     /**
+     * The memory limit is below the documented minimum.
+     */
+    case MemoryBelowMinimum = 'memory_below_minimum';
+
+    /**
      * The SQLite heap limit is smaller than what one connection needs, leaving its queries too little memory to work in.
      */
     case SqliteHeapLimit = 'sqlite_heap_limit';

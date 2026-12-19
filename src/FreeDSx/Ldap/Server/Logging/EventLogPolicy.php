@@ -92,6 +92,7 @@ final readonly class EventLogPolicy
             ServerEvent::BulkImportCompleted,
             ServerEvent::BulkImportFailed,
             ServerEvent::ServerStarted,
+            ServerEvent::StartRefused,
             ServerEvent::ServerAcceptFailed,
             ServerEvent::ServerAcceptRecovered,
             ServerEvent::ShutdownStarted,

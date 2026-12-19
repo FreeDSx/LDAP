@@ -13,11 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
@@ -30,12 +31,12 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
 readonly class MemoryLimitAdvisory implements AdvisoryInterface
 {
     /**
-     * @param int $heldRequestSize the bytes the requests of one process may hold at once, in effect, or 0 for no limit.
+     * @param SystemResources $resources read when warning, after the baseline is recorded.
      */
     public function __construct(
         private ServerListenerOptionsInterface $options,
-        private MemoryLimit $memoryLimit,
-        private int $heldRequestSize,
+        private SystemResources $resources,
+        private RequestBudget $budget,
     ) {}
 
     public function warnings(): array
@@ -44,8 +45,16 @@ readonly class MemoryLimitAdvisory implements AdvisoryInterface
             return [];
         }
 
-        $maxConnections = $this->options->getNetworkConfig()->getMaxConnections();
-        if (!$this->memoryLimit->isReachedBefore($maxConnections, $this->heldRequestSize)) {
+        $network = $this->options->getNetworkConfig();
+        $maxConnections = $network->getMaxConnections();
+        $heldRequestSize = $this->budget->limitFor($network->getMaxHeldRequestSize());
+        $isReached = $this->resources->memoryLimit()->isReachedBefore(
+            $maxConnections,
+            $heldRequestSize,
+            $this->resources->baseline(),
+        );
+
+        if (!$isReached) {
             return [];
         }
 
@@ -53,9 +62,9 @@ readonly class MemoryLimitAdvisory implements AdvisoryInterface
             InitializationWarning::concurrencyLimited(
                 ConcurrencyLimitReason::MemoryLimit,
                 [
-                    'memory_limit' => $this->memoryLimit->getBytes(),
+                    'memory_limit' => $this->resources->memoryLimit()->getBytes(),
                     'max_connections' => $maxConnections,
-                    'max_held_request_size' => $this->heldRequestSize,
+                    'max_held_request_size' => $heldRequestSize,
                 ],
             ),
         ];

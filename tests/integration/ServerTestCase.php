@@ -156,7 +156,7 @@ class ServerTestCase extends LdapTestCase
         $processArgs = [
             'php',
             '-dpcov.enabled=0',
-            __DIR__ . '/../bin/' . $this->serverMode . '.php',
+            $this->serverScript(),
             '--transport=' . $transport,
             ...$extraArgs,
         ];
@@ -185,6 +185,14 @@ class ServerTestCase extends LdapTestCase
         );
 
         return $output;
+    }
+
+    /**
+     * The script a per-test server of this suite runs.
+     */
+    protected function serverScript(): string
+    {
+        return __DIR__ . '/../bin/' . $this->serverMode . '.php';
     }
 
     /**

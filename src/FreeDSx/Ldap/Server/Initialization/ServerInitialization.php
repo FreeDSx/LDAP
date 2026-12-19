@@ -15,6 +15,8 @@ namespace FreeDSx\Ldap\Server\Initialization;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 
 /**
  * Prepares the server to start with its configuration, or to adopt a reloaded one.
@@ -29,6 +31,8 @@ readonly class ServerInitialization
         private ConfigurationChecks $checks,
         private DirectoryPreparationInterface $directory,
         private EventLogger $events,
+        private SystemResources $resources,
+        private RequirementInterface $memoryHeadroom,
     ) {}
 
     /**
@@ -38,8 +42,19 @@ readonly class ServerInitialization
      */
     public function start(): void
     {
-        $this->assertRequirementsMet();
-        $this->directory->prepareToServe();
+        try {
+            $this->assertRequirementsMet();
+            $this->directory->prepareToServe();
+            $this->resources->recordBaseline();
+            $this->memoryHeadroom->assertMet();
+        } catch (RuntimeException $e) {
+            $this->events->record(
+                ServerEvent::StartRefused,
+                cause: $e,
+            );
+
+            throw $e;
+        }
         $this->record($this->checks->startupAdvisories());
     }
 
@@ -60,6 +75,7 @@ readonly class ServerInitialization
     {
         $this->assertRequirementsMet();
         $this->directory->assertRequirementsMet();
+        $this->memoryHeadroom->assertMet();
     }
 
     /**

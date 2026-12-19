@@ -25,6 +25,8 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
@@ -40,6 +42,10 @@ final class ServerInitializationTest extends TestCase
 
     private DirectoryPreparationInterface&MockObject $directory;
 
+    private RequirementInterface&MockObject $memoryHeadroom;
+
+    private SystemResources $resources;
+
     private RecordingLogger $logger;
 
     private ServerInitialization $subject;
@@ -50,6 +56,8 @@ final class ServerInitializationTest extends TestCase
         $this->advisory = $this->createMock(AdvisoryInterface::class);
         $this->servedAdvisory = $this->createMock(AdvisoryInterface::class);
         $this->directory = $this->createMock(DirectoryPreparationInterface::class);
+        $this->memoryHeadroom = $this->createMock(RequirementInterface::class);
+        $this->resources = new SystemResources(memoryLimit: new MemoryLimit(null));
         $this->logger = new RecordingLogger();
 
         $this->subject = new ServerInitialization(
@@ -63,6 +71,8 @@ final class ServerInitializationTest extends TestCase
                 $this->logger,
                 EventLogPolicy::default(),
             ),
+            $this->resources,
+            $this->memoryHeadroom,
         );
     }
 
@@ -202,6 +212,103 @@ final class ServerInitializationTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('The configuration is refused.');
+
+        $this->subject->reload();
+    }
+
+    public function test_starting_records_what_the_process_holds_once_the_directory_is_prepared(): void
+    {
+        $baselineWhilePreparing = null;
+        $this->directory
+            ->method('prepareToServe')
+            ->willReturnCallback(function () use (&$baselineWhilePreparing): void {
+                $baselineWhilePreparing = $this->resources->baseline();
+            });
+
+        $this->subject->start();
+
+        self::assertSame(
+            [0, true],
+            [
+                $baselineWhilePreparing,
+                $this->resources->baseline() > 0,
+            ],
+        );
+    }
+
+    public function test_memory_headroom_not_met_refuses_the_start_once_the_directory_is_prepared(): void
+    {
+        $this->directory
+            ->expects(self::once())
+            ->method('prepareToServe');
+        $this->memoryHeadroom
+            ->method('assertMet')
+            ->willThrowException(new RuntimeException('The memory limit is refused.'));
+        $this->advisory
+            ->expects(self::never())
+            ->method('warnings');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The memory limit is refused.');
+
+        $this->subject->start();
+    }
+
+    public function test_a_directory_refusing_to_be_prepared_is_recorded_as_a_refused_start(): void
+    {
+        $this->directory
+            ->method('prepareToServe')
+            ->willThrowException(new RuntimeException('The directory is refused.'));
+
+        try {
+            $this->subject->start();
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            [ServerEvent::StartRefused->value],
+            array_map(
+                static fn(array $record): mixed => $record['context'][EventContext::EVENT] ?? null,
+                $this->logger->records,
+            ),
+        );
+    }
+
+    public function test_a_refused_start_is_recorded_with_its_cause(): void
+    {
+        $this->requirement
+            ->method('assertMet')
+            ->willThrowException(new RuntimeException('The configuration is refused.'));
+
+        try {
+            $this->subject->start();
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            [
+                [
+                    LogLevel::ERROR,
+                    ServerEvent::StartRefused->value,
+                    'The configuration is refused.',
+                ],
+            ],
+            array_map(
+                static fn(array $record): array => [
+                    $record['level'],
+                    $record['context'][EventContext::EVENT] ?? null,
+                    $record['context'][EventContext::EXCEPTION_MESSAGE] ?? null,
+                ],
+                $this->logger->records,
+            ),
+        );
+    }
+
+    public function test_a_reload_checks_the_memory_headroom(): void
+    {
+        $this->memoryHeadroom
+            ->expects(self::once())
+            ->method('assertMet');
 
         $this->subject->reload();
     }
