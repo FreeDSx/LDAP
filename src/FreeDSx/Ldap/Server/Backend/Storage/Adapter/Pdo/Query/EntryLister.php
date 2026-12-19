@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextS
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 
 use function array_chunk;
@@ -99,7 +100,7 @@ readonly class EntryLister implements ListEntryInterface
                     static fn(Dn $dn): string => $dn->normalizedString(),
                     $chunk,
                 )),
-                null,
+                new ReadBounds(),
                 $projection,
             );
 

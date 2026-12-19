@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
@@ -98,13 +99,15 @@ final class ResponseWriterMiddlewareTest extends TestCase
         $this->subject = new ResponseWriterMiddleware(
             new ResponseWriter(
                 $this->mockQueue,
-                new DecodeFailureResponder(
-                    $this->mockQueue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
-                ),
-                new OutOfSequenceResponder(
-                    $this->mockQueue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                new SignalPoller(
+                    new DecodeFailureResponder(
+                        $this->mockQueue,
+                        new ServerAuthorization(TestServerOptions::defaults()),
+                    ),
+                    new OutOfSequenceResponder(
+                        $this->mockQueue,
+                        new ServerAuthorization(TestServerOptions::defaults()),
+                    ),
                 ),
             ),
             new MatchedDnFilter(

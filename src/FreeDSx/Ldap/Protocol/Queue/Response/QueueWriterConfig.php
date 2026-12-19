@@ -21,12 +21,17 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class QueueWriterConfig
+readonly class QueueWriterConfig
 {
     /**
      * How many messages a polled stream sends between looks for a cancel or abandon.
      */
     public const POLL_INTERVAL = 50;
+
+    /**
+     * How many seconds a polled stream may read without sending before it looks for a cancel or abandon.
+     */
+    public const POLL_SECONDS = 0.25;
 
     /**
      * @param int $signalInterval poll for a cancel/abandon signal every N messages; 0 disables it.

@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
@@ -1962,13 +1963,15 @@ class ServerPagingHandlerTest extends TestCase
     ): OperationResult {
         return (new ResponseWriter(
             $this->mockQueue,
-            new DecodeFailureResponder(
-                $this->mockQueue,
-                new ServerAuthorization(TestServerOptions::defaults()),
-            ),
-            new OutOfSequenceResponder(
-                $this->mockQueue,
-                new ServerAuthorization(TestServerOptions::defaults()),
+            new SignalPoller(
+                new DecodeFailureResponder(
+                    $this->mockQueue,
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                ),
+                new OutOfSequenceResponder(
+                    $this->mockQueue,
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                ),
             ),
         ))->write(
             $stream,

@@ -90,6 +90,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
@@ -1490,6 +1491,7 @@ class ContainerTest extends TestCase
             [SessionEndPolicy::class],
             [AnonymousBind::class],
             [ResponseWriter::class],
+            [SignalPoller::class],
             [RequestValidationMiddleware::class],
             [ConnectionProtection::class],
             [ConfidentialityMiddleware::class],
@@ -1552,6 +1554,7 @@ class ContainerTest extends TestCase
             [SessionEndPolicy::class],
             [AnonymousBind::class],
             [ResponseWriter::class],
+            [SignalPoller::class],
             [RequestValidationMiddleware::class],
             [ConnectionProtection::class],
             [ConfidentialityMiddleware::class],

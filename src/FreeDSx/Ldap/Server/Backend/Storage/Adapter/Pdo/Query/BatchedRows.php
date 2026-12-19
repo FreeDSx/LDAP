@@ -13,14 +13,16 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\TimeLimitExceededException;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ReadBounds;
 use Generator;
 use IteratorAggregate;
 
 use function microtime;
 
 /**
- * One batch of rows, bounded by the deadline and the cap, counting what it read as it goes.
+ * One batch of rows, bounded by the deadline, the client's signal and the cap, counting what it read as it goes.
  *
  * @implements IteratorAggregate<int, mixed>
  *
@@ -38,19 +40,22 @@ final class BatchedRows implements IteratorAggregate
      */
     public function __construct(
         private readonly iterable $rows,
-        private readonly ?float $deadline = null,
+        private readonly ReadBounds $bounds = new ReadBounds(),
         private readonly ?int $cap = null,
     ) {}
 
     /**
      * @return Generator<int, mixed>
+     * @throws OperationSignalledException
      * @throws TimeLimitExceededException
      */
     public function getIterator(): Generator
     {
+        $checkAt = $this->bounds->nextCheckAt();
+
         foreach ($this->rows as $row) {
-            if ($this->deadline !== null && microtime(true) >= $this->deadline) {
-                throw new TimeLimitExceededException();
+            if ($checkAt !== INF && ($now = microtime(true)) >= $checkAt) {
+                $checkAt = $this->bounds->check($now);
             }
 
             // Read but not handed over: its only job is to prove the result did not end here.

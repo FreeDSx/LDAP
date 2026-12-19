@@ -59,6 +59,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryIdentityStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 use Tests\Support\FreeDSx\Ldap\Storage\LinkedUidStorageContractTests;
+use Tests\Support\FreeDSx\Ldap\Storage\SignalledListStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeRenameStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
 
@@ -70,6 +71,7 @@ final class EntryWriterTest extends TestCase
     use EntryIdentityStorageContractTests;
     use EntryLinkFixtureTrait;
     use LinkedUidStorageContractTests;
+    use SignalledListStorageContractTests;
     use SqliteSidecarTrait;
     use SubtreeRenameStorageContractTests;
     use SubtreeWalkStorageContractTests;

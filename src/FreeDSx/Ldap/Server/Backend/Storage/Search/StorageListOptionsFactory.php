@@ -96,6 +96,7 @@ final readonly class StorageListOptionsFactory
                     : null),
                 lookthroughLimit: $limits->maxSearchLookthrough(),
                 slice: $read->slice,
+                signal: $read->signal,
             ),
         );
     }

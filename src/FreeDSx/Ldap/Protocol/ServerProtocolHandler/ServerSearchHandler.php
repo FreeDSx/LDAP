@@ -91,7 +91,10 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
                 $message,
                 $sortResponse,
             ),
-            new SearchReadOptions(limits: $this->limits),
+            new SearchReadOptions(
+                limits: $this->limits,
+                signal: $cancellation,
+            ),
         );
 
         $searchResult = SearchResult::makeSuccessResult(

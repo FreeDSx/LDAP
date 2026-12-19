@@ -280,7 +280,7 @@ readonly class UnsortedReads
     ): Generator {
         $batch = yield from $this->rows->read(
             $query,
-            $options->bounds->deadline,
+            $options->bounds,
             $options->projection,
             $options->bounds->limit(),
         );
@@ -315,7 +315,7 @@ readonly class UnsortedReads
                 : $limit - $read;
             $batch = yield from $this->rows->read(
                 $query,
-                $bounds->deadline,
+                $bounds,
                 $options->projection,
                 $remaining,
             );
@@ -372,7 +372,7 @@ readonly class UnsortedReads
                         $spec,
                         $keys,
                     ),
-                    $bounds->deadline,
+                    $bounds,
                     $limit === null
                         ? null
                         : $limit - $read,
@@ -436,7 +436,7 @@ readonly class UnsortedReads
                         $boundary,
                     )
                     : $this->queries->entries($resumed),
-                $bounds->deadline,
+                $bounds,
                 $options->projection,
                 $remaining,
             );

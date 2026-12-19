@@ -15,7 +15,9 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Response;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
@@ -25,6 +27,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
@@ -55,53 +58,16 @@ final class ResponseWriterTest extends TestCase
 
         $this->subject = new ResponseWriter(
             $this->queue,
-            new DecodeFailureResponder(
-                $this->queue,
-                new ServerAuthorization(TestServerOptions::defaults()),
+            new SignalPoller(
+                new DecodeFailureResponder(
+                    $this->queue,
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                ),
+                new OutOfSequenceResponder(
+                    $this->queue,
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                ),
             ),
-            new OutOfSequenceResponder(
-                $this->queue,
-                new ServerAuthorization(TestServerOptions::defaults()),
-            ),
-        );
-    }
-
-    public function test_a_persistent_stream_polls_for_waiting_requests_rather_than_reading_past_the_buffer(): void
-    {
-        $this->queue
-            ->expects(self::never())
-            ->method('readWaitingRequest');
-        $this->queue
-            ->expects(self::atLeastOnce())
-            ->method('pollMessage')
-            ->willReturn(null);
-
-        $this->subject->write(
-            $this->stream(
-                count: 2,
-                observes: false,
-                persistent: true,
-            ),
-            2,
-        );
-    }
-
-    public function test_a_finite_stream_reads_past_the_buffer_rather_than_polling_for_waiting_requests(): void
-    {
-        $this->queue
-            ->expects(self::never())
-            ->method('pollMessage');
-        $this->queue
-            ->expects(self::atLeastOnce())
-            ->method('readWaitingRequest')
-            ->willReturn(null);
-
-        $this->subject->write(
-            $this->stream(
-                count: 2,
-                observes: false,
-            ),
-            2,
         );
     }
 
@@ -253,6 +219,157 @@ final class ResponseWriterTest extends TestCase
         $this->subject->write(
             $this->failingStream(chunkSize: 3),
             2,
+        );
+    }
+
+    public function test_a_polled_stream_arms_its_token_so_a_read_can_poll_for_itself(): void
+    {
+        $this->subject->write(
+            $this->stream(
+                count: 1,
+                observes: false,
+            ),
+            2,
+        );
+
+        self::assertNotSame(
+            INF,
+            $this->cancellation->dueAt(),
+        );
+    }
+
+    public function test_a_stream_that_only_flushes_leaves_its_token_unarmed(): void
+    {
+        $this->subject->write(
+            ResponseStream::streaming(
+                $this->messages(
+                    1,
+                    false,
+                ),
+                static fn(): OperationOutcomeResult => OperationOutcomeResult::succeeded(),
+                new QueueWriterConfig(flushPerMessage: true),
+                $this->cancellation,
+            ),
+            2,
+        );
+
+        self::assertSame(
+            INF,
+            $this->cancellation->dueAt(),
+        );
+    }
+
+    public function test_the_writer_stops_polling_once_the_read_has_found_a_signal_itself(): void
+    {
+        $this->queue
+            ->expects(self::once())
+            ->method('readWaitingRequest')
+            ->willReturn(null);
+
+        $this->subject->write(
+            $this->offeringMidStream(
+                new CancelRequest(2),
+                fails: false,
+                config: new QueueWriterConfig(signalInterval: 1),
+            ),
+            2,
+        );
+    }
+
+    public function test_nothing_held_or_produced_is_sent_once_an_abandon_is_offered(): void
+    {
+        $this->queue
+            ->expects(self::never())
+            ->method('sendMessages');
+
+        $this->subject->write(
+            $this->offeringMidStream(
+                new AbandonRequest(2),
+                fails: false,
+            ),
+            2,
+        );
+    }
+
+    public function test_nothing_held_is_sent_after_an_abandon_when_the_producer_then_fails(): void
+    {
+        $this->queue
+            ->expects(self::never())
+            ->method('sendMessages');
+
+        $this->expectException(RuntimeException::class);
+
+        $this->subject->write(
+            $this->offeringMidStream(
+                new AbandonRequest(2),
+                fails: true,
+            ),
+            2,
+        );
+    }
+
+    public function test_the_messages_held_and_produced_after_a_cancel_are_still_sent(): void
+    {
+        $sent = [];
+        $this->queue
+            ->method('sendMessages')
+            ->willReturnCallback(function (iterable $messages) use (&$sent): ServerQueue {
+                $sent[] = count([...$messages]);
+
+                return $this->queue;
+            });
+
+        $this->subject->write(
+            $this->offeringMidStream(
+                new CancelRequest(2),
+                fails: false,
+            ),
+            2,
+        );
+
+        self::assertSame(
+            [3],
+            $sent,
+        );
+    }
+
+    /**
+     * A stream whose read finds a signal between its first and second message, as a read polling for itself does.
+     */
+    private function offeringMidStream(
+        RequestInterface $signal,
+        bool $fails,
+        QueueWriterConfig $config = new QueueWriterConfig(signalInterval: QueueWriterConfig::POLL_INTERVAL),
+    ): ResponseStream {
+        $messages = function () use ($signal, $fails): Generator {
+            yield new LdapMessageResponse(
+                2,
+                new SearchResultEntry(Entry::create('cn=1,dc=foo,dc=bar')),
+            );
+            $this->cancellation->offer(new LdapMessageRequest(
+                3,
+                $signal,
+            ));
+
+            if ($fails) {
+                throw new RuntimeException('The storage could not be read.');
+            }
+
+            yield new LdapMessageResponse(
+                2,
+                new SearchResultEntry(Entry::create('cn=2,dc=foo,dc=bar')),
+            );
+            yield new LdapMessageResponse(
+                2,
+                new SearchResultEntry(Entry::create('cn=3,dc=foo,dc=bar')),
+            );
+        };
+
+        return ResponseStream::streaming(
+            $messages(),
+            static fn(): OperationOutcomeResult => OperationOutcomeResult::succeeded(),
+            $config,
+            $this->cancellation,
         );
     }
 

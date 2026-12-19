@@ -17,9 +17,9 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
-use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
@@ -56,7 +56,6 @@ final readonly class SyncPersistStreamer
     public function stream(
         JournalPosition $start,
         SyncQuery $query,
-        Cancellation $cancellation,
     ): Generator {
         $position = $start;
         $messageId = $query->messageId;
@@ -99,6 +98,20 @@ final readonly class SyncPersistStreamer
                     yield SyncEnding::refreshRequired($messageId);
 
                     return;
+                } catch (OperationSignalledException $e) {
+                    if (!$query->cancellation->holdsSignal()) {
+                        throw $e;
+                    }
+                    // Only the cookie the consumer was last sent is safe to give back after a burst cut short.
+                    yield from $this->signalEnding(
+                        $query,
+                        $this->checkpoints->cookieAt(
+                            $position,
+                            $query->contentKey,
+                        ),
+                    );
+
+                    return;
                 }
                 $position = $head;
             }
@@ -113,23 +126,40 @@ final readonly class SyncPersistStreamer
                 new SyncNewCookie($cookie),
             );
 
-            $signal = $cancellation->signal();
-
-            if ($signal !== null) {
-                // Abandon carries no response (RFC 4511 §4.11); only a Cancel gets an acknowledged close.
-                if ($cancellation->isCanceled()) {
-                    yield from SyncEnding::canceled(
-                        $messageId,
-                        $signal->getMessageId(),
-                        $cookie,
-                        true,
-                    );
-                }
+            if ($query->cancellation->signal() !== null) {
+                yield from $this->signalEnding(
+                    $query,
+                    $cookie,
+                );
 
                 return;
             }
 
             $this->poll->wait();
         }
+    }
+
+    /**
+     * Abandon carries no response (RFC 4511 §4.11); only a Cancel gets an acknowledged close.
+     *
+     * @return iterable<LdapMessageResponse>
+     */
+    private function signalEnding(
+        SyncQuery $query,
+        string $cookie,
+    ): iterable {
+        $cancellation = $query->cancellation;
+        $signal = $cancellation->signal();
+
+        if ($signal === null || !$cancellation->isCanceled()) {
+            return [];
+        }
+
+        return SyncEnding::canceled(
+            $query->messageId,
+            $signal->getMessageId(),
+            $cookie,
+            true,
+        );
     }
 }

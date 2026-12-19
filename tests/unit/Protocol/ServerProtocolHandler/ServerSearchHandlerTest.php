@@ -34,8 +34,10 @@ use FreeDSx\Ldap\Protocol\LdapMessage;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
+use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
@@ -55,7 +57,10 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
@@ -818,6 +823,54 @@ final class ServerSearchHandlerTest extends TestCase
         );
     }
 
+    public function test_a_cancel_a_read_finds_while_it_sends_nothing_ends_the_search_canceled(): void
+    {
+        $this->readFindingASignal(new LdapMessageRequest(
+            3,
+            new CancelRequest(2),
+        ));
+
+        self::assertEquals(
+            [
+                new LdapMessageResponse(
+                    2,
+                    new SearchResultDone(ResultCode::CANCELED),
+                ),
+                new LdapMessageResponse(
+                    3,
+                    new ExtendedResponse(new LdapResult(ResultCode::SUCCESS)),
+                ),
+            ],
+            array_values(array_filter(
+                $this->sentMessages,
+                static fn(LdapMessageResponse $r): bool => !$r->getResponse() instanceof SearchResultEntry,
+            )),
+        );
+    }
+
+    public function test_an_abandon_a_read_finds_while_it_sends_nothing_ends_the_search_without_a_response(): void
+    {
+        $this->readFindingASignal(new LdapMessageRequest(
+            3,
+            new AbandonRequest(2),
+        ));
+
+        self::assertSame(
+            [],
+            array_values(array_filter(
+                $this->sentMessages,
+                static fn(LdapMessageResponse $r): bool => !$r->getResponse() instanceof SearchResultEntry,
+            )),
+        );
+    }
+
+    public function test_a_read_stopped_with_no_signal_held_is_not_ended_as_a_success(): void
+    {
+        $this->expectException(OperationSignalledException::class);
+
+        $this->readFindingASignal(null);
+    }
+
     public function test_non_critical_unsupported_control_does_not_cause_an_error(): void
     {
         $search = new LdapMessageRequest(
@@ -1379,13 +1432,15 @@ final class ServerSearchHandlerTest extends TestCase
 
         return (new ResponseWriter(
             $this->mockQueue,
-            new DecodeFailureResponder(
-                $this->mockQueue,
-                new ServerAuthorization(TestServerOptions::defaults()),
-            ),
-            new OutOfSequenceResponder(
-                $this->mockQueue,
-                new ServerAuthorization(TestServerOptions::defaults()),
+            new SignalPoller(
+                new DecodeFailureResponder(
+                    $this->mockQueue,
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                ),
+                new OutOfSequenceResponder(
+                    $this->mockQueue,
+                    new ServerAuthorization(TestServerOptions::defaults()),
+                ),
             ),
         ))->write(
             $stream,
@@ -1396,6 +1451,50 @@ final class ServerSearchHandlerTest extends TestCase
     private function makeGenerator(Entry ...$entries): Generator
     {
         yield from $entries;
+    }
+
+    /**
+     * Searches a backend whose read, after one entry, finds the signal itself and stops, as storage polling would.
+     */
+    private function readFindingASignal(?LdapMessageRequest $signal): void
+    {
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback(fn(
+                SearchRequest $request,
+                SubentryVisibility $subentries,
+                ControlBag $controls,
+                SearchReadOptions $read,
+            ): EntryStream => EntryStream::of($this->stoppedBy(
+                $read->signal,
+                $signal,
+            )));
+        $this->mockFilterEvaluator
+            ->method('evaluate')
+            ->willReturn(true);
+
+        $this->drive(
+            $this->subject,
+            new LdapMessageRequest(
+                2,
+                (new SearchRequest(Filters::present('cn')))->base('dc=foo,dc=bar'),
+            ),
+        );
+    }
+
+    private function stoppedBy(
+        OperationSignalInterface $token,
+        ?LdapMessageRequest $signal,
+    ): Generator {
+        yield Entry::create('cn=1,dc=foo,dc=bar');
+
+        self::assertInstanceOf(
+            Cancellation::class,
+            $token,
+        );
+        $token->offer($signal);
+
+        throw new OperationSignalledException();
     }
 
     /**

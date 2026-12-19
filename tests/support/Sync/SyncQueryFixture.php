@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
@@ -36,6 +37,7 @@ final class SyncQueryFixture
         TokenInterface $token,
         int $messageId,
         string $contentKey = self::CONTENT_KEY,
+        Cancellation $cancellation = new Cancellation(),
     ): SyncQuery {
         return new SyncQuery(
             $scope,
@@ -47,6 +49,7 @@ final class SyncQueryFixture
             ),
             $messageId,
             $contentKey,
+            $cancellation,
         );
     }
 

@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filter\FilterAttributes;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
@@ -62,14 +63,21 @@ trait ServerSearchTrait
     ): Generator {
         $state = $searchResult->getState();
 
-        foreach ($searchResult->getEntries() as $entry) {
-            yield new LdapMessageResponse(
-                $messageId,
-                new SearchResultEntry($entry),
-            );
+        try {
+            foreach ($searchResult->getEntries() as $entry) {
+                yield new LdapMessageResponse(
+                    $messageId,
+                    new SearchResultEntry($entry),
+                );
 
-            if ($cancellation->isSignalled()) {
-                break;
+                if ($cancellation->isSignalled()) {
+                    break;
+                }
+            }
+        } catch (OperationSignalledException $e) {
+            // A read that saw the signal before finding another entry stops here, and the signal decides the ending.
+            if (!$cancellation->holdsSignal()) {
+                throw $e;
             }
         }
 
