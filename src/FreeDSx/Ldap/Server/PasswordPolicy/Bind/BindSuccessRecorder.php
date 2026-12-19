@@ -104,12 +104,13 @@ readonly class BindSuccessRecorder
     ): ?int {
         $maxAge = $policy->expiration->maxAge;
 
-        if ($maxAge === null || $maxAge === 0 || $state->changedAt === null) {
+        $changedAt = $state->expiration->changedAt;
+        if ($maxAge === null || $maxAge === 0 || $changedAt === null) {
             return null;
         }
 
         $age = $this->clock->now()->getTimestamp()
-            - $state->changedAt->getTimestamp();
+            - $changedAt->getTimestamp();
 
         return $maxAge - $age;
     }
@@ -129,7 +130,7 @@ readonly class BindSuccessRecorder
 
         return max(
             0,
-            $limit - count($state->graceUseTimes),
+            $limit - count($state->expiration->graceUseTimes),
         );
     }
 
@@ -172,7 +173,7 @@ readonly class BindSuccessRecorder
             $isExpired,
         );
 
-        if ($changes === [] && $this->precision->covers($state->lastSuccess, $now, $policy)) {
+        if ($changes === [] && $this->precision->covers($state->expiration->lastSuccess, $now, $policy)) {
             return [];
         }
 
@@ -196,14 +197,15 @@ readonly class BindSuccessRecorder
     ): array {
         $changes = [];
 
-        if ($state->failureTimes !== []) {
+        if ($state->lockout->failureTimes !== []) {
             $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_FAILURE_TIME);
         }
-        if ($state->accountLockedAt !== null && !$state->permanentlyLocked) {
+        if ($state->lockout->lockedAt !== null && !$state->lockout->permanentlyLocked) {
             $changes[] = Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
         }
         if ($isExpired) {
-            $graceTimes = [...$state->graceUseTimes, $this->uniqueTimes->next($state->graceUseTimes)];
+            $graceUseTimes = $state->expiration->graceUseTimes;
+            $graceTimes = [...$graceUseTimes, $this->uniqueTimes->next($graceUseTimes)];
             $changes[] = Change::replace(
                 PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
                 ...array_map(
@@ -222,7 +224,7 @@ readonly class BindSuccessRecorder
         ?int $secondsRemaining,
         bool $isExpired,
     ): PasswordPolicyOutcome {
-        $errorCode = $state->mustChangeUnder($policy) ? PwdPolicyError::CHANGE_AFTER_RESET : null;
+        $errorCode = $state->change->mustChangeUnder($policy) ? PwdPolicyError::CHANGE_AFTER_RESET : null;
         $graceWarning = $isExpired
             ? $this->graceRemaining(
                 $state,

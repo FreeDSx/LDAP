@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -38,7 +39,7 @@ final class FailureLockoutTest extends TestCase
     public function test_a_permanent_lock_is_always_in_effect(): void
     {
         self::assertTrue($this->subject->isLockoutEffective(
-            new UserPasswordState(permanentlyLocked: true),
+            new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
             $this->lockedForSeconds(1),
         ));
     }
@@ -46,7 +47,7 @@ final class FailureLockoutTest extends TestCase
     public function test_a_timed_lock_is_in_effect_until_its_duration_ends(): void
     {
         self::assertTrue($this->subject->isLockoutEffective(
-            new UserPasswordState(accountLockedAt: $this->secondsAgo(59)),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->secondsAgo(59))),
             $this->lockedForSeconds(60),
         ));
     }
@@ -54,7 +55,7 @@ final class FailureLockoutTest extends TestCase
     public function test_a_timed_lock_is_not_in_effect_once_its_duration_ends(): void
     {
         self::assertFalse($this->subject->isLockoutEffective(
-            new UserPasswordState(accountLockedAt: $this->secondsAgo(60)),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->secondsAgo(60))),
             $this->lockedForSeconds(60),
         ));
     }
@@ -62,7 +63,7 @@ final class FailureLockoutTest extends TestCase
     public function test_a_timed_lock_past_its_duration_has_expired(): void
     {
         self::assertTrue($this->subject->hasExpiredLock(
-            new UserPasswordState(accountLockedAt: $this->secondsAgo(60)),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->secondsAgo(60))),
             $this->lockedForSeconds(60),
         ));
     }
@@ -70,7 +71,7 @@ final class FailureLockoutTest extends TestCase
     public function test_a_lock_still_in_effect_has_not_expired(): void
     {
         self::assertFalse($this->subject->hasExpiredLock(
-            new UserPasswordState(accountLockedAt: $this->secondsAgo(59)),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->secondsAgo(59))),
             $this->lockedForSeconds(60),
         ));
     }

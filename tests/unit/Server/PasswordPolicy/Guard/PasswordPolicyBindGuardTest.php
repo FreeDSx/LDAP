@@ -48,6 +48,10 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ValidityWindow;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -121,7 +125,9 @@ final class PasswordPolicyBindGuardTest extends TestCase
     public function test_preBind_denies_a_locked_account_as_a_wrong_password(): void
     {
         try {
-            $this->subject->preBind($this->attempt(new UserPasswordState(permanentlyLocked: true)));
+            $this->subject->preBind($this->attempt(
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
+            ));
             self::fail('Expected an OperationException.');
         } catch (OperationException $e) {
             self::assertSame(
@@ -145,27 +151,27 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
         return [
             'disabled' => [
-                new UserPasswordState(permanentlyLocked: true),
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
                 new PasswordPolicy(),
                 AccountState::Disabled,
             ],
             'locked out' => [
-                new UserPasswordState(accountLockedAt: $now->modify('-5 minutes')),
+                new UserPasswordState(lockout: new LockoutState(lockedAt: $now->modify('-5 minutes'))),
                 new PasswordPolicy(lockout: new PasswordLockoutRules(enabled: true)),
                 AccountState::LockedOut,
             ],
             'not yet valid' => [
-                new UserPasswordState(startTime: $now->modify('+1 hour')),
+                new UserPasswordState(validity: new ValidityWindow(startTime: $now->modify('+1 hour'))),
                 new PasswordPolicy(),
                 AccountState::NotYetValid,
             ],
             'no longer valid' => [
-                new UserPasswordState(endTime: $now),
+                new UserPasswordState(validity: new ValidityWindow(endTime: $now)),
                 new PasswordPolicy(),
                 AccountState::NoLongerValid,
             ],
             'idle' => [
-                new UserPasswordState(lastSuccess: $now->modify('-120 minutes')),
+                new UserPasswordState(expiration: new ExpirationState(lastSuccess: $now->modify('-120 minutes'))),
                 new PasswordPolicy(expiration: new PasswordExpirationRules(maxIdle: 3600)),
                 AccountState::Idle,
             ],
@@ -209,7 +215,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
 
         try {
             $this->subject->preVerify($this->attempt(
-                new UserPasswordState(permanentlyLocked: true),
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
                 $policy,
             ));
             self::fail('Expected an OperationException.');
@@ -317,7 +323,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
     {
         try {
             $this->subject->preBind($this->attempt(
-                new UserPasswordState(permanentlyLocked: true),
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
                 new PasswordPolicy(
                     lockout: new PasswordLockoutRules(
                         enabled: true,
@@ -339,7 +345,9 @@ final class PasswordPolicyBindGuardTest extends TestCase
     public function test_preBind_reports_a_locked_account_when_configured(): void
     {
         try {
-            $this->reportingGuard()->preBind($this->attempt(new UserPasswordState(permanentlyLocked: true)));
+            $this->reportingGuard()->preBind($this->attempt(
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
+            ));
             self::fail('Expected an OperationException.');
         } catch (OperationException) {
         }
@@ -443,7 +451,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
     {
         try {
             $this->subject->recordSuccess($this->attempt(
-                new UserPasswordState(changedAt: $this->minutesAgo(120)),
+                new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(120))),
                 new PasswordPolicy(
                     expiration: new PasswordExpirationRules(maxAge: 3600),
                 ),
@@ -467,7 +475,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
     public function test_recordSuccess_expired_within_grace_warns_and_records(): void
     {
         $this->subject->recordSuccess($this->attempt(
-            new UserPasswordState(changedAt: $this->minutesAgo(120)),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(120))),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(
                     maxAge: 3600,
@@ -487,7 +495,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
     public function test_recordSuccess_unlocks_a_previously_locked_account(): void
     {
         $this->subject->recordSuccess($this->attempt(
-            new UserPasswordState(accountLockedAt: $this->minutesAgo(120)),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->minutesAgo(120))),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -511,7 +519,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
     public function test_recordSuccess_surfaces_must_change(): void
     {
         $this->subject->recordSuccess($this->attempt(
-            new UserPasswordState(mustChange: true),
+            new UserPasswordState(change: new ChangeState(mustChange: true)),
             new PasswordPolicy(
                 change: new PasswordChangeRules(mustChange: true),
             ),
@@ -560,7 +568,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
         $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
 
         $this->unstoredGuard()->recordSuccess($this->attempt(
-            new UserPasswordState(changedAt: $this->minutesAgo(120)),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(120))),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(maxAge: 3600),
             ),
@@ -570,7 +578,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
     public function test_recordSuccess_reports_no_grace_login_its_state_could_not_store(): void
     {
         $this->unstoredGuard()->recordSuccess($this->attempt(
-            new UserPasswordState(changedAt: $this->minutesAgo(120)),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(120))),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(
                     maxAge: 3600,
@@ -588,7 +596,7 @@ final class PasswordPolicyBindGuardTest extends TestCase
         $this->strategy->storedChange = $this->lockoutEnded();
 
         $this->unstoredGuard()->recordSuccess($this->attempt(
-            new UserPasswordState(accountLockedAt: $this->minutesAgo(120)),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: $this->minutesAgo(120))),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -718,10 +726,10 @@ final class PasswordPolicyBindGuardTest extends TestCase
     private function attemptAtThreshold(?TokenInterface $actor = null): PasswordBindAttempt
     {
         return $this->attempt(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(3),
                 $this->minutesAgo(2),
-            ]),
+            ])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,

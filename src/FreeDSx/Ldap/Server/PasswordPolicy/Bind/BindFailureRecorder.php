@@ -53,7 +53,7 @@ readonly class BindFailureRecorder
             $policy,
         );
         [$retained, $failedAt] = $this->retainedFailures(
-            $expired ? [] : $state->failureTimes,
+            $expired ? [] : $state->lockout->failureTimes,
             $policy,
         );
         $locks = $this->shouldTripLockout(

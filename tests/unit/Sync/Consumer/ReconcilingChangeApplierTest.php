@@ -129,7 +129,7 @@ final class ReconcilingChangeApplierTest extends TestCase
             ->method('discardIfSuperseded')
             ->with(
                 self::UUID,
-                self::callback(static fn(UserPasswordState $state): bool => $state->isLocked()),
+                self::callback(static fn(UserPasswordState $state): bool => $state->lockout->isLocked()),
             );
 
         $this->subject->apply(

@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\TestCase;
@@ -72,7 +73,7 @@ final class BindFailureRecorderTest extends TestCase
     public function test_a_lock_takes_the_time_of_a_failure_moved_to_the_next_microsecond(): void
     {
         $result = $this->stampingSubject->record(
-            new UserPasswordState(failureTimes: [$this->clock->now()]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->clock->now()])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -93,10 +94,10 @@ final class BindFailureRecorderTest extends TestCase
     public function test_a_lock_takes_the_current_time_when_the_failure_is_stamped_past_a_later_one(): void
     {
         $result = $this->stampingSubject->record(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->clock->now()->modify('+20 seconds'),
                 $this->clock->now()->modify('+21 seconds'),
-            ]),
+            ])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -143,10 +144,10 @@ final class BindFailureRecorderTest extends TestCase
         $recent = $this->minutesAgo(2);
 
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $stale,
                 $recent,
-            ]),
+            ])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -172,7 +173,7 @@ final class BindFailureRecorderTest extends TestCase
     public function test_keeps_only_the_newest_failures_when_nothing_else_bounds_them(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: $this->failuresMinutesAgo(40)),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: $this->failuresMinutesAgo(40))),
             new PasswordPolicy(lockout: new PasswordLockoutRules()),
         );
         $values = $this->findChange(
@@ -197,7 +198,7 @@ final class BindFailureRecorderTest extends TestCase
     public function test_keeps_enough_failures_for_a_lockout_threshold_above_the_default(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: $this->failuresMinutesAgo(40)),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: $this->failuresMinutesAgo(40))),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -218,7 +219,7 @@ final class BindFailureRecorderTest extends TestCase
     public function test_keeps_what_the_policy_asks_it_to_record(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: $this->failuresMinutesAgo(40)),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: $this->failuresMinutesAgo(40))),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(maxRecordedFailure: 3),
             ),
@@ -236,10 +237,10 @@ final class BindFailureRecorderTest extends TestCase
     public function test_at_threshold_trips_lockout(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(3),
                 $this->minutesAgo(2),
-            ]),
+            ])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -266,7 +267,7 @@ final class BindFailureRecorderTest extends TestCase
     public function test_below_threshold_does_not_lock(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: [$this->minutesAgo(2)]),
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [$this->minutesAgo(2)])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -285,10 +286,10 @@ final class BindFailureRecorderTest extends TestCase
     public function test_lockout_disabled_never_trips(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(3),
                 $this->minutesAgo(2),
-            ]),
+            ])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: false,
@@ -307,13 +308,13 @@ final class BindFailureRecorderTest extends TestCase
     public function test_already_locked_does_not_re_lock(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(
-                accountLockedAt: $this->minutesAgo(5),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->minutesAgo(5),
                 failureTimes: [
                     $this->minutesAgo(3),
                     $this->minutesAgo(2),
                 ],
-            ),
+            )),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -350,10 +351,10 @@ final class BindFailureRecorderTest extends TestCase
     public function test_delay_doubles_with_each_failure(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(3),
                 $this->minutesAgo(2),
-            ]),
+            ])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     minDelay: 2,
@@ -371,13 +372,13 @@ final class BindFailureRecorderTest extends TestCase
     public function test_delay_is_capped_at_max_delay(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(failureTimes: [
+            new UserPasswordState(lockout: new LockoutState(failureTimes: [
                 $this->minutesAgo(6),
                 $this->minutesAgo(5),
                 $this->minutesAgo(4),
                 $this->minutesAgo(3),
                 $this->minutesAgo(2),
-            ]),
+            ])),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     minDelay: 5,

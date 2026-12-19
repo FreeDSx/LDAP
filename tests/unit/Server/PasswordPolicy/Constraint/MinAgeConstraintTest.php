@@ -20,6 +20,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\MinAgeConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -157,8 +159,8 @@ final class MinAgeConstraintTest extends TestCase
             newPassword: 'newpw',
             oldPassword: null,
             state: new UserPasswordState(
-                changedAt: $changedAt,
-                mustChange: $mustChange,
+                expiration: new ExpirationState(changedAt: $changedAt),
+                change: new ChangeState(mustChange: $mustChange),
             ),
             policy: new PasswordPolicy(
                 change: new PasswordChangeRules(

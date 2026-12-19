@@ -31,6 +31,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
@@ -137,7 +140,7 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             return null;
         }
 
-        return $local->toUserPasswordState($attempt->dn)->lastSuccess;
+        return $local->toUserPasswordState($attempt->dn)->expiration->lastSuccess;
     }
 
     /**
@@ -228,15 +231,15 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             ->withoutTimes(
                 PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
                 UserPasswordState::timesWithout(
-                    $entry->failureTimes,
-                    $local->failureTimes,
+                    $entry->lockout->failureTimes,
+                    $local->lockout->failureTimes,
                 ),
             )
             ->withoutTimes(
                 PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
                 UserPasswordState::timesWithout(
-                    $entry->graceUseTimes,
-                    $local->graceUseTimes,
+                    $entry->expiration->graceUseTimes,
+                    $local->expiration->graceUseTimes,
                 ),
             );
     }
@@ -284,8 +287,8 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         PasswordBindAttempt $attempt,
     ): ?DateTimeImmutable {
         return $current === null
-            ? $attempt->state->changedAt
-            : $current->changedAt;
+            ? $attempt->state->expiration->changedAt
+            : $current->expiration->changedAt;
     }
 
     /**
@@ -297,29 +300,32 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         PasswordPolicy $policy,
     ): UserPasswordState {
         return new UserPasswordState(
-            changedAt: $entry->changedAt,
-            accountLockedAt: $local->accountLockedAt,
-            permanentlyLocked: $local->permanentlyLocked,
-            // Failures count as the primary will hold them once it merges this replica's own.
-            failureTimes: $this->merger->mergedFailures(
-                $this->withoutFutureSuccess($entry),
-                $policy,
-                $local,
+            lockout: new LockoutState(
+                lockedAt: $local->lockout->lockedAt,
+                permanentlyLocked: $local->lockout->permanentlyLocked,
+                // Failures count as the primary will hold them once it merges this replica's own.
+                failureTimes: $this->merger->mergedFailures(
+                    $this->withoutFutureSuccess($entry),
+                    $policy,
+                    $local,
+                ),
             ),
-            // The entry holds the grace logins a replicated change has retired from the local state.
-            graceUseTimes: UserPasswordState::unionTimes(
-                $entry->graceUseTimes,
-                $local->graceUseTimes,
+            expiration: new ExpirationState(
+                changedAt: $entry->expiration->changedAt,
+                // The entry holds the grace logins a replicated change has retired from the local state.
+                graceUseTimes: UserPasswordState::unionTimes(
+                    $entry->expiration->graceUseTimes,
+                    $local->expiration->graceUseTimes,
+                ),
+                lastSuccess: $this->lastSuccessOf(
+                    $entry,
+                    $local,
+                ),
+                createdAt: $entry->expiration->createdAt,
             ),
-            mustChange: $entry->mustChange,
+            change: new ChangeState(mustChange: $entry->change->mustChange),
+            validity: $entry->validity,
             policySubentry: $entry->policySubentry,
-            startTime: $entry->startTime,
-            endTime: $entry->endTime,
-            lastSuccess: $this->lastSuccessOf(
-                $entry,
-                $local,
-            ),
-            createdAt: $entry->createdAt,
         );
     }
 
@@ -331,12 +337,13 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
         UserPasswordState $local,
     ): ?DateTimeImmutable {
         // A stamp the entry's success covers would leave nothing to forward, and the primary would never clear them.
-        if ($entry->isLocked() || $entry->failureTimes !== []) {
-            return $local->lastSuccess;
+        if ($entry->lockout->isLocked() || $entry->lockout->failureTimes !== []) {
+            return $local->expiration->lastSuccess;
         }
 
         return $this->withoutFutureSuccess($entry)
-            ->withLaterSuccess($local->lastSuccess)
+            ->withLaterSuccess($local->expiration->lastSuccess)
+            ->expiration
             ->lastSuccess;
     }
 
@@ -345,7 +352,9 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
      */
     private function withoutFutureSuccess(UserPasswordState $entry): UserPasswordState
     {
-        return $entry->lastSuccess !== null && $entry->lastSuccess > $this->clock->now()
+        $lastSuccess = $entry->expiration->lastSuccess;
+
+        return $lastSuccess !== null && $lastSuccess > $this->clock->now()
             ? $entry->withoutLastSuccess()
             : $entry;
     }

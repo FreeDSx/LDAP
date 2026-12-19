@@ -26,6 +26,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaForwardState;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -81,6 +83,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
             $this->subject
                 ->load(self::UUID)
                 ->toUserPasswordState(new Dn(self::DN))
+                ->lockout
                 ->isLocked(),
         );
     }
@@ -185,6 +188,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
             $this->subject
                 ->load(self::UUID)
                 ->toUserPasswordState(new Dn(self::DN))
+                ->lockout
                 ->isLocked(),
         );
     }
@@ -371,7 +375,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
 
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
 
         self::assertTrue($this->subject->load(self::UUID)->isEmpty());
@@ -384,11 +388,11 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
 
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120003Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120003Z'))),
             new PasswordLockoutRules(duration: 60),
         );
 
-        self::assertTrue($this->subject->load(self::UUID)->toUserPasswordState(new Dn(self::DN))->isLocked());
+        self::assertTrue($this->subject->load(self::UUID)->toUserPasswordState(new Dn(self::DN))->lockout->isLocked());
     }
 
     public function test_discard_drops_failures_recorded_while_the_entrys_lock_was_in_force(): void
@@ -397,7 +401,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
 
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120003Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120003Z'))),
             new PasswordLockoutRules(duration: 60),
         );
 
@@ -410,7 +414,9 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
 
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(lastSuccess: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: GeneralizedTime::parse('20260520120500Z')),
+            ),
         );
 
         self::assertTrue($this->subject->load(self::UUID)->isEmpty());
@@ -433,7 +439,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->applyFailure('20260520120000Z');
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
         $this->applyFailure('20260520120600Z');
 
@@ -459,11 +465,11 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->applyFailure('20260520120000Z');
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
         $this->applyFailure('20260520120600Z');
 
@@ -492,7 +498,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         );
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
 
         $this->applyFailure('20260520120600Z');
@@ -631,7 +637,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         $this->applyFailure('20260520120000Z');
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
         $this->subject->markForwarded(
             self::UUID,
@@ -752,7 +758,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
 
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
 
         self::assertSame(
@@ -765,7 +771,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
     {
         $this->subject->discardIfSuperseded(
             self::OTHER_UUID,
-            new UserPasswordState(accountLockedAt: GeneralizedTime::parse('20260520120500Z')),
+            new UserPasswordState(lockout: new LockoutState(lockedAt: GeneralizedTime::parse('20260520120500Z'))),
         );
 
         self::assertTrue($this->subject->load(self::OTHER_UUID)->isEmpty());
@@ -811,7 +817,9 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
 
         $this->subject->discardIfSuperseded(
             self::UUID,
-            new UserPasswordState(lastSuccess: GeneralizedTime::parse('20260520115500Z')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: GeneralizedTime::parse('20260520115500Z')),
+            ),
         );
 
         self::assertFalse($this->subject->load(self::UUID)->isEmpty());
@@ -849,6 +857,7 @@ final class PdoReplicaPasswordStateStoreTest extends TestCase
         return $this->subject
             ->load(self::UUID)
             ->toUserPasswordState(new Dn(self::DN))
+            ->lockout
             ->isLocked();
     }
 

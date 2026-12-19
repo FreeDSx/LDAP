@@ -24,6 +24,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
@@ -2283,7 +2285,7 @@ class ContainerTest extends TestCase
             '',
             array_diff(
                 $recorder->record(
-                    new UserPasswordState(failureTimes: [$existing]),
+                    new UserPasswordState(lockout: new LockoutState(failureTimes: [$existing])),
                     new PasswordPolicy(lockout: new PasswordLockoutRules(
                         enabled: true,
                         maxFailure: 5,
@@ -2299,10 +2301,10 @@ class ContainerTest extends TestCase
         DateTimeImmutable $existing,
     ): string {
         $recorded = $recorder->record(
-            new UserPasswordState(
+            new UserPasswordState(expiration: new ExpirationState(
                 changedAt: (new DateTimeImmutable())->modify('-1 day'),
                 graceUseTimes: [$existing],
-            ),
+            )),
             new PasswordPolicy(expiration: new PasswordExpirationRules(
                 maxAge: 60,
                 graceAuthnLimit: 5,

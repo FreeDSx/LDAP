@@ -24,6 +24,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ChangeState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\ExpirationState;
+use FreeDSx\Ldap\Server\PasswordPolicy\State\LockoutState;
 use FreeDSx\Ldap\Server\PasswordPolicy\UniquePolicyTimeFactory;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use PHPUnit\Framework\TestCase;
@@ -67,7 +70,9 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_a_success_leaves_a_recent_stamp_unwritten_when_it_changes_nothing_else(): void
     {
         $result = $this->precise->record(
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-59 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-59 seconds')),
+            ),
             new PasswordPolicy(),
         );
 
@@ -80,7 +85,9 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_a_success_stamps_again_once_the_stored_one_is_as_old_as_the_precision(): void
     {
         $result = $this->precise->record(
-            new UserPasswordState(lastSuccess: $this->clock->now()->modify('-60 seconds')),
+            new UserPasswordState(
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-60 seconds')),
+            ),
             new PasswordPolicy(),
         );
 
@@ -97,8 +104,8 @@ final class BindSuccessRecorderTest extends TestCase
     {
         $result = $this->precise->record(
             new UserPasswordState(
-                failureTimes: [$this->clock->now()->modify('-10 seconds')],
-                lastSuccess: $this->clock->now()->modify('-20 seconds'),
+                lockout: new LockoutState(failureTimes: [$this->clock->now()->modify('-10 seconds')]),
+                expiration: new ExpirationState(lastSuccess: $this->clock->now()->modify('-20 seconds')),
             ),
             new PasswordPolicy(),
         );
@@ -124,10 +131,10 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_a_grace_login_stamps_even_a_recent_last_success(): void
     {
         $result = $this->precise->record(
-            new UserPasswordState(
+            new UserPasswordState(expiration: new ExpirationState(
                 changedAt: $this->minutesAgo(120),
                 lastSuccess: $this->clock->now()->modify('-20 seconds'),
-            ),
+            )),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(
                     maxAge: 3600,
@@ -164,10 +171,10 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_clears_prior_failures_and_lock(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(
-                accountLockedAt: $this->minutesAgo(120),
+            new UserPasswordState(lockout: new LockoutState(
+                lockedAt: $this->minutesAgo(120),
                 failureTimes: [$this->minutesAgo(5)],
-            ),
+            )),
             new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,
@@ -189,7 +196,7 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_does_not_clear_permanent_lock(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(permanentlyLocked: true),
+            new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
             new PasswordPolicy(),
         );
 
@@ -202,7 +209,7 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_expired_with_no_grace_denies(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(changedAt: $this->minutesAgo(120)),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(120))),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(maxAge: 3600),
             ),
@@ -219,7 +226,7 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_expired_within_grace_returns_remaining(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(changedAt: $this->minutesAgo(120)),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(120))),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(
                     maxAge: 3600,
@@ -246,7 +253,7 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_within_warning_returns_seconds_remaining(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(changedAt: $this->minutesAgo(50)),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(50))),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(
                     maxAge: 3600,
@@ -265,7 +272,7 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_outside_warning_window_returns_null(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(changedAt: $this->minutesAgo(10)),
+            new UserPasswordState(expiration: new ExpirationState(changedAt: $this->minutesAgo(10))),
             new PasswordPolicy(
                 expiration: new PasswordExpirationRules(
                     maxAge: 3600,
@@ -280,7 +287,7 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_must_change_propagates_error_code(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(mustChange: true),
+            new UserPasswordState(change: new ChangeState(mustChange: true)),
             new PasswordPolicy(
                 change: new PasswordChangeRules(mustChange: true),
             ),
@@ -296,7 +303,7 @@ final class BindSuccessRecorderTest extends TestCase
     public function test_ignores_pwd_reset_when_the_policy_does_not_require_a_change(): void
     {
         $result = $this->subject->record(
-            new UserPasswordState(mustChange: true),
+            new UserPasswordState(change: new ChangeState(mustChange: true)),
             new PasswordPolicy(),
         );
 

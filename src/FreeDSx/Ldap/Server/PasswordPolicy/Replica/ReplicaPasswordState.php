@@ -131,7 +131,7 @@ final readonly class ReplicaPasswordState
      */
     public function version(): ?DateTimeImmutable
     {
-        return $this->toUserPasswordState(new Dn(''))->changedAt;
+        return $this->toUserPasswordState(new Dn(''))->expiration->changedAt;
     }
 
     public function isRecordedAgainst(?DateTimeImmutable $version): bool
