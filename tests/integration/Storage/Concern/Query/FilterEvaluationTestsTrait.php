@@ -67,6 +67,23 @@ trait FilterEvaluationTestsTrait
             ),
             2,
         ];
+        yield 'an or across attributes returns an entry matching both only once' => [
+            Filters::or(
+                Filters::equal(
+                    'cn',
+                    'admin',
+                ),
+                Filters::equal(
+                    'cn',
+                    'alice',
+                ),
+                Filters::equal(
+                    'sn',
+                    'Admin',
+                ),
+            ),
+            3,
+        ];
         yield 'not' => [
             Filters::not(Filters::equal('cn', 'alice')),
             7,
@@ -738,6 +755,20 @@ trait FilterEvaluationTestsTrait
             Filters::startsWith(
                 'cn',
                 'al',
+            ),
+            1,
+        ];
+        yield 'a single trigram suffix skips a name containing it in the middle' => [
+            Filters::endsWith(
+                'cn',
+                'min',
+            ),
+            1,
+        ];
+        yield 'a suffix skips a longer name containing all its trigrams' => [
+            Filters::endsWith(
+                'cn',
+                'admin',
             ),
             1,
         ];

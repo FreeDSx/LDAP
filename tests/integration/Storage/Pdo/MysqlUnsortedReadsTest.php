@@ -48,6 +48,70 @@ final class MysqlUnsortedReadsTest extends TestCase
         $this->database?->drop();
     }
 
+    public function test_an_or_across_attributes_merges_overlapping_seeks_before_paging(): void
+    {
+        $this->storePeople(
+            98,
+            101,
+        );
+
+        self::assertSame(
+            [
+                [self::unsortedDn(98), self::unsortedDn(99)],
+                [self::unsortedDn(100)],
+            ],
+            $this->unsortedPages(
+                Filters::raw('(|(uid=u98)(uid=u100)(sn=first))'),
+                2,
+            ),
+        );
+        self::assertNotEmpty($this->pdo->runsMatching(' UNION '));
+    }
+
+    public function test_a_paged_subtree_does_not_seek_a_broad_or_arm_outside_its_base_on_every_page(): void
+    {
+        $this->storeTeam();
+        $this->storePeople(
+            100,
+            229,
+        );
+
+        $pages = $this->pagesWithin(
+            self::teamScope(),
+            Filters::raw('(|(cn=m0)(cn=m1)(cn=m2)(title=second))'),
+            2,
+        );
+
+        self::assertSame(
+            [
+                ['cn=m0,ou=team,dc=example,dc=com', 'cn=m1,ou=team,dc=example,dc=com'],
+                ['cn=m2,ou=team,dc=example,dc=com'],
+            ],
+            $pages,
+        );
+        self::assertEmpty($this->pdo->runsMatching(' UNION '));
+    }
+
+    public function test_an_or_across_attributes_over_the_seek_limit_keeps_all_matches(): void
+    {
+        $this->storePeople(
+            0,
+            1,
+        );
+
+        self::assertSame(
+            [[self::unsortedDn(0), self::unsortedDn(1)]],
+            $this->unsortedPages(
+                Filters::raw('(|(sn=x)(uid=u0)(uid=u2)(uid=u3)(uid=u4)(uid=u5)(uid=u6)(uid=u7)(mail=m1@example.com))'),
+                2,
+            ),
+        );
+        self::assertSame(
+            [],
+            $this->pdo->runsMatching(' UNION '),
+        );
+    }
+
     public function test_a_broad_composite_is_left_to_its_own_plan_rather_than_walked(): void
     {
         $this->storeUnsortedNumbered(

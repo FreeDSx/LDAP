@@ -21,7 +21,7 @@ use Tests\Performance\FreeDSx\Ldap\Workload\Operation\OperationInterface;
 use Tests\Performance\FreeDSx\Ldap\Workload\Operation\SeedPicks;
 
 /**
- * Composed OR of two selective leaves; exercises the OR-composite path, which streaming does not yet cover.
+ * A subtree search matching either of two selective equalities on the same or different attributes.
  */
 final readonly class SearchOr implements OperationInterface
 {

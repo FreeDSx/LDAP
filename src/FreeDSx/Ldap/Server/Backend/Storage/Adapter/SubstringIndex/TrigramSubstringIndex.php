@@ -65,16 +65,28 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         VALUES %s
         SQL;
 
-    private const PREDICATE_SQL = <<<SQL
-        (entry_id IN (
+    private const SINGLE_TRIGRAM_SQL = <<<SQL
+        entry_id IN (
             SELECT t.owner_entry_id FROM entry_attribute_trigrams t
-            WHERE t.attr_name_lower = ? AND t.trigram IN (%s)%s
-            GROUP BY t.owner_entry_id
-            HAVING COUNT(DISTINCT t.trigram) = %d
-        ) OR entry_id IN (
-            SELECT t.owner_entry_id FROM entry_attribute_trigrams t
-            WHERE t.attr_name_lower = ? AND t.trigram = ?%s
-        ))
+            WHERE t.attr_name_lower = ? AND t.trigram IN (?, ?)%s
+        )
+        SQL;
+
+    /**
+     * The derived table lets MySQL read the union once instead of probing it for every entry in scope.
+     */
+    private const MULTIPLE_TRIGRAMS_SQL = <<<SQL
+        entry_id IN (
+            SELECT candidates.owner_entry_id FROM (
+                SELECT t.owner_entry_id FROM entry_attribute_trigrams t
+                WHERE t.attr_name_lower = ? AND t.trigram IN (%s)%s
+                GROUP BY t.owner_entry_id
+                HAVING COUNT(DISTINCT t.trigram) = %d
+                UNION ALL
+                SELECT t.owner_entry_id FROM entry_attribute_trigrams t
+                WHERE t.attr_name_lower = ? AND t.trigram = ?%s
+            ) candidates
+        )
         SQL;
 
     /**
@@ -204,22 +216,10 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
             return null;
         }
 
-        $markers = SqlFilterUtility::markers(count($trigrams));
-        // An integer the store minted, inlined the way the value sets inline theirs.
-        $namingContext = $namingContextId === null
-            ? ''
-            : " AND t.naming_context_id = $namingContextId";
-
-        return new SqlFilterResult(
-            sprintf(
-                self::PREDICATE_SQL,
-                $markers,
-                $namingContext,
-                count($trigrams),
-                $namingContext,
-            ),
-            [$attributeLower, ...$trigrams, $attributeLower, self::UNCOVERED],
-            isExact: false,
+        return self::predicateFor(
+            $attributeLower,
+            $trigrams,
+            $namingContextId === null ? '' : " AND t.naming_context_id = $namingContextId",
         );
     }
 
@@ -311,5 +311,38 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         }
 
         return $params;
+    }
+
+    /**
+     * @param non-empty-list<string> $trigrams
+     */
+    private static function predicateFor(
+        string $attribute,
+        array $trigrams,
+        string $namingContext,
+    ): SqlFilterResult {
+        $count = count($trigrams);
+        if ($count === 1) {
+            return new SqlFilterResult(
+                sprintf(
+                    self::SINGLE_TRIGRAM_SQL,
+                    $namingContext,
+                ),
+                [$attribute, $trigrams[0], self::UNCOVERED],
+                isExact: false,
+            );
+        }
+
+        return new SqlFilterResult(
+            sprintf(
+                self::MULTIPLE_TRIGRAMS_SQL,
+                SqlFilterUtility::markers($count),
+                $namingContext,
+                $count,
+                $namingContext,
+            ),
+            [$attribute, ...$trigrams, $attribute, self::UNCOVERED],
+            isExact: false,
+        );
     }
 }

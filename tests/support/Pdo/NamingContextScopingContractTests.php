@@ -29,6 +29,7 @@ use function array_map;
 use function array_unique;
 use function array_values;
 use function count;
+use function explode;
 use function preg_match_all;
 use function str_contains;
 
@@ -410,9 +411,12 @@ trait NamingContextScopingContractTests
             '',
             Filters::present('uid'),
         );
-        $this->search(
-            '',
-            self::heldByName(),
+        self::assertCount(
+            51,
+            $this->search(
+                '',
+                self::heldByName(),
+            ),
         );
 
         self::assertSame(
@@ -422,7 +426,7 @@ trait NamingContextScopingContractTests
             ],
             [
                 $this->pdo->runsMatching('s.naming_context_id'),
-                $this->valueSetScoping(),
+                $this->equalityArmScoping(),
             ],
         );
     }
@@ -461,7 +465,7 @@ trait NamingContextScopingContractTests
         self::assertNotEmpty($this->pdo->runsMatching('SELECT DISTINCT s.owner_entry_id'));
     }
 
-    public function test_a_composite_search_scopes_its_value_sets_where_its_dialect_reads_them_whole(): void
+    public function test_a_subtree_search_scopes_each_arm_of_an_equality_disjunction_to_its_context(): void
     {
         $this->storeNamed(
             'cn=here,dc=example,dc=com',
@@ -476,14 +480,14 @@ trait NamingContextScopingContractTests
         self::assertSame(
             [
                 ['cn=here,dc=example,dc=com'],
-                [$this->scopesValueSets()],
+                [true],
             ],
             [
                 $this->search(
                     'dc=example,dc=com',
                     self::heldByName(),
                 ),
-                $this->valueSetScoping(),
+                $this->equalityArmScoping(),
             ],
         );
     }
@@ -880,6 +884,29 @@ trait NamingContextScopingContractTests
             filter: $filter,
             sortKeys: [new SortKey('cn')],
         );
+    }
+
+    /**
+     * @return list<bool>
+     */
+    private function equalityArmScoping(): array
+    {
+        $scoping = $this->valueSetScoping();
+
+        foreach ($this->pdo->runsMatching('SELECT u.d FROM (') as $run) {
+            $arms = explode(
+                ' UNION ',
+                $run,
+            );
+            foreach ($arms as $arm) {
+                $scoping[] = str_contains(
+                    $arm,
+                    's.naming_context_id = ?',
+                );
+            }
+        }
+
+        return array_values(array_unique($scoping));
     }
 
     /**

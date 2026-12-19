@@ -38,7 +38,7 @@ final class SqlFilterResult
      * @param ?FilterShape $shape Explicit shape wherever it is not the one $sidecarCondition derives.
      * @param ?string $correlatedSql Explicit correlated form for composites; leaves derive it from $sidecarCondition.
      * @param ?string $valuesOf The attribute of a leaf matching on its params alone, which an OR merges by attribute.
-     * @param list<SidecarLeaf> $sidecarSeeks One condition per value of a leaf matching any of them, each read alone.
+     * @param list<SidecarLeaf> $sidecarSeeks Independent equality seeks that together cover the filter.
      * @param ?int $namingContextId The context the list it was translated for prunes to, or null when that list spans all.
      */
     public function __construct(
@@ -70,6 +70,7 @@ final class SqlFilterResult
         return $this->copiedWith(
             false,
             $this->namingContextId,
+            $this->sidecarSeeks,
         );
     }
 
@@ -81,6 +82,19 @@ final class SqlFilterResult
         return $this->copiedWith(
             $this->isExact,
             $namingContextId,
+            $this->sidecarSeeks,
+        );
+    }
+
+    /**
+     * The same predicate with its independent equality seeks disabled.
+     */
+    public function withoutSeeks(): self
+    {
+        return $this->copiedWith(
+            $this->isExact,
+            $this->namingContextId,
+            [],
         );
     }
 
@@ -101,11 +115,12 @@ final class SqlFilterResult
     }
 
     /**
-     * Every field carried over but the exactness and the naming context, which every copy restates.
+     * @param list<SidecarLeaf> $sidecarSeeks
      */
     private function copiedWith(
         bool $isExact,
         ?int $namingContextId,
+        array $sidecarSeeks,
     ): self {
         return new self(
             $this->sql,
@@ -115,7 +130,7 @@ final class SqlFilterResult
             shape: $this->shape,
             correlatedSql: $this->correlatedSql,
             valuesOf: $this->valuesOf,
-            sidecarSeeks: $this->sidecarSeeks,
+            sidecarSeeks: $sidecarSeeks,
             namingContextId: $namingContextId,
         );
     }

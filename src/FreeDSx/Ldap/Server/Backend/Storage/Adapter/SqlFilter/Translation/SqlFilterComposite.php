@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
@@ -79,6 +80,7 @@ final readonly class SqlFilterComposite
                     $operator,
                 )
                 : null,
+            sidecarSeeks: $operator === 'OR' ? self::combinedSeeks($children) : [],
         );
     }
 
@@ -132,5 +134,26 @@ final readonly class SqlFilterComposite
         }
 
         return array_values($deduplicated);
+    }
+
+    /**
+     * @param non-empty-list<SqlFilterResult> $children
+     * @return list<SidecarLeaf>
+     */
+    private static function combinedSeeks(array $children): array
+    {
+        $seeks = [];
+
+        foreach ($children as $child) {
+            if ($child->sidecarSeeks === []) {
+                return [];
+            }
+            array_push(
+                $seeks,
+                ...$child->sidecarSeeks,
+            );
+        }
+
+        return $seeks;
     }
 }

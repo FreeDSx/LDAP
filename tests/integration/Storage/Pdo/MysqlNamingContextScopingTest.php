@@ -44,6 +44,40 @@ final class MysqlNamingContextScopingTest extends TestCase
         $this->database?->drop();
     }
 
+    public function test_an_or_below_the_context_root_probes_only_values_in_that_context(): void
+    {
+        $this->storePeople();
+        $this->storeOther(
+            130,
+            self::held(),
+        );
+
+        self::assertSame(
+            ['cn=here,ou=people,dc=example,dc=com'],
+            $this->search(
+                'ou=people,dc=example,dc=com',
+                self::heldByName(),
+            ),
+        );
+        self::assertNotEmpty($this->pdo->runsMatching('LIMIT ?) probe'));
+        self::assertNotEmpty($this->pdo->runsMatching(' UNION '));
+    }
+
+    public function test_an_or_at_the_context_root_seeks_each_value_without_probing(): void
+    {
+        $this->storePeople();
+
+        self::assertSame(
+            ['cn=here,ou=people,dc=example,dc=com'],
+            $this->search(
+                'dc=example,dc=com',
+                self::heldByName(),
+            ),
+        );
+        self::assertEmpty($this->pdo->runsMatching('LIMIT ?) probe'));
+        self::assertNotEmpty($this->pdo->runsMatching(' UNION '));
+    }
+
     private function scopesValueSets(): bool
     {
         return false;
