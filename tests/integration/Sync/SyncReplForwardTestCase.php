@@ -423,6 +423,53 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_replica_charges_no_failure_to_an_account_it_holds_no_password_for(): void
+    {
+        $account = 'cn=nopassword,ou=people,dc=foo,dc=bar';
+        $control = 'cn=nopasswordcontrol,ou=people,dc=foo,dc=bar';
+        $this->writeToProvider(static function (LdapClient $provider) use ($account): void {
+            $provider->create(Entry::fromArray(
+                $account,
+                [
+                    'objectClass' => 'inetOrgPerson',
+                    'cn' => 'nopassword',
+                    'sn' => 'Forward',
+                ],
+            ));
+        });
+        $this->createAccountOnProvider($control);
+        self::assertNotNull($this->waitForReplica($account));
+        self::assertNotNull($this->waitForReplica($control));
+
+        $this->tryReplicaBind(
+            $account,
+            'wrong',
+        );
+        $this->tryReplicaBind(
+            $account,
+            'wrong',
+        );
+        $this->tryReplicaBind(
+            $control,
+            'wrong',
+        );
+        $controlForwarded = $this->pollUntil(fn(): bool => $this->valuesOnProvider(
+            $control,
+            self::PWD_FAILURE_TIME,
+        ) !== []);
+
+        self::assertSame(
+            [true, []],
+            [
+                $controlForwarded,
+                $this->valuesOnProvider(
+                    $account,
+                    self::PWD_FAILURE_TIME,
+                ),
+            ],
+        );
+    }
+
     public function test_a_forward_for_an_entry_outside_the_grant_is_refused_even_when_it_would_write_nothing(): void
     {
         $dn = 'cn=outsideforward,dc=other,dc=test';
