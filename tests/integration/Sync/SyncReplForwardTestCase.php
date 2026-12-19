@@ -381,6 +381,48 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         }
     }
 
+    public function test_a_forward_for_the_providers_administrator_is_acknowledged_but_not_applied(): void
+    {
+        $admin = 'cn=admin,dc=foo,dc=bar';
+        $user = 'cn=forwardcontrol,ou=people,dc=foo,dc=bar';
+
+        $adminUuid = $this->uuidOnProvider($admin);
+        $userUuid = $this->createAccountOnProvider($user);
+        self::assertNotNull($adminUuid);
+
+        $this->forwardFailuresToProvider(
+            $adminUuid,
+            $this->timeOnProvider(
+                $admin,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+        $this->forwardFailuresToProvider(
+            $userUuid,
+            $this->timeOnProvider(
+                $user,
+                self::PWD_CHANGED_TIME,
+            ),
+        );
+
+        $adminFailures = $this->valuesOnProvider(
+            $admin,
+            self::PWD_FAILURE_TIME,
+        );
+        $userFailures = $this->valuesOnProvider(
+            $user,
+            self::PWD_FAILURE_TIME,
+        );
+
+        self::assertSame(
+            [false, true],
+            [
+                $adminFailures !== [],
+                $userFailures !== [],
+            ],
+        );
+    }
+
     public function test_a_forward_for_an_entry_outside_the_grant_is_refused_even_when_it_would_write_nothing(): void
     {
         $dn = 'cn=outsideforward,dc=other,dc=test';

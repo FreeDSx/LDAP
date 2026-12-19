@@ -24,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function array_map;
+use function array_unique;
 
 final class CredentialPolicyTest extends TestCase
 {
@@ -181,6 +182,42 @@ final class CredentialPolicyTest extends TestCase
         self::assertSame(
             [[], []],
             [$policy->allowGroups, $policy->unusable],
+        );
+    }
+
+    public function test_the_digest_ignores_the_order_and_spelling_of_the_values(): void
+    {
+        self::assertSame(
+            $this->policyOf([
+                NodeEntry::ATTRIBUTE_DENY_GROUP => [
+                    'cn=admins,dc=foo,dc=bar',
+                    'cn=ops,dc=foo,dc=bar',
+                ],
+            ])->digest(),
+            $this->policyOf([
+                NodeEntry::ATTRIBUTE_DENY_GROUP => [
+                    'CN=ops, DC=foo, DC=bar',
+                    'cn=admins,dc=foo,dc=bar',
+                ],
+            ])->digest(),
+        );
+    }
+
+    public function test_the_digest_tells_apart_what_a_policy_decides(): void
+    {
+        $digests = [
+            $this->policyOf([])->digest(),
+            $this->policyOf([NodeEntry::ATTRIBUTE_DENY_GROUP => ['cn=admins,dc=foo,dc=bar']])->digest(),
+            $this->policyOf([NodeEntry::ATTRIBUTE_ALLOW_GROUP => ['cn=admins,dc=foo,dc=bar']])->digest(),
+            $this->policyOf([NodeEntry::ATTRIBUTE_DENY_SUBTREE => ['cn=admins,dc=foo,dc=bar']])->digest(),
+            $this->policyOf([NodeEntry::ATTRIBUTE_ALLOW_SUBTREE => ['cn=admins,dc=foo,dc=bar']])->digest(),
+            $this->policyOf([NodeEntry::ATTRIBUTE_ALLOW_GROUP => ['not-a-dn']])->digest(),
+            $this->policyOf([NodeEntry::ATTRIBUTE_DENY_GROUP => ['not-a-dn']])->digest(),
+        ];
+
+        self::assertSame(
+            $digests,
+            array_unique($digests),
         );
     }
 

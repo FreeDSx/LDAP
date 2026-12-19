@@ -632,8 +632,10 @@ overwrites unconditionally and reveals nothing about the prior value; a replace 
 attribute. The identity's own entry is exempt, so a self password change that supplies the old value (delete the old,
 add the new) still works.
 
-A registered node's content sync is not affected. It ships every visible entry whole, and a replica bound as its node
-receives confidential attributes without a grant for them. Any other sync identity needs the grant, as for a search.
+A registered node's content sync is not affected. A replica bound as its node receives confidential attributes without
+a grant for them, except the password hashes a read-only node's [credential policy](Replication.md#credential-policy)
+withholds. No grant gives a read-only node `userPassword` or `pwdHistory` outside its sync. Any other sync identity
+needs the grant, as for a search.
 See [Replication](Replication.md#access-control).
 
 ## Control Rules

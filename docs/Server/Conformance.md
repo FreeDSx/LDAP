@@ -265,9 +265,10 @@ RFC 3672 section 3 keeps subentries out of a subtree search that carries no sube
 replication search is a subtree search. They are included anyway, since a replica that cannot see them
 cannot reproduce the administrative model it is replicating.
 
-Confidential attributes are replicated to a registered node too. Only the entry-level visibility gate runs
-for a node, which is sent each visible entry whole, as a replica holding partial entries is not a replica.
-Any other sync identity is sent what its own search returns.
+Confidential attributes are replicated to a registered node too, except the password hashes a read-only
+node's credential policy withholds. Otherwise only the entry-level visibility gate runs for a node, which is
+sent each visible entry whole, as a replica holding partial entries is not a replica. Any other sync identity
+is sent what its own search returns.
 
 ## Virtual List View
 

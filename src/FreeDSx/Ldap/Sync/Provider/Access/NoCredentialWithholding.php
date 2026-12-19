@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Sync\Provider\Access;
+
+use FreeDSx\Ldap\Entry\Entry;
+
+/**
+ * Sends every credential the rest of the sync lets through.
+ *
+ * @internal
+ *
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+readonly class NoCredentialWithholding implements CredentialWithholdingInterface
+{
+    public function __construct(private string $marker = '') {}
+
+    public function withheldFrom(Entry $entry): Entry
+    {
+        return $entry;
+    }
+
+    public function marker(): string
+    {
+        return $this->marker;
+    }
+
+    public function isAccessReloaded(): bool
+    {
+        return false;
+    }
+
+    public function isPolicyChanged(): bool
+    {
+        return false;
+    }
+}

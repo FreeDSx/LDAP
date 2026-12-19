@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Exception\CredentialPolicyUnavailableException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\OwnCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
@@ -26,11 +26,11 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
-final class OwnCredentialPolicyTest extends TestCase
+final class NodeCredentialPoliciesTest extends TestCase
 {
     private const ID = 'edge1';
 
-    public function test_the_policy_is_read_from_the_nodes_own_entry(): void
+    public function test_the_policy_is_read_from_the_nodes_entry(): void
     {
         $entry = NodeEntry::build(
             new NodeId(self::ID),
@@ -44,12 +44,12 @@ final class OwnCredentialPolicyTest extends TestCase
             ['cn=admins,dc=foo,dc=bar'],
             array_map(
                 static fn($dn): string => $dn->toString(),
-                $this->subject($entry)->read()->denyGroups,
+                $this->subject($entry)->read(new NodeId(self::ID))->denyGroups,
             ),
         );
     }
 
-    public function test_a_missing_own_entry_cannot_be_read(): void
+    public function test_a_missing_node_entry_cannot_be_read(): void
     {
         $this->assertUnavailable(
             CredentialPolicyReason::OwnNodeMissing,
@@ -72,10 +72,10 @@ final class OwnCredentialPolicyTest extends TestCase
 
     private function assertUnavailable(
         CredentialPolicyReason $reason,
-        OwnCredentialPolicy $subject,
+        NodeCredentialPolicies $subject,
     ): void {
         try {
-            $subject->read();
+            $subject->read(new NodeId(self::ID));
         } catch (CredentialPolicyUnavailableException $e) {
             self::assertSame(
                 $reason,
@@ -88,7 +88,7 @@ final class OwnCredentialPolicyTest extends TestCase
         self::fail('The policy was read.');
     }
 
-    private function subject(?Entry $entry): OwnCredentialPolicy
+    private function subject(?Entry $entry): NodeCredentialPolicies
     {
         $entries = $this->createStub(ReadEntryInterface::class);
         $entries
@@ -98,15 +98,14 @@ final class OwnCredentialPolicyTest extends TestCase
         return $this->subjectReading($entries);
     }
 
-    private function subjectReading(ReadEntryInterface $entries): OwnCredentialPolicy
+    private function subjectReading(ReadEntryInterface $entries): NodeCredentialPolicies
     {
         $schema = TestServerOptions::defaults()->getSchema();
 
-        return new OwnCredentialPolicy(
+        return new NodeCredentialPolicies(
             $entries,
             $schema,
             new AttributeTypeSpelling($schema),
-            new NodeId(self::ID),
         );
     }
 }

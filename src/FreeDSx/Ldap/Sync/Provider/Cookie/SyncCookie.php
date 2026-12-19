@@ -69,10 +69,13 @@ final readonly class SyncCookie
      *
      * RFC 4533 §3.5 makes every search request field content-controlling except the two limits, which bound an
      * operation rather than describing the content.
+     *
+     * @param string $credentials What decides the account credentials the identity is sent.
      */
     public static function contentKey(
         SearchRequest $request,
         TokenInterface $token,
+        string $credentials,
     ): string {
         $attributes = array_map(
             static fn(Attribute $attribute): string => strtolower($attribute->getDescription()),
@@ -89,6 +92,7 @@ final readonly class SyncCookie
             implode(',', $attributes),
             // The identity decides what of each entry is sent, which makes it content-controlling too.
             self::identityOf($token),
+            $credentials,
         ]));
     }
 

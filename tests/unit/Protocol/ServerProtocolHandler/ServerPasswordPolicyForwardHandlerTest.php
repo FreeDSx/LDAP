@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerPasswordPolicyForwardHandler;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialAdmissionInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Write\Command\ComputeUpdateCommand;
@@ -757,6 +758,46 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         );
     }
 
+    public function test_a_forward_for_an_account_the_nodes_policy_refuses_is_acknowledged_without_a_write(): void
+    {
+        $this->storeTarget(['cn' => ['user']]);
+        $admission = $this->createStub(NodeCredentialAdmissionInterface::class);
+        $admission
+            ->method('admits')
+            ->willReturn(false);
+        $this->writes
+            ->expects(self::never())
+            ->method('handle');
+
+        $stream = $this->subjectAdmitting($admission)->handleRequest(
+            $this->messageFor($this->failureForward()),
+            self::replica(),
+        );
+
+        self::assertNull($this->acknowledgedPosition($stream));
+    }
+
+    public function test_a_forward_whose_node_policy_cannot_be_decided_is_refused_as_unavailable(): void
+    {
+        $this->storeTarget(['cn' => ['user']]);
+        $admission = $this->createStub(NodeCredentialAdmissionInterface::class);
+        $admission
+            ->method('admits')
+            ->willThrowException(new OperationException(
+                'The credential policy of the node could not be decided.',
+                ResultCode::UNAVAILABLE,
+            ));
+        $this->writes
+            ->expects(self::never())
+            ->method('handle');
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+
+        $this->subjectAdmitting($admission)->handleRequest(
+            $this->messageFor($this->failureForward()),
+            self::replica(),
+        );
+    }
+
     public function test_it_refuses_a_time_from_the_future(): void
     {
         $this->writes
@@ -888,6 +929,23 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
         );
 
         return $captured;
+    }
+
+    private function subjectAdmitting(NodeCredentialAdmissionInterface $admission): ServerPasswordPolicyForwardHandler
+    {
+        return new ServerPasswordPolicyForwardHandler(
+            $this->storage,
+            $this->resolverWith(new PasswordPolicy(lockout: new PasswordLockoutRules(
+                enabled: true,
+                maxFailure: 3,
+            ))),
+            $this->accessControl,
+            $this->recorder,
+            NamingContextRegistry::forServer(),
+            FrozenClock::fromString(self::NOW),
+            $this->acknowledgement(),
+            $admission,
+        );
     }
 
     private function acknowledgement(): ForwardAcknowledgementInterface

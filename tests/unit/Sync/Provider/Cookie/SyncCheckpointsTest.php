@@ -245,6 +245,7 @@ final class SyncCheckpointsTest extends TestCase
             SyncCookie::contentKey(
                 self::searchRequest()->select('cn'),
                 self::token(),
+                '',
             ),
         ))->encode()];
     }
@@ -287,6 +288,7 @@ final class SyncCheckpointsTest extends TestCase
         return SyncCookie::contentKey(
             self::searchRequest(),
             self::token(),
+            '',
         );
     }
 

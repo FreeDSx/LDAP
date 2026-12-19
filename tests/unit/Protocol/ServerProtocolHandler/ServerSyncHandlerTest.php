@@ -46,9 +46,12 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSyncHandler;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
@@ -124,6 +127,8 @@ final class ServerSyncHandlerTest extends TestCase
     private InMemoryChangeJournal $journal;
 
     private ServerSyncHandler $subject;
+
+    private SyncAudienceFactory $audiences;
 
     /**
      * @var list<?LdapMessageRequest> cancel/abandon signals the persist loop polls, in order
@@ -213,9 +218,14 @@ final class ServerSyncHandlerTest extends TestCase
             ConfigDn::Shared->value,
             self::UUID_SHARED,
         );
+        $node = NodeFixture::entry();
         $this->entries
             ->method('find')
-            ->willReturnCallback(fn(Dn $dn): ?Entry => $this->bases[$dn->normalizedString()] ?? null);
+            ->willReturnCallback(fn(Dn $dn): ?Entry => $this->bases[$dn->normalizedString()] ?? (
+                $dn->equals($node->getDn())
+                    ? $node
+                    : null
+            ));
         $this->entries
             ->method('findByUuid')
             ->willReturnCallback(function (string $uuid): ?Entry {
@@ -268,16 +278,25 @@ final class ServerSyncHandlerTest extends TestCase
                 $this->fromContainer(NamingContextRegistry::class),
             ),
         );
+        $schema = SchemaResource::Core->load();
+        $this->audiences = new SyncAudienceFactory(
+            $this->fromContainer(SearchResultGateFactory::class),
+            $schema,
+            $this->fromContainer(CredentialPolicyEvaluator::class),
+            new NodeCredentialPolicies(
+                $this->entries,
+                $schema,
+                new AttributeTypeSpelling($schema),
+            ),
+            $this->fromContainer(NamingContextRegistry::class),
+        );
 
         $this->subject = new ServerSyncHandler(
             access: new SyncAccessGuard(
                 $this->fromContainer(NamingContextRegistry::class),
                 new NodeWithholding(),
             ),
-            audiences: new SyncAudienceFactory(
-                $this->fromContainer(SearchResultGateFactory::class),
-                SchemaResource::Core->load(),
-            ),
+            audiences: $this->audiences,
             refresher: new SyncRefresher(
                 $this->backend,
                 $projector,
@@ -1193,6 +1212,25 @@ final class ServerSyncHandlerTest extends TestCase
         );
     }
 
+    public function test_a_read_only_node_whose_credential_policy_cannot_be_read_is_answered_unavailable(): void
+    {
+        $this->token = NodeFixture::token(NodeFixture::entry('edge2'));
+
+        try {
+            $this->handle(null);
+            self::fail('The sync was served.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::UNAVAILABLE,
+                $e->getCode(),
+            );
+        }
+        self::assertSame(
+            [],
+            $this->sent,
+        );
+    }
+
     public function test_an_identity_that_is_not_a_node_is_sent_only_what_its_search_returns(): void
     {
         $this->token = BindToken::fromDn('cn=user,dc=example,dc=com');
@@ -1448,6 +1486,10 @@ final class ServerSyncHandlerTest extends TestCase
             SyncCookie::contentKey(
                 self::searchRequest(),
                 $this->token,
+                $this->audiences->forRequest(
+                    self::searchRequest(),
+                    $this->token,
+                )->credentials->marker(),
             ),
             $this->journal->generation(),
             $token,

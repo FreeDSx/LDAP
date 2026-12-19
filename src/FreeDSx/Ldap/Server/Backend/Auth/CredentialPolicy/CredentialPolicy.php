@@ -20,8 +20,13 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 
+use function array_map;
+use function array_unique;
 use function count;
+use function hash;
+use function implode;
 use function in_array;
+use function sort;
 use function strcasecmp;
 
 /**
@@ -62,6 +67,33 @@ readonly class CredentialPolicy
         $this->hasAllow = $hasAllow
             || $allowGroups !== []
             || $allowSubtrees !== [];
+    }
+
+    /**
+     * Identifies what the policy decides, the same for any order or spelling of its values.
+     */
+    public function digest(): string
+    {
+        $unusable = $this->unusable;
+        sort($unusable);
+
+        return hash(
+            'sha256',
+            implode(
+                "\0",
+                [
+                    self::digestOf($this->allowGroups),
+                    self::digestOf($this->allowSubtrees),
+                    self::digestOf($this->denyGroups),
+                    self::digestOf($this->denySubtrees),
+                    $this->hasAllow ? '1' : '0',
+                    implode(
+                        ',',
+                        $unusable,
+                    ),
+                ],
+            ),
+        );
     }
 
     /**
@@ -170,6 +202,23 @@ readonly class CredentialPolicy
         }
 
         return $parsedDNs;
+    }
+
+    /**
+     * @param list<Dn> $dns
+     */
+    private static function digestOf(array $dns): string
+    {
+        $normalized = array_map(
+            static fn(Dn $dn): string => $dn->normalizedString(),
+            $dns,
+        );
+        sort($normalized);
+
+        return implode(
+            "\n",
+            array_unique($normalized),
+        );
     }
 
     private static function isExactly(

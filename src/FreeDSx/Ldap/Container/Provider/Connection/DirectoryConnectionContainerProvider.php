@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Container\Provider\Connection;
 use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Protocol\Authorization\DispatchAuthorizer;
@@ -53,7 +54,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\OwnCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolver;
@@ -362,7 +363,9 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return new CredentialPolicyGate(
             $container->get(CredentialPolicyEvaluator::class),
-            $container->get(OwnCredentialPolicy::class),
+            $container->get(NodeCredentialPolicies::class),
+            $container->get(ServerOptions::class)->getReplicationConfig()->getId()
+                ?? throw new RuntimeException('Only a node with an id has a credential policy of its own.'),
             $container->get(DataSyncReadiness::class),
             $container->get(ManagerElevation::class),
             $container->get(AttributeTypeSpelling::class),
