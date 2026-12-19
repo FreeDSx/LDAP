@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\OctetStringComparator;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\PreparedAssertionInterface;
 use FreeDSx\Ldap\Schema\Schema;
@@ -31,10 +32,12 @@ final class SortKeyComparator
 {
     /**
      * @param MatchingRuleComparatorInterface $unordered The order of a key whose rule resolves to nothing.
+     * @param MatchingRuleComparatorInterface $unorderedBinary The order of such a key whose type holds binary data.
      */
     public function __construct(
         private readonly ?Schema $schema = null,
         private readonly MatchingRuleComparatorInterface $unordered = new CaseIgnoreComparator(),
+        private readonly MatchingRuleComparatorInterface $unorderedBinary = new OctetStringComparator(),
     ) {}
 
     /**
@@ -174,7 +177,14 @@ final class SortKeyComparator
      */
     private function orderingFor(SortKey $sortKey): MatchingRuleComparatorInterface
     {
-        return $this->resolvedOrderingFor($sortKey) ?? $this->unordered;
+        return $this->resolvedOrderingFor($sortKey) ?? $this->unorderedFor($sortKey);
+    }
+
+    private function unorderedFor(SortKey $sortKey): MatchingRuleComparatorInterface
+    {
+        return $this->schema?->hasBinarySyntax(Attribute::normalizeName($sortKey->getAttribute())) === true
+            ? $this->unorderedBinary
+            : $this->unordered;
     }
 
     private function resolvedOrderingFor(SortKey $sortKey): ?MatchingRuleComparatorInterface

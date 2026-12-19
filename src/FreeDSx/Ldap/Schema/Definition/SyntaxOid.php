@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Schema\Definition;
 
 /**
- * OIDs and descriptions for standard LDAP syntaxes (RFC 4517).
+ * OIDs and descriptions for standard LDAP syntaxes (RFC 4517, RFC 4523, and RFC 2252 for Audio and Binary).
  *
  * @api
  */
@@ -107,6 +107,34 @@ final class SyntaxOid
     public const OID_JPEG = '1.3.6.1.4.1.1466.115.121.1.28';
 
     public const DESC_JPEG = 'JPEG';
+
+    public const OID_FAX = '1.3.6.1.4.1.1466.115.121.1.23';
+
+    public const DESC_FAX = 'Fax';
+
+    public const OID_CERTIFICATE = '1.3.6.1.4.1.1466.115.121.1.8';
+
+    public const DESC_CERTIFICATE = 'X.509 Certificate';
+
+    public const OID_CERTIFICATE_LIST = '1.3.6.1.4.1.1466.115.121.1.9';
+
+    public const DESC_CERTIFICATE_LIST = 'X.509 Certificate List';
+
+    public const OID_CERTIFICATE_PAIR = '1.3.6.1.4.1.1466.115.121.1.10';
+
+    public const DESC_CERTIFICATE_PAIR = 'X.509 Certificate Pair';
+
+    public const OID_SUPPORTED_ALGORITHM = '1.3.6.1.4.1.1466.115.121.1.49';
+
+    public const DESC_SUPPORTED_ALGORITHM = 'X.509 Supported Algorithm';
+
+    public const OID_AUDIO = '1.3.6.1.4.1.1466.115.121.1.4';
+
+    public const DESC_AUDIO = 'Audio';
+
+    public const OID_BINARY = '1.3.6.1.4.1.1466.115.121.1.5';
+
+    public const DESC_BINARY = 'Binary';
 
     public const OID_ATTRIBUTE_TYPE_DESCRIPTION = '1.3.6.1.4.1.1466.115.121.1.3';
 

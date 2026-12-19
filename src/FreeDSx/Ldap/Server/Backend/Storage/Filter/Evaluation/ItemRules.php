@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
+use FreeDSx\Ldap\Schema\Matching\Comparator\OctetStringComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
 use FreeDSx\Ldap\Schema\Matching\SubstringAssertion;
@@ -73,6 +74,7 @@ readonly class ItemRules
         private IntegerComparator $integerComparator,
         private BitMaskComparator $bitAndComparator,
         private BitMaskComparator $bitOrComparator,
+        private OctetStringComparator $octetComparator = new OctetStringComparator(),
     ) {
         $this->equalityRules = new WeakMap();
         $this->substringRules = new BoundedMemo(
@@ -137,10 +139,12 @@ readonly class ItemRules
             return $comparator;
         }
 
-        // Otherwise infer numeric ordering from an INTEGER syntax, else order as a string.
-        return $this->schema->getSyntaxOid($type) === SyntaxOid::OID_INTEGER
-            ? $this->integerComparator
-            : $this->defaultComparator;
+        // A type with no ordering rule orders numerically for INTEGER, by octets for binary data, else as text.
+        return match (true) {
+            $this->schema->getSyntaxOid($type) === SyntaxOid::OID_INTEGER => $this->integerComparator,
+            $this->schema->hasBinarySyntax($type) => $this->octetComparator,
+            default => $this->defaultComparator,
+        };
     }
 
     /**

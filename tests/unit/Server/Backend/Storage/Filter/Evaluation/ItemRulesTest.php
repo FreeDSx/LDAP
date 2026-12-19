@@ -262,6 +262,38 @@ final class ItemRulesTest extends TestCase
         ];
     }
 
+    #[DataProvider('octetOrderingProvider')]
+    public function test_an_ordered_item_on_a_type_with_no_ordering_rule_orders_binary_data_by_its_octets(
+        string $description,
+        bool $ordersByOctets,
+    ): void {
+        $comparison = $this->subject->orderingComparator($description)->compare(
+            'B',
+            'a',
+        );
+
+        self::assertSame(
+            $ordersByOctets,
+            $comparison < 0,
+        );
+    }
+
+    public static function octetOrderingProvider(): Generator
+    {
+        yield 'a binary syntax' => [
+            'jpegPhoto',
+            true,
+        ];
+        yield 'a binary syntax with an equality rule' => [
+            'userPassword',
+            true,
+        ];
+        yield 'a text syntax' => [
+            'description',
+            false,
+        ];
+    }
+
     #[DataProvider('substringRuleProvider')]
     public function test_the_substring_rule_comes_from_the_type_or_its_supertypes(
         string $description,

@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
@@ -38,7 +39,7 @@ readonly class MemoryEqualityKeys
     private array $spellings;
 
     /**
-     * @var array<string, string> the equality rule OID each indexed attribute is keyed by, empty when it names none
+     * @var array<string, string> the equality rule OID each indexed attribute is keyed by, empty for text naming none
      */
     private array $rules;
 
@@ -65,7 +66,10 @@ readonly class MemoryEqualityKeys
             $spellings += $spelled;
 
             foreach (array_unique($spelled) as $primary) {
-                $rules[$primary] = $schema->getEqualityRuleOid($primary) ?? '';
+                $rules[$primary] = self::keyedByRuleOid(
+                    $schema,
+                    $primary,
+                );
             }
         }
         $this->spellings = $spellings;
@@ -83,7 +87,7 @@ readonly class MemoryEqualityKeys
     }
 
     /**
-     * The equality rule OID each indexed attribute's values are keyed by, empty when its type names none.
+     * The equality rule OID each indexed attribute's values are keyed by, empty when its text type names none.
      *
      * @return array<string, string>
      */
@@ -136,6 +140,18 @@ readonly class MemoryEqualityKeys
         }
 
         return $values;
+    }
+
+    /**
+     * Binary data with no rule of its own is keyed by its octets, as the octet string rule keys it.
+     */
+    private static function keyedByRuleOid(
+        Schema $schema,
+        string $primary,
+    ): string {
+        return $schema->getEqualityRuleOid($primary) ?? ($schema->hasBinarySyntax($primary)
+            ? MatchingRuleOid::OID_OCTET_STRING_MATCH
+            : '');
     }
 
     /**

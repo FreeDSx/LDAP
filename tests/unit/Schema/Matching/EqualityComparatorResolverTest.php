@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Schema\Matching;
 
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\ObjectIdentifierComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\OctetStringComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\Matching\IndexableComparatorInterface;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use PHPUnit\Framework\TestCase;
@@ -69,6 +72,70 @@ final class EqualityComparatorResolverTest extends TestCase
         self::assertSame(
             $this->undefined,
             $this->subject->for('undefinedType;x-tag'),
+        );
+    }
+
+    public function test_a_binary_type_with_no_equality_rule_compares_by_its_octets(): void
+    {
+        self::assertSame(
+            $this->undefined,
+            $this->subject->for('jpegPhoto;x-tag'),
+        );
+    }
+
+    public function test_a_binary_type_whose_equality_rule_has_no_comparator_compares_by_its_octets(): void
+    {
+        $subject = new EqualityComparatorResolver(
+            (new Schema())->addAttributeType(new AttributeType(
+                oid: '1.2.3.40',
+                names: ['gadgetCertificate'],
+                equalityOid: '2.5.13.34',
+                syntaxOid: SyntaxOid::OID_CERTIFICATE,
+            )),
+            $this->default,
+            $this->undefined,
+        );
+
+        self::assertSame(
+            $this->undefined,
+            $subject->for('gadgetCertificate'),
+        );
+    }
+
+    public function test_two_photos_differing_only_in_letter_case_are_distinct(): void
+    {
+        self::assertFalse($this->subject->for('jpegPhoto')->equals(
+            "\xFF\xD8JFIF ABC  def",
+            "\xFF\xD8JFIF abc def",
+        ));
+    }
+
+    public function test_keying_a_binary_value_with_no_equality_rule_copies_nothing(): void
+    {
+        $value = str_repeat(
+            "\u{FDFA}",
+            350_000,
+        );
+        $comparator = $this->subject->for('jpegPhoto');
+        self::assertInstanceOf(
+            IndexableComparatorInterface::class,
+            $comparator,
+        );
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $key = $comparator->indexKey($value);
+
+        self::assertLessThan(
+            intdiv(
+                strlen($value),
+                2,
+            ),
+            memory_get_peak_usage() - $before,
+        );
+        self::assertSame(
+            $value,
+            $key,
         );
     }
 
