@@ -91,8 +91,10 @@ use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Protocol\RequestDispatcher;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
+use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
@@ -1496,6 +1498,8 @@ class ContainerTest extends TestCase
             [ReplicationConfidentiality::class],
             [NodeAdmission::class],
             [ReplicationConfidentialityMiddleware::class],
+            [RequestDispatcher::class],
+            [SessionCloser::class],
             [ServerProtocolHandler::class],
             [SessionTeardownInterface::class],
             [PasswordPolicyContext::class],
@@ -1556,6 +1560,8 @@ class ContainerTest extends TestCase
             [ConnectionProtection::class],
             [ConfidentialityMiddleware::class],
             [BindMiddleware::class],
+            [RequestDispatcher::class],
+            [SessionCloser::class],
             [ServerProtocolHandler::class],
             [LdapClient::class],
             [ProxyUpstreamSession::class],

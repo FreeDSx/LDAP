@@ -14,14 +14,11 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol;
 
 use FreeDSx\Asn1\Exception\EncoderException;
-use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Exception\MessageDecodeException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
-use FreeDSx\Ldap\Exception\ResponseAlreadySentException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
@@ -34,12 +31,15 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\DisconnectSender;
+use FreeDSx\Ldap\Protocol\RequestDispatcher;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
+use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\Session\NoSessionTeardown;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -206,45 +206,6 @@ final class ServerProtocolHandlerTest extends TestCase
         );
     }
 
-    public function test_a_refusal_caused_by_a_storage_outage_logs_the_outage(): void
-    {
-        $recordingLogger = new RecordingLogger();
-        $this->queueReturns([
-            new LdapMessageRequest(
-                1,
-                new SimpleBindRequest(
-                    'cn=a,dc=bar',
-                    'secret',
-                ),
-            ),
-        ]);
-
-        $this->handlerWith(
-            new ThrowingMiddlewareHandler(new StorageIoException('The connection to the database was lost: gone away')),
-            new EventLogger(
-                $recordingLogger,
-                EventLogPolicy::all(),
-            ),
-        )->handle();
-
-        $record = $this->findRecord(
-            $recordingLogger,
-            ServerEvent::OperationRefused,
-        );
-        self::assertSame(
-            ResultCode::UNAVAILABLE,
-            $record['context'][EventContext::RESULT_CODE],
-        );
-        self::assertSame(
-            StorageIoException::class,
-            $record['context']['exception_class'],
-        );
-        self::assertSame(
-            'The connection to the database was lost: gone away',
-            $record['context']['exception_message'],
-        );
-    }
-
     public function test_an_unrecoverable_failure_above_the_writer_still_ends_the_session(): void
     {
         $captured = [];
@@ -279,93 +240,6 @@ final class ServerProtocolHandlerTest extends TestCase
             [0],
             $captured,
         );
-    }
-
-    public function test_a_pre_pipeline_operation_error_is_answered_with_the_controls_it_carries(): void
-    {
-        $control = new Control('1.3.6.1.4.1.42.2.27.8.5.1');
-        $captured = [];
-        $this->mockQueue
-            ->method('sendMessage')
-            ->willReturnCallback(function (LdapMessageResponse $response) use (&$captured): ServerQueue {
-                $captured[] = $response;
-
-                return $this->mockQueue;
-            });
-        $this->queueReturns([
-            new LdapMessageRequest(
-                1,
-                new ModifyDnRequest(
-                    'cn=a,dc=bar',
-                    'cn=b',
-                    true,
-                ),
-            ),
-        ]);
-
-        $this->handlerWith(new ThrowingMiddlewareHandler(new OperationException(
-            'Authentication required.',
-            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-            controls: new ControlBag($control),
-        )))->handle();
-
-        self::assertEquals(
-            [$control],
-            $captured[0]->controls()->toArray(),
-        );
-    }
-
-    public function test_a_failure_relayed_from_another_server_is_answered_with_its_diagnostic_as_sent(): void
-    {
-        $captured = [];
-        $this->mockQueue
-            ->method('sendMessage')
-            ->willReturnCallback(function (LdapMessageResponse $response) use (&$captured): ServerQueue {
-                $captured[] = $response;
-
-                return $this->mockQueue;
-            });
-        $this->queueReturns([
-            new LdapMessageRequest(
-                1,
-                new ModifyDnRequest(
-                    'cn=a,dc=bar',
-                    'cn=b',
-                    true,
-                ),
-            ),
-        ]);
-
-        $this->handlerWith(new ThrowingMiddlewareHandler(OperationException::relayed(
-            '',
-            ResultCode::INVALID_CREDENTIALS,
-        )))->handle();
-
-        self::assertEquals(
-            [new LdapMessageResponse(
-                1,
-                new ModifyDnResponse(
-                    ResultCode::INVALID_CREDENTIALS,
-                    '',
-                    '',
-                ),
-            )],
-            $captured,
-        );
-    }
-
-    public function test_it_does_not_resend_when_a_handler_already_sent_the_response(): void
-    {
-        $this->queueReturns([
-            new LdapMessageRequest(1, new ModifyDnRequest('cn=foo,dc=bar', 'cn=bar', true)),
-        ]);
-
-        $this->mockQueue
-            ->expects(self::never())
-            ->method('sendMessage');
-
-        $this->handlerWith(new ThrowingMiddlewareHandler(new ResponseAlreadySentException()))
-            ->handle();
     }
 
     public function test_it_sends_a_notice_of_disconnect_on_a_protocol_exception_from_the_message_queue(): void
@@ -610,29 +484,25 @@ final class ServerProtocolHandlerTest extends TestCase
             ->shutdown();
     }
 
-    public function test_a_shutdown_notice_that_fails_still_closes_the_queue(): void
+    public function test_it_sends_an_unavailable_notice_of_disconnect_and_closes_the_queue_when_it_can_no_longer_serve(): void
     {
         $this->mockQueue
+            ->expects(self::once())
             ->method('sendMessage')
-            ->willThrowException(new WriteTimeoutException('The write operation timed out after 30 seconds.'));
+            ->with(self::equalTo(new LdapMessageResponse(
+                0,
+                new ExtendedResponse(
+                    new LdapResult(
+                        ResultCode::UNAVAILABLE,
+                        '',
+                        'The server is unavailable.',
+                    ),
+                    ExtendedResponse::OID_NOTICE_OF_DISCONNECTION,
+                ),
+            )));
         $this->mockQueue
             ->expects(self::once())
             ->method('close');
-        $this->expectException(WriteTimeoutException::class);
-
-        $this->handlerWith(new StubMiddlewareHandler(OperationOutcomeResult::succeeded()))
-            ->shutdown();
-    }
-
-    public function test_an_unavailable_notice_that_fails_still_closes_the_queue(): void
-    {
-        $this->mockQueue
-            ->method('sendMessage')
-            ->willThrowException(new WriteTimeoutException('The write operation timed out after 30 seconds.'));
-        $this->mockQueue
-            ->expects(self::once())
-            ->method('close');
-        $this->expectException(WriteTimeoutException::class);
 
         $this->handlerWith(new StubMiddlewareHandler(OperationOutcomeResult::succeeded()))
             ->endAsUnavailable();
@@ -822,20 +692,27 @@ final class ServerProtocolHandlerTest extends TestCase
 
         return new ServerProtocolHandler(
             $this->mockQueue,
-            $pipeline,
-            new SessionEndPolicy(
-                new DisconnectSender(
-                    $this->mockQueue,
+            new RequestDispatcher(
+                $this->mockQueue,
+                $pipeline,
+                $eventLogger,
+                new ConnectionContext(),
+            ),
+            new SessionCloser(
+                $this->mockQueue,
+                new SessionEndPolicy(
+                    new DisconnectSender(
+                        $this->mockQueue,
+                        $eventLogger,
+                    ),
                     $eventLogger,
                 ),
-                $eventLogger,
             ),
             new DecodeFailureResponder(
                 $this->mockQueue,
                 new ServerAuthorization(TestServerOptions::defaults()),
                 $eventLogger,
             ),
-            $eventLogger,
             teardown: $teardown,
         );
     }

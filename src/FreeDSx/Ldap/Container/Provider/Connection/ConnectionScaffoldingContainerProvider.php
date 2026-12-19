@@ -29,9 +29,11 @@ use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Protocol\RequestDispatcher;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
+use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -70,6 +72,8 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             ConnectionProtection::class => $this->makeConnectionProtection(...),
             ConfidentialityMiddleware::class => $this->makeConfidentialityMiddleware(...),
             BindMiddleware::class => $this->makeBindMiddleware(...),
+            RequestDispatcher::class => $this->makeRequestDispatcher(...),
+            SessionCloser::class => $this->makeSessionCloser(...),
             ServerProtocolHandler::class => $this->makeServerProtocolHandler(...),
         ];
     }
@@ -232,15 +236,31 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    private function makeRequestDispatcher(Container $container): RequestDispatcher
+    {
+        return new RequestDispatcher(
+            queue: $container->get(ServerQueue::class),
+            requestPipeline: $container->get(MiddlewareChain::class),
+            eventLogger: $container->get(EventLogger::class),
+            connectionContext: $container->get(ConnectionContext::class),
+        );
+    }
+
+    private function makeSessionCloser(Container $container): SessionCloser
+    {
+        return new SessionCloser(
+            queue: $container->get(ServerQueue::class),
+            sessionEndPolicy: $container->get(SessionEndPolicy::class),
+        );
+    }
+
     private function makeServerProtocolHandler(Container $container): ServerProtocolHandler
     {
         return new ServerProtocolHandler(
             queue: $container->get(ServerQueue::class),
-            requestPipeline: $container->get(MiddlewareChain::class),
-            sessionEndPolicy: $container->get(SessionEndPolicy::class),
+            dispatcher: $container->get(RequestDispatcher::class),
+            closer: $container->get(SessionCloser::class),
             decodeFailures: $container->get(DecodeFailureResponder::class),
-            eventLogger: $container->get(EventLogger::class),
-            connectionContext: $container->get(ConnectionContext::class),
             teardown: $container->get(SessionTeardownInterface::class),
         );
     }
