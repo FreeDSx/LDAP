@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 
 use function array_filter;
 use function implode;
@@ -58,6 +59,24 @@ readonly class ScopedListQuery
         };
     }
 
+    /**
+     * A sort or count can skip the DN check when the value index covers the entire search.
+     */
+    public function matchingKeys(ListQuerySpec $spec): SqlQuery
+    {
+        if (!$this->canReadKeysFromValues($spec)) {
+            return $this->build(
+                $spec,
+                ListColumns::Keys,
+            );
+        }
+
+        return $this->keysFromValues(
+            $spec,
+            $spec->filter,
+        );
+    }
+
     public function walksParentLinks(ListQuerySpec $spec): bool
     {
         return $this->descendants($spec) === DescendantScope::ParentLinks;
@@ -78,6 +97,42 @@ readonly class ScopedListQuery
         return $spec->filter === null
             ? $this->subtreeScope
             : DescendantScope::DnSuffix;
+    }
+
+    /**
+     * @phpstan-assert-if-true =SqlFilterResult $spec->filter
+     */
+    private function canReadKeysFromValues(ListQuerySpec $spec): bool
+    {
+        return $spec->readsWholeContext()
+            && $this->descendants($spec) === DescendantScope::DnSuffix
+            && $spec->filter?->sidecarCondition !== null
+            && $spec->filter->isExact;
+    }
+
+    private function keysFromValues(
+        ListQuerySpec $spec,
+        SqlFilterResult $filter,
+    ): SqlQuery {
+        $context = $this->conditions->namingContext(
+            $spec,
+            's.naming_context_id',
+        );
+        $visibility = $this->visibilityClause(
+            $spec,
+            's.owner_entry_id',
+        );
+
+        return new SqlQuery(
+            <<<SQL
+                SELECT DISTINCT s.owner_entry_id AS entry_id
+                FROM entry_attribute_values s
+                WHERE ($filter->sidecarCondition)
+                  AND $context->sql
+                  $visibility
+                SQL,
+            [...$filter->params, ...$context->params],
+        );
     }
 
     private function rows(
@@ -182,10 +237,7 @@ readonly class ScopedListQuery
         $contextClause = $context->sql === ''
             ? ''
             : "AND $context->sql";
-        $subentries = $this->conditions->subentries($spec);
-        $visibility = $subentries === null
-            ? ''
-            : "AND $subentries";
+        $visibility = $this->visibilityClause($spec);
         $query = new SqlQuery(
             <<<SQL
                 $select WHERE $filter
@@ -206,6 +258,20 @@ readonly class ScopedListQuery
             $spec,
             true,
         );
+    }
+
+    private function visibilityClause(
+        ListQuerySpec $spec,
+        string $keyColumn = 'entry_id',
+    ): string {
+        $subentries = $this->conditions->subentries(
+            $spec,
+            $keyColumn,
+        );
+
+        return $subentries === null
+            ? ''
+            : "AND $subentries";
     }
 
     private function appendSeek(

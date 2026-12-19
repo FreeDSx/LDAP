@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 
 /**
  * Selects a window of sorted keys without sorting the stored attributes.
@@ -34,10 +33,7 @@ readonly class SortedListQuery
         int $offset,
         int $count,
     ): SqlQuery {
-        $base = $this->scoped->build(
-            $spec,
-            ListColumns::Keys,
-        );
+        $base = $this->scoped->matchingKeys($spec);
         $sorted = $this->dialect->sortedKeysQuery(
             $base->sql,
             $base->params,

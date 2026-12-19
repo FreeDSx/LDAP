@@ -13,7 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
+use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
+use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\NamingContextScopingContractTests;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
@@ -76,6 +81,69 @@ final class MysqlNamingContextScopingTest extends TestCase
         );
         self::assertEmpty($this->pdo->runsMatching('LIMIT ?) probe'));
         self::assertNotEmpty($this->pdo->runsMatching(' UNION '));
+    }
+
+    public function test_a_sort_and_its_counts_read_each_matching_entry_in_the_context_once(): void
+    {
+        $this->storeTypedownList();
+        $options = self::sortedByCn(Filters::present('sn'));
+
+        self::assertSame(
+            [
+                'cn=Alice,dc=example,dc=com',
+                'cn=bob,dc=example,dc=com',
+                'cn=Carol,dc=example,dc=com',
+                'cn=Eve,dc=example,dc=com',
+                'cn=frank,dc=example,dc=com',
+                'cn=Gina,dc=example,dc=com',
+                'cn=Hank,ou=people,dc=example,dc=com',
+            ],
+            self::dnsOf($this->subject->list($options)),
+        );
+        self::assertSame(
+            7,
+            $this->subject->countListed($options),
+        );
+        self::assertSame(
+            3,
+            $this->subject->countAhead(
+                $options,
+                'd',
+            ),
+        );
+        self::assertCount(
+            3,
+            $this->pdo->runsMatching('SELECT DISTINCT s.owner_entry_id AS entry_id'),
+        );
+    }
+
+    public function test_a_sort_and_its_counts_below_the_context_root_exclude_matches_outside_the_subtree(): void
+    {
+        $this->storeTypedownList();
+        $options = new StorageListOptions(
+            scope: new ListScope(
+                baseDn: new Dn('ou=people,dc=example,dc=com'),
+                subtree: true,
+            ),
+            filter: Filters::present('sn'),
+            sortKeys: [new SortKey('cn')],
+        );
+
+        self::assertSame(
+            ['cn=Hank,ou=people,dc=example,dc=com'],
+            self::dnsOf($this->subject->list($options)),
+        );
+        self::assertSame(
+            1,
+            $this->subject->countListed($options),
+        );
+        self::assertSame(
+            0,
+            $this->subject->countAhead(
+                $options,
+                'd',
+            ),
+        );
     }
 
     private function scopesValueSets(): bool
