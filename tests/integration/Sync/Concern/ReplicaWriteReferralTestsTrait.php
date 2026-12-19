@@ -122,7 +122,7 @@ trait ReplicaWriteReferralTestsTrait
                 )),
         );
         $client->bind(
-            'cn=admin,dc=foo,dc=bar',
+            'cn=user,dc=foo,dc=bar',
             '12345',
         );
         $client->create(Entry::fromArray(

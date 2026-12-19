@@ -194,6 +194,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
                 duration: 3600,
                 maxFailure: 3,
             ))));
+        $node = NodeFixture::entry();
         $handlers = $this->containerFor(
             EntryFixture::inMemoryStorage(
                 Entry::fromArray(
@@ -204,6 +205,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
                     ],
                 ),
                 $user,
+                $node,
             ),
             $options,
             [ClockInterface::class => $this->clock],
@@ -218,7 +220,7 @@ final class PasswordPolicyForwardEventsTest extends TestCase
         );
         $handlers->get(new ServerRequestContext($message))->handleRequest(
             $message,
-            NodeFixture::token(NodeFixture::entry()),
+            NodeFixture::token($node),
         );
     }
 

@@ -156,7 +156,7 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\OwnCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverChain;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
@@ -316,7 +316,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             AccessControlInterface::class => $this->makeAccessControl(...),
             BindNameResolverInterface::class => $this->makeIdentityResolverChain(...),
             CredentialPolicyEvaluator::class => $this->makeCredentialPolicyEvaluator(...),
-            OwnCredentialPolicy::class => $this->makeOwnCredentialPolicy(...),
+            NodeCredentialPolicies::class => $this->makeNodeCredentialPolicies(...),
             FilterEvaluatorInterface::class => $this->makeFilterEvaluator(...),
             AssertionPreconditions::class => $this->makeAssertionPreconditions(...),
             UndefinedAttributeTypes::class => $this->makeUndefinedAttributeTypes(...),
@@ -550,16 +550,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
-    private function makeOwnCredentialPolicy(Container $container): OwnCredentialPolicy
+    private function makeNodeCredentialPolicies(Container $container): NodeCredentialPolicies
     {
-        $options = $container->get(ServerOptions::class);
-
-        return new OwnCredentialPolicy(
+        return new NodeCredentialPolicies(
             $container->get(ReadEntryInterface::class),
-            $options->getSchema(),
+            $container->get(ServerOptions::class)->getSchema(),
             $container->get(AttributeTypeSpelling::class),
-            $options->getReplicationConfig()->getId()
-                ?? throw new RuntimeException('Only a node with an id has a credential policy of its own.'),
         );
     }
 

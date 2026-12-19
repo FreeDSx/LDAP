@@ -98,24 +98,27 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         );
         $messageId = $message->getMessageId();
         $head = $this->checkpoints->head();
-        $contentKey = SyncCookie::contentKey(
+
+        // Both read after the head, which leaves any change to the base or the policy they miss in the journal past it.
+        $base = $this->bases->anchor(
+            $request,
+            $this->requestedBase ?? $baseDn,
+        );
+        $audience = $this->audiences->forRequest(
             $request,
             $token,
         );
+        $contentKey = SyncCookie::contentKey(
+            $request,
+            $token,
+            $audience->credentials->marker(),
+        );
         $cancellation = new Cancellation();
-
-        // Anchored after the head, which leaves any base change the anchor misses in the journal past it.
         $query = new SyncQuery(
             $this->access->scopeFor($request),
-            $this->bases->anchor(
-                $request,
-                $this->requestedBase ?? $baseDn,
-            ),
+            $base,
             $request,
-            $this->audiences->forRequest(
-                $request,
-                $token,
-            ),
+            $audience,
             $messageId,
             $contentKey,
             $cancellation,

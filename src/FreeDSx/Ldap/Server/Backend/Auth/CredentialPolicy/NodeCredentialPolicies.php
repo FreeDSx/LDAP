@@ -23,27 +23,26 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use Throwable;
 
 /**
- * Reads the credential policy on this node's own entry, from storage each time, as editing it reloads nothing.
+ * Reads the credential policy on a node's entry, from storage each time, as editing it reloads nothing.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class OwnCredentialPolicy
+class NodeCredentialPolicies
 {
     public function __construct(
         private readonly ReadEntryInterface $entries,
         private readonly Schema $schema,
         private readonly AttributeTypeSpelling $spelling,
-        private readonly NodeId $id,
     ) {}
 
     /**
      * @throws CredentialPolicyUnavailableException
      */
-    public function read(): CredentialPolicy
+    public function read(NodeId $id): CredentialPolicy
     {
-        $entry = $this->entry()
+        $entry = $this->entry($id)
             ?? throw new CredentialPolicyUnavailableException(CredentialPolicyReason::OwnNodeMissing);
 
         try {
@@ -63,10 +62,10 @@ class OwnCredentialPolicy
     /**
      * @throws CredentialPolicyUnavailableException
      */
-    private function entry(): ?Entry
+    private function entry(NodeId $id): ?Entry
     {
         try {
-            return $this->entries->find(NodeEntry::dnOf($this->id)->normalize());
+            return $this->entries->find(NodeEntry::dnOf($id)->normalize());
         } catch (Throwable $e) {
             throw new CredentialPolicyUnavailableException(
                 CredentialPolicyReason::PolicyUnreadable,

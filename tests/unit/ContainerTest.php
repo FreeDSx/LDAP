@@ -926,12 +926,16 @@ class ContainerTest extends TestCase
             )],
         );
 
+        $evaluator = $container->get(CredentialPolicyEvaluator::class);
+
         self::assertSame(
             CredentialPolicyReason::Administrator,
-            $container->get(CredentialPolicyEvaluator::class)->decide(
+            $evaluator->decide(
                 new Dn($member),
-                new CredentialPolicy(),
-                new Dn('dc=foo,dc=bar'),
+                $evaluator->resolve(
+                    new CredentialPolicy(),
+                    new Dn('dc=foo,dc=bar'),
+                ),
             )->reason,
         );
     }

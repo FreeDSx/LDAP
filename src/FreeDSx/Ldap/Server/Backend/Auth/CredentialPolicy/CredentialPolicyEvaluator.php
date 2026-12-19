@@ -29,6 +29,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use Throwable;
 
+use function array_map;
+
 /**
  * Decides whether a read-only node may admit an account, from the policy on its node entry and its local copy.
  *
@@ -50,18 +52,31 @@ class CredentialPolicyEvaluator
     ) {}
 
     /**
-     * @param Dn $syncBase The base the replica's data tree was synced under, which bounds what its copy can resolve.
+     * Decides for an account against a policy already resolved, judging whether its entry is held here.
      */
     public function decide(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $syncBase,
+        ResolvedCredentialPolicy $policy,
     ): CredentialPolicyDecision {
         try {
+            $account = $this->spelling->dn($account);
+
+            if (self::isReserved($account)) {
+                return CredentialPolicyDecision::refuse(CredentialPolicyReason::ReservedContext);
+            }
+
+            $isLocal = $this->backend->get(
+                $account,
+                new EntryProjection(
+                    [self::OBJECT_CLASS],
+                    0,
+                ),
+            ) !== null;
+
             return $this->evaluate(
-                $this->spelling->dn($account),
+                $account,
                 $policy,
-                $this->spelling->dn($syncBase),
+                $isLocal,
             );
         } catch (Throwable) {
             // Any answer to a failure but a refusal would reveal that the name exists.
@@ -70,37 +85,102 @@ class CredentialPolicyEvaluator
     }
 
     /**
+     * Looks up the policy's groups and subtrees within the sync base, as the replica's copy would hold them.
+     *
+     * @param Dn $syncBase The base the replica's data tree was synced under, which bounds what its copy can resolve.
+     *
+     * @throws OperationException
+     */
+    public function resolve(
+        CredentialPolicy $policy,
+        Dn $syncBase,
+    ): ResolvedCredentialPolicy {
+        $base = $this->spelling->dn($syncBase);
+        $subtrees = fn(Dn $subtree): bool => $this->resolvesSubtree(
+            $subtree,
+            $base,
+        );
+        $groups = fn(Dn $group): ?Entry => $this->group(
+            $group,
+            $base,
+        );
+
+        return new ResolvedCredentialPolicy(
+            $policy,
+            array_map(
+                $subtrees,
+                $policy->denySubtrees,
+            ),
+            array_map(
+                $groups,
+                $policy->denyGroups,
+            ),
+            array_map(
+                $subtrees,
+                $policy->allowSubtrees,
+            ),
+            array_map(
+                $groups,
+                $policy->allowGroups,
+            ),
+        );
+    }
+
+    /**
+     * Decides for an account whose entry is held here, against a policy already resolved.
+     */
+    public function decideHeld(
+        Dn $account,
+        ResolvedCredentialPolicy $policy,
+    ): CredentialPolicyDecision {
+        try {
+            $account = $this->spelling->dn($account);
+
+            if (self::isReserved($account)) {
+                return CredentialPolicyDecision::refuse(CredentialPolicyReason::ReservedContext);
+            }
+
+            return $this->evaluate(
+                $account,
+                $policy,
+                true,
+            );
+        } catch (Throwable) {
+            return CredentialPolicyDecision::refuse(CredentialPolicyReason::Undecided);
+        }
+    }
+
+    /**
+     * How many times the rules naming the administrators were replaced, as a reload changes no stored entry.
+     */
+    public function administratorsGeneration(): int
+    {
+        return $this->accessControl->generation();
+    }
+
+    private static function isReserved(Dn $account): bool
+    {
+        return ConfigDn::Root->contains($account) || ConfigDn::Shared->contains($account);
+    }
+
+    /**
      * @throws OperationException
      */
     private function evaluate(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $base,
+        ResolvedCredentialPolicy $policy,
+        bool $isLocal,
     ): CredentialPolicyDecision {
-        if (ConfigDn::Root->contains($account) || ConfigDn::Shared->contains($account)) {
-            return CredentialPolicyDecision::refuse(CredentialPolicyReason::ReservedContext);
-        }
-
-        $isLocal = $this->backend->get(
-            $account,
-            new EntryProjection(
-                [self::OBJECT_CLASS],
-                0,
-            ),
-        ) !== null;
-
         return $this->administrator(
             $account,
             $isLocal,
         ) ?? $this->denied(
             $account,
             $policy,
-            $base,
             $isLocal,
         ) ?? $this->allowed(
             $account,
             $policy,
-            $base,
         );
     }
 
@@ -141,47 +221,35 @@ class CredentialPolicyEvaluator
      */
     private function denied(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $base,
+        ResolvedCredentialPolicy $policy,
         bool $isLocal,
     ): ?CredentialPolicyDecision {
         // Nesting is walked up from the account's own entry, and without it a group cannot say no.
-        if (!$isLocal && $policy->denyGroups !== []) {
+        if (!$isLocal && $policy->policy->denyGroups !== []) {
             return CredentialPolicyDecision::refuse(CredentialPolicyReason::AccountNotLocal);
         }
-        if ($policy->unusable !== []) {
+        if ($policy->policy->unusable !== []) {
             return CredentialPolicyDecision::refuse(
                 CredentialPolicyReason::UnusablePolicy,
-                $policy->unusable[0],
+                $policy->policy->unusable[0],
             );
         }
 
-        return $this->deniedBySubtree(
+        return self::deniedBySubtree(
             $account,
             $policy,
-            $base,
         ) ?? $this->deniedByGroup(
             $account,
             $policy,
-            $base,
         );
     }
 
-    /**
-     * @throws OperationException
-     */
-    private function deniedBySubtree(
+    private static function deniedBySubtree(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $base,
+        ResolvedCredentialPolicy $policy,
     ): ?CredentialPolicyDecision {
-        foreach ($policy->denySubtrees as $subtree) {
-            $resolves = $this->resolvesSubtree(
-                $subtree,
-                $base,
-            );
-
-            if (!$resolves) {
+        foreach ($policy->policy->denySubtrees as $position => $subtree) {
+            if (!$policy->denySubtreesResolved[$position]) {
                 return CredentialPolicyDecision::refuse(
                     CredentialPolicyReason::UnresolvedDeny,
                     NodeEntry::ATTRIBUTE_DENY_SUBTREE,
@@ -203,15 +271,9 @@ class CredentialPolicyEvaluator
      */
     private function deniedByGroup(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $base,
+        ResolvedCredentialPolicy $policy,
     ): ?CredentialPolicyDecision {
-        foreach ($policy->denyGroups as $groupDn) {
-            $group = $this->group(
-                $groupDn,
-                $base,
-            );
-
+        foreach ($policy->denyGroups as $group) {
             if ($group === null) {
                 return CredentialPolicyDecision::refuse(
                     CredentialPolicyReason::UnresolvedDeny,
@@ -240,41 +302,29 @@ class CredentialPolicyEvaluator
      */
     private function allowed(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $base,
+        ResolvedCredentialPolicy $policy,
     ): CredentialPolicyDecision {
-        $isAllowed = $this->isAllowedBySubtree(
+        $isAllowed = self::isAllowedBySubtree(
             $account,
             $policy,
-            $base,
         ) || $this->isAllowedByGroup(
             $account,
             $policy,
-            $base,
         );
 
-        if (!$policy->hasAllow || $isAllowed) {
+        if (!$policy->policy->hasAllow || $isAllowed) {
             return CredentialPolicyDecision::allow();
         }
 
         return CredentialPolicyDecision::refuse(CredentialPolicyReason::NotAllowed);
     }
 
-    /**
-     * @throws OperationException
-     */
-    private function isAllowedBySubtree(
+    private static function isAllowedBySubtree(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $base,
+        ResolvedCredentialPolicy $policy,
     ): bool {
-        foreach ($policy->allowSubtrees as $subtree) {
-            $resolves = $account->isDescendantOf($subtree) && $this->resolvesSubtree(
-                $subtree,
-                $base,
-            );
-
-            if ($resolves) {
+        foreach ($policy->policy->allowSubtrees as $position => $subtree) {
+            if ($policy->allowSubtreesResolved[$position] && $account->isDescendantOf($subtree)) {
                 return true;
             }
         }
@@ -287,15 +337,9 @@ class CredentialPolicyEvaluator
      */
     private function isAllowedByGroup(
         Dn $account,
-        CredentialPolicy $policy,
-        Dn $base,
+        ResolvedCredentialPolicy $policy,
     ): bool {
-        foreach ($policy->allowGroups as $groupDn) {
-            $group = $this->group(
-                $groupDn,
-                $base,
-            );
-
+        foreach ($policy->allowGroups as $group) {
             if ($group === null) {
                 continue;
             }
@@ -315,6 +359,8 @@ class CredentialPolicyEvaluator
 
     /**
      * A subtree inside the synced tree resolves only when held here, as a renamed or missing base names nothing.
+     *
+     * @throws OperationException
      */
     private function resolvesSubtree(
         Dn $subtree,
@@ -337,6 +383,8 @@ class CredentialPolicyEvaluator
 
     /**
      * A group resolves only within the synced tree, held here and naming members, even ones held only elsewhere.
+     *
+     * @throws OperationException
      */
     private function group(
         Dn $group,

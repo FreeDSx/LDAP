@@ -19,6 +19,8 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialWithholdingInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\NoCredentialWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
@@ -38,6 +40,7 @@ final class SyncQueryFixture
         int $messageId,
         string $contentKey = self::CONTENT_KEY,
         Cancellation $cancellation = new Cancellation(),
+        CredentialWithholdingInterface $credentials = new NoCredentialWithholding(),
     ): SyncQuery {
         return new SyncQuery(
             $scope,
@@ -46,6 +49,7 @@ final class SyncQueryFixture
             self::faithfulAudience(
                 $request,
                 $token,
+                $credentials,
             ),
             $messageId,
             $contentKey,
@@ -56,6 +60,7 @@ final class SyncQueryFixture
     public static function faithfulAudience(
         SearchRequest $request,
         TokenInterface $token,
+        CredentialWithholdingInterface $credentials = new NoCredentialWithholding(),
     ): SyncAudience {
         return SyncAudience::node(
             $token,
@@ -64,6 +69,7 @@ final class SyncQueryFixture
                 $request->getAttributesOnly(),
                 SchemaResource::Core->load(),
             ),
+            $credentials,
         );
     }
 }

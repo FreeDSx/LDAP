@@ -67,9 +67,23 @@ final readonly class SyncPersistStreamer
                     ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
                 );
             }
+            $credentials = $query->audience->credentials;
+
+            // A reload journals nothing, and the administrators it names may hold credentials the node already has.
+            if ($credentials->isAccessReloaded()) {
+                yield SyncEnding::refreshRequired($messageId);
+
+                return;
+            }
             $head = $this->checkpoints->head();
 
             if (!$head->equals($position)) {
+                // A policy edit is journaled, which leaves the changes past it to be judged by the policy now in force.
+                if ($credentials->isPolicyChanged()) {
+                    yield SyncEnding::refreshRequired($messageId);
+
+                    return;
+                }
                 // A trim past the consumer's position, or a restore that took its history away, needs a full re-sync.
                 if (!$this->checkpoints->canResumeFrom($position)) {
                     yield SyncEnding::refreshRequired($messageId);

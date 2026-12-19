@@ -44,6 +44,9 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialAdmission;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
@@ -135,8 +138,20 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             SyncAudienceFactory::class => static fn(Container $c): SyncAudienceFactory => new SyncAudienceFactory(
                 $c->get(SearchResultGateFactory::class),
                 $c->get(ServerOptions::class)->getSchema(),
+                $c->get(CredentialPolicyEvaluator::class),
+                $c->get(NodeCredentialPolicies::class),
+                $c->get(NamingContextRegistry::class),
             ),
+            NodeCredentialAdmission::class => $this->makeNodeCredentialAdmission(...),
         ];
+    }
+
+    private function makeNodeCredentialAdmission(Container $container): NodeCredentialAdmission
+    {
+        return new NodeCredentialAdmission(
+            $container->get(CredentialPolicyEvaluator::class),
+            $container->get(NodeCredentialPolicies::class),
+        );
     }
 
     private function makeWithheldAttributePolicy(Container $container): WithheldAttributePolicy
@@ -282,6 +297,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             ),
             registry: $container->get(NamingContextRegistry::class),
             acknowledgement: $this->forwardAcknowledgementFor($container),
+            credentialPolicy: $container->get(NodeCredentialAdmission::class),
         );
     }
 

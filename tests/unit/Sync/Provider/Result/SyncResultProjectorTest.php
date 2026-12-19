@@ -44,6 +44,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\NoCredentialWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
@@ -932,6 +933,7 @@ final class SyncResultProjectorTest extends TestCase
                 $request->getAttributesOnly(),
                 $this->schema,
             ),
+            new NoCredentialWithholding(),
         );
     }
 

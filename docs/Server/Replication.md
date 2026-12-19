@@ -135,9 +135,10 @@ Nothing under `cn=config` or `cn=shared` can be synced, with one exception: a re
 settings and node registry every server shares, whatever the access rules grant. A node's bind state is not sent, and a
 sync filter cannot select on it.
 
-A registered node receives full entries, including attributes hidden from searches such as `userPassword`. Any other
-sync identity receives only what its own search of the base would return. A replica bound as another account holds
-only what that account can read.
+A registered node receives full entries, including attributes hidden from searches such as `userPassword`, except the
+password hashes a read-only node's [credential policy](#credential-policy) withholds. Any other sync identity receives
+only what its own search of the base would return. A replica bound as another account holds only what that account can
+read.
 
 The operational attributes computed on every read, `entryDN`, `hasSubordinates` and `subschemaSubentry`, are never sent
 (RFC 4533 §4.2). A replica computes its own and does not store them if a provider sends them.
@@ -321,7 +322,8 @@ once that refresh completes. A file checkpoint lets a restart resume instead.
 ### Credential Policy
 
 A replica applies the [credential policy](Configuration.md#credential-policy) on its own node entry to every bind,
-Proxied Authorization and SASL authorization identity. A refused account is answered as an unknown name and logs
+Proxied Authorization and SASL authorization identity. The provider does not send it the password hashes of accounts
+the policy refuses. A refused account is answered as an unknown name and logs
 `server.config.credential_policy_refused`. The manager is always admitted; the
 [administrators](Access-Control.md#administrators) named through `RulePresets::credentialProtection()` never are. Changes apply
 to the next request, while sessions already bound keep their identity.
@@ -329,6 +331,8 @@ to the next request, while sessions already bound keep their identity.
 The policy's groups and subtrees, and the administrators group, must lie within the replica's sync base and filter. A
 value the replica cannot resolve refuses rather than admits, and a missing administrators group or node entry refuses
 every account but the manager. A custom password authenticator's own errors reach the client unchanged.
+
+After changing the administrators, remove each replica's checkpoint to have it reload.
 
 ### When a Sync Halts
 

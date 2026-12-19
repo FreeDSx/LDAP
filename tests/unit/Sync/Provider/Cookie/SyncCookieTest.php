@@ -166,6 +166,10 @@ final class SyncCookieTest extends TestCase
                 $base,
                 BindToken::fromUsername('user'),
             ),
+            $this->key(
+                $base,
+                credentials: 'policy',
+            ),
         ];
 
         self::assertSame(
@@ -239,10 +243,12 @@ final class SyncCookieTest extends TestCase
     private function key(
         SearchRequest $request,
         ?TokenInterface $token = null,
+        string $credentials = '',
     ): string {
         return SyncCookie::contentKey(
             $request,
             $token ?? BindToken::fromDn('cn=user,dc=example,dc=com'),
+            $credentials,
         );
     }
 

@@ -44,4 +44,18 @@ readonly class CredentialPolicyDecision
             $attribute,
         );
     }
+
+    public function isAllowed(): bool
+    {
+        return $this->reason === CredentialPolicyReason::Allowed;
+    }
+
+    /**
+     * Whether a failure kept the policy from deciding, rather than the policy refusing.
+     */
+    public function isUndecided(): bool
+    {
+        return $this->reason === CredentialPolicyReason::Undecided
+            || $this->reason === CredentialPolicyReason::AdministratorsUndecided;
+    }
 }
