@@ -40,11 +40,11 @@ final class ListCountQueriesTest extends TestCase
         ));
 
         self::assertStringStartsWith(
-            'SELECT COUNT(*) FROM (SELECT scoped.entry_id FROM (',
+            'SELECT COUNT(*) FROM (',
             $query->sql,
         );
         self::assertStringEndsWith(
-            ') scoped LIMIT ?) listed',
+            ' LIMIT ?) listed',
             $query->sql,
         );
         self::assertStringNotContainsString(
@@ -144,20 +144,30 @@ final class ListCountQueriesTest extends TestCase
         ];
     }
 
-    public function test_mysql_keeps_the_dn_suffix_on_a_filtered_list_at_its_naming_context_root(): void
+    public function test_mysql_limits_the_distinct_owners_it_counts_at_the_context_root(): void
     {
         $query = self::queries(new MysqlDialect())->listed(self::querySpec(
             scope: self::subtreeOf('dc=foo,dc=bar'),
             filter: $this->sidecarLeaf(),
+            limit: 10,
             namingContext: self::wholeContext(7),
         ));
 
         self::assertSame(
+            self::flat(<<<SQL
+                SELECT COUNT(*) FROM (SELECT DISTINCT s.owner_entry_id AS entry_id
+                FROM entry_attribute_values s
+                WHERE (s.attr_name_lower = 'cn' AND s.value_lower = ?)
+                  AND s.naming_context_id = ?
+                LIMIT ?) listed
+                SQL),
+            self::flat($query->sql),
+        );
+        self::assertSame(
             [
                 'smith',
-                'dc=foo,dc=bar',
-                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
                 7,
+                10,
             ],
             $query->params,
         );
@@ -209,7 +219,7 @@ final class ListCountQueriesTest extends TestCase
         );
     }
 
-    public function test_mysql_keeps_the_dn_suffix_on_an_ahead_count_at_its_naming_context_root(): void
+    public function test_mysql_counts_distinct_owners_ahead_of_a_boundary_at_the_context_root(): void
     {
         $query = self::queries(new MysqlDialect())->ahead(
             self::querySpec(
@@ -223,12 +233,14 @@ final class ListCountQueriesTest extends TestCase
             ),
         );
 
+        self::assertStringContainsString(
+            'SELECT DISTINCT s.owner_entry_id AS entry_id',
+            $query->sql,
+        );
         self::assertSame(
             [
                 'sn',
                 'smith',
-                'dc=foo,dc=bar',
-                DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
                 9,
                 'smith',
             ],

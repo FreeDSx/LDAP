@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ScopedListQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SortedListQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ListQueryFixtureTrait;
@@ -444,6 +445,65 @@ final class SortedListQueryTest extends TestCase
                 self::OFFSET,
             ],
             $query->params,
+        );
+    }
+
+    public function test_mysql_sorts_distinct_owners_at_the_context_root_after_excluding_subentries(): void
+    {
+        $query = self::sortedKeys(
+            new MysqlDialect(),
+            new ListQuerySpec(
+                scope: self::subtreeOf(
+                    'dc=foo,dc=bar',
+                    SubentryVisibility::Hide,
+                ),
+                filter: $this->sidecarLeaf(),
+                limit: null,
+                sortKeys: [self::spec(SortKey::ascending('sn'))],
+                namingContext: self::wholeContext(9),
+            ),
+        );
+
+        self::assertStringContainsString(
+            'SELECT DISTINCT s.owner_entry_id AS entry_id',
+            $query->sql,
+        );
+        self::assertStringContainsString(
+            's.owner_entry_id NOT IN',
+            $query->sql,
+        );
+        self::assertStringNotContainsString(
+            'FROM entries',
+            $query->sql,
+        );
+        self::assertSame(
+            [
+                'sn',
+                'smith',
+                9,
+                self::COUNT,
+                self::OFFSET,
+            ],
+            $query->params,
+        );
+    }
+
+    public function test_mysql_keeps_the_dn_check_for_an_inexact_sort_at_the_context_root(): void
+    {
+        $query = self::sortedKeys(
+            new MysqlDialect(),
+            new ListQuerySpec(
+                scope: self::subtreeOf('dc=foo,dc=bar'),
+                filter: $this->sidecarLeaf()->inexact(),
+                limit: null,
+                sortKeys: [self::spec(SortKey::ascending('sn'))],
+                namingContext: self::wholeContext(9),
+            ),
+        );
+
+        self::assertStringContainsString(
+            'lc_dn LIKE ?',
+            $query->sql,
         );
     }
 

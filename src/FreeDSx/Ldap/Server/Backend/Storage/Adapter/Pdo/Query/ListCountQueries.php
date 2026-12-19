@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 
 /**
  * Counts the listed keys or those ahead of a sort boundary.
@@ -34,14 +33,7 @@ readonly class ListCountQueries
      */
     public function listed(ListQuerySpec $spec): SqlQuery
     {
-        $base = $this->scoped->build(
-            $spec,
-            ListColumns::Keys,
-        );
-        $query = new SqlQuery(
-            "SELECT scoped.entry_id FROM ($base->sql) scoped",
-            $base->params,
-        );
+        $query = $this->scoped->matchingKeys($spec);
 
         if ($spec->limit !== null) {
             $query = $query->appending(
@@ -63,10 +55,7 @@ readonly class ListCountQueries
         ListQuerySpec $spec,
         SortBoundary $boundary,
     ): SqlQuery {
-        $base = $this->scoped->build(
-            $spec,
-            ListColumns::Keys,
-        );
+        $base = $this->scoped->matchingKeys($spec);
 
         return new SqlQuery(
             $this->dialect->queryAheadCount(
