@@ -44,6 +44,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
@@ -355,6 +356,66 @@ final class SyncPersistStreamerTest extends TestCase
         self::assertNull($this->firstSent(
             fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
         ));
+    }
+
+    public function test_a_group_changed_when_a_change_lands_ends_with_refresh_required_before_the_change(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entryAt(
+            self::ENTRY_DN,
+            self::ENTRY_UUID,
+        );
+        $credentials = $this->createMock(CredentialWithholdingInterface::class);
+        $credentials
+            ->expects(self::once())
+            ->method('areGroupsChanged')
+            ->with(
+                0,
+                1,
+            )
+            ->willReturn(true);
+        $this->onSleep = function (): void {
+            $this->append(
+                self::ENTRY_DN,
+                self::ENTRY_UUID,
+            );
+        };
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
+        self::assertNull($this->firstSent(
+            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
+        ));
+    }
+
+    public function test_a_lapse_while_reading_group_changes_ends_with_refresh_required(): void
+    {
+        $credentials = $this->createStub(CredentialWithholdingInterface::class);
+        $credentials
+            ->method('areGroupsChanged')
+            ->willThrowException(new JournalLapsedException(0));
+        $this->onSleep = function (): void {
+            $this->append(
+                self::ENTRY_DN,
+                self::ENTRY_UUID,
+            );
+        };
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
     }
 
     public function test_an_idle_stream_does_not_read_its_policy(): void

@@ -29,7 +29,9 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
@@ -42,6 +44,7 @@ use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncReadGuard;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 
@@ -123,9 +126,14 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $contentKey,
             $cancellation,
         );
-        $sinceSeq = $this->checkpoints->resumeFrom(
-            $control,
-            $contentKey,
+        $sinceSeq = $this->resumable(
+            $this->checkpoints->resumeFrom(
+                $control,
+                $contentKey,
+            ),
+            $head,
+            $query,
+            $deadline,
         );
         $state = new SearchResultState();
 
@@ -223,6 +231,39 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             QueueWriterConfig::polled(),
             $cancellation,
         );
+    }
+
+    /**
+     * The seq to resume after, or null when a group deciding credentials changed past it.
+     *
+     * @throws OperationException
+     */
+    private function resumable(
+        ?int $sinceSeq,
+        JournalPosition $head,
+        SyncQuery $query,
+        ReadDeadline $deadline,
+    ): ?int {
+        if ($sinceSeq === null) {
+            return null;
+        }
+
+        try {
+            $areGroupsChanged = $query->audience->credentials->areGroupsChanged(
+                $sinceSeq,
+                $head->seq,
+                new SyncReadGuard(
+                    $query->cancellation,
+                    $deadline,
+                ),
+            );
+        } catch (JournalLapsedException) {
+            return null;
+        }
+
+        return $areGroupsChanged
+            ? null
+            : $sinceSeq;
     }
 
     /**

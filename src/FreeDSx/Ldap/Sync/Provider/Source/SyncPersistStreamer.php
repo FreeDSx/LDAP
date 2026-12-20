@@ -99,6 +99,19 @@ final readonly class SyncPersistStreamer
                 }
 
                 try {
+                    // Group membership changes no member's own entry.
+                    $areGroupsChanged = $credentials->areGroupsChanged(
+                        $position->seq,
+                        $head->seq,
+                        new SyncReadGuard($query->cancellation),
+                    );
+
+                    if ($areGroupsChanged) {
+                        yield SyncEnding::refreshRequired($messageId);
+
+                        return;
+                    }
+
                     yield from $this->batcher->batch(
                         $this->changes->since(
                             $position->seq,

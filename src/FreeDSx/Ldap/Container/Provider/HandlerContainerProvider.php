@@ -40,8 +40,10 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnbindHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnsupportedExtendedHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerVlvHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerWhoAmIHandler;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
+use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
@@ -95,6 +97,9 @@ use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
 use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupClosure;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupClosureInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAudienceFactory;
@@ -141,9 +146,28 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $c->get(CredentialPolicyEvaluator::class),
                 $c->get(NodeCredentialPolicies::class),
                 $c->get(NamingContextRegistry::class),
+                $c->get(GroupWatch::class),
+            ),
+            GroupClosureInterface::class => $this->makeGroupClosure(...),
+            // Only reached by a sync, which needs a journal.
+            GroupWatch::class => static fn(Container $c): GroupWatch => new GroupWatch(
+                $c->get(GroupClosureInterface::class),
+                new ChangeStream($c->get(ChangeJournalInterface::class)),
+                $c->get(LinkedAttributes::class),
+                $c->get(AttributeTypeSpelling::class),
             ),
             NodeCredentialAdmission::class => $this->makeNodeCredentialAdmission(...),
         ];
+    }
+
+    private function makeGroupClosure(Container $container): GroupClosureInterface
+    {
+        return new GroupClosure(
+            $container->get(ReadBackendInterface::class),
+            $container->get(ReloadableAccessControl::class),
+            $container->get(LinkedAttributes::class),
+            $container->get(AttributeTypeSpelling::class),
+        );
     }
 
     private function makeNodeCredentialAdmission(Container $container): NodeCredentialAdmission

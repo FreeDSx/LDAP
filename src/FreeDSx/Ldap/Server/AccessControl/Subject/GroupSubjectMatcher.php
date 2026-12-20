@@ -38,7 +38,11 @@ use LogicException;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class GroupSubjectMatcher implements SubjectMatcherInterface, BackendAwareInterface, DnSpellableInterface
+final class GroupSubjectMatcher implements
+    SubjectMatcherInterface,
+    BackendAwareInterface,
+    DnSpellableInterface,
+    GroupSubjectInterface
 {
     private readonly Dn $groupDn;
 
@@ -83,6 +87,16 @@ final class GroupSubjectMatcher implements SubjectMatcherInterface, BackendAware
             $this->cacheTtl,
             $this->clock,
         );
+    }
+
+    public function groupDn(): Dn
+    {
+        return $this->groupDn;
+    }
+
+    public function memberAttribute(): string
+    {
+        return $this->memberAttribute;
     }
 
     public function setBackend(ReadBackendInterface $backend): void

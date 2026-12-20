@@ -30,8 +30,11 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -63,9 +66,11 @@ final class CredentialPolicyEvaluatorTest extends TestCase
 
     private ReadBackendInterface $backend;
 
+    private InMemoryStorage $storage;
+
     protected function setUp(): void
     {
-        $this->backend = $this->backendFor(EntryFixture::inMemoryStorage(
+        $this->storage = EntryFixture::inMemoryStorage(
             Entry::create(
                 self::BASE,
                 ['objectClass' => ['domain'], 'dc' => ['foo']],
@@ -115,7 +120,8 @@ final class CredentialPolicyEvaluatorTest extends TestCase
                     'member' => [self::ALICE],
                 ],
             ),
-        ));
+        );
+        $this->backend = $this->backendFor($this->storage);
     }
 
     public function test_no_policy_allows_an_account(): void
@@ -739,6 +745,142 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         self::assertTrue($decision->isUndecided());
     }
 
+    public function test_an_administrators_group_is_read_again_on_each_resolve(): void
+    {
+        $subject = $this->evaluator($this->accessControl(
+            AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::SITE))),
+        ));
+        $before = $this->decideBy(
+            $subject,
+            self::ALICE,
+        );
+
+        $this->storage->store(EntryFixture::withUuid(Entry::create(
+            self::SITE,
+            ['objectClass' => ['groupOfNames'], 'cn' => ['site'], 'member' => [self::BOB]],
+        )));
+
+        self::assertSame(
+            [CredentialPolicyReason::Administrator, CredentialPolicyReason::Allowed],
+            [
+                $before->reason,
+                $this->decideBy(
+                    $subject,
+                    self::ALICE,
+                )->reason,
+            ],
+        );
+    }
+
+    public function test_a_missing_administrators_group_refuses(): void
+    {
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
+            $this->decide(
+                self::ALICE,
+                administrators: Subject::group('cn=missing,dc=foo,dc=bar'),
+            ),
+        );
+    }
+
+    public function test_an_administrators_group_that_cannot_be_decided_refuses(): void
+    {
+        $backend = $this->createStub(ReadBackendInterface::class);
+        $backend
+            ->method('get')
+            ->willReturn(Entry::create(
+                self::SITE,
+                ['member' => [self::BOB]],
+            ));
+        $backend
+            ->method('isGroupMember')
+            ->willThrowException(new OperationException('unreadable'));
+        $rules = AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::SITE)));
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
+            $this->decideBy(
+                $this->evaluator(
+                    $this->accessControl($rules),
+                    $backend,
+                ),
+                self::ALICE,
+            ),
+        );
+    }
+
+    #[DataProvider('administratorsLinkCapProvider')]
+    public function test_an_administrators_group_is_read_whole_only_without_a_back_link(
+        string $memberAttribute,
+        ?int $linkCap,
+    ): void {
+        $backend = $this->createMock(ReadBackendInterface::class);
+        $backend
+            ->expects(self::once())
+            ->method('get')
+            ->with(
+                self::anything(),
+                self::callback(static fn(EntryProjection $projection): bool => $projection->linkCap === $linkCap),
+            )
+            ->willReturn(Entry::create(self::SITE));
+        $rules = AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(
+            self::SITE,
+            $memberAttribute,
+        )));
+
+        $this->evaluator(
+            $this->accessControl($rules),
+            $backend,
+        )->resolve(
+            new CredentialPolicy(),
+            new Dn(self::BASE),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, ?int}>
+     */
+    public static function administratorsLinkCapProvider(): array
+    {
+        return [
+            'member, found through memberOf' => ['member', EntryProjection::DEFAULT_LINK_CAP],
+            'uniqueMember, with no back-link' => ['uniqueMember', null],
+        ];
+    }
+
+    public function test_the_shape_changes_only_when_what_resolves_changes(): void
+    {
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()->with(
+            RulePresets::credentialProtection(),
+        )));
+        $policy = new CredentialPolicy(denyGroups: [new Dn(self::SITE), new Dn(self::ADMINS)]);
+        $reordered = new CredentialPolicy(denyGroups: [new Dn(self::ADMINS), new Dn(self::SITE)]);
+        $before = $subject->resolve(
+            $policy,
+            new Dn(self::BASE),
+        )->shape();
+        $sameReordered = $subject->resolve(
+            $reordered,
+            new Dn(self::BASE),
+        )->shape();
+
+        $this->storage->store(EntryFixture::withUuid(Entry::create(
+            self::SITE,
+            ['objectClass' => ['groupOfNames'], 'cn' => ['site']],
+        )));
+
+        self::assertSame(
+            [true, false],
+            [
+                $before === $sameReordered,
+                $before === $subject->resolve(
+                    $policy,
+                    new Dn(self::BASE),
+                )->shape(),
+            ],
+        );
+    }
+
     public function test_the_administrators_generation_counts_each_reload(): void
     {
         $accessControl = $this->accessControl(AclRules::fromEmpty());
@@ -794,6 +936,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             $accessControl,
             new AttributeTypeSpelling($this->serverOptions()->getSchema()),
             $references,
+            new LinkedAttributes($this->serverOptions()->getSchema()),
         );
     }
 

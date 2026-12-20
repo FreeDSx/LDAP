@@ -25,7 +25,10 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeReadGuardInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\WatchedGroups;
 use Throwable;
 
 use function array_filter;
@@ -50,6 +53,10 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
 
     private int $generation;
 
+    private string $shape;
+
+    private ?WatchedGroups $watched = null;
+
     /**
      * @var array<string, bool> Whether each attribute name, lower-cased, names a credential.
      */
@@ -66,10 +73,13 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         private readonly Schema $schema,
         private readonly NodeId $node,
         private readonly Dn $base,
+        private readonly GroupWatch $groups,
     ) {
+        // Taken first, as a reload while the administrators are listed must end the sync.
         $this->generation = $this->evaluator->administratorsGeneration();
         $this->policy = $this->read();
         $this->resolved = $this->resolve($this->policy);
+        $this->shape = $this->resolved->shape();
     }
 
     public function withheldFrom(Entry $entry): Entry
@@ -105,7 +115,8 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
 
     public function marker(): string
     {
-        return self::MARKER . $this->policy->digest();
+        // A deny group that stopped resolving leaves no record for a resume to find.
+        return self::MARKER . $this->policy->digest() . ':' . $this->shape;
     }
 
     public function isAccessReloaded(): bool
@@ -123,7 +134,23 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         // The groups and subtrees it names may have changed though the policy did not.
         $this->resolved = $this->resolve($policy);
 
-        return false;
+        return $this->resolved->shape() !== $this->shape;
+    }
+
+    public function areGroupsChanged(
+        int $afterSeq,
+        int $throughSeq,
+        ChangeReadGuardInterface $guard,
+    ): bool {
+        // Read lazily, as a refresh alone never needs them.
+        $this->watched ??= $this->watchGroups();
+
+        return $this->groups->isTouched(
+            $this->watched,
+            $afterSeq,
+            $throughSeq,
+            $guard,
+        );
     }
 
     /**
@@ -159,6 +186,21 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         try {
             return $this->evaluator->resolve(
                 $policy,
+                $this->base,
+            );
+        } catch (Throwable $e) {
+            self::failUnavailable($e);
+        }
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function watchGroups(): WatchedGroups
+    {
+        try {
+            return $this->groups->watch(
+                $this->policy,
                 $this->base,
             );
         } catch (Throwable $e) {

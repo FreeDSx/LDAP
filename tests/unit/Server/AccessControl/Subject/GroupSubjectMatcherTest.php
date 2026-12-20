@@ -202,6 +202,19 @@ final class GroupSubjectMatcherTest extends TestCase
         yield 'uniqueMember' => ['2.5.4.50', 'uniqueMember'];
     }
 
+    public function test_it_names_its_group_and_member_attribute_as_spelled(): void
+    {
+        $subject = (new GroupSubjectMatcher(
+            'cn=admins,dc=foo,dc=bar',
+            '2.5.4.50',
+        ))->spelledBy($this->spelling);
+
+        self::assertSame(
+            ['cn=admins,dc=foo,dc=bar', 'uniqueMember'],
+            [$subject->groupDn()->toString(), $subject->memberAttribute()],
+        );
+    }
+
     public function test_a_respelled_group_keeps_its_cache_lifetime_and_clock(): void
     {
         $clock = FrozenClock::fromString('2026-01-01 00:00:00');

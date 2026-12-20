@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
 
 /**
  * Builds the audience of one sync request for the identity it runs as.
@@ -41,6 +42,7 @@ readonly class SyncAudienceFactory
         private CredentialPolicyEvaluator $evaluator,
         private NodeCredentialPolicies $policies,
         private NamingContextRegistry $namingContexts,
+        private GroupWatch $groups,
     ) {}
 
     /**
@@ -102,6 +104,7 @@ readonly class SyncAudienceFactory
             $this->schema,
             $node->id,
             $base,
+            $this->groups,
         );
     }
 }
