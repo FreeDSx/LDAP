@@ -58,13 +58,13 @@ trait RawClientQueueTrait
         );
     }
 
-    private function boundRawQueue(string $name = 'cn=user,dc=foo,dc=bar'): ClientQueue
+    private function boundRawQueue(): ClientQueue
     {
         $queue = $this->rawQueue();
         $queue->sendMessage(new LdapMessageRequest(
             1,
             Operations::bind(
-                $name,
+                'cn=user,dc=foo,dc=bar',
                 '12345',
             ),
         ));

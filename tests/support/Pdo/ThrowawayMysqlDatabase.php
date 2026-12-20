@@ -21,6 +21,7 @@ use PDOException;
 use function array_replace;
 use function bin2hex;
 use function extension_loaded;
+use function gc_collect_cycles;
 use function getenv;
 use function preg_replace;
 use function random_bytes;
@@ -118,8 +119,12 @@ final class ThrowawayMysqlDatabase
         return $pdo;
     }
 
+    /**
+     * Drops the database, first collecting the containers of finished tests, as each holds its connection until then.
+     */
     public function drop(): void
     {
+        gc_collect_cycles();
         $this->server->exec("DROP DATABASE IF EXISTS `{$this->name}`");
     }
 

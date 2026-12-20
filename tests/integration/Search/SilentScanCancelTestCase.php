@@ -33,7 +33,7 @@ use function microtime;
 use function usleep;
 
 /**
- * A search or sync that reads a long while without sending anything still stops soon after a cancel or abandon.
+ * A search or sync that reads a long while without sending anything still stops on a cancel, abandon or time limit.
  */
 abstract class SilentScanCancelTestCase extends ServerTestCase
 {
@@ -128,6 +128,24 @@ abstract class SilentScanCancelTestCase extends ServerTestCase
         $queue->sendMessage($this->syncOf(SyncRequestControl::MODE_REFRESH_AND_PERSIST));
 
         $this->assertCanceledSoonWithARequestBehind($queue);
+    }
+
+    public function testATimeLimitEndsAFullRefreshThatSendsNothing(): void
+    {
+        $queue = $this->boundRawQueue();
+        $queue->sendMessage(new LdapMessageRequest(
+            self::OPERATION_ID,
+            $this->scan()->timeLimit(1),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_ONLY),
+        ));
+
+        self::assertSame(
+            [self::OPERATION_ID => ResultCode::TIME_LIMIT_EXCEEDED],
+            $this->resultsOf(
+                $queue,
+                self::OPERATION_ID,
+            ),
+        );
     }
 
     /**

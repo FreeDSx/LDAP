@@ -179,11 +179,11 @@ trait ReplicaAccessTestsTrait
             self::POLICY_ACCOUNT,
         );
         $refused = $this->pollUntil(
-            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::INVALID_CREDENTIALS,
+            fn(): bool => $this->proxiedReadResultAs(self::POLICY_ACCOUNT) === ResultCode::AUTHORIZATION_DENIED,
         );
         $whileRefused = [
             $this->bindResultOf('cn=nobody,dc=foo,dc=bar'),
-            $this->proxiedReadResultAs(self::POLICY_ACCOUNT),
+            $this->bindResultOf(self::POLICY_ACCOUNT),
             $this->resultCodeOf(fn(LdapClient $client) => $client->bind(
                 AuthOptionGroup::MANAGER_DN,
                 AuthOptionGroup::MANAGER_PASSWORD,
@@ -217,7 +217,7 @@ trait ReplicaAccessTestsTrait
                 true,
                 [
                     ResultCode::INVALID_CREDENTIALS,
-                    ResultCode::AUTHORIZATION_DENIED,
+                    ResultCode::INVALID_CREDENTIALS,
                     ResultCode::SUCCESS,
                     true,
                 ],
