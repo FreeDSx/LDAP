@@ -60,7 +60,7 @@ final class PdoConnectorTest extends TestCase
         self::assertSame(
             [
                 'busy_timeout' => 5000,
-                'synchronous' => 1,
+                'synchronous' => 2,
                 'mmap_size' => 268_435_456,
                 'journal_mode' => 'wal',
                 'foreign_keys' => 1,
@@ -75,12 +75,12 @@ final class PdoConnectorTest extends TestCase
         $this->config = PdoConfig::forSqlite($this->databasePath)
             ->setSqliteBusyTimeout(1234)
             ->setSqliteMmapSize(1_048_576)
-            ->setSqliteDurableCommits(true);
+            ->setSqliteDurableCommits(false);
 
         self::assertSame(
             [
                 'busy_timeout' => 1234,
-                'synchronous' => 2,
+                'synchronous' => 1,
                 'mmap_size' => 1_048_576,
                 'journal_mode' => 'wal',
                 'foreign_keys' => 1,

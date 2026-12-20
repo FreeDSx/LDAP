@@ -98,9 +98,9 @@ final class PdoConfigTest extends TestCase
         );
     }
 
-    public function test_sqlite_does_not_flush_every_commit_by_default(): void
+    public function test_sqlite_flushes_every_commit_by_default(): void
     {
-        self::assertFalse(PdoConfig::forSqlite(':memory:')->getSqliteDurableCommits());
+        self::assertTrue(PdoConfig::forSqlite(':memory:')->getSqliteDurableCommits());
     }
 
     public function test_it_takes_its_pdo_options_from_the_driver(): void
@@ -154,7 +154,7 @@ final class PdoConfigTest extends TestCase
             ->setSqliteHeapLimit(1_048_576)
             ->setSqliteBusyTimeout(0)
             ->setSqliteMmapSize(0)
-            ->setSqliteDurableCommits(true);
+            ->setSqliteDurableCommits(false);
 
         self::assertFalse($config->getSerializeSwooleWrites());
         self::assertFalse($config->getInitializeSchema());
@@ -174,7 +174,7 @@ final class PdoConfigTest extends TestCase
             0,
             $config->getSqliteMmapSize(),
         );
-        self::assertTrue($config->getSqliteDurableCommits());
+        self::assertFalse($config->getSqliteDurableCommits());
     }
 
     public function test_a_negative_sqlite_busy_timeout_is_refused(): void

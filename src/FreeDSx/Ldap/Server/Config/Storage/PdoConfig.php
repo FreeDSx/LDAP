@@ -51,7 +51,7 @@ final class PdoConfig implements StorageConfigInterface
      */
     private int $sqliteMmapSize = 268435456;
 
-    private bool $sqliteDurableCommits = false;
+    private bool $sqliteDurableCommits = true;
 
     private function __construct(
         private readonly PdoDriver $driver,
