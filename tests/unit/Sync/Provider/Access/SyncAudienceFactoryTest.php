@@ -136,13 +136,13 @@ final class SyncAudienceFactoryTest extends TestCase
         self::assertNotNull($admitted->get('cn'));
     }
 
-    public function test_a_read_only_node_whose_policy_cannot_be_read_is_not_served(): void
+    public function test_a_read_only_node_whose_entry_is_gone_is_denied_access(): void
     {
         $token = NodeFixture::token(NodeFixture::entry());
 
         $this->expectExceptionObject(new OperationException(
-            'The credentials a node may be sent could not be decided.',
-            ResultCode::UNAVAILABLE,
+            'Access denied.',
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
         ));
 
         $this->subject->forRequest(
