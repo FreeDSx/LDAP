@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Export;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Ldif\LdifWriter;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
@@ -48,6 +49,7 @@ final readonly class DirectoryDumper
 
     /**
      * @return iterable<string>
+     * @throws InvalidArgumentException when a stored attribute description is not one LDIF can write
      */
     public function dump(DumpOptions $options = new DumpOptions()): iterable
     {

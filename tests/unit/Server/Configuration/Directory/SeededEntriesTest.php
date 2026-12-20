@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -117,6 +118,33 @@ final class SeededEntriesTest extends TestCase
         $this->subject->assertValid(SystemPolicyEntry::forManager()
             ->seed(TestServerOptions::defaults())
             ->reset('pwdAttribute'));
+    }
+
+    #[DataProvider('settingsUnderAnOption')]
+    public function test_a_setting_under_an_option_is_a_constraint_violation(Entry $updated): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+        $this->expectExceptionMessage('cannot carry options');
+
+        $this->subject->assertValid($updated);
+    }
+
+    /**
+     * @return array<string, array{Entry}>
+     */
+    public static function settingsUnderAnOption(): array
+    {
+        return [
+            'a section setting' => [Entry::fromArray(
+                ConfigDn::Limits->value,
+                ['freeDSxLimitSize;x-a' => ['5']],
+            )],
+            'the manager policy pointer' => [Entry::fromArray(
+                ConfigDn::Manager->value,
+                ['pwdPolicySubentry;x-a' => [ConfigDn::ManagerPolicy->value]],
+            )],
+        ];
     }
 
     public function test_an_entry_outside_every_seeded_entry_is_not_held_to_one(): void

@@ -78,7 +78,7 @@ final class PasswordResetGate
         }
 
         foreach ($changes as $change) {
-            if (strcasecmp($change->getAttribute()->getName(), AttributeTypeOid::NAME_USER_PASSWORD) !== 0) {
+            if (strcasecmp($change->getAttribute()->getDescription(), AttributeTypeOid::NAME_USER_PASSWORD) !== 0) {
                 return false;
             }
         }

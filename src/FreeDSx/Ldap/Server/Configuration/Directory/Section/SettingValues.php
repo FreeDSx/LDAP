@@ -179,7 +179,10 @@ readonly class SettingValues
         string $attribute,
         string $accepted,
     ): ?string {
-        $values = $this->entry->get($attribute)?->getValues() ?? [];
+        $values = $this->entry->get(
+            $attribute,
+            strict: true,
+        )?->getValues() ?? [];
 
         if ($values === []) {
             return null;

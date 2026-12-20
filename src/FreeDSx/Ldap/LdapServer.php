@@ -173,6 +173,7 @@ class LdapServer
      * operational attributes.
      *
      * @throws RuntimeException when the configuration is refused
+     * @throws InvalidArgumentException when a stored attribute description is not one LDIF can write
      */
     public function dump(
         LdifOutputInterface $output,

@@ -98,6 +98,26 @@ final class PasswordDeleteResolverTest extends TestCase
         self::assertFalse($resolved->refusedGuessAt(0));
     }
 
+    public function test_a_delete_under_an_option_is_left_as_sent_without_a_check(): void
+    {
+        $command = $this->modify(Change::delete(
+            'userPassword;x-a',
+            'old-secret',
+        ));
+
+        $resolved = $this->subject->resolve(
+            $command,
+            [$this->passwordStorage->encode('old-secret')],
+            $this->contextOf(self::USER_DN),
+        );
+
+        self::assertSame(
+            $command,
+            $resolved->command,
+        );
+        self::assertFalse($resolved->refusedGuessAt(0));
+    }
+
     public function test_a_stored_value_named_exactly_is_kept_beside_a_cleartext_that_resolves(): void
     {
         $first = $this->passwordStorage->encode('a-secret');

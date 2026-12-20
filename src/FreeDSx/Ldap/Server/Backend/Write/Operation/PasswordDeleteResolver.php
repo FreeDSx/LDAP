@@ -87,7 +87,8 @@ readonly class PasswordDeleteResolver
         $deletes = [];
 
         foreach ($command->changes as $key => $change) {
-            if (!$change->getAttribute()->equals($password)) {
+            // A value under an option is never a credential and verifies nothing.
+            if (!$change->getAttribute()->equals($password, strict: true)) {
                 continue;
             }
             if ($change->getType() !== Change::TYPE_DELETE) {
