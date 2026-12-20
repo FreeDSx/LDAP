@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use function array_diff;
 use function array_filter;
 use function array_values;
+use function sprintf;
 use function strcasecmp;
 
 /**
@@ -101,6 +102,10 @@ readonly class SeededEntries
             if (!$entry->dn()->equals($updated->getDn())) {
                 continue;
             }
+            self::assertSettingsUntagged(
+                $entry,
+                $updated,
+            );
 
             try {
                 $entry->assertValid($updated);
@@ -111,6 +116,43 @@ readonly class SeededEntries
                 );
             }
         }
+    }
+
+    /**
+     * A setting under an option would be checked and served apart from the untagged value the server reads.
+     *
+     * @throws OperationException
+     */
+    private static function assertSettingsUntagged(
+        SeededEntryInterface $entry,
+        Entry $updated,
+    ): void {
+        foreach ($updated->getAttributes() as $attribute) {
+            if (!$attribute->hasOptions() || !self::isSetting($entry, $attribute->getName())) {
+                continue;
+            }
+
+            throw new OperationException(
+                sprintf(
+                    'The setting "%s" cannot carry options.',
+                    $attribute->getName(),
+                ),
+                ResultCode::CONSTRAINT_VIOLATION,
+            );
+        }
+    }
+
+    private static function isSetting(
+        SeededEntryInterface $entry,
+        string $name,
+    ): bool {
+        foreach ($entry->settings() as $setting) {
+            if (strcasecmp($setting, $name) === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

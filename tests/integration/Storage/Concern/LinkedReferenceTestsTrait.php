@@ -149,7 +149,7 @@ trait LinkedReferenceTestsTrait
         $group = $this->seedGroup('link-ranged-write');
         $this->authenticateAdmin();
 
-        $this->expectOperationCode(ResultCode::UNWILLING_TO_PERFORM);
+        $this->expectOperationCode(ResultCode::UNDEFINED_ATTRIBUTE_TYPE);
 
         $this->ldapClient()->send(Operations::modify(
             $group,

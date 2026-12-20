@@ -622,6 +622,85 @@ trait StorageBoundsTestsTrait
         )));
     }
 
+    #[DataProvider('validationModeProvider')]
+    public function testAnOptionOutsideTheAttributeGrammarIsRefusedByAnAddAndAModify(string $mode): void
+    {
+        $this->restartUnderValidationMode($mode);
+        $codes = [];
+
+        foreach (['x-é', 'x y', "x\nfoo"] as $i => $option) {
+            $codes[] = $this->codeAnswering(Operations::add(Entry::fromArray(
+                "cn=badoption{$i},dc=foo,dc=bar",
+                [
+                    'objectClass' => ['inetOrgPerson'],
+                    'cn' => ["badoption{$i}"],
+                    'sn' => ['Bad'],
+                    "description;{$option}" => ['value'],
+                ],
+            )));
+            $codes[] = $this->codeAnswering(Operations::modify(
+                'cn=user,dc=foo,dc=bar',
+                Change::add(
+                    "description;{$option}",
+                    'value',
+                ),
+            ));
+        }
+
+        self::assertSame(
+            array_fill(
+                0,
+                6,
+                ResultCode::UNDEFINED_ATTRIBUTE_TYPE,
+            ),
+            $codes,
+        );
+    }
+
+    #[DataProvider('validationModeProvider')]
+    public function testUserPasswordUnderAnOptionIsRefusedByAnAddAndAModify(string $mode): void
+    {
+        $this->restartUnderValidationMode($mode);
+        $add = $this->codeAnswering(Operations::add(Entry::fromArray(
+            'cn=taggedpassword,dc=foo,dc=bar',
+            [
+                'objectClass' => ['inetOrgPerson'],
+                'cn' => ['taggedpassword'],
+                'sn' => ['Tagged'],
+                'userPassword;x-a' => ['Tagged-Secret-1234'],
+            ],
+        )));
+        $this->authenticateUser();
+
+        self::assertSame(
+            [
+                ResultCode::CONSTRAINT_VIOLATION,
+                ResultCode::CONSTRAINT_VIOLATION,
+            ],
+            [
+                $add,
+                $this->codeAnswering(Operations::modify(
+                    'cn=user,dc=foo,dc=bar',
+                    Change::add(
+                        'userPassword;lang-en',
+                        'Tagged-Secret-1234',
+                    ),
+                )),
+            ],
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function validationModeProvider(): array
+    {
+        return [
+            'strict' => ['strict'],
+            'off' => ['off'],
+        ];
+    }
+
     public function testANumericAttributeTypeIsRefusedWithValidationOff(): void
     {
         $this->stopServer();
@@ -1123,6 +1202,33 @@ trait StorageBoundsTestsTrait
             "\x01",
             $bytes - strlen($header),
         );
+    }
+
+    private function restartUnderValidationMode(string $mode): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                "--validation-mode={$mode}",
+            ],
+        );
+        $this->authenticateAdmin();
+    }
+
+    /**
+     * The result code the request answers, 0 when it succeeds.
+     */
+    private function codeAnswering(RequestInterface $request): int
+    {
+        try {
+            $this->ldapClient()->send($request);
+
+            return ResultCode::SUCCESS;
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
     }
 
     private function photoMatches(string $photo): int

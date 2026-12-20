@@ -50,7 +50,7 @@ final readonly class LdifWriter
 
     /**
      * @param iterable<RequestInterface> $requests
-     * @throws InvalidArgumentException when a request type is not serializable to LDIF
+     * @throws InvalidArgumentException when a request type, or an attribute description it names, cannot be LDIF
      */
     public function write(iterable $requests): string
     {
@@ -166,6 +166,7 @@ final readonly class LdifWriter
         };
         $attribute = $change->getAttribute();
         $attrName = $attribute->getDescription();
+        self::assertWritable($attrName);
 
         $lines = [$this->line($op, $attrName)];
 
@@ -220,6 +221,8 @@ final readonly class LdifWriter
         string $attribute,
         string $value,
     ): string {
+        self::assertWritable($attribute);
+
         if ($value === '') {
             return $attribute . ':';
         }
@@ -228,6 +231,19 @@ final readonly class LdifWriter
         }
 
         return $this->fold($attribute . ': ' . $value);
+    }
+
+    /**
+     * @throws InvalidArgumentException when the description is outside the grammar, which no LDIF line can encode
+     */
+    private static function assertWritable(string $description): void
+    {
+        // A line break in a description would start a record of its own.
+        if (Attribute::isValidDescription($description)) {
+            return;
+        }
+
+        throw new InvalidArgumentException('An attribute description is not one LDIF can write.');
     }
 
     /**

@@ -133,6 +133,7 @@ final readonly class SchemaViolationGate
         $this->assertDescriptionsStorable($write->entry);
         $this->assertTypesNamed($write);
         $this->assertOptionsNamed($write);
+        $this->assertPasswordUntagged($write);
         $this->assertRdnTypesDistinct($write);
         $this->assertNamedByUserAttributes($write);
         $this->assertServerOwnedUntouched($write);
@@ -214,33 +215,58 @@ final readonly class SchemaViolationGate
     }
 
     /**
-     * RFC 4512 2.5: an attribute option is one or more characters, whatever the mode allows.
+     * RFC 4512 2.5: an attribute option is one or more letters, digits or hyphens, whatever the mode allows.
      *
      * @throws OperationException
      */
     private function assertOptionsNamed(SchemaWrite $write): void
     {
-        // An add names every attribute it stores, while a modify names only the attributes it changes.
-        $attributes = $write->operation === OperationType::Add
-            ? $write->entry->getAttributes()
-            : array_map(
-                static fn(Change $change): Attribute => $change->getAttribute(),
-                $write->changes,
-            );
-
-        foreach ($attributes as $attribute) {
-            if (!$attribute->getOptions()->has('')) {
+        foreach (self::namedAttributes($write) as $attribute) {
+            if (Attribute::isValidDescription($attribute->getDescription())) {
                 continue;
             }
 
+            // Only the checked type is named, as the option may hold any byte.
             throw new OperationException(
                 sprintf(
-                    'The "%s" attribute description holds an empty option.',
+                    'The "%s" attribute description holds an option that is not letters, digits and hyphens.',
                     $attribute->getName(),
                 ),
                 ResultCode::UNDEFINED_ATTRIBUTE_TYPE,
             );
         }
+    }
+
+    /**
+     * A userPassword value under an option could never be a credential, as a bind reads only the untagged one.
+     *
+     * @throws OperationException
+     */
+    private function assertPasswordUntagged(SchemaWrite $write): void
+    {
+        foreach (self::namedAttributes($write) as $attribute) {
+            if (!$attribute->hasOptions() || !$attribute->equals(new Attribute(AttributeTypeOid::NAME_USER_PASSWORD))) {
+                continue;
+            }
+
+            throw new OperationException(
+                'Attribute options are not allowed on userPassword.',
+                ResultCode::CONSTRAINT_VIOLATION,
+            );
+        }
+    }
+
+    /**
+     * @return list<Attribute>
+     */
+    private static function namedAttributes(SchemaWrite $write): array
+    {
+        return $write->operation === OperationType::Add
+            ? array_values($write->entry->getAttributes())
+            : array_values(array_map(
+                static fn(Change $change): Attribute => $change->getAttribute(),
+                $write->changes,
+            ));
     }
 
     /**

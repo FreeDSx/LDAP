@@ -338,7 +338,10 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
     private function entryPasswordValues(Entry $entry): array
     {
         return array_values(
-            $entry->get(AttributeTypeOid::NAME_USER_PASSWORD)?->getValues() ?? [],
+            $entry->get(
+                AttributeTypeOid::NAME_USER_PASSWORD,
+                strict: true,
+            )?->getValues() ?? [],
         );
     }
 
@@ -387,10 +390,13 @@ final readonly class PasswordPolicyWriteHandler implements WriteHandlerInterface
         return false;
     }
 
+    /**
+     * Only the untagged userPassword is the password a bind verifies.
+     */
     private function isUserPasswordChange(Change $change): bool
     {
         return strcasecmp(
-            $change->getAttribute()->getName(),
+            $change->getAttribute()->getDescription(),
             AttributeTypeOid::NAME_USER_PASSWORD,
         ) === 0;
     }

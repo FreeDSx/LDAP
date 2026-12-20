@@ -103,6 +103,20 @@ final class PasswordResetGateTest extends TestCase
         ));
     }
 
+    public function test_self_modify_of_user_password_under_an_option_is_not_permitted(): void
+    {
+        self::assertFalse($this->subject->isPermitted(
+            new ModifyRequest(
+                self::USER_DN,
+                Change::replace(
+                    'userPassword;x-a',
+                    'a-fresh-password',
+                ),
+            ),
+            $this->token(),
+        ));
+    }
+
     public function test_self_modify_touching_another_attribute_is_not_permitted(): void
     {
         self::assertFalse($this->subject->isPermitted(

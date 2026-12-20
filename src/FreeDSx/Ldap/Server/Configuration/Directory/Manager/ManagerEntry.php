@@ -90,7 +90,10 @@ readonly class ManagerEntry implements SeededEntryInterface
         $configured = $options->getManagerPassword();
 
         return $configured !== null
-            && $stored->get(AttributeTypeOid::NAME_USER_PASSWORD)?->getValues() !== [$configured];
+            && $stored->get(
+                AttributeTypeOid::NAME_USER_PASSWORD,
+                strict: true,
+            )?->getValues() !== [$configured];
     }
 
     /**
@@ -98,7 +101,10 @@ readonly class ManagerEntry implements SeededEntryInterface
      */
     public function assertValid(Entry $entry): void
     {
-        $pointers = $entry->get(PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY)?->getValues() ?? [];
+        $pointers = $entry->get(
+            PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
+            strict: true,
+        )?->getValues() ?? [];
         $policy = ConfigDn::ManagerPolicy->dn();
 
         // A write can leave the linked pointer unread, and an entry with none falls back to a policy that can be read.

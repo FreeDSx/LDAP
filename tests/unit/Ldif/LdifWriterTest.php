@@ -162,6 +162,43 @@ final class LdifWriterTest extends TestCase
         }
     }
 
+    #[DataProvider('requestsNamingADescriptionOutsideTheGrammar')]
+    public function test_it_refuses_an_attribute_description_no_ldif_line_can_hold(RequestInterface $request): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->writer()->write([$request]);
+    }
+
+    /**
+     * @return array<string, array{RequestInterface}>
+     */
+    public static function requestsNamingADescriptionOutsideTheGrammar(): array
+    {
+        $forged = "description;x: a\n\ndn: cn=forged,dc=x\nuserPassword: pwned\n\ndn: cn=tail,dc=x\ndescription";
+
+        return [
+            'an add holding a line break' => [Operations::add(Entry::create(
+                'cn=foo,dc=x',
+                [
+                    'cn' => 'foo',
+                    $forged => 'v',
+                ],
+            ))],
+            'a modify holding a non-ASCII option' => [Operations::modify(
+                'cn=foo,dc=x',
+                Change::add(
+                    'description;x-é',
+                    'v',
+                ),
+            )],
+            'a value-less modify holding a space' => [Operations::modify(
+                'cn=foo,dc=x',
+                Change::reset('description;x y'),
+            )],
+        ];
+    }
+
     public function test_it_writes_a_delete_request(): void
     {
         $ldif = $this->writer()->write([
