@@ -102,11 +102,25 @@ final class NodeCredentialAdmissionTest extends TestCase
     {
         $this->policies
             ->method('read')
-            ->willThrowException(new CredentialPolicyUnavailableException(CredentialPolicyReason::OwnNodeMissing));
+            ->willThrowException(new CredentialPolicyUnavailableException(CredentialPolicyReason::PolicyUnreadable));
 
         $this->expectExceptionObject(new OperationException(
             'The credential policy of the node could not be decided.',
             ResultCode::UNAVAILABLE,
+        ));
+
+        $this->admits(NodeFixture::token(NodeFixture::entry()));
+    }
+
+    public function test_a_node_whose_entry_is_gone_is_denied_access(): void
+    {
+        $this->policies
+            ->method('read')
+            ->willThrowException(new CredentialPolicyUnavailableException(CredentialPolicyReason::OwnNodeMissing));
+
+        $this->expectExceptionObject(new OperationException(
+            'Access denied.',
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
         ));
 
         $this->admits(NodeFixture::token(NodeFixture::entry()));
