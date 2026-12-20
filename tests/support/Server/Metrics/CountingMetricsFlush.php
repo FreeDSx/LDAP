@@ -22,9 +22,16 @@ final class CountingMetricsFlush implements MetricsFlushInterface
 {
     private int $flushes = 0;
 
+    public function __construct(private readonly ?float $dueIn = null) {}
+
     public function flushNow(): void
     {
         $this->flushes++;
+    }
+
+    public function dueIn(): ?float
+    {
+        return $this->dueIn;
     }
 
     public function flushes(): int

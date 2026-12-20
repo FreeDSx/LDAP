@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
+use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
 use FreeDSx\Socket\Exception\PartialMessageException;
@@ -53,6 +55,7 @@ class RequestArrival
     public function __construct(
         private readonly RequestLimits $limits,
         private readonly HeldRequests $held,
+        private readonly MetricsFlushInterface $metrics = new NoMetricsFlush(),
     ) {}
 
     /**
@@ -86,6 +89,25 @@ class RequestArrival
         return $deadline === null
             ? null
             : $deadline - microtime(true);
+    }
+
+    /**
+     * The seconds to wait for the next request before sending the metrics waiting to go, or null to wait as usual.
+     */
+    public function quietWait(bool $isReadInProgress): ?float
+    {
+        // Waiting first avoids a frame per request from a client sending one at a time.
+        return $isReadInProgress
+            ? null
+            : $this->metrics->dueIn();
+    }
+
+    /**
+     * Sends the metrics waiting to go, once no request arrived within the quiet wait.
+     */
+    public function wentQuiet(): void
+    {
+        $this->metrics->flushNow();
     }
 
     /**

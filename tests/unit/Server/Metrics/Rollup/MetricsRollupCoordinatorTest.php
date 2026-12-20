@@ -250,6 +250,51 @@ final class MetricsRollupCoordinatorTest extends TestCase
         );
     }
 
+    public function test_operations_the_parent_has_not_taken_are_due_within_the_batch_interval(): void
+    {
+        $channel = $this->child->openChannel();
+        $this->child->enterChild($channel);
+        $before = $this->child->dueIn();
+        $this->fill($channel);
+
+        $this->childRecorder->record(new OperationObservation(
+            OperationType::Search,
+            true,
+            0.1,
+            ResultCode::SUCCESS,
+        ));
+        $this->child->flush();
+        $waiting = $this->child->dueIn();
+
+        self::assertNull($before);
+        self::assertNotNull($waiting);
+        self::assertGreaterThanOrEqual(
+            0.0,
+            $waiting,
+        );
+        self::assertLessThanOrEqual(
+            0.1,
+            $waiting,
+        );
+    }
+
+    public function test_nothing_is_due_once_the_waiting_operations_are_sent(): void
+    {
+        $channel = $this->child->openChannel();
+        $this->child->enterChild($channel);
+
+        $this->childRecorder->record(new OperationObservation(
+            OperationType::Search,
+            true,
+            0.1,
+            ResultCode::SUCCESS,
+        ));
+        $this->child->flush();
+        $this->child->flushNow();
+
+        self::assertNull($this->child->dueIn());
+    }
+
     public function test_releasing_a_child_that_left_its_replica_running_shows_the_replica_stopped(): void
     {
         $channel = $this->child->openChannel();

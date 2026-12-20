@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
@@ -142,6 +143,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         return new RequestArrival(
             $container->get(RequestLimits::class),
             $container->get(HeldRequests::class),
+            $container->get(MetricsFlushInterface::class),
         );
     }
 

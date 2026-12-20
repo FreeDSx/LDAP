@@ -23,4 +23,9 @@ namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 class NoMetricsFlush implements MetricsFlushInterface
 {
     public function flushNow(): void {}
+
+    public function dueIn(): ?float
+    {
+        return null;
+    }
 }
