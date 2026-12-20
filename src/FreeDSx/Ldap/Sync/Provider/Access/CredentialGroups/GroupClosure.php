@@ -32,6 +32,8 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\NoOperationSignal;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -72,6 +74,7 @@ class GroupClosure implements GroupClosureInterface
         CredentialPolicy $policy,
         Dn $base,
         bool $withMembers,
+        OperationSignalInterface $signal = new NoOperationSignal(),
     ): WatchedGroups {
         $base = $this->spelling->dn($base);
         $denied = $this->policyRoots(
@@ -100,6 +103,7 @@ class GroupClosure implements GroupClosureInterface
             fn(array $roots): ClosedRole => $this->closeRole(
                 $roots,
                 $withMembers,
+                $signal,
             ),
             [
                 $denied,
@@ -209,6 +213,7 @@ class GroupClosure implements GroupClosureInterface
     private function closeRole(
         array $roots,
         bool $withMembers,
+        OperationSignalInterface $signal,
     ): ClosedRole {
         $closed = new ClosedRole();
 
@@ -217,6 +222,7 @@ class GroupClosure implements GroupClosureInterface
                 $dn,
                 $attribute,
                 $withMembers,
+                $signal,
             ));
         }
 
@@ -230,6 +236,7 @@ class GroupClosure implements GroupClosureInterface
         Dn $dn,
         string $attribute,
         bool $withMembers,
+        OperationSignalInterface $signal,
     ): ClosedRole {
         $backlink = $this->linked->backlinks()->reversing($attribute)[0] ?? null;
         $nestedBy = $backlink === null ? [] : [$attribute];
@@ -271,6 +278,7 @@ class GroupClosure implements GroupClosureInterface
             $attribute,
             $backlink,
             $withMembers,
+            $signal,
         );
     }
 
@@ -284,6 +292,7 @@ class GroupClosure implements GroupClosureInterface
         string $attribute,
         string $backlink,
         bool $withMembers,
+        OperationSignalInterface $signal,
     ): ClosedRole {
         $classes = $withMembers ? null : $this->linked->holderClassesOf($attribute);
         $found = [$root->getDn()->normalizedString() => $root];
@@ -302,6 +311,7 @@ class GroupClosure implements GroupClosureInterface
                     $groups,
                     $backlink,
                     $classes,
+                    $signal,
                 );
 
                 foreach ($entries as $entry) {
@@ -469,6 +479,7 @@ class GroupClosure implements GroupClosureInterface
         array $groups,
         string $backlink,
         ?array $classes,
+        OperationSignalInterface $signal,
     ): Generator {
         $filter = Filters::or(...array_map(
             static fn(Dn $group): FilterInterface => Filters::equal(
@@ -511,6 +522,7 @@ class GroupClosure implements GroupClosureInterface
                     maxLinkedValues: 0,
                 ),
                 withDerived: false,
+                signal: $signal,
             ),
         )->entries();
     }

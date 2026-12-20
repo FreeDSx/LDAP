@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Sync\Provider\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeReadGuardInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 
 /**
  * Sends every credential the rest of the sync lets through.
@@ -44,9 +45,22 @@ readonly class NoCredentialWithholding implements CredentialWithholdingInterface
         return false;
     }
 
-    public function isPolicyChanged(): bool
+    public function isPolicyReplaced(): bool
     {
         return false;
+    }
+
+    public function isResolutionChanged(): bool
+    {
+        return false;
+    }
+
+    public function changedMembers(
+        int $afterSeq,
+        int $throughSeq,
+        OperationSignalInterface $signal,
+    ): array {
+        return [];
     }
 
     public function areGroupsChanged(

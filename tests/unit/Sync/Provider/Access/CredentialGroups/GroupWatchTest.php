@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
@@ -326,6 +327,44 @@ final class GroupWatchTest extends TestCase
             2,
             new NoChangeReadGuard(),
         ));
+    }
+
+    public function test_who_moved_between_two_reads_is_named(): void
+    {
+        self::assertSame(
+            [self::OTHER_UUID],
+            $this->subject->moved(
+                new WatchedGroups(members: new CredentialMemberSets()),
+                new WatchedGroups(
+                    members: new CredentialMemberSets(denied: [self::OTHER_UUID => true]),
+                    closedThrough: 0,
+                ),
+                0,
+                new NoChangeReadGuard(),
+            ),
+        );
+    }
+
+    public function test_who_moved_but_changed_after_the_head_is_left_to_its_own_change(): void
+    {
+        $this->append(
+            ChangeType::Modify,
+            'cn=alice,ou=people,dc=foo,dc=bar',
+            strtoupper(self::OTHER_UUID),
+        );
+
+        self::assertSame(
+            [],
+            $this->subject->moved(
+                new WatchedGroups(members: new CredentialMemberSets()),
+                new WatchedGroups(
+                    members: new CredentialMemberSets(denied: [self::OTHER_UUID => true]),
+                    closedThrough: $this->journal->head()->seq,
+                ),
+                0,
+                new NoChangeReadGuard(),
+            ),
+        );
     }
 
     private function isTouched(?WatchedGroups $watched = null): bool

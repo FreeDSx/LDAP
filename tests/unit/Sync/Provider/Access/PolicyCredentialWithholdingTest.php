@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\CredentialPolicyUnavailableException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
@@ -27,7 +28,10 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedAdministrators;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\NoChangeReadGuard;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\NoOperationSignal;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\WatchedGroups;
@@ -175,32 +179,190 @@ final class PolicyCredentialWithholdingTest extends TestCase
         $marker = $subject->marker();
         $this->policy = new CredentialPolicy(denySubtrees: [new Dn('ou=admins,dc=example,dc=com')]);
 
-        self::assertTrue($subject->isPolicyChanged());
+        self::assertTrue($subject->isPolicyReplaced());
         self::assertSame(
             $marker,
             $subject->marker(),
         );
     }
 
-    public function test_an_unchanged_policy_has_what_it_names_looked_up_again(): void
+    public function test_an_unchanged_policy_is_not_resolved_to_tell_it_was_not_replaced(): void
     {
         $subject = $this->subject();
         $this->evaluator
-            ->expects(self::once())
+            ->expects(self::never())
             ->method('resolve');
 
-        self::assertFalse($subject->isPolicyChanged());
+        self::assertFalse($subject->isPolicyReplaced());
     }
 
     public function test_what_the_policy_names_resolving_differently_is_noticed_as_a_change(): void
     {
         $subject = $this->subject();
-        $before = $subject->isPolicyChanged();
+        $before = $subject->isResolutionChanged();
         $this->isAdministratorsUndecided = true;
 
         self::assertSame(
             [false, true],
-            [$before, $subject->isPolicyChanged()],
+            [$before, $subject->isResolutionChanged()],
+        );
+    }
+
+    public function test_untouched_groups_are_not_read_again(): void
+    {
+        $this->groups
+            ->expects(self::once())
+            ->method('watch')
+            ->willReturn(new WatchedGroups(members: new CredentialMemberSets()));
+        $this->groups
+            ->method('isTouched')
+            ->willReturn(false);
+
+        self::assertSame(
+            [],
+            $this->subject(true)->changedMembers(
+                1,
+                5,
+                new NoOperationSignal(),
+            ),
+        );
+    }
+
+    public function test_touched_groups_are_read_again_and_who_moved_is_returned(): void
+    {
+        $before = new WatchedGroups(members: new CredentialMemberSets());
+        $after = new WatchedGroups(members: new CredentialMemberSets(denied: [self::UUID => true]));
+        $signal = new NoOperationSignal();
+        $this->groups
+            ->method('watch')
+            ->willReturnOnConsecutiveCalls(
+                $before,
+                $after,
+            );
+        $this->groups
+            ->method('isTouched')
+            ->willReturn(true);
+        $this->groups
+            ->expects(self::once())
+            ->method('moved')
+            ->with(
+                $before,
+                $after,
+                5,
+            )
+            ->willReturn([self::UUID]);
+
+        self::assertSame(
+            [self::UUID],
+            $this->subject(true)->changedMembers(
+                1,
+                5,
+                $signal,
+            ),
+        );
+    }
+
+    public function test_the_poll_s_own_changes_are_decided_by_the_groups_read_again(): void
+    {
+        $after = new CredentialMemberSets(denied: [self::UUID => true]);
+        $this->groups
+            ->method('watch')
+            ->willReturnOnConsecutiveCalls(
+                new WatchedGroups(members: new CredentialMemberSets()),
+                new WatchedGroups(members: $after),
+            );
+        $this->groups
+            ->method('isTouched')
+            ->willReturn(true);
+        $this->evaluator
+            ->expects(self::once())
+            ->method('decideHeld')
+            ->with(
+                new Dn(self::ACCOUNT),
+                self::callback(static fn(ResolvedCredentialPolicy $resolved): bool => $resolved->members === $after),
+                self::UUID,
+            )
+            ->willReturn(CredentialPolicyDecision::allow());
+        $subject = $this->subject(true);
+
+        $subject->changedMembers(
+            1,
+            5,
+            new NoOperationSignal(),
+        );
+        $subject->withheldFrom(
+            $this->account(),
+            self::UUID,
+        );
+    }
+
+    public function test_a_cancel_while_the_groups_are_read_again_is_not_turned_into_unavailable(): void
+    {
+        $signalled = new OperationSignalledException();
+        $this->groups
+            ->method('watch')
+            ->willReturnCallback(static function (
+                CredentialPolicy $policy,
+                Dn $base,
+                bool $withMembers,
+                OperationSignalInterface $signal,
+            ) use ($signalled): WatchedGroups {
+                if ($signal instanceof NoOperationSignal) {
+                    return new WatchedGroups(members: new CredentialMemberSets());
+                }
+
+                throw $signalled;
+            });
+        $this->groups
+            ->method('isTouched')
+            ->willReturn(true);
+
+        $this->expectExceptionObject($signalled);
+
+        $this->subject(true)->changedMembers(
+            1,
+            5,
+            new Cancellation(),
+        );
+    }
+
+    public function test_groups_that_cannot_be_read_again_are_not_served(): void
+    {
+        $this->groups
+            ->method('watch')
+            ->willReturnOnConsecutiveCalls(
+                new WatchedGroups(members: new CredentialMemberSets()),
+                self::throwException(new OperationException('unreadable')),
+            );
+        $this->groups
+            ->method('isTouched')
+            ->willReturn(true);
+
+        $this->expectExceptionObject(new OperationException(
+            'The credentials a node may be sent could not be decided.',
+            ResultCode::UNAVAILABLE,
+        ));
+
+        $this->subject(true)->changedMembers(
+            1,
+            5,
+            new NoOperationSignal(),
+        );
+    }
+
+    public function test_a_sync_that_does_not_persist_has_no_members_to_move(): void
+    {
+        $this->groups
+            ->expects(self::never())
+            ->method('isTouched');
+
+        self::assertSame(
+            [],
+            $this->subject()->changedMembers(
+                1,
+                5,
+                new NoOperationSignal(),
+            ),
         );
     }
 

@@ -28,6 +28,8 @@ use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
 use Generator;
 
+use function count;
+
 /**
  * Tails the change journal for a refreshAndPersist consumer, yielding changes until it cancels or disconnects.
  *
@@ -35,6 +37,11 @@ use Generator;
  */
 final readonly class SyncPersistStreamer
 {
+    /**
+     * Entries re-sent at most for a change in who is in the groups, past which a full refresh is cheaper.
+     */
+    private const RESENT_LIMIT = 1000;
+
     public function __construct(
         private SyncChanges $changes,
         private SyncCheckpoints $checkpoints,
@@ -79,7 +86,7 @@ final readonly class SyncPersistStreamer
 
             if (!$head->equals($position)) {
                 // A policy edit is journaled, which leaves the changes past it to be judged by the policy now in force.
-                if ($credentials->isPolicyChanged()) {
+                if ($credentials->isPolicyReplaced()) {
                     yield SyncEnding::refreshRequired($messageId);
 
                     return;
@@ -99,25 +106,28 @@ final readonly class SyncPersistStreamer
                 }
 
                 try {
-                    // Group membership changes no member's own entry.
-                    $areGroupsChanged = $credentials->areGroupsChanged(
+                    // Group membership changes no member's own entry, and is read before the groups resolve.
+                    $resent = $credentials->changedMembers(
                         $position->seq,
                         $head->seq,
-                        new SyncReadGuard($query->cancellation),
+                        $query->cancellation,
                     );
+                    $isRefreshRequired = $credentials->isAccessReloaded()
+                        || $credentials->isResolutionChanged()
+                        || count($resent) > self::RESENT_LIMIT;
 
-                    if ($areGroupsChanged) {
+                    if ($isRefreshRequired) {
                         yield SyncEnding::refreshRequired($messageId);
 
                         return;
                     }
 
                     yield from $this->batcher->batch(
-                        $this->changes->since(
+                        $this->changes->persisted(
                             $position->seq,
                             $head->seq,
                             $query,
-                            refresh: false,
+                            $resent,
                         ),
                         $messageId,
                     );

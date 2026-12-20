@@ -45,6 +45,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
@@ -90,6 +91,10 @@ final class SyncPersistStreamerTest extends TestCase
     private const ENTRY_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
     private const BASE_UUID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+    private const MOVED_DN = 'cn=moved,dc=example,dc=com';
+
+    private const MOVED_UUID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
     private ServerQueue&MockObject $queue;
 
@@ -335,7 +340,7 @@ final class SyncPersistStreamerTest extends TestCase
         );
         $credentials = $this->createStub(CredentialWithholdingInterface::class);
         $credentials
-            ->method('isPolicyChanged')
+            ->method('isPolicyReplaced')
             ->willReturn(true);
         $this->onSleep = function (): void {
             $this->append(
@@ -358,27 +363,26 @@ final class SyncPersistStreamerTest extends TestCase
         ));
     }
 
-    public function test_a_group_changed_when_a_change_lands_ends_with_refresh_required_before_the_change(): void
+    public function test_who_moved_in_the_groups_is_sent_after_the_poll_s_changes_and_the_stream_goes_on(): void
     {
         $this->liveEntries[self::ENTRY_DN] = $this->entryAt(
             self::ENTRY_DN,
             self::ENTRY_UUID,
         );
-        $credentials = $this->createMock(CredentialWithholdingInterface::class);
+        $this->liveEntries[self::MOVED_DN] = $this->entryAt(
+            self::MOVED_DN,
+            self::MOVED_UUID,
+        );
+        $credentials = $this->credentials();
         $credentials
             ->expects(self::once())
-            ->method('areGroupsChanged')
+            ->method('changedMembers')
             ->with(
                 0,
                 1,
             )
-            ->willReturn(true);
-        $this->onSleep = function (): void {
-            $this->append(
-                self::ENTRY_DN,
-                self::ENTRY_UUID,
-            );
-        };
+            ->willReturn([self::MOVED_UUID]);
+        $this->appendThenCancel();
 
         $this->drive(
             $this->subject,
@@ -386,19 +390,170 @@ final class SyncPersistStreamerTest extends TestCase
         );
 
         self::assertSame(
-            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
-            $this->doneCode(),
+            [
+                [self::ENTRY_DN, SyncStateControl::STATE_ADD],
+                [self::MOVED_DN, SyncStateControl::STATE_MODIFY],
+                ResultCode::CANCELED,
+            ],
+            [
+                ...$this->entriesAndStates(),
+                $this->doneCode(),
+            ],
         );
-        self::assertNull($this->firstSent(
-            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SearchResultEntry,
-        ));
+    }
+
+    public function test_who_moved_in_the_groups_and_changed_in_the_poll_is_sent_once(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entryAt(
+            self::ENTRY_DN,
+            self::ENTRY_UUID,
+        );
+        $this->appendThenCancel();
+
+        $this->drive(
+            $this->subject,
+            credentials: $this->credentialsMoving([self::ENTRY_UUID]),
+        );
+
+        self::assertSame(
+            [[self::ENTRY_DN, SyncStateControl::STATE_ADD]],
+            $this->entriesAndStates(),
+        );
+    }
+
+    public function test_more_moved_in_the_groups_than_the_limit_ends_with_refresh_required(): void
+    {
+        $moved = [];
+
+        for ($i = 0; $i <= 1000; $i++) {
+            $moved[] = sprintf(
+                'cccccccc-cccc-4ccc-8ccc-%012d',
+                $i,
+            );
+        }
+        $this->appendThenCancel();
+
+        $this->drive(
+            $this->subject,
+            credentials: $this->credentialsMoving($moved),
+        );
+
+        self::assertSame(
+            [ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED, []],
+            [
+                $this->doneCode(),
+                $this->entriesAndStates(),
+            ],
+        );
+    }
+
+    public function test_a_group_that_stops_resolving_once_read_again_ends_with_refresh_required(): void
+    {
+        $order = [];
+        $credentials = $this->credentials();
+        $credentials
+            ->method('changedMembers')
+            ->willReturnCallback(static function () use (&$order): array {
+                $order[] = 'members';
+
+                return [];
+            });
+        $credentials
+            ->method('isResolutionChanged')
+            ->willReturnCallback(static function () use (&$order): bool {
+                $order[] = 'resolution';
+
+                return true;
+            });
+        $this->appendThenCancel();
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            [ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED, ['members', 'resolution']],
+            [
+                $this->doneCode(),
+                $order,
+            ],
+        );
+    }
+
+    public function test_a_reload_while_the_groups_are_read_again_ends_with_refresh_required(): void
+    {
+        $order = [];
+        $credentials = $this->credentials();
+        $credentials
+            ->method('changedMembers')
+            ->willReturnCallback(static function () use (&$order): array {
+                $order[] = 'members';
+
+                return [];
+            });
+        $credentials
+            ->method('isAccessReloaded')
+            ->willReturnCallback(static function () use (&$order): bool {
+                $order[] = 'reloaded';
+
+                return in_array(
+                    'members',
+                    $order,
+                    true,
+                );
+            });
+        $this->appendThenCancel();
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            [ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED, ['reloaded', 'reloaded', 'members', 'reloaded']],
+            [
+                $this->doneCode(),
+                $order,
+            ],
+        );
+    }
+
+    public function test_a_cancel_while_the_groups_are_read_again_ends_at_the_cookie_last_sent(): void
+    {
+        $credentials = $this->credentials();
+        $credentials
+            ->method('changedMembers')
+            ->willReturnCallback(static function (
+                int $afterSeq,
+                int $throughSeq,
+                OperationSignalInterface $signal,
+            ): array {
+                $signal->checkpoint(INF);
+
+                return [];
+            });
+        $this->appendThenCancel();
+
+        $this->drive(
+            $this->subject,
+            credentials: $credentials,
+        );
+
+        self::assertSame(
+            [ResultCode::CANCELED, 0],
+            [
+                $this->doneCode(),
+                SyncCookie::decode((string) $this->doneControl()?->getCookie())->seq,
+            ],
+        );
     }
 
     public function test_a_lapse_while_reading_group_changes_ends_with_refresh_required(): void
     {
         $credentials = $this->createStub(CredentialWithholdingInterface::class);
         $credentials
-            ->method('areGroupsChanged')
+            ->method('changedMembers')
             ->willThrowException(new JournalLapsedException(0));
         $this->onSleep = function (): void {
             $this->append(
@@ -423,7 +578,7 @@ final class SyncPersistStreamerTest extends TestCase
         $credentials = $this->createMock(CredentialWithholdingInterface::class);
         $credentials
             ->expects(self::never())
-            ->method('isPolicyChanged');
+            ->method('isPolicyReplaced');
         $this->onSleep = function (): void {
             $this->cancelSignals[] = $this->signal(new CancelRequest(5));
         };
@@ -658,6 +813,62 @@ final class SyncPersistStreamerTest extends TestCase
                 $this->doneControl()?->getCookie(),
             ],
         );
+    }
+
+    /**
+     * @param list<string> $moved Who the groups read again say moved.
+     */
+    private function credentialsMoving(array $moved): CredentialWithholdingInterface
+    {
+        $credentials = $this->credentials();
+        $credentials
+            ->method('changedMembers')
+            ->willReturn($moved);
+
+        return $credentials;
+    }
+
+    private function credentials(): CredentialWithholdingInterface&MockObject
+    {
+        $credentials = $this->createMock(CredentialWithholdingInterface::class);
+        $credentials
+            ->method('withheldFrom')
+            ->willReturnArgument(0);
+
+        return $credentials;
+    }
+
+    private function appendThenCancel(): void
+    {
+        $this->onSleep = function (): void {
+            $this->append(
+                self::ENTRY_DN,
+                self::ENTRY_UUID,
+            );
+            $this->cancelSignals[] = $this->signal(new CancelRequest(5));
+        };
+    }
+
+    /**
+     * @return list<array{string, ?int}>
+     */
+    private function entriesAndStates(): array
+    {
+        $sent = [];
+
+        foreach ($this->entriesSent() as $message) {
+            $response = $message->getResponse();
+            self::assertInstanceOf(
+                SearchResultEntry::class,
+                $response,
+            );
+            $sent[] = [
+                $response->getEntry()->getDn()->toString(),
+                $message->controls()->getByClass(SyncStateControl::class)?->getState(),
+            ];
+        }
+
+        return $sent;
     }
 
     private function appendThreeLiveEntries(): void

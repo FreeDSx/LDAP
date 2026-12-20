@@ -327,7 +327,7 @@ the policy refuses. A refused account is answered as an unknown name and logs
 `server.config.credential_policy_refused`. The manager is always admitted; the
 [administrators](Access-Control.md#administrators) named through `RulePresets::credentialProtection()` never are. Changes apply
 to the next request, while sessions already bound keep their identity. A change to who is in one of these groups,
-directly or through a nested group, has each replica refresh in full.
+directly or through a nested group, is sent to each replica; one that was away refreshes in full.
 
 The policy's groups and subtrees, and the administrators group, must lie within the replica's sync base and filter. A
 value the replica cannot resolve, including a group that is not a group class, refuses rather than admits, and a

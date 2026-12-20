@@ -25,10 +25,15 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeReadGuardInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\NoOperationSignal;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\WatchedGroups;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncReadGuard;
 use Throwable;
 
 use function array_filter;
@@ -140,17 +145,52 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         return $this->evaluator->administratorsGeneration() !== $this->generation;
     }
 
-    public function isPolicyChanged(): bool
+    public function isPolicyReplaced(): bool
     {
-        $policy = $this->read();
+        return $this->read()->digest() !== $this->policy->digest();
+    }
 
-        if ($policy->digest() !== $this->policy->digest()) {
-            return true;
-        }
-        // The groups and subtrees it names may have changed though the policy did not.
-        $this->resolved = $this->resolve($policy);
+    public function isResolutionChanged(): bool
+    {
+        $this->resolved = $this->resolve($this->policy);
 
         return $this->resolved->shape() !== $this->shape;
+    }
+
+    public function changedMembers(
+        int $afterSeq,
+        int $throughSeq,
+        OperationSignalInterface $signal,
+    ): array {
+        $old = $this->watched;
+
+        if ($old?->members === null) {
+            return [];
+        }
+        $guard = new SyncReadGuard($signal);
+        $isTouched = $this->isTouched(
+            $old,
+            $afterSeq,
+            $throughSeq,
+            $guard,
+        );
+
+        if (!$isTouched) {
+            return [];
+        }
+        $this->watched = $this->watchGroups(
+            true,
+            $signal,
+        );
+        // The poll's own changes go out once, decided by who the groups hold now.
+        $this->resolved = $this->resolved->withMembers($this->watched->members);
+
+        return $this->groups->moved(
+            $old,
+            $this->watched,
+            $throughSeq,
+            $guard,
+        );
     }
 
     public function areGroupsChanged(
@@ -161,13 +201,33 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         // Read lazily, as a refresh alone never needs them.
         $this->watched ??= $this->watchGroups(false);
 
-        // Through the groups' head, as they already hold changes past the request's.
-        return $this->groups->isTouched(
+        return $this->isTouched(
             $this->watched,
+            $afterSeq,
+            $throughSeq,
+            $guard,
+        );
+    }
+
+    /**
+     * Read through the groups' own head too, as they already hold changes past the one given.
+     *
+     * @throws JournalLapsedException
+     * @throws OperationSignalledException
+     * @throws OperationException
+     */
+    private function isTouched(
+        WatchedGroups $watched,
+        int $afterSeq,
+        int $throughSeq,
+        ChangeReadGuardInterface $guard,
+    ): bool {
+        return $this->groups->isTouched(
+            $watched,
             $afterSeq,
             max(
                 $throughSeq,
-                $this->watched->closedThrough,
+                $watched->closedThrough,
             ),
             $guard,
         );
@@ -217,15 +277,21 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
 
     /**
      * @throws OperationException
+     * @throws OperationSignalledException
      */
-    private function watchGroups(bool $withMembers): WatchedGroups
-    {
+    private function watchGroups(
+        bool $withMembers,
+        OperationSignalInterface $signal = new NoOperationSignal(),
+    ): WatchedGroups {
         try {
             return $this->groups->watch(
                 $this->policy,
                 $this->base,
                 $withMembers,
+                $signal,
             );
+        } catch (OperationSignalledException $e) {
+            throw $e;
         } catch (Throwable $e) {
             self::failUnavailable($e);
         }
