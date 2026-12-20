@@ -83,7 +83,11 @@ readonly class SyncAudience
             return $this->content->admit($entry);
         }
 
-        return $this->credentials->withheldFrom($this->content->project($entry));
+        // The member sets are keyed by an entryUUID a selection may leave out.
+        return $this->credentials->withheldFrom(
+            $this->content->project($entry),
+            $entry->getUuid(),
+        );
     }
 
     /**

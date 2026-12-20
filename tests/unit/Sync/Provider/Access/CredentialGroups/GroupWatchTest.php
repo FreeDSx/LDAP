@@ -83,6 +83,7 @@ final class GroupWatchTest extends TestCase
             $this->subject->watch(
                 new CredentialPolicy(),
                 new Dn('dc=foo,dc=bar'),
+                false,
             )->closedThrough,
         );
     }
@@ -102,6 +103,40 @@ final class GroupWatchTest extends TestCase
     {
         $this->append(
             ChangeType::Modify,
+            'cn=alice,ou=people,dc=foo,dc=bar',
+            self::OTHER_UUID,
+        );
+
+        self::assertFalse($this->isTouched());
+    }
+
+    public function test_any_add_touches_them_when_an_entry_can_join_by_arriving_at_a_name(): void
+    {
+        $this->append(
+            ChangeType::Add,
+            'cn=alice,ou=people,dc=foo,dc=bar',
+            self::OTHER_UUID,
+        );
+
+        self::assertTrue($this->isTouched($this->watched(joinsOnArrival: true)));
+    }
+
+    public function test_any_rename_touches_them_when_an_entry_can_join_by_arriving_at_a_name(): void
+    {
+        $this->append(
+            ChangeType::ModRdn,
+            'cn=bob,ou=people,dc=foo,dc=bar',
+            self::OTHER_UUID,
+            previousDn: 'cn=robert,ou=people,dc=foo,dc=bar',
+        );
+
+        self::assertTrue($this->isTouched($this->watched(joinsOnArrival: true)));
+    }
+
+    public function test_an_add_elsewhere_does_not_touch_them_when_entries_join_only_by_their_groups(): void
+    {
+        $this->append(
+            ChangeType::Add,
             'cn=alice,ou=people,dc=foo,dc=bar',
             self::OTHER_UUID,
         );
@@ -303,8 +338,10 @@ final class GroupWatchTest extends TestCase
         );
     }
 
-    private function watched(int $closedThrough = PHP_INT_MAX): WatchedGroups
-    {
+    private function watched(
+        int $closedThrough = PHP_INT_MAX,
+        bool $joinsOnArrival = false,
+    ): WatchedGroups {
         return new WatchedGroups(
             [self::GROUP_UUID => true],
             [
@@ -312,7 +349,8 @@ final class GroupWatchTest extends TestCase
                 new Dn('cn=missing,ou=groups,dc=foo,dc=bar'),
             ],
             ['member'],
-            $closedThrough,
+            joinsOnArrival: $joinsOnArrival,
+            closedThrough: $closedThrough,
         );
     }
 

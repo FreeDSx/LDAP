@@ -221,6 +221,11 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
         return null;
     }
 
+    public function isBoundByName(): bool
+    {
+        return false;
+    }
+
     /**
      * @param array<array-key, mixed> $row
      */

@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\CredentialPolicyUnavailableException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
@@ -37,6 +38,8 @@ use PHPUnit\Framework\TestCase;
 final class PolicyCredentialWithholdingTest extends TestCase
 {
     private const ACCOUNT = 'cn=alice,dc=example,dc=com';
+
+    private const UUID = '6f1c2b4e-0000-4000-8000-000000000001';
 
     private CredentialPolicyEvaluator&MockObject $evaluator;
 
@@ -150,6 +153,7 @@ final class PolicyCredentialWithholdingTest extends TestCase
             new NodeId('edge1'),
             new Dn('dc=example,dc=com'),
             $this->groups,
+            false,
         );
     }
 
@@ -211,13 +215,18 @@ final class PolicyCredentialWithholdingTest extends TestCase
         );
     }
 
-    public function test_the_groups_are_read_once_and_asked_of_each_range(): void
+    public function test_the_groups_are_read_once_without_members_and_asked_of_each_range(): void
     {
-        $watched = new WatchedGroups();
+        $watched = (new WatchedGroups())->withClosedThrough(0);
         $guard = new NoChangeReadGuard();
         $this->groups
             ->expects(self::once())
             ->method('watch')
+            ->with(
+                $this->policy,
+                new Dn('dc=example,dc=com'),
+                false,
+            )
             ->willReturn($watched);
         $this->groups
             ->method('isTouched')
@@ -282,15 +291,147 @@ final class PolicyCredentialWithholdingTest extends TestCase
         );
     }
 
-    private function subject(): PolicyCredentialWithholding
+    public function test_a_range_is_read_through_where_the_groups_were_read(): void
     {
+        $guard = new NoChangeReadGuard();
+        $watched = (new WatchedGroups())->withClosedThrough(7);
+        $this->groups
+            ->method('watch')
+            ->willReturn($watched);
+        $this->groups
+            ->expects(self::once())
+            ->method('isTouched')
+            ->with(
+                $watched,
+                1,
+                7,
+                $guard,
+            )
+            ->willReturn(true);
+
+        self::assertTrue($this->subject()->areGroupsChanged(
+            1,
+            5,
+            $guard,
+        ));
+    }
+
+    public function test_a_persisting_sync_reads_the_groups_with_their_members_before_they_resolve(): void
+    {
+        $order = [];
+        $this->groups
+            ->expects(self::once())
+            ->method('watch')
+            ->with(
+                $this->policy,
+                new Dn('dc=example,dc=com'),
+                true,
+            )
+            ->willReturnCallback(static function () use (&$order): WatchedGroups {
+                $order[] = 'watch';
+
+                return new WatchedGroups(members: new CredentialMemberSets());
+            });
+        $evaluator = $this->createMock(CredentialPolicyEvaluator::class);
+        $evaluator
+            ->method('resolve')
+            ->willReturnCallback(static function (CredentialPolicy $policy) use (&$order): ResolvedCredentialPolicy {
+                $order[] = 'resolve';
+
+                return new ResolvedCredentialPolicy(
+                    $policy,
+                    [],
+                    [],
+                    [],
+                    [],
+                    new ResolvedAdministrators(),
+                );
+            });
+
+        $this->subject(
+            true,
+            $evaluator,
+        );
+
+        self::assertSame(
+            ['watch', 'resolve'],
+            $order,
+        );
+    }
+
+    public function test_a_reload_while_a_persisting_sync_reads_its_members_is_not_served(): void
+    {
+        $this->groups
+            ->method('watch')
+            ->willReturnCallback(function (): WatchedGroups {
+                ++$this->generation;
+
+                return new WatchedGroups(members: new CredentialMemberSets());
+            });
+
+        $this->expectExceptionObject(new OperationException(
+            'The credentials a node may be sent could not be decided.',
+            ResultCode::UNAVAILABLE,
+        ));
+
+        $this->subject(true);
+    }
+
+    public function test_a_persisting_sync_decides_an_account_by_the_member_sets_and_its_uuid(): void
+    {
+        $members = new CredentialMemberSets(denied: [self::UUID => true]);
+        $this->groups
+            ->method('watch')
+            ->willReturn(new WatchedGroups(members: $members));
+        $this->evaluator
+            ->expects(self::once())
+            ->method('decideHeld')
+            ->with(
+                new Dn(self::ACCOUNT),
+                self::callback(static fn(ResolvedCredentialPolicy $resolved): bool => $resolved->members === $members),
+                self::UUID,
+            )
+            ->willReturn(CredentialPolicyDecision::allow());
+
+        $this->subject(true)->withheldFrom(
+            $this->account(),
+            self::UUID,
+        );
+    }
+
+    public function test_a_refresh_alone_decides_without_member_sets(): void
+    {
+        $this->groups
+            ->expects(self::never())
+            ->method('watch');
+        $this->evaluator
+            ->expects(self::once())
+            ->method('decideHeld')
+            ->with(
+                new Dn(self::ACCOUNT),
+                self::callback(static fn(ResolvedCredentialPolicy $resolved): bool => $resolved->members === null),
+                self::UUID,
+            )
+            ->willReturn(CredentialPolicyDecision::allow());
+
+        $this->subject()->withheldFrom(
+            $this->account(),
+            self::UUID,
+        );
+    }
+
+    private function subject(
+        bool $persists = false,
+        ?CredentialPolicyEvaluator $evaluator = null,
+    ): PolicyCredentialWithholding {
         return new PolicyCredentialWithholding(
-            $this->evaluator,
+            $evaluator ?? $this->evaluator,
             $this->policies,
             SchemaResource::Core->load(),
             new NodeId('edge1'),
             new Dn('dc=example,dc=com'),
             $this->groups,
+            $persists,
         );
     }
 

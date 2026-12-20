@@ -110,6 +110,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
         $audience = $this->audiences->forRequest(
             $request,
             $token,
+            $mode === SyncRequestControl::MODE_REFRESH_AND_PERSIST,
         );
         $contentKey = SyncCookie::contentKey(
             $request,

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 
 /**
@@ -25,9 +26,10 @@ use FreeDSx\Ldap\Entry\Entry;
 readonly class ResolvedAdministratorGroup
 {
     /**
-     * @param ?Entry $group The group entry, or null when it is missing.
+     * @param ?Entry $group The group entry, or null when it is missing or not a group.
      */
     public function __construct(
+        public Dn $dn,
         public ?Entry $group,
         public string $memberAttribute,
     ) {}

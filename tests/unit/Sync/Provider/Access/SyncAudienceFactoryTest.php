@@ -122,6 +122,7 @@ final class SyncAudienceFactoryTest extends TestCase
         $admitted = $this->subject->forRequest(
             $this->request()->setAttributesOnly(true),
             NodeFixture::token($this->node),
+            false,
         )->admit(Entry::create(
             'cn=a,dc=example,dc=com',
             [
@@ -147,6 +148,7 @@ final class SyncAudienceFactoryTest extends TestCase
         $this->subject->forRequest(
             $this->request(),
             $token,
+            false,
         );
     }
 
@@ -198,6 +200,7 @@ final class SyncAudienceFactoryTest extends TestCase
             $this->subject->forRequest(
                 $this->request(),
                 $token,
+                false,
             )->token,
         );
     }
@@ -207,6 +210,7 @@ final class SyncAudienceFactoryTest extends TestCase
         return $this->subject->forRequest(
             $this->request(),
             $token,
+            false,
         )->admit(Entry::create(
             'cn=a,dc=example,dc=com',
             [
@@ -223,6 +227,7 @@ final class SyncAudienceFactoryTest extends TestCase
         return $this->subject->forRequest(
             $this->request()->base($base),
             NodeFixture::token($node),
+            false,
         )->credentials->marker();
     }
 

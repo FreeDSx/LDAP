@@ -46,15 +46,19 @@ class GroupWatch
     /**
      * Reads the groups, marked with the journal head taken after them.
      *
+     * @param bool $withMembers Whether to also read who is in them.
+     *
      * @throws OperationException
      */
     public function watch(
         CredentialPolicy $policy,
         Dn $base,
+        bool $withMembers,
     ): WatchedGroups {
         $watched = $this->closure->close(
             $policy,
             $base,
+            $withMembers,
         );
 
         return $watched->withClosedThrough($this->stream->head()->seq);
@@ -104,6 +108,11 @@ class GroupWatch
         $change = $record->change;
 
         if ($watched->isWatched($change->entryUuid)) {
+            return true;
+        }
+        $isArrival = $change->changeType === ChangeType::Add || $change->changeType === ChangeType::ModRdn;
+
+        if ($watched->joinsOnArrival && $isArrival) {
             return true;
         }
 

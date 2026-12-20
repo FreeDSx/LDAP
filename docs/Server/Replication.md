@@ -330,8 +330,9 @@ to the next request, while sessions already bound keep their identity. A change 
 directly or through a nested group, has each replica refresh in full.
 
 The policy's groups and subtrees, and the administrators group, must lie within the replica's sync base and filter. A
-value the replica cannot resolve refuses rather than admits, and a missing administrators group or node entry refuses
-every account but the manager. A custom password authenticator's own errors reach the client unchanged.
+value the replica cannot resolve, including a group that is not a group class, refuses rather than admits, and a
+missing administrators group or node entry refuses every account but the manager. A custom password authenticator's
+own errors reach the client unchanged.
 
 After changing the administrators, remove each replica's checkpoint to have it reload.
 

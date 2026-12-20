@@ -46,11 +46,14 @@ readonly class SyncAudienceFactory
     ) {}
 
     /**
+     * @param bool $persists Whether the sync persists after its refresh.
+     *
      * @throws OperationException when the credentials a node may be sent cannot be decided
      */
     public function forRequest(
         SearchRequest $request,
         TokenInterface $token,
+        bool $persists,
     ): SyncAudience {
         if (SyncAudience::isAclRestricted($token)) {
             return SyncAudience::searcher(
@@ -72,6 +75,7 @@ readonly class SyncAudienceFactory
             $this->credentialsFor(
                 $request,
                 $token,
+                $persists,
             ),
         );
     }
@@ -82,6 +86,7 @@ readonly class SyncAudienceFactory
     private function credentialsFor(
         SearchRequest $request,
         TokenInterface $token,
+        bool $persists,
     ): CredentialWithholdingInterface {
         if (!$token instanceof NodeToken) {
             return new NoCredentialWithholding();
@@ -105,6 +110,7 @@ readonly class SyncAudienceFactory
             $node->id,
             $base,
             $this->groups,
+            $persists,
         );
     }
 }

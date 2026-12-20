@@ -1423,6 +1423,7 @@ freeDSxCredentialDenyGroup: cn=admins,ou=groups,dc=example,dc=com
 * `freeDSxCredentialAllowGroup` and `freeDSxCredentialAllowSubtree`, once either is set, admit only their members and
   entries.
 * A deny wins over an allow.
+* A group must be of a group class that keeps `memberOf` on its members, such as `groupOfNames`.
 
 See [Credential Policy](Replication.md#credential-policy) for how a replica applies it.
 

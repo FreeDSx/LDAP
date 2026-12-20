@@ -133,10 +133,13 @@ class CredentialPolicyEvaluator
 
     /**
      * Decides for an account whose entry is held here, against a policy already resolved.
+     *
+     * @param ?string $accountUuid Keys the policy's member sets.
      */
     public function decideHeld(
         Dn $account,
         ResolvedCredentialPolicy $policy,
+        ?string $accountUuid = null,
     ): CredentialPolicyDecision {
         try {
             $account = $this->spelling->dn($account);
@@ -144,11 +147,15 @@ class CredentialPolicyEvaluator
             if (self::isReserved($account)) {
                 return CredentialPolicyDecision::refuse(CredentialPolicyReason::ReservedContext);
             }
+            if ($policy->members !== null && $accountUuid === null) {
+                return CredentialPolicyDecision::refuse(CredentialPolicyReason::Undecided);
+            }
 
             return $this->evaluate(
                 $account,
                 $policy,
                 true,
+                $accountUuid === null ? null : $policy->members?->of($accountUuid),
             );
         } catch (Throwable) {
             return CredentialPolicyDecision::refuse(CredentialPolicyReason::Undecided);
@@ -169,24 +176,30 @@ class CredentialPolicyEvaluator
     }
 
     /**
+     * @param ?AccountMemberships $memberships From the member sets, or null to check groups live.
+     *
      * @throws OperationException
      */
     private function evaluate(
         Dn $account,
         ResolvedCredentialPolicy $policy,
         bool $isLocal,
+        ?AccountMemberships $memberships = null,
     ): CredentialPolicyDecision {
         return $this->administrator(
             $account,
             $policy->administrators,
             $isLocal,
+            $memberships,
         ) ?? $this->denied(
             $account,
             $policy,
             $isLocal,
+            $memberships,
         ) ?? $this->allowed(
             $account,
             $policy,
+            $memberships,
         );
     }
 
@@ -194,6 +207,7 @@ class CredentialPolicyEvaluator
         Dn $account,
         ResolvedAdministrators $resolved,
         bool $isLocal,
+        ?AccountMemberships $memberships,
     ): ?CredentialPolicyDecision {
         if ($resolved->isUndecided) {
             return CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided);
@@ -207,6 +221,7 @@ class CredentialPolicyEvaluator
                     ? $this->isAdministratorGroupMember(
                         $account,
                         $administrators,
+                        $memberships,
                     )
                     : $administrators->matches(
                         $token,
@@ -260,15 +275,27 @@ class CredentialPolicyEvaluator
     {
         $attribute = $subject->memberAttribute();
         $isBacklinked = $this->linked->backlinks()->reversing($attribute) !== [];
+        $dn = $subject->groupDn();
+        $group = $this->backend->get(
+            $dn,
+            new EntryProjection(
+                [
+                    self::OBJECT_CLASS,
+                    Attribute::normalizeName($attribute),
+                ],
+                $isBacklinked ? EntryProjection::DEFAULT_LINK_CAP : null,
+            ),
+        );
+
+        // Only an entry whose class back-links its members is a group, as on other servers.
+        $isGroup = $group === null || !$isBacklinked || $this->linked->isBacklinkedBy(
+            $group,
+            $attribute,
+        );
 
         return new ResolvedAdministratorGroup(
-            $this->backend->get(
-                $subject->groupDn(),
-                new EntryProjection(
-                    [Attribute::normalizeName($attribute)],
-                    $isBacklinked ? EntryProjection::DEFAULT_LINK_CAP : null,
-                ),
-            ),
+            $dn,
+            $isGroup ? $group : null,
             $attribute,
         );
     }
@@ -280,9 +307,13 @@ class CredentialPolicyEvaluator
     private function isAdministratorGroupMember(
         Dn $account,
         ResolvedAdministratorGroup $administrators,
+        ?AccountMemberships $memberships,
     ): bool {
         if ($administrators->group === null) {
             throw new SubjectEvaluationException('An administrators group could not be read.');
+        }
+        if ($memberships !== null) {
+            return $memberships->isAdministrator;
         }
 
         return $this->backend->isGroupMember(
@@ -299,6 +330,7 @@ class CredentialPolicyEvaluator
         Dn $account,
         ResolvedCredentialPolicy $policy,
         bool $isLocal,
+        ?AccountMemberships $memberships,
     ): ?CredentialPolicyDecision {
         // Nesting is walked up from the account's own entry, and without it a group cannot say no.
         if (!$isLocal && $policy->policy->denyGroups !== []) {
@@ -317,6 +349,7 @@ class CredentialPolicyEvaluator
         ) ?? $this->deniedByGroup(
             $account,
             $policy,
+            $memberships,
         );
     }
 
@@ -348,6 +381,7 @@ class CredentialPolicyEvaluator
     private function deniedByGroup(
         Dn $account,
         ResolvedCredentialPolicy $policy,
+        ?AccountMemberships $memberships,
     ): ?CredentialPolicyDecision {
         foreach ($policy->denyGroups as $group) {
             if ($group === null) {
@@ -357,10 +391,12 @@ class CredentialPolicyEvaluator
                 );
             }
 
-            $isMember = $this->isMember(
-                $account,
-                $group,
-            );
+            $isMember = $memberships !== null
+                ? $memberships->isDenied
+                : $this->isMember(
+                    $account,
+                    $group,
+                );
 
             if ($isMember) {
                 return CredentialPolicyDecision::refuse(
@@ -379,6 +415,7 @@ class CredentialPolicyEvaluator
     private function allowed(
         Dn $account,
         ResolvedCredentialPolicy $policy,
+        ?AccountMemberships $memberships,
     ): CredentialPolicyDecision {
         $isAllowed = self::isAllowedBySubtree(
             $account,
@@ -386,6 +423,7 @@ class CredentialPolicyEvaluator
         ) || $this->isAllowedByGroup(
             $account,
             $policy,
+            $memberships,
         );
 
         if (!$policy->policy->hasAllow || $isAllowed) {
@@ -414,7 +452,12 @@ class CredentialPolicyEvaluator
     private function isAllowedByGroup(
         Dn $account,
         ResolvedCredentialPolicy $policy,
+        ?AccountMemberships $memberships,
     ): bool {
+        if ($memberships !== null) {
+            return $memberships->isAllowed;
+        }
+
         foreach ($policy->allowGroups as $group) {
             if ($group === null) {
                 continue;
@@ -458,7 +501,7 @@ class CredentialPolicyEvaluator
     }
 
     /**
-     * A group resolves only within the synced tree, held here and naming members, even ones held only elsewhere.
+     * A group resolves only within the synced tree, held here as a group class that names members.
      *
      * @throws OperationException
      */
@@ -479,6 +522,14 @@ class CredentialPolicyEvaluator
         );
 
         if ($entry === null || $this->isAlias($entry)) {
+            return null;
+        }
+        $isGroup = $this->linked->isBacklinkedBy(
+            $entry,
+            self::MEMBER_ATTRIBUTE,
+        );
+
+        if (!$isGroup) {
             return null;
         }
         if (!$entry->has(self::MEMBER_ATTRIBUTE) && !$this->hasMembersHeldElsewhere($group)) {

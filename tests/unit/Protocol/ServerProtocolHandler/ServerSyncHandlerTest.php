@@ -1576,6 +1576,7 @@ final class ServerSyncHandlerTest extends TestCase
                 $this->audiences->forRequest(
                     self::searchRequest(),
                     $this->token,
+                    false,
                 )->credentials->marker(),
             ),
             $this->journal->generation(),

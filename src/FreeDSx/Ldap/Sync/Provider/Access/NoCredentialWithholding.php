@@ -27,8 +27,10 @@ readonly class NoCredentialWithholding implements CredentialWithholdingInterface
 {
     public function __construct(private string $marker = '') {}
 
-    public function withheldFrom(Entry $entry): Entry
-    {
+    public function withheldFrom(
+        Entry $entry,
+        ?string $entryUuid = null,
+    ): Entry {
         return $entry;
     }
 
