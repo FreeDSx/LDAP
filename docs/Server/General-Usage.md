@@ -618,11 +618,10 @@ do not count mapped pages. `0` turns mapping off.
 
 ##### setSqliteDurableCommits
 
-Whether every commit is flushed to disk before the write is answered. Without it, a write survives the server
-crashing, but the last few can be lost to a power loss or an operating system crash; the database is never corrupted
-either way. Turning it on costs a disk flush on every write.
+Whether every commit is flushed to disk before the write is answered. Turning it off speeds up writes, but the last
+few can then be lost to a power loss or an operating system crash; a crash of the server process alone loses nothing.
 
-**Default**: `false`. SQLite only.
+**Default**: `true`. SQLite only.
 
 ## LDIF Data
 

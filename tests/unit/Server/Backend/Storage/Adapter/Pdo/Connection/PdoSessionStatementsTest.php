@@ -24,7 +24,7 @@ final class PdoSessionStatementsTest extends TestCase
         self::assertSame(
             [
                 'PRAGMA busy_timeout = 5000',
-                'PRAGMA synchronous = NORMAL',
+                'PRAGMA synchronous = FULL',
                 'PRAGMA mmap_size = 268435456',
                 'PRAGMA journal_mode = WAL',
                 'PRAGMA foreign_keys = ON',
@@ -39,12 +39,12 @@ final class PdoSessionStatementsTest extends TestCase
         $config = PdoConfig::forSqlite(':memory:')
             ->setSqliteBusyTimeout(1234)
             ->setSqliteMmapSize(0)
-            ->setSqliteDurableCommits(true);
+            ->setSqliteDurableCommits(false);
 
         self::assertSame(
             [
                 'PRAGMA busy_timeout = 1234',
-                'PRAGMA synchronous = FULL',
+                'PRAGMA synchronous = NORMAL',
                 'PRAGMA mmap_size = 0',
                 'PRAGMA journal_mode = WAL',
                 'PRAGMA foreign_keys = ON',
