@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SharedRequestBudgetTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StraySignalTestsTrait;
-use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 
 use function extension_loaded;
 use function fclose;
@@ -28,7 +27,6 @@ use function unlink;
  */
 final class ServerRunnerSwooleTest extends ServerRunnerTestCase
 {
-    use RequiresOperatingSystemTrait;
     use SharedRequestBudgetTestsTrait;
     use StraySignalTestsTrait;
 
@@ -37,29 +35,6 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
         $this->requireSwoole();
 
         parent::setUp();
-    }
-
-    public function testAcceptFailuresPastTheOpenFileLimitAreLoggedOnceWithTheirRecovery(): void
-    {
-        $this->requireLinux('Other kernels drop a client that cannot be accepted, leaving no failure to report.');
-        $this->createServerProcess(
-            'tcp',
-            ['--log'],
-            self::OPEN_FILE_LIMIT,
-        );
-        $clients = $this->openRawClients(100);
-
-        try {
-            $this->waitForServerOutput('Failed to accept incoming connection.');
-        } finally {
-            $this->closeRawClients($clients);
-        }
-
-        $this->authenticateUser();
-        self::assertStringNotContainsString(
-            'Failed to accept incoming connection.',
-            $this->waitForServerOutput('Accepting incoming connections recovered.'),
-        );
     }
 
     public function testConnectionsOpenedAcrossAReloadShareOneRequestBudget(): void

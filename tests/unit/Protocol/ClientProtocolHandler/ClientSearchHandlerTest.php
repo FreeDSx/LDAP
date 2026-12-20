@@ -15,9 +15,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\ClientProtocolHandler;
 
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapUrl;
+use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
@@ -181,6 +184,58 @@ final class ClientSearchHandlerTest extends TestCase
                 $messageTo,
                 $response,
             ),
+        );
+    }
+
+    public function test_a_search_canceled_from_its_entry_handler_succeeds_without_handling_another_entry(): void
+    {
+        $handled = 0;
+        $request = (new SearchRequest(new EqualityFilter(
+            'foo',
+            'bar',
+        )))->useEntryHandler(static function () use (&$handled): never {
+            $handled++;
+
+            throw new CancelRequestException();
+        });
+        $this->mockQueue
+            ->method('generateId')
+            ->willReturn(2);
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                new LdapMessageResponse(
+                    1,
+                    new SearchResultEntry(new Entry('foo')),
+                ),
+                new LdapMessageResponse(
+                    1,
+                    new SearchResultDone(ResultCode::CANCELED),
+                ),
+                new LdapMessageResponse(
+                    2,
+                    new ExtendedResponse(new LdapResult(ResultCode::SUCCESS)),
+                ),
+            );
+
+        $response = $this->subject->handleResponse(
+            new LdapMessageRequest(
+                1,
+                $request,
+            ),
+            new LdapMessageResponse(
+                1,
+                new SearchResultEntry(new Entry('bar')),
+            ),
+        )?->getResponse();
+
+        self::assertInstanceOf(
+            SearchResponse::class,
+            $response,
+        );
+        self::assertSame(
+            [ResultCode::SUCCESS, 1],
+            [$response->getResultCode(), $handled],
         );
     }
 

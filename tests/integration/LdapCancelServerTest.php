@@ -14,17 +14,14 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Controls;
-use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
-use FreeDSx\Ldap\Operation\Response\SearchResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Search\Result\EntryResult;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\Protocol\MalformedBindRequest;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -59,39 +56,6 @@ final class LdapCancelServerTest extends ServerTestCase
         parent::setUp();
 
         $this->authenticateUser();
-    }
-
-    public function testMidStreamCancelStopsSearchAndReturnsSuccess(): void
-    {
-        $entriesReceived = 0;
-
-        $request = Operations::search(Filters::present('employeeNumber'))
-            ->base('dc=foo,dc=bar')
-            ->useEntryHandler(function (EntryResult $result) use (&$entriesReceived): void {
-                $entriesReceived++;
-
-                if ($entriesReceived >= 100) {
-                    throw new CancelRequestException();
-                }
-            });
-
-        $response = $this->ldapClient()->sendAndReceive($request);
-
-        /** @var SearchResponse $searchResponse */
-        $searchResponse = $response->getResponse();
-
-        self::assertInstanceOf(
-            SearchResponse::class,
-            $searchResponse,
-        );
-        self::assertSame(
-            ResultCode::SUCCESS,
-            $searchResponse->getResultCode(),
-        );
-        self::assertLessThan(
-            5000,
-            $entriesReceived,
-        );
     }
 
     public function testPostCompletionCancelReturnsNoSuchOperation(): void
