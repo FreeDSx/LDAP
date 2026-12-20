@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
@@ -116,7 +117,7 @@ trait PdoListFixtureTrait
         $storage = PdoConfig::forSqlite(':memory:')->setSubstringIndexMode($substringIndex);
         $pdo = new RecordingPdo('sqlite::memory:');
 
-        foreach ($storage->getSessionStatements() as $statement) {
+        foreach ((new PdoSessionStatements($storage))->all() as $statement) {
             $pdo->exec($statement);
         }
         $this->openListStoreOn(

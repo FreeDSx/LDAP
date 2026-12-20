@@ -35,6 +35,7 @@ readonly class PdoConnector
 {
     public function __construct(
         private PdoConfig $config,
+        private PdoSessionStatements $sessionStatements,
         private PdoSchemaStartup $schema,
         private PdoErrorFactory $errors,
         private SqliteHeapReading $heapReading,
@@ -154,7 +155,7 @@ readonly class PdoConnector
             PDO::FETCH_ASSOC,
         );
 
-        foreach ($this->config->getSessionStatements() as $statement) {
+        foreach ($this->sessionStatements->all() as $statement) {
             $pdo->exec($statement);
         }
         $this->applyHeapLimit($pdo);

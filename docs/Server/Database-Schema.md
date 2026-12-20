@@ -117,8 +117,7 @@ target entry by its id rather than sitting in the entry's own row. See
 
 Both ends reference `entries` with `ON DELETE CASCADE`, which is what drops a reference when its target is deleted and
 what makes a rename visible without writing the referring entry. On SQLite that depends on `PRAGMA foreign_keys = ON`,
-issued on every connection; a custom `sessionStatements` list that drops it leaves references pointing at entries that
-no longer exist.
+issued on every connection.
 
 A value naming an entry that is not stored yet is held in `entry_link_pending`, invisible to reads, and promoted once
 an entry with that DN arrives. Client writes never leave anything pending, since an unresolvable name is refused

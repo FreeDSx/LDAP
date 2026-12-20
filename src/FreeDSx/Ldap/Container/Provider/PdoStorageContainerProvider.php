@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\InMemoryPdoConnec
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTransactor;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\RoutingPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
@@ -139,6 +140,9 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             PdoSchema::class => $this->makeSchema(...),
             PdoSchemaStartup::class => $this->makeSchemaStartup(...),
             PdoConnector::class => $this->makeConnector(...),
+            PdoSessionStatements::class => fn(Container $container): PdoSessionStatements => new PdoSessionStatements(
+                $this->requirePdoConfig($container),
+            ),
             SqliteHeapReading::class => static fn(): SqliteHeapReading => new SqliteHeapReading(),
             WriteScope::class => static fn(): WriteScope => new WriteScope(),
             PdoConnectionProviderInterface::class => $this->makeConnectionProvider(...),
@@ -362,6 +366,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     {
         return new PdoConnector(
             $this->requirePdoConfig($container),
+            $container->get(PdoSessionStatements::class),
             $container->get(PdoSchemaStartup::class),
             $container->get(PdoErrorFactory::class),
             $container->get(SqliteHeapReading::class),

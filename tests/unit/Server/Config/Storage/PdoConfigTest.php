@@ -82,44 +82,25 @@ final class PdoConfigTest extends TestCase
         );
     }
 
-    public function test_it_takes_its_session_statements_from_the_driver(): void
+    public function test_sqlite_waits_five_seconds_on_a_lock_by_default(): void
     {
         self::assertSame(
-            PdoDriver::Sqlite->defaultSessionStatements(),
-            PdoConfig::forSqlite(':memory:')->getSessionStatements(),
+            5000,
+            PdoConfig::forSqlite(':memory:')->getSqliteBusyTimeout(),
         );
     }
 
-    public function test_sqlite_enables_foreign_keys_for_every_session(): void
+    public function test_sqlite_maps_256_mib_of_the_database_file_by_default(): void
     {
-        self::assertContains(
-            'PRAGMA foreign_keys = ON',
-            PdoDriver::Sqlite->defaultSessionStatements(),
+        self::assertSame(
+            268_435_456,
+            PdoConfig::forSqlite(':memory:')->getSqliteMmapSize(),
         );
     }
 
-    public function test_sqlite_maps_the_database_file_for_every_session(): void
+    public function test_sqlite_does_not_flush_every_commit_by_default(): void
     {
-        self::assertContains(
-            'PRAGMA mmap_size = 268435456',
-            PdoDriver::Sqlite->defaultSessionStatements(),
-        );
-    }
-
-    public function test_sqlite_keeps_temporary_tables_and_indices_in_memory_for_every_session(): void
-    {
-        self::assertContains(
-            'PRAGMA temp_store = MEMORY',
-            PdoDriver::Sqlite->defaultSessionStatements(),
-        );
-    }
-
-    public function test_mysql_bounds_the_join_order_search_for_every_session(): void
-    {
-        self::assertContains(
-            'SET SESSION optimizer_search_depth = 2',
-            PdoDriver::Mysql->defaultSessionStatements(),
-        );
+        self::assertFalse(PdoConfig::forSqlite(':memory:')->getSqliteDurableCommits());
     }
 
     public function test_it_takes_its_pdo_options_from_the_driver(): void
@@ -167,16 +148,14 @@ final class PdoConfigTest extends TestCase
     public function test_the_setters_override_the_driver_defaults(): void
     {
         $config = PdoConfig::forSqlite(':memory:')
-            ->setSessionStatements(['PRAGMA foreign_keys = OFF'])
             ->setSerializeSwooleWrites(false)
             ->setInitializeSchema(false)
             ->setSubstringIndexMode(SubstringIndexMode::None)
-            ->setSqliteHeapLimit(1_048_576);
+            ->setSqliteHeapLimit(1_048_576)
+            ->setSqliteBusyTimeout(0)
+            ->setSqliteMmapSize(0)
+            ->setSqliteDurableCommits(true);
 
-        self::assertSame(
-            ['PRAGMA foreign_keys = OFF'],
-            $config->getSessionStatements(),
-        );
         self::assertFalse($config->getSerializeSwooleWrites());
         self::assertFalse($config->getInitializeSchema());
         self::assertSame(
@@ -187,6 +166,52 @@ final class PdoConfigTest extends TestCase
             1_048_576,
             $config->getSqliteHeapLimit(),
         );
+        self::assertSame(
+            0,
+            $config->getSqliteBusyTimeout(),
+        );
+        self::assertSame(
+            0,
+            $config->getSqliteMmapSize(),
+        );
+        self::assertTrue($config->getSqliteDurableCommits());
+    }
+
+    public function test_a_negative_sqlite_busy_timeout_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        // @phpstan-ignore argument.type
+        PdoConfig::forSqlite(':memory:')->setSqliteBusyTimeout(-1);
+    }
+
+    public function test_a_negative_sqlite_memory_map_size_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        // @phpstan-ignore argument.type
+        PdoConfig::forSqlite(':memory:')->setSqliteMmapSize(-1);
+    }
+
+    public function test_a_busy_timeout_is_refused_for_mysql(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->mysqlConfig()->setSqliteBusyTimeout(1000);
+    }
+
+    public function test_a_memory_map_size_is_refused_for_mysql(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->mysqlConfig()->setSqliteMmapSize(0);
+    }
+
+    public function test_durable_commits_are_refused_for_mysql(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->mysqlConfig()->setSqliteDurableCommits(true);
     }
 
     public function test_a_sqlite_heap_limit_of_zero_bytes_is_refused(): void
@@ -278,5 +303,14 @@ final class PdoConfigTest extends TestCase
         yield 'mixed case on the URI parameter' => ['file:ldap?mode=MEMORY'];
         yield 'an empty path, which opens a private temporary file' => [''];
         yield 'the in-memory VFS' => ['file:/ldap?vfs=memdb'];
+    }
+
+    private function mysqlConfig(): PdoConfig
+    {
+        return PdoConfig::forMysql(
+            'mysql:host=localhost;dbname=ldap',
+            'user',
+            'secret',
+        );
     }
 }

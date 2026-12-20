@@ -67,11 +67,8 @@ final class SqliteHeapLimitTest extends TestCase
     #[RunInSeparateProcess]
     public function test_a_lower_limit_already_in_place_is_kept(): void
     {
-        $config = PdoConfig::forSqlite(':memory:');
-        $config->setSessionStatements([
-            ...$config->getSessionStatements(),
-            'PRAGMA hard_heap_limit = 50000000',
-        ])->setSqliteHeapLimit(100_000_000);
+        (new PDO('sqlite::memory:'))->exec('PRAGMA hard_heap_limit = 50000000');
+        $config = PdoConfig::forSqlite(':memory:')->setSqliteHeapLimit(100_000_000);
 
         $heap = Container::forServer(TestServerOptions::forStorage($config))
             ->get(PdoConnection::class)
