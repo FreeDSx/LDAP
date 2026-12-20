@@ -52,6 +52,8 @@ use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncBase;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncQuery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -70,6 +72,10 @@ final class SyncChangesTest extends TestCase
     private const ENTRY_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
     private const HIDDEN = 'ou=hidden,dc=example,dc=com';
+
+    private const RESENT_DN = 'cn=resent,dc=example,dc=com';
+
+    private const RESENT_UUID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
     private const NOW = '2026-01-01 00:00:00';
 
@@ -1104,6 +1110,101 @@ final class SyncChangesTest extends TestCase
         );
     }
 
+    public function test_an_entry_resent_is_sent_as_a_modify_after_the_persisted_changes(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entry();
+        $this->live(
+            self::RESENT_DN,
+            self::RESENT_UUID,
+        );
+        $this->append(ChangeType::Add);
+
+        self::assertSame(
+            [
+                [SyncStateControl::STATE_ADD, self::ENTRY_DN],
+                [SyncStateControl::STATE_MODIFY, self::RESENT_DN],
+            ],
+            $this->persistedWith([self::RESENT_UUID]),
+        );
+    }
+
+    public function test_an_entry_resent_that_the_persisted_changes_sent_is_sent_once(): void
+    {
+        $this->liveEntries[self::ENTRY_DN] = $this->entry();
+        $this->append(ChangeType::Modify);
+
+        self::assertSame(
+            [[SyncStateControl::STATE_MODIFY, self::ENTRY_DN]],
+            $this->persistedWith([self::ENTRY_UUID]),
+        );
+    }
+
+    #[DataProvider('unsentResentProvider')]
+    public function test_an_entry_resent_that_is_gone_hidden_or_outside_the_content_sends_nothing(?string $dn): void
+    {
+        if ($dn !== null) {
+            $this->live(
+                $dn,
+                self::RESENT_UUID,
+            );
+        }
+
+        self::assertSame(
+            [],
+            $this->persistedWith([self::RESENT_UUID]),
+        );
+    }
+
+    /**
+     * @return array<string, array{?string}>
+     */
+    public static function unsentResentProvider(): array
+    {
+        return [
+            'gone' => [null],
+            'hidden' => ['cn=resent,ou=hidden,dc=example,dc=com'],
+            'outside the content' => ['cn=resent,dc=other,dc=com'],
+        ];
+    }
+
+    public function test_an_entry_resent_that_misses_the_filter_is_deleted(): void
+    {
+        $this->filterMatches = false;
+        $this->live(
+            self::RESENT_DN,
+            self::RESENT_UUID,
+        );
+
+        self::assertSame(
+            [[SyncStateControl::STATE_DELETE, self::RESENT_DN]],
+            $this->persistedWith([self::RESENT_UUID]),
+        );
+    }
+
+    /**
+     * @param list<string> $resent The entryUUIDs to send again.
+     * @return list<array{int, string}>
+     */
+    private function persistedWith(array $resent): array
+    {
+        $results = $this->subject->persisted(
+            0,
+            $this->journal->latestSeq(),
+            $this->queryFor($this->request()),
+            $resent,
+        );
+        $projected = [];
+
+        foreach ($results as $result) {
+            $projected[] = [
+                $result->control->getState(),
+                $result->entry->getEntry()->getDn()->toString(),
+            ];
+        }
+
+        return $projected;
+    }
+
     /**
      * @return iterable<SyncResult>
      */
@@ -1114,20 +1215,33 @@ final class SyncChangesTest extends TestCase
         bool $refresh = false,
         ?ReadDeadline $deadline = null,
     ): iterable {
-        $request ??= $this->request();
+        $query = $this->queryFor($request ?? $this->request());
 
-        return $this->subject->since(
+        if ($refresh) {
+            return $this->subject->since(
+                $sinceSeq,
+                $throughSeq,
+                $query,
+                $deadline,
+            );
+        }
+
+        return $this->subject->persisted(
             $sinceSeq,
             $throughSeq,
-            SyncQueryFixture::faithful(
-                $this->guard->scopeFor($request),
-                SyncBase::root(),
-                $request,
-                $this->token,
-                1,
-            ),
-            $refresh,
-            $deadline,
+            $query,
+            [],
+        );
+    }
+
+    private function queryFor(SearchRequest $request): SyncQuery
+    {
+        return SyncQueryFixture::faithful(
+            $this->guard->scopeFor($request),
+            SyncBase::root(),
+            $request,
+            $this->token,
+            1,
         );
     }
 
@@ -1168,7 +1282,6 @@ final class SyncChangesTest extends TestCase
                     1,
                     cancellation: $cancellation,
                 ),
-                true,
             ));
         } catch (OperationSignalledException) {
             return;

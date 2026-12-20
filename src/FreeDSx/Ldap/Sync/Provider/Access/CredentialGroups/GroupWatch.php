@@ -26,6 +26,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeReadGuardInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\NoOperationSignal;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
+
+use function array_keys;
+use function strtolower;
 
 /**
  * Tells whether the journal changed a group deciding a node's credentials.
@@ -49,19 +54,59 @@ class GroupWatch
      * @param bool $withMembers Whether to also read who is in them.
      *
      * @throws OperationException
+     * @throws OperationSignalledException
      */
     public function watch(
         CredentialPolicy $policy,
         Dn $base,
         bool $withMembers,
+        OperationSignalInterface $signal = new NoOperationSignal(),
     ): WatchedGroups {
         $watched = $this->closure->close(
             $policy,
             $base,
             $withMembers,
+            $signal,
         );
 
         return $watched->withClosedThrough($this->stream->head()->seq);
+    }
+
+    /**
+     * Who joined or left the groups between two reads, less any entry whose own change lands after the head.
+     *
+     * @return list<string>
+     *
+     * @throws JournalLapsedException
+     * @throws OperationSignalledException
+     * @throws OperationException
+     */
+    public function moved(
+        WatchedGroups $old,
+        WatchedGroups $new,
+        int $headSeq,
+        ChangeReadGuardInterface $guard,
+    ): array {
+        if ($old->members === null || $new->members === null) {
+            return [];
+        }
+        $moved = $new->members->changedFrom($old->members);
+
+        // Sent with its own change in the next poll, after any entry it needs.
+        if ($moved !== [] && $new->closedThrough > $headSeq) {
+            $records = $this->stream->since(
+                $headSeq,
+                null,
+                $new->closedThrough,
+                $guard,
+            );
+
+            foreach ($records as $record) {
+                unset($moved[strtolower($record->change->entryUuid)]);
+            }
+        }
+
+        return array_keys($moved);
     }
 
     /**

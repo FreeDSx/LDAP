@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 
+use function array_diff_key;
 use function strtolower;
 
 /**
@@ -44,5 +45,32 @@ readonly class CredentialMemberSets
             isset($this->allowed[$entryUuid]),
             isset($this->administrators[$entryUuid]),
         );
+    }
+
+    /**
+     * Who joined or left any one kind of group since the sets given, as a move between kinds changes no union.
+     *
+     * @return array<string, true>
+     */
+    public function changedFrom(self $old): array
+    {
+        $kinds = [
+            [$this->denied, $old->denied],
+            [$this->allowed, $old->allowed],
+            [$this->administrators, $old->administrators],
+        ];
+        $changed = [];
+
+        foreach ($kinds as [$now, $before]) {
+            $changed += array_diff_key(
+                $now,
+                $before,
+            ) + array_diff_key(
+                $before,
+                $now,
+            );
+        }
+
+        return $changed;
     }
 }

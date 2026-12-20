@@ -16,6 +16,9 @@ namespace FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\NoOperationSignal;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 
 /**
  * Finds the groups deciding a policy's credentials, nested ones included.
@@ -30,12 +33,15 @@ interface GroupClosureInterface
      * The policy's groups within the base and the administrators groups, nested ones included.
      *
      * @param bool $withMembers Whether to also find who is in them, for a persisting sync.
+     * @param OperationSignalInterface $signal Stops the searches once the sync is given up.
      *
      * @throws OperationException when they cannot be read
+     * @throws OperationSignalledException
      */
     public function close(
         CredentialPolicy $policy,
         Dn $base,
         bool $withMembers,
+        OperationSignalInterface $signal = new NoOperationSignal(),
     ): WatchedGroups;
 }

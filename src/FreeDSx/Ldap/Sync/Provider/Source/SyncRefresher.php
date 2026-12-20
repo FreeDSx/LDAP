@@ -67,8 +67,7 @@ readonly class SyncRefresher
                 $sinceSeq,
                 $throughSeq,
                 $query,
-                refresh: true,
-                deadline: $deadline,
+                $deadline,
             ),
             $query->messageId,
         );

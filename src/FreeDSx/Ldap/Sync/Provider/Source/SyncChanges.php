@@ -49,10 +49,9 @@ readonly class SyncChanges
     ) {}
 
     /**
-     * The net effect of journal changes after one sequence and through another, each sent after the entries it needs.
+     * The net effect of journal changes after one sequence and through another, sent in a refresh.
      *
      * @param int $throughSeq The seq the cookie sent after these results claims.
-     * @param bool $refresh Whether the changes are sent in a refresh, rather than as persisted changes.
      * @param ReadDeadline|null $deadline The time every journal record must be read by, checked on each one.
      * @return iterable<SyncResult>
      *
@@ -64,7 +63,6 @@ readonly class SyncChanges
         int $sinceSeq,
         int $throughSeq,
         SyncQuery $query,
-        bool $refresh,
         ?ReadDeadline $deadline = null,
     ): iterable {
         $guard = new SyncReadGuard(
@@ -75,10 +73,75 @@ readonly class SyncChanges
             $sinceSeq,
             $throughSeq,
             $query,
-            $refresh,
+            true,
             $guard,
         );
 
+        yield from $this->journaled(
+            $sinceSeq,
+            $throughSeq,
+            $query,
+            $window,
+            $guard,
+        );
+    }
+
+    /**
+     * The persisted changes in the seq range, then each entry given that they did not send, as it stands now.
+     *
+     * @param list<string> $resent The entryUUIDs to send again, whose groups changed with no change to them.
+     * @return iterable<SyncResult>
+     *
+     * @throws JournalLapsedException
+     * @throws OperationException
+     * @throws OperationSignalledException
+     */
+    public function persisted(
+        int $sinceSeq,
+        int $throughSeq,
+        SyncQuery $query,
+        array $resent,
+    ): iterable {
+        $guard = new SyncReadGuard($query->cancellation);
+        $window = $this->windowOf(
+            $sinceSeq,
+            $throughSeq,
+            $query,
+            false,
+            $guard,
+        );
+
+        yield from $this->journaled(
+            $sinceSeq,
+            $throughSeq,
+            $query,
+            $window,
+            $guard,
+        );
+
+        foreach ($resent as $entryUuid) {
+            yield from $this->afterDependencies(
+                $entryUuid,
+                $window,
+                $query,
+            );
+        }
+    }
+
+    /**
+     * @return Generator<SyncResult>
+     *
+     * @throws JournalLapsedException
+     * @throws OperationException
+     * @throws OperationSignalledException
+     */
+    private function journaled(
+        int $sinceSeq,
+        int $throughSeq,
+        SyncQuery $query,
+        ChangeWindow $window,
+        SyncReadGuard $guard,
+    ): Generator {
         $records = $this->stream->since(
             $sinceSeq,
             $query->scope,
