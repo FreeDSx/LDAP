@@ -34,8 +34,12 @@ use FreeDSx\Ldap\Server\Utility\Uuid;
  */
 final readonly class OperationalAttributeGenerator
 {
+    /**
+     * @param bool $stampsStructuralClass Whether structuralObjectClass is stamped, skipped with validation off.
+     */
     public function __construct(
         private ?Schema $schema = null,
+        private bool $stampsStructuralClass = true,
     ) {}
 
     /**
@@ -235,7 +239,7 @@ final readonly class OperationalAttributeGenerator
         }
 
         return array_values(array_filter(array_map(
-            static fn(string $oid): ?string => $schema->getObjectClass($oid)?->names[0],
+            static fn(string $oid): ?string => $schema->getObjectClass($oid)?->primaryName(),
             $class->superClassOids,
         )));
     }
@@ -351,7 +355,7 @@ final readonly class OperationalAttributeGenerator
 
     private function resolveStructuralObjectClass(Entry $entry): ?string
     {
-        if ($this->schema === null) {
+        if ($this->schema === null || !$this->stampsStructuralClass) {
             return null;
         }
 

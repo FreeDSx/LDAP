@@ -554,6 +554,50 @@ trait StorageBoundsTestsTrait
         );
     }
 
+    public function testAnAddWithValidationOffStoresTheSuperclassesOfItsObjectClassAndMatchesThem(): void
+    {
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::storageExtraArgs(),
+                '--validation-mode=off',
+            ],
+        );
+        $this->asAdmin(static fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            'cn=subclassed,dc=foo,dc=bar',
+            [
+                'objectClass' => ['inetOrgPerson'],
+                'cn' => ['subclassed'],
+                'sn' => ['Subclassed'],
+            ],
+        )));
+
+        self::assertEqualsCanonicalizing(
+            ['inetOrgPerson', 'organizationalPerson', 'person', 'top'],
+            $this->ldapClient()->read(
+                'cn=subclassed,dc=foo,dc=bar',
+                ['objectClass'],
+            )?->get('objectClass')?->getValues() ?? [],
+        );
+        self::assertCount(
+            1,
+            $this->ldapClient()->search(Operations::search(
+                Filters::and(
+                    Filters::equal(
+                        'objectClass',
+                        'person',
+                    ),
+                    Filters::equal(
+                        'cn',
+                        'subclassed',
+                    ),
+                ),
+                '1.1',
+            )->base('dc=foo,dc=bar')->useSubtreeScope()),
+        );
+    }
+
     public function testAnAttributeDescriptionNamingNoTypeIsRefusedWithValidationOff(): void
     {
         $this->stopServer();

@@ -201,6 +201,60 @@ final class OperationalAttributeGeneratorTest extends TestCase
         );
     }
 
+    public function test_apply_for_add_supplies_superclasses_without_stamping_the_structural_class_when_told_not_to(): void
+    {
+        $entry = $this->personEntry('inetOrgPerson');
+
+        $this->classAwareGenerator(false)->applyForAdd(
+            $entry,
+            $this->anonymousContext(),
+        );
+
+        self::assertSame(
+            [
+                ['inetOrgPerson', 'person', 'top'],
+                false,
+            ],
+            [
+                $entry->get('objectClass')?->getValues(),
+                $entry->has('structuralObjectClass'),
+            ],
+        );
+    }
+
+    public function test_apply_for_add_supplies_a_superclass_the_schema_names_only_by_its_oid(): void
+    {
+        $entry = $this->personEntry('childClass');
+        $subject = new OperationalAttributeGenerator((new Schema())
+            ->addObjectClass(new ObjectClass(
+                oid: '2.5.6.0',
+                names: ['top'],
+                type: ObjectClassType::AbstractClass,
+            ))
+            ->addObjectClass(new ObjectClass(
+                oid: '1.2.3.4.5',
+                names: [],
+                superClassOids: ['2.5.6.0'],
+                type: ObjectClassType::AuxiliaryClass,
+            ))
+            ->addObjectClass(new ObjectClass(
+                oid: '1.2.3.4.6',
+                names: ['childClass'],
+                superClassOids: ['1.2.3.4.5'],
+                type: ObjectClassType::AuxiliaryClass,
+            )));
+
+        $subject->applyForAdd(
+            $entry,
+            $this->anonymousContext(),
+        );
+
+        self::assertSame(
+            ['childClass', '1.2.3.4.5', 'top'],
+            $entry->get('objectClass')?->getValues(),
+        );
+    }
+
     public function test_apply_for_add_keeps_a_superclass_the_entry_already_named(): void
     {
         $entry = $this->personEntry('top', 'inetOrgPerson');
@@ -790,7 +844,7 @@ final class OperationalAttributeGeneratorTest extends TestCase
         );
     }
 
-    private function classAwareGenerator(): OperationalAttributeGenerator
+    private function classAwareGenerator(bool $stampsStructuralClass = true): OperationalAttributeGenerator
     {
         return new OperationalAttributeGenerator(
             (new Schema())
@@ -809,6 +863,7 @@ final class OperationalAttributeGeneratorTest extends TestCase
                     names: ['inetOrgPerson'],
                     superClassOids: ['2.5.6.6'],
                 )),
+            $stampsStructuralClass,
         );
     }
 
