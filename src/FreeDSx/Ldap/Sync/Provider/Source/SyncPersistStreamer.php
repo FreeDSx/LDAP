@@ -68,6 +68,9 @@ final readonly class SyncPersistStreamer
         $messageId = $query->messageId;
 
         while (true) {
+            // Read first, as a change at or before it must not reach a revoked identity.
+            $head = $this->checkpoints->head();
+
             if ($this->revocation->isRevoked($query->audience->token)) {
                 throw new OperationException(
                     AccessControlInterface::ACCESS_DENIED,
@@ -82,7 +85,6 @@ final readonly class SyncPersistStreamer
 
                 return;
             }
-            $head = $this->checkpoints->head();
 
             if (!$head->equals($position)) {
                 // A policy edit is journaled, which leaves the changes past it to be judged by the policy now in force.
