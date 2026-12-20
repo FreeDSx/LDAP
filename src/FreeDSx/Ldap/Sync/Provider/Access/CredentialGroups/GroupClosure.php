@@ -29,6 +29,8 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\LinkReach;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\LinkReachInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -41,13 +43,15 @@ use Generator;
 use Throwable;
 
 use function array_chunk;
+use function array_fill_keys;
+use function array_keys;
 use function array_map;
 use function array_unique;
 use function array_values;
 use function strtolower;
 
 /**
- * Finds a policy's groups and those nested in them, one level per search, and optionally who is in them.
+ * Finds a policy's groups and those nested in them, and optionally who is in them.
  *
  * @internal
  *
@@ -68,6 +72,7 @@ class GroupClosure implements GroupClosureInterface
         private readonly LinkedAttributes $linked,
         private readonly AttributeTypeSpelling $spelling,
         private readonly ReferenceIntegrityInterface $references,
+        private readonly LinkReachInterface $reach,
     ) {}
 
     public function close(
@@ -258,7 +263,7 @@ class GroupClosure implements GroupClosureInterface
                         $attribute,
                     ),
                     hasParked: $this->isParked(
-                        [$root],
+                        [$root->getDn()],
                         $attribute,
                     ),
                 )
@@ -294,6 +299,19 @@ class GroupClosure implements GroupClosureInterface
         bool $withMembers,
         OperationSignalInterface $signal,
     ): ClosedRole {
+        $reach = $this->reach->reachedFrom(
+            [$root->getDn()],
+            $attribute,
+        );
+
+        if ($reach !== null) {
+            return $this->reached(
+                $root,
+                $attribute,
+                $reach,
+                $withMembers,
+            );
+        }
         $classes = $withMembers ? null : $this->linked->holderClassesOf($attribute);
         $found = [$root->getDn()->normalizedString() => $root];
         $level = $found;
@@ -343,7 +361,39 @@ class GroupClosure implements GroupClosureInterface
             $members,
             [$attribute],
             $this->isParked(
-                $found,
+                self::dnsOf($found),
+                $attribute,
+            ),
+        );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function reached(
+        Entry $root,
+        string $attribute,
+        LinkReach $reach,
+        bool $withMembers,
+    ): ClosedRole {
+        $groups = self::uuidsOf([$root]) + array_fill_keys(
+            array_keys($reach->holders),
+            true,
+        );
+
+        if (!$withMembers) {
+            return new ClosedRole(
+                $groups,
+                nestedBy: [$attribute],
+            );
+        }
+
+        return new ClosedRole(
+            $groups,
+            $reach->entries,
+            [$attribute],
+            $this->isParked(
+                [$root->getDn(), ...array_values($reach->holders)],
                 $attribute,
             ),
         );
@@ -352,16 +402,20 @@ class GroupClosure implements GroupClosureInterface
     /**
      * Whether any of the groups names, under the attribute, an entry that is not stored yet.
      *
-     * @param array<array-key, Entry> $groups
+     * @param list<Dn> $groups The groups to check.
      */
     private function isParked(
         array $groups,
         string $attribute,
     ): bool {
+        // One read answers for every group when nothing at all is parked, the usual case.
+        if ($this->references->firstUnresolvedReference() === null) {
+            return false;
+        }
         $member = new Attribute($attribute);
 
         foreach ($groups as $group) {
-            foreach ($this->references->unresolvedReferences($group->getDn()) as $name) {
+            foreach ($this->references->unresolvedReferences($group) as $name) {
                 if ((new Attribute($name))->equals($member)) {
                     return true;
                 }

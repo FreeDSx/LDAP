@@ -52,6 +52,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\LinkReachInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
@@ -169,6 +170,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             $container->get(LinkedAttributes::class),
             $container->get(AttributeTypeSpelling::class),
             $container->get(ReferenceIntegrityInterface::class),
+            $container->get(LinkReachInterface::class),
         );
     }
 
