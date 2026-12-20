@@ -40,6 +40,7 @@ use function array_values;
 use function count;
 use function explode;
 
+use const PHP_INT_MAX;
 use const SORT_STRING;
 
 /**
@@ -51,6 +52,11 @@ use const SORT_STRING;
  */
 final readonly class SqlFilterTranslator implements FilterTranslatorInterface
 {
+    /**
+     * The most leaves a filter is checked by in SQL, as each row's check costs more per leaf past about this many.
+     */
+    private const LEAF_BUDGET = 64;
+
     public function __construct(
         private AttributeContextInterface $attributeContext,
         private SidecarFilterSql $sidecar,
@@ -65,6 +71,7 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
         $result = $this->dispatch(
             $filter,
             $namingContextId,
+            self::LEAF_BUDGET,
         );
 
         return $namingContextId === null
@@ -110,6 +117,7 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
     private function dispatch(
         FilterInterface $filter,
         ?int $namingContextId,
+        int $budget,
     ): ?SqlFilterResult {
         $support = $this->supportFor($filter);
 
@@ -126,14 +134,17 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
             $filter instanceof AndFilter => $this->translateAnd(
                 $filter,
                 $namingContextId,
+                $budget,
             ),
             $filter instanceof OrFilter => $this->translateOr(
                 $filter,
                 $namingContextId,
+                $budget,
             ),
             $filter instanceof NotFilter => $this->translateNot(
                 $filter,
                 $namingContextId,
+                $budget,
             ),
             $filter instanceof PresentFilter => $this->leaves->translatePresent(
                 $filter,
@@ -161,15 +172,17 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
     private function translateAnd(
         AndFilter $filter,
         ?int $namingContextId,
+        int $budget,
     ): ?SqlFilterResult {
         $kept = [];
         $nothing = null;
         $isComplete = true;
 
-        foreach ($filter->get() as $child) {
+        foreach (self::conjuncts($filter) as $child) {
             $result = $this->dispatch(
                 $child,
                 $namingContextId,
+                $budget,
             );
 
             if ($result === null) {
@@ -191,7 +204,12 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
         if ($kept === []) {
             return null;
         }
-        $kept = SqlFilterComposite::deduplicateParameterless($kept);
+        $selection = AndArmSelection::within(
+            SqlFilterComposite::deduplicateParameterless($kept),
+            $budget,
+        );
+        $kept = $selection->arms;
+        $isComplete = $isComplete && $selection->isComplete;
 
         if (count($kept) === 1 && $kept[0]->shape->kind !== FilterShapeKind::Any) {
             return $isComplete
@@ -199,16 +217,44 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
                 : $kept[0]->inexact();
         }
 
-        return SqlFilterComposite::combine(
-            $kept,
-            'AND',
-            $isComplete,
+        return $this->withinBudget(
+            SqlFilterComposite::combine(
+                $kept,
+                'AND',
+                $isComplete,
+            ),
+            $budget,
         );
+    }
+
+    /**
+     * The AND's parts with each nested AND's parts spliced in, for every arm to be weighed against the budget alone.
+     *
+     * @return list<FilterInterface>
+     */
+    private static function conjuncts(AndFilter $filter): array
+    {
+        $parts = [];
+
+        foreach ($filter->get() as $child) {
+            if (!$child instanceof AndFilter) {
+                $parts[] = $child;
+
+                continue;
+            }
+            array_push(
+                $parts,
+                ...self::conjuncts($child),
+            );
+        }
+
+        return $parts;
     }
 
     private function translateOr(
         OrFilter $filter,
         ?int $namingContextId,
+        int $budget,
     ): ?SqlFilterResult {
         // RFC 4526 absolute false evaluates to False rather than Undefined.
         if (Filters::isAbsoluteFalse($filter)) {
@@ -223,6 +269,7 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
             $result = $this->dispatch(
                 $child,
                 $namingContextId,
+                $budget,
             );
 
             if ($result === null) {
@@ -268,9 +315,12 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
             );
         }
 
-        return $this->combineOr(
-            $children,
-            $nothing,
+        return $this->withinBudget(
+            $this->combineOr(
+                $children,
+                $nothing,
+            ),
+            $budget,
         );
     }
 
@@ -298,10 +348,13 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
     private function translateNot(
         NotFilter $filter,
         ?int $namingContextId,
+        int $budget,
     ): ?SqlFilterResult {
+        // A negated part is translated whole, as negating a trimmed part would drop matches.
         $result = $this->dispatch(
             $filter->get(),
             $namingContextId,
+            PHP_INT_MAX,
         );
 
         // Negating an inexact superset yields a subset the evaluator cannot widen back.
@@ -309,14 +362,29 @@ final readonly class SqlFilterTranslator implements FilterTranslatorInterface
             return null;
         }
 
-        return new SqlFilterResult(
-            'NOT (' . $result->sql . ')',
-            $result->params,
-            shape: FilterShape::not($result->shape),
-            correlatedSql: $result->correlatedSql !== null
-                ? 'NOT (' . $result->correlatedSql . ')'
-                : null,
+        return $this->withinBudget(
+            new SqlFilterResult(
+                'NOT (' . $result->sql . ')',
+                $result->params,
+                shape: FilterShape::not($result->shape),
+                correlatedSql: $result->correlatedSql !== null
+                    ? 'NOT (' . $result->correlatedSql . ')'
+                    : null,
+            ),
+            $budget,
         );
+    }
+
+    /**
+     * The result as given, or checked only by its set form when it holds more leaves than the budget.
+     */
+    private function withinBudget(
+        ?SqlFilterResult $result,
+        int $budget,
+    ): ?SqlFilterResult {
+        return $result !== null && $result->shape->leafCount() > $budget
+            ? $result->withoutCorrelated()
+            : $result;
     }
 
     private function matchesNothing(bool $isExact): SqlFilterResult

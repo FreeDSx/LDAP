@@ -128,4 +128,39 @@ final class FilterShapeTest extends TestCase
             $shape->testsPerEntry(),
         );
     }
+
+    public function test_the_leaf_count_counts_every_leaf_at_any_depth_but_a_part_matching_nothing(): void
+    {
+        $shape = FilterShape::all([
+            FilterShape::sidecar($this->leaf),
+            FilterShape::not($this->linked),
+            FilterShape::any([
+                FilterShape::check(),
+                FilterShape::all([
+                    FilterShape::opaque(),
+                    FilterShape::opaque(),
+                ]),
+                FilterShape::nothing(),
+            ]),
+        ]);
+
+        self::assertSame(
+            5,
+            $shape->leafCount(),
+        );
+    }
+
+    public function test_an_equality_on_a_type_with_sidecar_and_linked_targets_counts_a_leaf_for_each(): void
+    {
+        $shape = FilterShape::any([
+            FilterShape::sidecar($this->leaf),
+            $this->linked,
+            $this->linked,
+        ]);
+
+        self::assertSame(
+            3,
+            $shape->leafCount(),
+        );
+    }
 }

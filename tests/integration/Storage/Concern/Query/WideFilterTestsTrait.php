@@ -13,8 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query;
 
+use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\Sorting\SortKey;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Decoder\Filter\FilterDecoder;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
@@ -131,6 +135,88 @@ trait WideFilterTestsTrait
         );
     }
 
+    public function testAnAndOfMoreRangesThanStorageChecksMatchesTheSameEntriesOnEveryReadPath(): void
+    {
+        $this->startWideFilterServer();
+
+        self::assertSame(
+            $this->onEveryReadPath([
+                'uid=wide-1,ou=wide,dc=foo,dc=bar',
+                'uid=wide-3,ou=wide,dc=foo,dc=bar',
+            ]),
+            $this->readOnEveryPath(Filters::and(
+                ...$this->rangeItems(
+                    'sn',
+                    'a',
+                ),
+                ...[
+                    Filters::not(Filters::equal(
+                        'uid',
+                        'wide-2',
+                    )),
+                ],
+            )),
+        );
+    }
+
+    public function testAnOrOfMoreRangesThanStorageChecksMatchesTheSameEntriesOnEveryReadPath(): void
+    {
+        $this->startWideFilterServer();
+
+        self::assertSame(
+            $this->onEveryReadPath([
+                'uid=wide-1,ou=wide,dc=foo,dc=bar',
+                'uid=wide-3,ou=wide,dc=foo,dc=bar',
+            ]),
+            $this->readOnEveryPath(Filters::or(
+                ...$this->rangeItems(
+                    'cn',
+                    'zzz-',
+                ),
+                ...[
+                    Filters::equal(
+                        'uid',
+                        'wide-1',
+                    ),
+                    Filters::equal(
+                        'uid',
+                        'wide-3',
+                    ),
+                ],
+            )),
+        );
+    }
+
+    public function testAnOrHoldingAnAndOfMoreRangesThanStorageChecksMatchesTheSameEntriesOnEveryReadPath(): void
+    {
+        $this->startWideFilterServer();
+
+        self::assertSame(
+            $this->onEveryReadPath([
+                'uid=wide-1,ou=wide,dc=foo,dc=bar',
+                'uid=wide-3,ou=wide,dc=foo,dc=bar',
+            ]),
+            $this->readOnEveryPath(Filters::or(
+                Filters::and(
+                    ...$this->rangeItems(
+                        'sn',
+                        'a',
+                    ),
+                    ...[
+                        Filters::equal(
+                            'uid',
+                            'wide-1',
+                        ),
+                    ],
+                ),
+                Filters::equal(
+                    'uid',
+                    'wide-3',
+                ),
+            )),
+        );
+    }
+
     /**
      * The arguments that route the server at the backend under test.
      *
@@ -191,20 +277,90 @@ trait WideFilterTestsTrait
     }
 
     /**
+     * A hundred ranges on the attribute from the prefix, more than storage checks in SQL.
+     *
+     * @return list<FilterInterface>
+     */
+    private function rangeItems(
+        string $attribute,
+        string $prefix,
+    ): array {
+        return array_map(
+            static fn(int $i): FilterInterface => Filters::greaterThanOrEqual(
+                $attribute,
+                "{$prefix}{$i}",
+            ),
+            range(
+                1,
+                100,
+            ),
+        );
+    }
+
+    /**
+     * @param list<string> $dns
+     * @return array<string, list<string>>
+     */
+    private function onEveryReadPath(array $dns): array
+    {
+        return [
+            'subtree' => $dns,
+            'one level' => $dns,
+            'sorted' => $dns,
+        ];
+    }
+
+    /**
+     * The entries the filter matches below the base read as a subtree, at one level, and sorted by name.
+     *
+     * @return array<string, list<string>>
+     */
+    private function readOnEveryPath(FilterInterface $filter): array
+    {
+        $subtree = $this->wideSearch($filter);
+        $oneLevel = $this->searchedDns($this->wideRequest($filter)->useSingleLevelScope());
+        sort($subtree);
+        sort($oneLevel);
+
+        return [
+            'subtree' => $subtree,
+            'one level' => $oneLevel,
+            'sorted' => $this->searchedDns(
+                $this->wideRequest($filter)->useSubtreeScope(),
+                Controls::sort(SortKey::ascending('cn')),
+            ),
+        ];
+    }
+
+    /**
      * @return array<string>
      */
     private function wideSearch(FilterInterface $filter): array
     {
-        return array_map(
+        return $this->searchedDns($this->wideRequest($filter)->useSubtreeScope());
+    }
+
+    private function wideRequest(FilterInterface $filter): SearchRequest
+    {
+        return Operations::search(
+            $filter,
+            '1.1',
+        )->base('ou=wide,dc=foo,dc=bar');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function searchedDns(
+        SearchRequest $request,
+        Control ...$controls,
+    ): array {
+        return array_values(array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $this->ldapClient()->search(
-                Operations::search(
-                    $filter,
-                    '1.1',
-                )
-                    ->base('ou=wide,dc=foo,dc=bar')
-                    ->useSubtreeScope(),
+                $request,
+                ...$controls,
             )->toArray(),
-        );
+        ));
     }
 }

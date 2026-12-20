@@ -996,6 +996,59 @@ trait UnsortedReadContractTests
         );
     }
 
+    #[DataProvider('wideAndsNamingAValueLast')]
+    public function test_a_wide_and_still_reads_by_a_value_it_names_last(FilterInterface $filter): void
+    {
+        $this->storeUnsortedNumbered(
+            0,
+            39,
+        );
+        $stream = $this->subject->stream(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: $filter,
+        ));
+
+        self::assertSame(
+            [self::unsortedDn(7)],
+            self::dnsOf($stream),
+        );
+    }
+
+    /**
+     * @return array<string, array{FilterInterface}>
+     */
+    public static function wideAndsNamingAValueLast(): array
+    {
+        $wide = Filters::and(
+            ...array_map(
+                static fn(int $i): FilterInterface => Filters::greaterThanOrEqual(
+                    'sn',
+                    "a{$i}",
+                ),
+                range(
+                    1,
+                    100,
+                ),
+            ),
+            ...[
+                Filters::equal(
+                    'cn',
+                    'e00007',
+                ),
+            ],
+        );
+
+        return [
+            'on its own' => [$wide],
+            'nested in another' => [
+                Filters::and(
+                    Filters::present('cn'),
+                    $wide,
+                ),
+            ],
+        ];
+    }
+
     /**
      * Every page of an unsorted read below the base, cut off well past what the fixtures need rather than hanging.
      *

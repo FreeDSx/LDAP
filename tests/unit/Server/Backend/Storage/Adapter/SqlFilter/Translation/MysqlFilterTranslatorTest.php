@@ -1110,6 +1110,58 @@ final class MysqlFilterTranslatorTest extends TestCase
         );
     }
 
+    public function test_an_and_past_the_leaf_budget_keeps_64_leaves_with_a_late_value_match_on_mysql(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            ...self::presences(100),
+            ...[
+                new EqualityFilter(
+                    'uid',
+                    'u5',
+                ),
+            ],
+        ));
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [
+                false,
+                64,
+                ['u5'],
+            ],
+            [
+                $result->isExact,
+                $result->shape->leafCount(),
+                $result->params,
+            ],
+        );
+    }
+
+    public function test_an_or_past_the_leaf_budget_stays_exact_and_is_checked_by_its_sets_on_mysql(): void
+    {
+        $result = $this->subject->translate(new OrFilter(...self::presences(100)));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertNull($result->correlatedSql);
+    }
+
+    /**
+     * Distinct presence items binding no value, which no OR merges.
+     *
+     * @return list<PresentFilter>
+     */
+    private static function presences(int $count): array
+    {
+        return array_map(
+            static fn(int $i): PresentFilter => new PresentFilter("attr{$i}"),
+            range(
+                1,
+                $count,
+            ),
+        );
+    }
+
     private function translator(
         AttributeContextInterface $context,
         SubstringIndexInterface $substringIndex = new NoSubstringIndex(),

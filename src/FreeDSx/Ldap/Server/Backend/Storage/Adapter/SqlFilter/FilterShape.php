@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter;
 
 use function array_map;
 use function array_push;
+use function array_sum;
 use function in_array;
 
 /**
@@ -156,6 +157,22 @@ readonly class FilterShape
     public function testsPerEntry(): int
     {
         return 1 + $this->leavesTestedOnMostEntries(false);
+    }
+
+    /**
+     * The leaves the shape holds, counting an OR merged into one value list once.
+     */
+    public function leafCount(): int
+    {
+        return match ($this->kind) {
+            FilterShapeKind::Nothing => 0,
+            FilterShapeKind::Leaf,
+            FilterShapeKind::Check => 1,
+            default => array_sum(array_map(
+                static fn(FilterShape $part): int => $part->leafCount(),
+                $this->parts,
+            )),
+        };
     }
 
     /**
