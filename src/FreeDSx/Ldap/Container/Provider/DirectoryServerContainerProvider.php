@@ -1058,16 +1058,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * Schema-aware only when validation is on, so the generator stamps what the configured schema declares.
+     * Superclasses are added in every mode, while structuralObjectClass is stamped only when validation is on.
      */
     private function makeOperationalAttributeGenerator(Container $container): OperationalAttributeGenerator
     {
         $options = $container->get(ServerOptions::class);
 
         return new OperationalAttributeGenerator(
-            $options->getSchemaValidationMode() !== SchemaValidationMode::Off
-                ? $options->getSchema()
-                : null,
+            $options->getSchema(),
+            $options->getSchemaValidationMode() !== SchemaValidationMode::Off,
         );
     }
 
