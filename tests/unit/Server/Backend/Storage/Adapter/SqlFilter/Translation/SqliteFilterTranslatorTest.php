@@ -1416,6 +1416,210 @@ final class SqliteFilterTranslatorTest extends TestCase
         );
     }
 
+    public function test_an_and_of_negations_alone_past_the_leaf_budget_is_checked_by_its_sets(): void
+    {
+        $result = $this->subject->translate(new AndFilter(...array_map(
+            static fn(PresentFilter $item): NotFilter => new NotFilter($item),
+            self::presences(100),
+        )));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertNull($result->correlatedSql);
+    }
+
+    public function test_an_and_past_the_leaf_budget_keeps_64_leaves_and_leaves_the_rest_to_the_evaluator(): void
+    {
+        $result = $this->subject->translate(new AndFilter(...self::presences(100)));
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+        self::assertNotNull($result->correlatedSql);
+        self::assertSame(
+            64,
+            $result->shape->leafCount(),
+        );
+    }
+
+    public function test_an_and_past_the_leaf_budget_keeps_a_late_value_match_ahead_of_presences(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            ...self::presences(100),
+            ...[
+                new EqualityFilter(
+                    'uid',
+                    'u5',
+                ),
+            ],
+        ));
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [
+                64,
+                ['u5'],
+            ],
+            [
+                $result->shape->leafCount(),
+                $result->params,
+            ],
+        );
+    }
+
+    public function test_an_and_past_the_leaf_budget_keeps_a_late_linked_value_match_ahead_of_ranges(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            ...array_map(
+                static fn(int $i): GreaterThanOrEqualFilter => new GreaterThanOrEqualFilter(
+                    'cn',
+                    "a{$i}",
+                ),
+                range(
+                    1,
+                    100,
+                ),
+            ),
+            ...[
+                new EqualityFilter(
+                    'member',
+                    'CN=Alice,DC=foo,DC=bar',
+                ),
+            ],
+        ));
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [
+                64,
+                true,
+            ],
+            [
+                $result->shape->leafCount(),
+                in_array(
+                    'cn=alice,dc=foo,dc=bar',
+                    $result->params,
+                    true,
+                ),
+            ],
+        );
+    }
+
+    public function test_an_and_nested_in_an_and_has_its_arms_weighed_with_the_outer_ones(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            new PresentFilter('objectClass'),
+            new AndFilter(
+                ...self::presences(100),
+                ...[
+                    new EqualityFilter(
+                        'uid',
+                        'u5',
+                    ),
+                ],
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertSame(
+            [
+                false,
+                64,
+                ['u5'],
+            ],
+            [
+                $result->isExact,
+                $result->shape->leafCount(),
+                $result->params,
+            ],
+        );
+    }
+
+    public function test_an_and_holding_only_an_or_past_the_leaf_budget_stays_exact(): void
+    {
+        $result = $this->subject->translate(new AndFilter(new OrFilter(...self::presences(100))));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertNull($result->correlatedSql);
+    }
+
+    public function test_a_part_matching_nothing_past_the_leaf_budget_still_matches_nothing(): void
+    {
+        $result = $this->subject->translate(new AndFilter(
+            ...self::presences(100),
+            ...[new OrFilter()],
+        ));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertSame(
+            '1 = 0',
+            $result->sql,
+        );
+    }
+
+    public function test_repeated_presences_past_the_leaf_budget_stay_exact(): void
+    {
+        $result = $this->subject->translate(new AndFilter(...array_map(
+            static fn(int $i): PresentFilter => new PresentFilter('cn'),
+            range(
+                1,
+                100,
+            ),
+        )));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+    }
+
+    public function test_an_or_past_the_leaf_budget_stays_exact_and_is_checked_by_its_sets(): void
+    {
+        $result = $this->subject->translate(new OrFilter(...self::presences(100)));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertNull($result->correlatedSql);
+    }
+
+    public function test_an_or_of_many_values_of_one_attribute_is_one_leaf_checked_per_row(): void
+    {
+        $result = $this->subject->translate(new OrFilter(...self::equalities(500)));
+
+        self::assertNotNull($result);
+        self::assertSame(
+            1,
+            $result->shape->leafCount(),
+        );
+        self::assertNotNull($result->correlatedSql);
+    }
+
+    public function test_a_negated_and_past_the_leaf_budget_keeps_every_part_and_is_checked_by_its_sets(): void
+    {
+        $result = $this->subject->translate(new NotFilter(new AndFilter(...self::presences(100))));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->isExact);
+        self::assertNull($result->correlatedSql);
+        self::assertSame(
+            100,
+            $result->shape->leafCount(),
+        );
+    }
+
+    public function test_an_or_holding_an_and_trimmed_to_the_budget_is_inexact(): void
+    {
+        $result = $this->subject->translate(new OrFilter(
+            new AndFilter(...self::presences(100)),
+            new EqualityFilter(
+                'uid',
+                'u5',
+            ),
+        ));
+
+        self::assertNotNull($result);
+        self::assertFalse($result->isExact);
+    }
+
     public function test_not_present_emits_plain_not(): void
     {
         $result = $this->subject->translate(

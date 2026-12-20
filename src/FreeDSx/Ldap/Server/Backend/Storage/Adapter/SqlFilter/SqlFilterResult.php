@@ -99,6 +99,26 @@ final class SqlFilterResult
     }
 
     /**
+     * The same filter checked only by its set form, leaving a sidecar leaf's cheap per-row form in place.
+     */
+    public function withoutCorrelated(): self
+    {
+        if ($this->sidecarCondition !== null) {
+            return $this;
+        }
+
+        return new self(
+            $this->sql,
+            $this->params,
+            isExact: $this->isExact,
+            shape: $this->shape,
+            valuesOf: $this->valuesOf,
+            sidecarSeeks: $this->sidecarSeeks,
+            namingContextId: $this->namingContextId,
+        );
+    }
+
+    /**
      * Wraps a sidecar WHERE body as an `EXISTS` correlated to the outer entries row via the unqualified `entry_id`.
      */
     public static function correlatedLeaf(
