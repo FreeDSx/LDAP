@@ -456,7 +456,9 @@ final readonly class SchemaViolationGate
 
     private function isLenient(WriteContext $context): bool
     {
+        // Bookkeeping writes only server-built state, and any violation it meets was on the entry already.
         return $this->validator->mode() === SchemaValidationMode::Lenient
-            || $context->bulkLoadOptions()?->ignoreValidation === true;
+            || $context->bulkLoadOptions()?->ignoreValidation === true
+            || $context->isBookkeeping();
     }
 }
