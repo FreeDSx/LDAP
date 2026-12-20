@@ -20,9 +20,11 @@ use FreeDSx\Ldap\Exception\CredentialPolicyUnavailableException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialAttributes;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedCredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
@@ -254,6 +256,15 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         try {
             return $this->policies->read($this->node);
         } catch (CredentialPolicyUnavailableException $e) {
+            // A node removed since its last check is refused as a revoked one is.
+            if ($e->reason === CredentialPolicyReason::OwnNodeMissing) {
+                throw new OperationException(
+                    AccessControlInterface::ACCESS_DENIED,
+                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                    $e,
+                );
+            }
+
             self::failUnavailable($e);
         }
     }

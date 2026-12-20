@@ -51,6 +51,8 @@ final class PolicyCredentialWithholdingTest extends TestCase
 
     private CredentialPolicy $policy;
 
+    private ?CredentialPolicyReason $unavailable = null;
+
     private int $generation = 0;
 
     private bool $isAdministratorsUndecided = false;
@@ -66,7 +68,9 @@ final class PolicyCredentialWithholdingTest extends TestCase
 
         $this->policies
             ->method('read')
-            ->willReturnCallback(fn(): CredentialPolicy => $this->policy);
+            ->willReturnCallback(fn(): CredentialPolicy => $this->unavailable === null
+                ? $this->policy
+                : throw new CredentialPolicyUnavailableException($this->unavailable));
         $this->evaluator
             ->method('resolve')
             ->willReturnCallback(fn(CredentialPolicy $policy) => new ResolvedCredentialPolicy(
@@ -140,25 +144,27 @@ final class PolicyCredentialWithholdingTest extends TestCase
 
     public function test_a_policy_that_cannot_be_read_is_not_served(): void
     {
-        $policies = $this->createMock(NodeCredentialPolicies::class);
-        $policies
-            ->method('read')
-            ->willThrowException(new CredentialPolicyUnavailableException(CredentialPolicyReason::OwnNodeMissing));
+        $this->unavailable = CredentialPolicyReason::PolicyUnreadable;
 
         $this->expectExceptionObject(new OperationException(
             'The credentials a node may be sent could not be decided.',
             ResultCode::UNAVAILABLE,
         ));
 
-        new PolicyCredentialWithholding(
-            $this->evaluator,
-            $policies,
-            SchemaResource::Core->load(),
-            new NodeId('edge1'),
-            new Dn('dc=example,dc=com'),
-            $this->groups,
-            false,
-        );
+        $this->subject();
+    }
+
+    public function test_a_node_removed_during_the_sync_is_denied_access(): void
+    {
+        $subject = $this->subject();
+        $this->unavailable = CredentialPolicyReason::OwnNodeMissing;
+
+        $this->expectExceptionObject(new OperationException(
+            'Access denied.',
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+        ));
+
+        $subject->isPolicyReplaced();
     }
 
     public function test_a_reload_of_the_access_rules_is_noticed(): void

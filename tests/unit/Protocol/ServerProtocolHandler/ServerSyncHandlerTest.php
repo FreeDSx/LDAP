@@ -1299,7 +1299,7 @@ final class ServerSyncHandlerTest extends TestCase
         );
     }
 
-    public function test_a_read_only_node_whose_credential_policy_cannot_be_read_is_answered_unavailable(): void
+    public function test_a_read_only_node_whose_entry_is_gone_is_denied_access(): void
     {
         $this->token = NodeFixture::token(NodeFixture::entry('edge2'));
 
@@ -1308,7 +1308,7 @@ final class ServerSyncHandlerTest extends TestCase
             self::fail('The sync was served.');
         } catch (OperationException $e) {
             self::assertSame(
-                ResultCode::UNAVAILABLE,
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
                 $e->getCode(),
             );
         }
