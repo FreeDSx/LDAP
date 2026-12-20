@@ -369,6 +369,10 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     {
         $isRequestArriving = $this->hasBuffer();
         $this->admitArriving();
+
+        if ($this->readBeforeGoingQuiet($isRequestArriving || $this->isReadingAhead)) {
+            return;
+        }
         $this->readWithin($this->arrival->readTimeout($isRequestArriving));
     }
 
@@ -499,6 +503,37 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         }
 
         $this->buffer .= $bytes;
+    }
+
+    /**
+     * Waits briefly for the next request while metrics wait to be sent, sending them if none comes, and says if one came.
+     *
+     * @throws ConnectionException
+     */
+    private function readBeforeGoingQuiet(bool $isReadInProgress): bool
+    {
+        $wait = $this->arrival->quietWait($isReadInProgress);
+
+        if ($wait === null) {
+            return false;
+        }
+
+        try {
+            $bytes = $this->socket->read(
+                true,
+                $wait,
+            );
+        } catch (ReadTimeoutException) {
+            $this->arrival->wentQuiet();
+
+            return false;
+        }
+        if ($bytes === false) {
+            throw new ConnectionException('The connection to the server has been lost.');
+        }
+        $this->buffer .= $bytes;
+
+        return true;
     }
 
     /**

@@ -58,6 +58,8 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
+use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\System\Resources\ProcessHeap;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\AnonToken;
@@ -76,6 +78,7 @@ use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Protocol\Queue\Response\RecordingInterceptor;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\Metrics\CountingMetricsFlush;
 use Tests\Support\FreeDSx\Ldap\Server\System\Resources\ScriptedProcessHeap;
 use Tests\Support\FreeDSx\Ldap\Server\System\Resources\UnchangingProcessHeap;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -525,6 +528,99 @@ final class ServerQueueTest extends TestCase
         $this->expectExceptionMessage('The request did not finish arriving within 30 seconds.');
 
         $queue->getMessage();
+    }
+
+    public function test_metrics_waiting_to_be_sent_go_once_no_request_arrives_in_their_wait_and_the_read_goes_on(): void
+    {
+        $timeouts = [];
+        $metrics = new CountingMetricsFlush(0.05);
+        $queue = $this->queueFor(
+            $this->socketHanding(
+                [
+                    new ReadTimeoutException('The read did not complete within its timeout of 0.05 seconds.'),
+                    self::encodedDelete(1),
+                ],
+                $timeouts,
+            ),
+            metrics: $metrics,
+        );
+
+        $message = $queue->getMessage();
+
+        self::assertSame(
+            [
+                1,
+                1,
+                [0.05, null],
+            ],
+            [
+                $message->getMessageId(),
+                $metrics->flushes(),
+                $timeouts,
+            ],
+        );
+    }
+
+    public function test_a_request_arriving_within_the_wait_for_metrics_is_read_without_sending_them(): void
+    {
+        $timeouts = [];
+        $metrics = new CountingMetricsFlush(0.05);
+        $queue = $this->queueFor(
+            $this->socketHanding(
+                [self::encodedDelete(1)],
+                $timeouts,
+            ),
+            metrics: $metrics,
+        );
+
+        $message = $queue->getMessage();
+
+        self::assertSame(
+            [
+                1,
+                0,
+                [0.05],
+            ],
+            [
+                $message->getMessageId(),
+                $metrics->flushes(),
+                $timeouts,
+            ],
+        );
+    }
+
+    public function test_the_rest_of_a_request_is_waited_on_for_its_read_timeout_rather_than_the_wait_for_metrics(): void
+    {
+        $timeouts = [];
+        $metrics = new CountingMetricsFlush(0.05);
+        $queue = $this->queueFor(
+            $this->socketHanding(
+                self::chunksOf(
+                    self::encodedDelete(1),
+                    5,
+                ),
+                $timeouts,
+            ),
+            $this->withReadTimeout(30),
+            metrics: $metrics,
+        );
+
+        $queue->getMessage();
+
+        self::assertSame(
+            [
+                0,
+                0.05,
+            ],
+            [
+                $metrics->flushes(),
+                $timeouts[0],
+            ],
+        );
+        self::assertGreaterThan(
+            29.9,
+            $timeouts[1],
+        );
     }
 
     /**
@@ -1631,6 +1727,7 @@ final class ServerQueueTest extends TestCase
         ?RequestLimits $limits = null,
         int $heldSize = 0,
         ProcessHeap $heap = new UnchangingProcessHeap(),
+        MetricsFlushInterface $metrics = new NoMetricsFlush(),
     ): ServerQueue {
         return new ServerQueue(
             $socket,
@@ -1638,6 +1735,7 @@ final class ServerQueueTest extends TestCase
             $this->arrival(
                 $limits,
                 $heldSize,
+                $metrics,
             ),
             new LdapEncoder(),
             decodeAllocation: new DecodeAllocation($heap),
@@ -1683,6 +1781,7 @@ final class ServerQueueTest extends TestCase
     private function arrival(
         ?RequestLimits $limits = null,
         int $heldSize = 0,
+        MetricsFlushInterface $metrics = new NoMetricsFlush(),
     ): RequestArrival {
         return new RequestArrival(
             $limits ?? $this->limits,
@@ -1694,6 +1793,7 @@ final class ServerQueueTest extends TestCase
                     $heldSize,
                 ),
             ),
+            $metrics,
         );
     }
 

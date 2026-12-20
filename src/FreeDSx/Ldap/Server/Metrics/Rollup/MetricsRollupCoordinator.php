@@ -20,6 +20,9 @@ use WeakMap;
 
 use function array_map;
 use function array_values;
+use function max;
+use function microtime;
+use function min;
 
 /**
  * Moves a child's metrics to the parent over a ChildChannel.
@@ -94,6 +97,24 @@ final class MetricsRollupCoordinator implements MetricsFlushInterface
     public function flushNow(): void
     {
         $this->sendDelta();
+    }
+
+    /**
+     * In the child: the seconds left in the batch's interval while operations wait to be sent, or null when none do.
+     */
+    public function dueIn(): ?float
+    {
+        if ($this->boundChannel === null || $this->opsSinceSend === 0) {
+            return null;
+        }
+
+        return min(
+            self::FLUSH_INTERVAL_SECONDS,
+            max(
+                0.0,
+                self::FLUSH_INTERVAL_SECONDS - (microtime(true) - $this->lastSendAt),
+            ),
+        );
     }
 
     /**

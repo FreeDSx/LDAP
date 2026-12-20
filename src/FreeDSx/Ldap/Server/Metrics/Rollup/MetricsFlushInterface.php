@@ -23,4 +23,9 @@ namespace FreeDSx\Ldap\Server\Metrics\Rollup;
 interface MetricsFlushInterface
 {
     public function flushNow(): void;
+
+    /**
+     * The seconds until the metrics waiting to be sent are due, or null when none are waiting.
+     */
+    public function dueIn(): ?float;
 }
