@@ -16,7 +16,10 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Schema;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\AttributeUsage;
+use FreeDSx\Ldap\Schema\Definition\ObjectClass;
+use FreeDSx\Ldap\Schema\Definition\ObjectClassType;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\ObjectClassChain;
@@ -151,6 +154,38 @@ final class LinkedAttributes
         [$type] = LinkDescription::stored(LinkDescription::normalized($description));
 
         return isset($this->backlinkedTypes($holder)[$type]);
+    }
+
+    /**
+     * The structural classes whose values of the type are back-linked, or null for any class.
+     *
+     * @return list<string>|null
+     */
+    public function holderClassesOf(string $type): ?array
+    {
+        $definition = $this->schema->getAttributeType($type);
+
+        if ($definition === null) {
+            return [];
+        }
+        if ($definition->usage !== AttributeUsage::UserApplications) {
+            return null;
+        }
+        $classes = [];
+
+        foreach ($this->schema->getObjectClasses() as $class) {
+            $isHolder = $class->type === ObjectClassType::StructuralClass
+                && self::isCountedUnder(
+                    $definition,
+                    $this->allowedByChainOf($class),
+                );
+
+            if ($isHolder) {
+                $classes[] = $class->names[0] ?? $class->oid;
+            }
+        }
+
+        return $classes;
     }
 
     /**
@@ -454,13 +489,12 @@ final class LinkedAttributes
         $types = [];
 
         foreach ($this->schema->getAttributeTypes() as $type) {
-            if (!$type->isLinked()) {
-                continue;
-            }
-            $isAllowed = $type->usage !== AttributeUsage::UserApplications
-                || isset($allowed[strtolower($type->names[0] ?? $type->oid)]);
+            $isCounted = $type->isLinked() && self::isCountedUnder(
+                $type,
+                $allowed,
+            );
 
-            if (!$isAllowed) {
+            if (!$isCounted) {
                 continue;
             }
 
@@ -473,6 +507,17 @@ final class LinkedAttributes
     }
 
     /**
+     * @param array<string, true> $allowed
+     */
+    private static function isCountedUnder(
+        AttributeType $type,
+        array $allowed,
+    ): bool {
+        return $type->usage !== AttributeUsage::UserApplications
+            || isset($allowed[strtolower($type->names[0] ?? $type->oid)]);
+    }
+
+    /**
      * @return array<string, true>
      */
     private function allowedByStructuralClass(Entry $holder): array
@@ -482,9 +527,16 @@ final class LinkedAttributes
             $holder,
         )->structuralHead;
 
-        if ($head === null) {
-            return [];
-        }
+        return $head === null
+            ? []
+            : $this->allowedByChainOf($head);
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function allowedByChainOf(ObjectClass $head): array
+    {
         $chain = new ObjectClassChain(
             $this->schema,
             [$head],

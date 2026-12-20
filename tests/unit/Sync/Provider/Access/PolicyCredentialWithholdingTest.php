@@ -24,8 +24,12 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyReason;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedAdministrators;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\NoChangeReadGuard;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\WatchedGroups;
 use FreeDSx\Ldap\Sync\Provider\Access\PolicyCredentialWithholding;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -42,23 +46,31 @@ final class PolicyCredentialWithholdingTest extends TestCase
 
     private int $generation = 0;
 
+    private bool $isAdministratorsUndecided = false;
+
+    private GroupWatch&MockObject $groups;
+
     protected function setUp(): void
     {
         $this->policy = new CredentialPolicy();
         $this->evaluator = $this->createMock(CredentialPolicyEvaluator::class);
         $this->policies = $this->createMock(NodeCredentialPolicies::class);
+        $this->groups = $this->createMock(GroupWatch::class);
 
         $this->policies
             ->method('read')
             ->willReturnCallback(fn(): CredentialPolicy => $this->policy);
         $this->evaluator
             ->method('resolve')
-            ->willReturnCallback(static fn(CredentialPolicy $policy) => new ResolvedCredentialPolicy(
+            ->willReturnCallback(fn(CredentialPolicy $policy) => new ResolvedCredentialPolicy(
                 $policy,
                 [],
                 [],
                 [],
                 [],
+                $this->isAdministratorsUndecided
+                    ? ResolvedAdministrators::undecided()
+                    : new ResolvedAdministrators(),
             ));
         $this->evaluator
             ->method('administratorsGeneration')
@@ -137,6 +149,7 @@ final class PolicyCredentialWithholdingTest extends TestCase
             SchemaResource::Core->load(),
             new NodeId('edge1'),
             new Dn('dc=example,dc=com'),
+            $this->groups,
         );
     }
 
@@ -175,6 +188,100 @@ final class PolicyCredentialWithholdingTest extends TestCase
         self::assertFalse($subject->isPolicyChanged());
     }
 
+    public function test_what_the_policy_names_resolving_differently_is_noticed_as_a_change(): void
+    {
+        $subject = $this->subject();
+        $before = $subject->isPolicyChanged();
+        $this->isAdministratorsUndecided = true;
+
+        self::assertSame(
+            [false, true],
+            [$before, $subject->isPolicyChanged()],
+        );
+    }
+
+    public function test_the_marker_carries_what_resolved(): void
+    {
+        $resolved = $this->subject()->marker();
+        $this->isAdministratorsUndecided = true;
+
+        self::assertNotSame(
+            $resolved,
+            $this->subject()->marker(),
+        );
+    }
+
+    public function test_the_groups_are_read_once_and_asked_of_each_range(): void
+    {
+        $watched = new WatchedGroups();
+        $guard = new NoChangeReadGuard();
+        $this->groups
+            ->expects(self::once())
+            ->method('watch')
+            ->willReturn($watched);
+        $this->groups
+            ->method('isTouched')
+            ->willReturnMap([
+                [$watched, 1, 5, $guard, false],
+                [$watched, 5, 9, $guard, true],
+            ]);
+        $subject = $this->subject();
+
+        self::assertSame(
+            [false, true],
+            [
+                $subject->areGroupsChanged(
+                    1,
+                    5,
+                    $guard,
+                ),
+                $subject->areGroupsChanged(
+                    5,
+                    9,
+                    $guard,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_reload_while_the_groups_are_read_is_noticed(): void
+    {
+        $this->groups
+            ->method('watch')
+            ->willReturnCallback(function (): WatchedGroups {
+                ++$this->generation;
+
+                return new WatchedGroups();
+            });
+        $subject = $this->subject();
+
+        $subject->areGroupsChanged(
+            1,
+            5,
+            new NoChangeReadGuard(),
+        );
+
+        self::assertTrue($subject->isAccessReloaded());
+    }
+
+    public function test_groups_that_cannot_be_read_are_not_served(): void
+    {
+        $this->groups
+            ->method('watch')
+            ->willThrowException(new OperationException('unreadable'));
+
+        $this->expectExceptionObject(new OperationException(
+            'The credentials a node may be sent could not be decided.',
+            ResultCode::UNAVAILABLE,
+        ));
+
+        $this->subject()->areGroupsChanged(
+            1,
+            5,
+            new NoChangeReadGuard(),
+        );
+    }
+
     private function subject(): PolicyCredentialWithholding
     {
         return new PolicyCredentialWithholding(
@@ -183,6 +290,7 @@ final class PolicyCredentialWithholdingTest extends TestCase
             SchemaResource::Core->load(),
             new NodeId('edge1'),
             new Dn('dc=example,dc=com'),
+            $this->groups,
         );
     }
 

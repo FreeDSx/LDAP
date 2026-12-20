@@ -15,6 +15,9 @@ namespace FreeDSx\Ldap\Sync\Provider\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeReadGuardInterface;
 
 /**
  * Decides which account credentials one sync sends.
@@ -43,9 +46,22 @@ interface CredentialWithholdingInterface
     public function isAccessReloaded(): bool;
 
     /**
-     * Whether the policy deciding the credentials changed since the sync began, looking up what it names again if not.
+     * Whether the policy, or which of its names resolve, changed since the sync began.
      *
      * @throws OperationException when it cannot be read
      */
     public function isPolicyChanged(): bool;
+
+    /**
+     * Whether a change in the seq range touched a group or DN deciding credentials.
+     *
+     * @throws JournalLapsedException
+     * @throws OperationSignalledException
+     * @throws OperationException when the groups cannot be read
+     */
+    public function areGroupsChanged(
+        int $afterSeq,
+        int $throughSeq,
+        ChangeReadGuardInterface $guard,
+    ): bool;
 }

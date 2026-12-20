@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAudienceFactory;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
@@ -65,6 +66,7 @@ final class SyncAudienceFactoryTest extends TestCase
                 new AttributeTypeSpelling($schema),
             ),
             $this->fromContainer(NamingContextRegistry::class),
+            $this->createStub(GroupWatch::class),
         );
     }
 

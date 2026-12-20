@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeReadGuardInterface;
 
 /**
  * Sends every credential the rest of the sync lets through.
@@ -43,6 +44,14 @@ readonly class NoCredentialWithholding implements CredentialWithholdingInterface
 
     public function isPolicyChanged(): bool
     {
+        return false;
+    }
+
+    public function areGroupsChanged(
+        int $afterSeq,
+        int $throughSeq,
+        ChangeReadGuardInterface $guard,
+    ): bool {
         return false;
     }
 }

@@ -26,6 +26,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Storage\UidLinkSchema;
 
+use function in_array;
+
 final class LinkedAttributesTest extends TestCase
 {
     private LinkedAttributes $subject;
@@ -125,6 +127,56 @@ final class LinkedAttributesTest extends TestCase
         $this->expectExceptionMessage('strictGroup');
 
         $subject->assertNoneRequired();
+    }
+
+    public function test_the_holders_of_a_linked_type_are_the_structural_classes_allowing_it(): void
+    {
+        $holders = $this->subject->holderClassesOf('member') ?? [];
+
+        self::assertSame(
+            [true, false, false],
+            [
+                in_array(
+                    'groupOfNames',
+                    $holders,
+                    true,
+                ),
+                in_array(
+                    'groupOfUniqueNames',
+                    $holders,
+                    true,
+                ),
+                in_array(
+                    'person',
+                    $holders,
+                    true,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_structural_subclass_of_a_holder_is_a_holder_too(): void
+    {
+        $subject = new LinkedAttributes(
+            SchemaResource::Core->load()->addObjectClass(new ObjectClass(
+                '1.201',
+                ['team'],
+                superClassOids: ['2.5.6.9'],
+            )),
+        );
+
+        self::assertContains(
+            'team',
+            $subject->holderClassesOf('member') ?? [],
+        );
+    }
+
+    public function test_an_unknown_type_has_no_holders(): void
+    {
+        self::assertSame(
+            [],
+            $this->subject->holderClassesOf('noSuchType'),
+        );
     }
 
     public function test_the_core_schema_declares_the_group_membership_backlink(): void

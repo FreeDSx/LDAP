@@ -17,12 +17,15 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\TokenDecidedSubjectInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
@@ -49,6 +52,7 @@ class CredentialPolicyEvaluator
         private readonly ReloadableAccessControl $accessControl,
         private readonly AttributeTypeSpelling $spelling,
         private readonly ReferenceIntegrityInterface $references,
+        private readonly LinkedAttributes $linked,
     ) {}
 
     /**
@@ -85,7 +89,7 @@ class CredentialPolicyEvaluator
     }
 
     /**
-     * Looks up the policy's groups and subtrees within the sync base, as the replica's copy would hold them.
+     * Looks up the administrators and, as the replica's copy would hold them, the policy's groups and subtrees.
      *
      * @param Dn $syncBase The base the replica's data tree was synced under, which bounds what its copy can resolve.
      *
@@ -123,6 +127,7 @@ class CredentialPolicyEvaluator
                 $groups,
                 $policy->allowGroups,
             ),
+            $this->administrators(),
         );
     }
 
@@ -173,6 +178,7 @@ class CredentialPolicyEvaluator
     ): CredentialPolicyDecision {
         return $this->administrator(
             $account,
+            $policy->administrators,
             $isLocal,
         ) ?? $this->denied(
             $account,
@@ -186,17 +192,26 @@ class CredentialPolicyEvaluator
 
     private function administrator(
         Dn $account,
+        ResolvedAdministrators $resolved,
         bool $isLocal,
     ): ?CredentialPolicyDecision {
+        if ($resolved->isUndecided) {
+            return CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided);
+        }
         $token = BindToken::fromDn($account->toString());
         $isTokenDecided = true;
 
         try {
-            foreach ($this->accessControl->administrators() as $administrators) {
-                $matches = $administrators->matches(
-                    $token,
-                    $account,
-                );
+            foreach ($resolved->subjects as $administrators) {
+                $matches = $administrators instanceof ResolvedAdministratorGroup
+                    ? $this->isAdministratorGroupMember(
+                        $account,
+                        $administrators,
+                    )
+                    : $administrators->matches(
+                        $token,
+                        $account,
+                    );
 
                 if ($matches) {
                     return CredentialPolicyDecision::refuse(CredentialPolicyReason::Administrator);
@@ -214,6 +229,67 @@ class CredentialPolicyEvaluator
         }
 
         return null;
+    }
+
+    /**
+     * Read directly, as a subject's cached decision lags a member just added.
+     */
+    private function administrators(): ResolvedAdministrators
+    {
+        $subjects = [];
+
+        try {
+            foreach ($this->accessControl->administrators() as $subject) {
+                $subjects[] = $subject instanceof GroupSubjectInterface
+                    ? $this->administratorGroup($subject)
+                    : $subject;
+            }
+        } catch (Throwable) {
+            return ResolvedAdministrators::undecided();
+        }
+
+        return new ResolvedAdministrators($subjects);
+    }
+
+    /**
+     * Reads every value when no back-link names the group from its members.
+     *
+     * @throws OperationException
+     */
+    private function administratorGroup(GroupSubjectInterface $subject): ResolvedAdministratorGroup
+    {
+        $attribute = $subject->memberAttribute();
+        $isBacklinked = $this->linked->backlinks()->reversing($attribute) !== [];
+
+        return new ResolvedAdministratorGroup(
+            $this->backend->get(
+                $subject->groupDn(),
+                new EntryProjection(
+                    [Attribute::normalizeName($attribute)],
+                    $isBacklinked ? EntryProjection::DEFAULT_LINK_CAP : null,
+                ),
+            ),
+            $attribute,
+        );
+    }
+
+    /**
+     * @throws OperationException
+     * @throws SubjectEvaluationException when the group could not be read
+     */
+    private function isAdministratorGroupMember(
+        Dn $account,
+        ResolvedAdministratorGroup $administrators,
+    ): bool {
+        if ($administrators->group === null) {
+            throw new SubjectEvaluationException('An administrators group could not be read.');
+        }
+
+        return $this->backend->isGroupMember(
+            $account,
+            $administrators->group,
+            $administrators->memberAttribute,
+        );
     }
 
     /**

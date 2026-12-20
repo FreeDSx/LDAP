@@ -1,0 +1,5 @@
+version: 1
+
+# Deletes the group nested in the deny group while the replica is away, which journals nothing for the deny group.
+dn: cn=away-inner,dc=foo,dc=bar
+changetype: delete

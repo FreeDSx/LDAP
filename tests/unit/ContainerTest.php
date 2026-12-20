@@ -175,6 +175,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\HeldPasswordBindNameResolver;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupClosureInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
@@ -1618,6 +1619,7 @@ class ContainerTest extends TestCase
         return [
             [ServerProtocolFactory::class],
             [BindNameResolverInterface::class],
+            [GroupClosureInterface::class],
             [SocketServerFactory::class],
             [MetricsRecorderInterface::class],
             [MetricsSnapshotProvider::class],

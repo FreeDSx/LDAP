@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaAccessTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaCredentialGroupTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaLinkedValueTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaPasswordPolicyTestsTrait;
@@ -43,6 +44,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     use ReplicaMonitorTrait;
     use ReplicaServingTrait;
     use ReplicaAccessTestsTrait;
+    use ReplicaCredentialGroupTestsTrait;
     use ReplicaLinkedValueTestsTrait;
     use ReplicaPasswordPolicyTestsTrait;
     use ReplicaPropagationTestsTrait;

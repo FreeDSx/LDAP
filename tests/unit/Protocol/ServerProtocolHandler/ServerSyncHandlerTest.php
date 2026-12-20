@@ -57,6 +57,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedBatch;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
@@ -77,6 +78,8 @@ use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupWatch;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\WatchedGroups;
 use FreeDSx\Ldap\Sync\Provider\Access\NodeWithholding;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAccessGuard;
 use FreeDSx\Ldap\Sync\Provider\Access\SyncAudienceFactory;
@@ -175,8 +178,14 @@ final class ServerSyncHandlerTest extends TestCase
 
     private FrozenClock $clock;
 
+    /**
+     * @var Closure(): bool whether the journal changed a group deciding the node's credentials
+     */
+    private Closure $groupChanges;
+
     protected function setUp(): void
     {
+        $this->groupChanges = static fn(): bool => false;
         $this->clock = FrozenClock::fromString('2026-01-01 00:00:00');
         $this->queue = $this->createMock(ServerQueue::class);
         $this->backend = $this->createMock(ReadBackendInterface::class);
@@ -279,6 +288,13 @@ final class ServerSyncHandlerTest extends TestCase
             ),
         );
         $schema = SchemaResource::Core->load();
+        $groups = $this->createStub(GroupWatch::class);
+        $groups
+            ->method('watch')
+            ->willReturn(new WatchedGroups());
+        $groups
+            ->method('isTouched')
+            ->willReturnCallback(fn(): bool => ($this->groupChanges)());
         $this->audiences = new SyncAudienceFactory(
             $this->fromContainer(SearchResultGateFactory::class),
             $schema,
@@ -289,6 +305,7 @@ final class ServerSyncHandlerTest extends TestCase
                 new AttributeTypeSpelling($schema),
             ),
             $this->fromContainer(NamingContextRegistry::class),
+            $groups,
         );
 
         $this->subject = new ServerSyncHandler(
@@ -598,6 +615,76 @@ final class ServerSyncHandlerTest extends TestCase
             [],
             $this->states(),
         );
+    }
+
+    public function test_a_cookie_past_a_change_to_a_watched_group_gets_a_present_phase_full_refresh(): void
+    {
+        $this->groupChanges = static fn(): bool => true;
+        $this->append(
+            ChangeType::Modify,
+            'cn=b,dc=example,dc=com',
+            self::UUID_B,
+        );
+        $this->searchEntries = [
+            $this->entry(
+                'cn=a,dc=example,dc=com',
+                self::UUID_A,
+            ),
+            $this->entry(
+                'cn=b,dc=example,dc=com',
+                self::UUID_B,
+            ),
+        ];
+
+        $this->handle($this->cookieAt(0));
+
+        self::assertSame(
+            [
+                [SyncStateControl::STATE_ADD, self::UUID_A],
+                [SyncStateControl::STATE_ADD, self::UUID_B],
+            ],
+            $this->states(),
+        );
+        self::assertFalse($this->doneControl()->getRefreshDeletes());
+    }
+
+    public function test_a_cookie_past_changes_to_no_watched_group_resumes(): void
+    {
+        $this->append(
+            ChangeType::Modify,
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        );
+        $this->liveEntries['cn=a,dc=example,dc=com'] = $this->entry(
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        );
+
+        $this->handle($this->cookieAt(0));
+
+        self::assertSame(
+            [[SyncStateControl::STATE_ADD, self::UUID_A]],
+            $this->states(),
+        );
+        self::assertTrue($this->doneControl()->getRefreshDeletes());
+    }
+
+    public function test_a_lapse_while_reading_group_changes_gets_a_present_phase_full_refresh(): void
+    {
+        $this->groupChanges = static fn(): bool => throw new JournalLapsedException(0);
+        $this->append(
+            ChangeType::Modify,
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        );
+        $this->searchEntries = [$this->entry(
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        )];
+
+        $this->handle($this->cookieAt(0));
+
+        self::assertFalse($this->doneControl()->getRefreshDeletes());
     }
 
     public function test_a_cookie_past_the_trim_horizon_gets_a_present_phase_full_refresh(): void
