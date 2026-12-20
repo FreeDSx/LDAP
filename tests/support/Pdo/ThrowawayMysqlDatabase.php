@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Pdo;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
 use PDOException;
@@ -110,7 +111,7 @@ final class ThrowawayMysqlDatabase
             ),
         );
 
-        foreach ($config->getSessionStatements() as $statement) {
+        foreach ((new PdoSessionStatements($config))->all() as $statement) {
             $pdo->exec($statement);
         }
 

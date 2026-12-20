@@ -1,0 +1,75 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
+
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use PHPUnit\Framework\TestCase;
+
+final class PdoSessionStatementsTest extends TestCase
+{
+    public function test_sqlite_runs_the_default_tuning_then_the_settings_the_storage_depends_on(): void
+    {
+        self::assertSame(
+            [
+                'PRAGMA busy_timeout = 5000',
+                'PRAGMA synchronous = NORMAL',
+                'PRAGMA mmap_size = 268435456',
+                'PRAGMA journal_mode = WAL',
+                'PRAGMA foreign_keys = ON',
+                'PRAGMA temp_store = MEMORY',
+            ],
+            (new PdoSessionStatements(PdoConfig::forSqlite(':memory:')))->all(),
+        );
+    }
+
+    public function test_sqlite_runs_the_configured_tuning(): void
+    {
+        $config = PdoConfig::forSqlite(':memory:')
+            ->setSqliteBusyTimeout(1234)
+            ->setSqliteMmapSize(0)
+            ->setSqliteDurableCommits(true);
+
+        self::assertSame(
+            [
+                'PRAGMA busy_timeout = 1234',
+                'PRAGMA synchronous = FULL',
+                'PRAGMA mmap_size = 0',
+                'PRAGMA journal_mode = WAL',
+                'PRAGMA foreign_keys = ON',
+                'PRAGMA temp_store = MEMORY',
+            ],
+            (new PdoSessionStatements($config))->all(),
+        );
+    }
+
+    public function test_mysql_runs_only_the_settings_the_storage_depends_on(): void
+    {
+        $config = PdoConfig::forMysql(
+            'mysql:host=localhost;dbname=ldap',
+            'user',
+            'secret',
+        );
+
+        self::assertSame(
+            [
+                'SET NAMES utf8mb4',
+                "SET time_zone = '+00:00'",
+                "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
+                'SET SESSION optimizer_search_depth = 2',
+            ],
+            (new PdoSessionStatements($config))->all(),
+        );
+    }
+}

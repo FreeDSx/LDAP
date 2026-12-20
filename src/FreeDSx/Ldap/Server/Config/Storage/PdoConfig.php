@@ -30,11 +30,6 @@ final class PdoConfig implements StorageConfigInterface
      */
     private array $pdoOptions;
 
-    /**
-     * @var list<string>
-     */
-    private array $sessionStatements;
-
     private bool $serializeSwooleWrites;
 
     private bool $initializeSchema = true;
@@ -46,6 +41,18 @@ final class PdoConfig implements StorageConfigInterface
      */
     private ?int $sqliteHeapLimit = null;
 
+    /**
+     * @var non-negative-int
+     */
+    private int $sqliteBusyTimeout = 5000;
+
+    /**
+     * @var non-negative-int
+     */
+    private int $sqliteMmapSize = 268435456;
+
+    private bool $sqliteDurableCommits = false;
+
     private function __construct(
         private readonly PdoDriver $driver,
         private string $dsn,
@@ -54,7 +61,6 @@ final class PdoConfig implements StorageConfigInterface
         private ?string $password = null,
     ) {
         $this->pdoOptions = $driver->defaultPdoOptions();
-        $this->sessionStatements = $driver->defaultSessionStatements();
         $this->serializeSwooleWrites = $driver->serializesWrites();
     }
 
@@ -145,24 +151,6 @@ final class PdoConfig implements StorageConfigInterface
         return $this;
     }
 
-    /**
-     * @return list<string>
-     */
-    public function getSessionStatements(): array
-    {
-        return $this->sessionStatements;
-    }
-
-    /**
-     * @param list<string> $sessionStatements
-     */
-    public function setSessionStatements(array $sessionStatements): self
-    {
-        $this->sessionStatements = $sessionStatements;
-
-        return $this;
-    }
-
     public function getSerializeSwooleWrites(): bool
     {
         return $this->serializeSwooleWrites;
@@ -213,14 +201,81 @@ final class PdoConfig implements StorageConfigInterface
      */
     public function setSqliteHeapLimit(?int $bytes): self
     {
-        if ($bytes !== null && $this->driver !== PdoDriver::Sqlite) {
-            throw new InvalidArgumentException('A heap limit applies only to a SQLite database.');
+        if ($bytes !== null) {
+            $this->assertSqlite('A heap limit');
         }
         if ($bytes !== null && $bytes <= 0) {
             throw new InvalidArgumentException('The SQLite heap limit must be a positive number of bytes.');
         }
 
         $this->sqliteHeapLimit = $bytes;
+
+        return $this;
+    }
+
+    /**
+     * @return non-negative-int
+     */
+    public function getSqliteBusyTimeout(): int
+    {
+        return $this->sqliteBusyTimeout;
+    }
+
+    /**
+     * @param non-negative-int $milliseconds how long to wait on a lock before giving up, or 0 to give up at once.
+     * @throws InvalidArgumentException when the timeout is negative, or is set for a database other than SQLite
+     */
+    public function setSqliteBusyTimeout(int $milliseconds): self
+    {
+        $this->assertSqlite('A busy timeout');
+        if ($milliseconds < 0) {
+            throw new InvalidArgumentException('The SQLite busy timeout cannot be negative.');
+        }
+
+        $this->sqliteBusyTimeout = $milliseconds;
+
+        return $this;
+    }
+
+    /**
+     * @return non-negative-int
+     */
+    public function getSqliteMmapSize(): int
+    {
+        return $this->sqliteMmapSize;
+    }
+
+    /**
+     * @param non-negative-int $bytes how much of the database file each connection maps into memory, or 0 for none.
+     * @throws InvalidArgumentException when the size is negative, or is set for a database other than SQLite
+     */
+    public function setSqliteMmapSize(int $bytes): self
+    {
+        $this->assertSqlite('A memory map size');
+        if ($bytes < 0) {
+            throw new InvalidArgumentException('The SQLite memory map size cannot be negative.');
+        }
+
+        $this->sqliteMmapSize = $bytes;
+
+        return $this;
+    }
+
+    public function getSqliteDurableCommits(): bool
+    {
+        return $this->sqliteDurableCommits;
+    }
+
+    /**
+     * Whether an acknowledged write also survives a power loss or OS crash, at the cost of a disk flush per commit.
+     *
+     * @throws InvalidArgumentException when it is set for a database other than SQLite
+     */
+    public function setSqliteDurableCommits(bool $durableCommits): self
+    {
+        $this->assertSqlite('Durable commits');
+
+        $this->sqliteDurableCommits = $durableCommits;
 
         return $this;
     }
@@ -250,5 +305,20 @@ final class PdoConfig implements StorageConfigInterface
     public function descriptorsPerConnection(): int
     {
         return $this->driver->descriptorsPerConnection();
+    }
+
+    /**
+     * @throws InvalidArgumentException when the database is not SQLite
+     */
+    private function assertSqlite(string $setting): void
+    {
+        if ($this->driver === PdoDriver::Sqlite) {
+            return;
+        }
+
+        throw new InvalidArgumentException(sprintf(
+            '%s applies only to a SQLite database.',
+            $setting,
+        ));
     }
 }

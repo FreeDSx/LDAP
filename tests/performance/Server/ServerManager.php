@@ -17,7 +17,6 @@ use RuntimeException;
 use Symfony\Component\Process\Process;
 use Tests\Performance\FreeDSx\Ldap\Config;
 use Tests\Performance\FreeDSx\Ldap\Config\ServerSettings;
-use Tests\Performance\FreeDSx\Ldap\Config\SqliteTempStore;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedProfile;
 use Tests\Support\FreeDSx\Ldap\Server\Command\JournalMode;
 use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordHash;
@@ -171,9 +170,6 @@ final class ServerManager
         }
         if ($server->sqliteHeapLimit > 0) {
             $arguments[] = '--sqlite-heap-limit=' . $server->sqliteHeapLimit;
-        }
-        if ($server->sqliteTempStore !== SqliteTempStore::Default) {
-            $arguments[] = '--sqlite-temp-store=' . $server->sqliteTempStore->value;
         }
 
         return $arguments;

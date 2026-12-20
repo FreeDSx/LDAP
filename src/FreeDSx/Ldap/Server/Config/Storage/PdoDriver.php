@@ -74,31 +74,4 @@ enum PdoDriver
             ],
         };
     }
-
-    /**
-     * Statements replayed on each new connection.
-     *
-     * @return list<string>
-     */
-    public function defaultSessionStatements(): array
-    {
-        return match ($this) {
-            self::Sqlite => [
-                'PRAGMA busy_timeout = 5000',
-                'PRAGMA synchronous = NORMAL',
-                'PRAGMA journal_mode = WAL',
-                'PRAGMA foreign_keys = ON',
-                'PRAGMA mmap_size = 268435456',
-                'PRAGMA temp_store = MEMORY',
-            ],
-            // Strict mode is pinned: without it an overlong value is truncated and the write still reports success.
-            self::Mysql => [
-                'SET NAMES utf8mb4',
-                "SET time_zone = '+00:00'",
-                "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
-                // A shallow join-order search keeps a filter with many terms from taking minutes to plan.
-                'SET SESSION optimizer_search_depth = 2',
-            ],
-        };
-    }
 }

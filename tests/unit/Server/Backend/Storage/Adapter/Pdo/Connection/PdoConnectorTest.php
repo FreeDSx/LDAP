@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
@@ -69,12 +70,7 @@ final class PdoConnectorTest extends TestCase
 
     public function test_it_opens_a_connection_that_throws_and_fetches_associative_rows(): void
     {
-        $pdo = (new PdoConnector(
-            PdoConfig::forSqlite(':memory:'),
-            $this->schema,
-            $this->errors,
-            new SqliteHeapReading(),
-        ))->open();
+        $pdo = $this->connector(PdoConfig::forSqlite(':memory:'))->open();
 
         self::assertSame(
             PDO::ERRMODE_EXCEPTION,
@@ -88,13 +84,7 @@ final class PdoConnectorTest extends TestCase
 
     public function test_bootstrap_refuses_a_database_newer_than_this_build(): void
     {
-        $config = PdoConfig::forSqlite($this->databasePath);
-        $subject = new PdoConnector(
-            $config,
-            $this->schema,
-            $this->errors,
-            new SqliteHeapReading(),
-        );
+        $subject = $this->connector(PdoConfig::forSqlite($this->databasePath));
         $subject->bootstrap();
         (new PDO('sqlite:' . $this->databasePath))->exec(sprintf(
             'UPDATE ldap_schema_version SET version = %d WHERE id = 1',
@@ -108,11 +98,8 @@ final class PdoConnectorTest extends TestCase
 
     public function test_a_database_that_cannot_be_opened_is_answered_as_unavailable(): void
     {
-        $subject = new PdoConnector(
+        $subject = $this->connector(
             PdoConfig::forSqlite(sys_get_temp_dir() . '/freedsx-missing-' . uniqid() . '/storage.sqlite'),
-            $this->schema,
-            $this->errors,
-            new SqliteHeapReading(),
         );
 
         try {
@@ -128,5 +115,16 @@ final class PdoConnectorTest extends TestCase
                 $e->getPrevious(),
             );
         }
+    }
+
+    private function connector(PdoConfig $config): PdoConnector
+    {
+        return new PdoConnector(
+            $config,
+            new PdoSessionStatements($config),
+            $this->schema,
+            $this->errors,
+            new SqliteHeapReading(),
+        );
     }
 }

@@ -250,10 +250,9 @@ final class LdapPasswordPolicyCommand extends Command
             return $config;
         }
 
-        // The last pragma wins and overrides the default busy timeout.
-        return $config->setSessionStatements([
-            ...$config->getSessionStatements(),
-            'PRAGMA busy_timeout = ' . (int) $busyTimeout,
-        ]);
+        return $config->setSqliteBusyTimeout(max(
+            0,
+            (int) $busyTimeout,
+        ));
     }
 }

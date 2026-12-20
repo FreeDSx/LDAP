@@ -18,11 +18,13 @@ General LDAP Server Usage
     * [PdoConfig:setUsername](#setusername)
     * [PdoConfig:setPassword](#setpassword)
     * [PdoConfig:setPdoOptions](#setpdooptions)
-    * [PdoConfig:setSessionStatements](#setsessionstatements)
     * [PdoConfig:setSerializeSwooleWrites](#setserializeswoolewrites)
     * [PdoConfig:setInitializeSchema](#setinitializeschema)
     * [PdoConfig:setSubstringIndexMode](#setsubstringindexmode)
     * [PdoConfig:setSqliteHeapLimit](#setsqliteheaplimit)
+    * [PdoConfig:setSqliteBusyTimeout](#setsqlitebusytimeout)
+    * [PdoConfig:setSqliteMmapSize](#setsqlitemmapsize)
+    * [PdoConfig:setSqliteDurableCommits](#setsqlitedurablecommits)
 * [LDIF Data](#ldif-data)
   * [Seeding Initial Entries](#seeding-initial-entries)
   * [Replaying LDIF Changelogs](#replaying-ldif-changelogs)
@@ -479,7 +481,9 @@ and the time zone to UTC on each connection.
 
 `DatabaseConfig::forSqlite($path, $contexts)` is the same as
 `new DatabaseConfig(PdoConfig::forSqlite($path), $contexts)`, and likewise for `forMysql()`. To tune it, override the
-driver defaults on a `PdoConfig` with the setters below and pass it to the `DatabaseConfig` constructor:
+driver defaults on a `PdoConfig` with the setters below and pass it to the `DatabaseConfig` constructor. Every
+connection also turns on foreign keys and, where the file system supports it, write-ahead logging on SQLite, and strict
+mode on MySQL, which no setting changes.
 
 ```php
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
@@ -490,14 +494,7 @@ $databaseConfig = new DatabaseConfig(
         'mysql:host=localhost;dbname=ldap',
         'user',
         'secret',
-    )
-        ->setSessionStatements([
-            'SET NAMES utf8mb4',
-            "SET time_zone = '+00:00'",
-            "SET SESSION sql_mode = 'STRICT_ALL_TABLES'",
-            'SET SESSION optimizer_search_depth = 2',
-        ])
-        ->setSerializeSwooleWrites(true),
+    )->setSerializeSwooleWrites(true),
     ['dc=example,dc=com'],
 );
 ```
@@ -528,29 +525,6 @@ outright rather than merging, so carry over any you still want.
 
 **Default**: `[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]` for SQLite. MySQL adds
 `PDO::ATTR_EMULATE_PREPARES => false`.
-
-##### setSessionStatements
-
-Statements replayed on every new connection, used to put each one into the state the storage expects. This also
-replaces the defaults outright, so include the ones you want to keep.
-
-**Default**:
-
-```sql
--- SQLite
-PRAGMA busy_timeout = 5000
-PRAGMA synchronous = NORMAL
-PRAGMA journal_mode = WAL
-PRAGMA foreign_keys = ON
-PRAGMA mmap_size = 268435456
-PRAGMA temp_store = MEMORY
-
--- MySQL
-SET NAMES utf8mb4
-SET time_zone = '+00:00'
-SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')
-SET SESSION optimizer_search_depth = 2
-```
 
 ##### setSerializeSwooleWrites
 
@@ -610,8 +584,8 @@ the next one runs normally. Seeding, dumping and reindexing run under the same l
 Each connection a process holds needs its page cache plus about 1.25 MiB, a little over 3 MiB with the default cache
 size. Size the limit for the most connections one process serves at once.
 
-SQLite only ever lowers the limit within a process. A lower limit already in place, from a session statement or
-another configuration, is kept, and raising it needs a restart. Pages the database maps into memory are not counted.
+SQLite only ever lowers the limit within a process. A lower limit already in place is kept, and raising it needs a
+restart. Pages the database maps into memory are not counted.
 
 A limit below what one connection needs logs a [`sqlite_heap_limit`](Configuration.md#concurrency-limits) warning at
 startup. A limit needs SQLite 3.31 or later built with memory counting; the server refuses to start without them.
@@ -628,6 +602,27 @@ $databaseConfig = new DatabaseConfig(
 ```
 
 **Default**: `null`, leaving the process as it is. SQLite only.
+
+##### setSqliteBusyTimeout
+
+How long, in milliseconds, a connection waits for another to release a lock before it gives up. `0` gives up at once.
+
+**Default**: `5000`. SQLite only.
+
+##### setSqliteMmapSize
+
+At most how many bytes of the database file each connection maps into memory. PHP's `memory_limit` and the heap limit
+do not count mapped pages. `0` turns mapping off.
+
+**Default**: `268435456` (256 MiB). SQLite only.
+
+##### setSqliteDurableCommits
+
+Whether every commit is flushed to disk before the write is answered. Without it, a write survives the server
+crashing, but the last few can be lost to a power loss or an operating system crash; the database is never corrupted
+either way. Turning it on costs a disk flush on every write.
+
+**Default**: `false`. SQLite only.
 
 ## LDIF Data
 

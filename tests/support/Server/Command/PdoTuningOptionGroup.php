@@ -36,13 +36,6 @@ final class PdoTuningOptionGroup implements OptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'Bytes of native memory SQLite may hold in each server process; no limit when omitted',
                 '',
-            )
-            ->addOption(
-                'sqlite-temp-store',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Where SQLite keeps temporary tables and indices: default, or file to opt out of memory',
-                'default',
             );
     }
 
@@ -55,10 +48,6 @@ final class PdoTuningOptionGroup implements OptionGroupInterface
     ): void {
         $config->setSubstringIndexMode($this->substringIndexMode($input));
         $this->applySqliteHeapLimit(
-            $input,
-            $config,
-        );
-        $this->applySqliteTempStore(
             $input,
             $config,
         );
@@ -101,29 +90,5 @@ final class PdoTuningOptionGroup implements OptionGroupInterface
             );
         }
         $config->setSqliteHeapLimit($bytes);
-    }
-
-    private function applySqliteTempStore(
-        InputInterface $input,
-        PdoConfig $config,
-    ): void {
-        $tempStore = $this->getStringOption(
-            $input,
-            'sqlite-temp-store',
-        );
-        if ($tempStore === 'default') {
-            return;
-        }
-        if ($tempStore !== 'file' || $config->getDriver() !== PdoDriver::Sqlite) {
-            throw new InvalidOptionException(
-                "Invalid --sqlite-temp-store value: {$tempStore}. Expected default, or file with sqlite storage.",
-            );
-        }
-
-        // The last pragma wins and overrides the default that keeps temporary storage in memory.
-        $config->setSessionStatements([
-            ...$config->getSessionStatements(),
-            'PRAGMA temp_store = FILE',
-        ]);
     }
 }
