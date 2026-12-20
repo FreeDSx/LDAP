@@ -222,6 +222,26 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $this->assertRefusedAs(AccountState::LockedOut);
     }
 
+    public function test_repeated_failures_lock_an_account_whose_entry_breaks_a_waivable_schema_rule(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(['uidNumber' => ['1000']]),
+            $this->lockoutAfter(2),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertNotNull($this->storedValue(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME));
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyStateNotRecorded);
+    }
+
     public function test_a_disabled_account_is_refused_and_logged_as_disabled_and_not_as_a_lock(): void
     {
         $authenticator = $this->authenticatorFor(
