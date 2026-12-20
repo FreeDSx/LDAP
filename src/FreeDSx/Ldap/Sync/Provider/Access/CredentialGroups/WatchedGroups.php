@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
 
 use function strtolower;
 
@@ -32,12 +33,16 @@ readonly class WatchedGroups
      * @param array<string, true> $uuids Each group's lowercased entryUUID.
      * @param list<Dn> $named The group and subtree DNs the policy names, existing or not.
      * @param list<string> $nestedBy The member attributes a group is nested through.
+     * @param ?CredentialMemberSets $members Who is in the groups, when read.
+     * @param bool $joinsOnArrival Whether an entry can join a group by landing at a name with no record on the group.
      * @param int $closedThrough The journal head taken after the groups were read.
      */
     public function __construct(
         private array $uuids = [],
         private array $named = [],
         public array $nestedBy = [],
+        public ?CredentialMemberSets $members = null,
+        public bool $joinsOnArrival = false,
         public int $closedThrough = PHP_INT_MAX,
     ) {}
 
@@ -47,6 +52,8 @@ readonly class WatchedGroups
             $this->uuids,
             $this->named,
             $this->nestedBy,
+            $this->members,
+            $this->joinsOnArrival,
             $seq,
         );
     }

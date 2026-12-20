@@ -31,9 +31,14 @@ interface CredentialWithholdingInterface
     /**
      * The entry without the credentials of an account the sync may not be sent.
      *
+     * @param ?string $entryUuid The entry's entryUUID, which the entry as sent may leave out.
+     *
      * @throws OperationException when it cannot be decided
      */
-    public function withheldFrom(Entry $entry): Entry;
+    public function withheldFrom(
+        Entry $entry,
+        ?string $entryUuid = null,
+    ): Entry;
 
     /**
      * Identifies what decides the credentials sent, which makes it part of the cookie's content key.

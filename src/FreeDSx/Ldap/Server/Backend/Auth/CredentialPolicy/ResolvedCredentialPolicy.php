@@ -29,11 +29,22 @@ use function ksort;
  */
 readonly class ResolvedCredentialPolicy
 {
+    private const DENY_SUBTREE = 'ds:';
+
+    private const ALLOW_SUBTREE = 'as:';
+
+    private const DENY_GROUP = 'dg:';
+
+    private const ADMINISTRATORS_GROUP = 'ag:';
+
+    private const ADMINISTRATORS = 'administrators';
+
     /**
      * @param array<int, bool> $denySubtreesResolved Whether each deny subtree resolves, by its position in the policy.
      * @param array<int, ?Entry> $denyGroups Each deny group's entry, or null where it does not resolve, by position.
      * @param array<int, bool> $allowSubtreesResolved Whether each allow subtree resolves, by its position.
      * @param array<int, ?Entry> $allowGroups Each allow group's entry, or null where it does not resolve, by position.
+     * @param ?CredentialMemberSets $members Decides membership in place of a live check, when set.
      */
     public function __construct(
         public CredentialPolicy $policy,
@@ -42,7 +53,21 @@ readonly class ResolvedCredentialPolicy
         public array $allowSubtreesResolved,
         public array $allowGroups,
         public ResolvedAdministrators $administrators,
+        public ?CredentialMemberSets $members = null,
     ) {}
+
+    public function withMembers(?CredentialMemberSets $members): self
+    {
+        return new self(
+            $this->policy,
+            $this->denySubtreesResolved,
+            $this->denyGroups,
+            $this->allowSubtreesResolved,
+            $this->allowGroups,
+            $this->administrators,
+            $members,
+        );
+    }
 
     /**
      * A digest of which named groups and subtrees resolve.
@@ -50,19 +75,24 @@ readonly class ResolvedCredentialPolicy
     public function shape(): string
     {
         $resolved = self::subtrees(
-            'ds:',
+            self::DENY_SUBTREE,
             $this->policy->denySubtrees,
             $this->denySubtreesResolved,
         ) + self::subtrees(
-            'as:',
+            self::ALLOW_SUBTREE,
             $this->policy->allowSubtrees,
             $this->allowSubtreesResolved,
         );
 
         foreach ($this->policy->denyGroups as $position => $group) {
-            $resolved['dg:' . $group->normalizedString()] = ($this->denyGroups[$position] ?? null) !== null;
+            $resolved[self::DENY_GROUP . $group->normalizedString()] = ($this->denyGroups[$position] ?? null) !== null;
         }
-        $resolved['administrators'] = !$this->administrators->isUndecided;
+        foreach ($this->administrators->subjects as $subject) {
+            if ($subject instanceof ResolvedAdministratorGroup) {
+                $resolved[self::ADMINISTRATORS_GROUP . $subject->dn->normalizedString()] = $subject->group !== null;
+            }
+        }
+        $resolved[self::ADMINISTRATORS] = !$this->administrators->isUndecided;
 
         // Sorted, as the policy's values have no fixed order.
         ksort($resolved);

@@ -38,4 +38,9 @@ final readonly class ResolvedReferences implements ReferenceIntegrityInterface
     {
         return null;
     }
+
+    public function isBoundByName(): bool
+    {
+        return true;
+    }
 }

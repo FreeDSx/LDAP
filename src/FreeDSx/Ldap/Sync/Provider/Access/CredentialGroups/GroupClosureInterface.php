@@ -29,10 +29,13 @@ interface GroupClosureInterface
     /**
      * The policy's groups within the base and the administrators groups, nested ones included.
      *
+     * @param bool $withMembers Whether to also find who is in them, for a persisting sync.
+     *
      * @throws OperationException when they cannot be read
      */
     public function close(
         CredentialPolicy $policy,
         Dn $base,
+        bool $withMembers,
     ): WatchedGroups;
 }

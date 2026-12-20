@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
@@ -63,6 +64,12 @@ final class CredentialPolicyEvaluatorTest extends TestCase
     private const SITE = 'cn=site,dc=foo,dc=bar';
 
     private const FAR = 'cn=far,dc=foo,dc=bar';
+
+    private const NOT_A_GROUP = 'cn=not-a-group,dc=foo,dc=bar';
+
+    private const ALICE_UUID = '0a1b2c3d-0000-4000-8000-00000000000a';
+
+    private const BOB_UUID = '0a1b2c3d-0000-4000-8000-00000000000b';
 
     private ReadBackendInterface $backend;
 
@@ -790,7 +797,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             ->method('get')
             ->willReturn(Entry::create(
                 self::SITE,
-                ['member' => [self::BOB]],
+                ['objectClass' => ['groupOfNames'], 'member' => [self::BOB]],
             ));
         $backend
             ->method('isGroupMember')
@@ -881,6 +888,126 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         );
     }
 
+    public function test_a_deny_group_that_is_not_a_group_class_refuses_everyone(): void
+    {
+        $this->storeNotAGroup();
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(
+                CredentialPolicyReason::UnresolvedDeny,
+                NodeEntry::ATTRIBUTE_DENY_GROUP,
+            ),
+            $this->decide(
+                self::BOB,
+                new CredentialPolicy(denyGroups: [new Dn(self::NOT_A_GROUP)]),
+            ),
+        );
+    }
+
+    public function test_an_administrators_group_that_is_not_a_group_class_refuses(): void
+    {
+        $this->storeNotAGroup();
+
+        $this->assertDecision(
+            CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
+            $this->decide(
+                self::BOB,
+                administrators: Subject::group(self::NOT_A_GROUP),
+            ),
+        );
+    }
+
+    public function test_member_sets_decide_group_membership_in_place_of_the_live_groups(): void
+    {
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()));
+        $policy = $subject->resolve(
+            new CredentialPolicy(denyGroups: [new Dn(self::ADMINS)]),
+            new Dn(self::BASE),
+        )->withMembers(new CredentialMemberSets(denied: [self::ALICE_UUID => true]));
+
+        self::assertSame(
+            [CredentialPolicyReason::DeniedGroup, CredentialPolicyReason::Allowed],
+            [
+                $subject->decideHeld(
+                    new Dn(self::ALICE),
+                    $policy,
+                    self::ALICE_UUID,
+                )->reason,
+                $subject->decideHeld(
+                    new Dn(self::BOB),
+                    $policy,
+                    self::BOB_UUID,
+                )->reason,
+            ],
+        );
+    }
+
+    public function test_member_sets_decide_the_allow_and_administrators_groups(): void
+    {
+        $subject = $this->evaluator($this->accessControl(
+            AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::ADMINS))),
+        ));
+        $policy = $subject->resolve(
+            new CredentialPolicy(allowGroups: [new Dn(self::SITE)]),
+            new Dn(self::BASE),
+        )->withMembers(new CredentialMemberSets(
+            allowed: [self::BOB_UUID => true],
+            administrators: [self::ALICE_UUID => true],
+        ));
+
+        self::assertSame(
+            [CredentialPolicyReason::Administrator, CredentialPolicyReason::Allowed],
+            [
+                $subject->decideHeld(
+                    new Dn(self::ALICE),
+                    $policy,
+                    self::ALICE_UUID,
+                )->reason,
+                $subject->decideHeld(
+                    new Dn(self::BOB),
+                    $policy,
+                    self::BOB_UUID,
+                )->reason,
+            ],
+        );
+    }
+
+    public function test_member_sets_leave_an_account_without_its_uuid_undecided(): void
+    {
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()));
+
+        $decision = $subject->decideHeld(
+            new Dn(self::ALICE),
+            $subject->resolve(
+                new CredentialPolicy(),
+                new Dn(self::BASE),
+            )->withMembers(new CredentialMemberSets()),
+        );
+
+        self::assertTrue($decision->isUndecided());
+    }
+
+    public function test_the_shape_changes_when_an_administrators_group_goes_missing(): void
+    {
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()->with(
+            RulePresets::credentialProtection(Subject::group(self::FAR)),
+        )));
+        $before = $subject->resolve(
+            new CredentialPolicy(),
+            new Dn(self::BASE),
+        )->shape();
+
+        $this->storage->remove(new Dn(self::FAR));
+
+        self::assertNotSame(
+            $before,
+            $subject->resolve(
+                new CredentialPolicy(),
+                new Dn(self::BASE),
+            )->shape(),
+        );
+    }
+
     public function test_the_administrators_generation_counts_each_reload(): void
     {
         $accessControl = $this->accessControl(AclRules::fromEmpty());
@@ -938,6 +1065,14 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             $references,
             new LinkedAttributes($this->serverOptions()->getSchema()),
         );
+    }
+
+    private function storeNotAGroup(): void
+    {
+        $this->storage->store(EntryFixture::withUuid(Entry::create(
+            self::NOT_A_GROUP,
+            ['objectClass' => ['device', 'extensibleObject'], 'cn' => ['not-a-group'], 'member' => [self::BOB]],
+        )));
     }
 
     private function evaluatorWithParked(string $attribute): CredentialPolicyEvaluator

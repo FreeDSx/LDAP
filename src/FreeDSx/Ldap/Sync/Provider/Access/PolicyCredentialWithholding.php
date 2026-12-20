@@ -34,6 +34,7 @@ use Throwable;
 use function array_filter;
 use function array_values;
 use function count;
+use function max;
 use function strtolower;
 
 /**
@@ -64,6 +65,7 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
 
     /**
      * @param Dn $base The base the node syncs, which bounds what its copy can resolve.
+     * @param bool $persists Whether the sync persists, deciding membership from member sets.
      *
      * @throws OperationException when the node's policy cannot be read
      */
@@ -74,16 +76,29 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         private readonly NodeId $node,
         private readonly Dn $base,
         private readonly GroupWatch $groups,
+        bool $persists,
     ) {
         // Taken first, as a reload while the administrators are listed must end the sync.
         $this->generation = $this->evaluator->administratorsGeneration();
         $this->policy = $this->read();
+
+        // Before the resolve, as no decision may use a group newer than the sets.
+        if ($persists) {
+            $this->watched = $this->watchGroups(true);
+        }
         $this->resolved = $this->resolve($this->policy);
         $this->shape = $this->resolved->shape();
+
+        // A reload between the two reads leaves the sets on other administrators.
+        if ($persists && $this->isAccessReloaded()) {
+            self::failUnavailable();
+        }
     }
 
-    public function withheldFrom(Entry $entry): Entry
-    {
+    public function withheldFrom(
+        Entry $entry,
+        ?string $entryUuid = null,
+    ): Entry {
         $attributes = $entry->getAttributes();
         $kept = array_values(array_filter(
             $attributes,
@@ -97,6 +112,7 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         $decision = $this->evaluator->decideHeld(
             $entry->getDn(),
             $this->resolved,
+            $entryUuid,
         );
 
         if ($decision->isAllowed()) {
@@ -143,12 +159,16 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         ChangeReadGuardInterface $guard,
     ): bool {
         // Read lazily, as a refresh alone never needs them.
-        $this->watched ??= $this->watchGroups();
+        $this->watched ??= $this->watchGroups(false);
 
+        // Through the groups' head, as they already hold changes past the request's.
         return $this->groups->isTouched(
             $this->watched,
             $afterSeq,
-            $throughSeq,
+            max(
+                $throughSeq,
+                $this->watched->closedThrough,
+            ),
             $guard,
         );
     }
@@ -184,24 +204,27 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
     private function resolve(CredentialPolicy $policy): ResolvedCredentialPolicy
     {
         try {
-            return $this->evaluator->resolve(
+            $resolved = $this->evaluator->resolve(
                 $policy,
                 $this->base,
             );
         } catch (Throwable $e) {
             self::failUnavailable($e);
         }
+
+        return $resolved->withMembers($this->watched?->members);
     }
 
     /**
      * @throws OperationException
      */
-    private function watchGroups(): WatchedGroups
+    private function watchGroups(bool $withMembers): WatchedGroups
     {
         try {
             return $this->groups->watch(
                 $this->policy,
                 $this->base,
+                $withMembers,
             );
         } catch (Throwable $e) {
             self::failUnavailable($e);

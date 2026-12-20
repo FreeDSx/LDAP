@@ -23,9 +23,12 @@ use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\AccountMemberships;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupClosure;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\WatchedGroups;
@@ -253,42 +256,199 @@ final class GroupClosureTest extends TestCase
 
     public function test_access_control_naming_no_administrators_leaves_the_policy_groups(): void
     {
-        $accessControl = new ReloadableAccessControl($this->createStub(AccessControlInterface::class));
-        $subject = new GroupClosure(
-            $this->backend,
-            $accessControl,
-            new LinkedAttributes($this->serverOptions()->getSchema()),
-            new AttributeTypeSpelling($this->serverOptions()->getSchema()),
-        );
+        $subject = $this->subject(new ReloadableAccessControl($this->createStub(AccessControlInterface::class)));
 
         $watched = $subject->close(
             new CredentialPolicy(denyGroups: [new Dn(self::DENY)]),
             new Dn(self::BASE),
+            false,
         );
 
         self::assertTrue($watched->isWatched($this->uuidOf(self::DENY)));
+    }
+
+    public function test_the_groups_alone_are_read_without_their_members(): void
+    {
+        $watched = $this->close(new CredentialPolicy(denyGroups: [new Dn(self::DENY)]));
+
+        self::assertSame(
+            [null, false],
+            [
+                $watched->members,
+                $watched->joinsOnArrival,
+            ],
+        );
+    }
+
+    public function test_each_kind_of_group_holds_who_is_in_it_nested_groups_included(): void
+    {
+        $members = $this->close(
+            new CredentialPolicy(
+                denyGroups: [new Dn(self::DENY)],
+                allowGroups: [new Dn(self::LOOP_A)],
+            ),
+            Subject::group(self::LOOP_B),
+            withMembers: true,
+        )->members;
+
+        self::assertNotNull($members);
+        self::assertSame(
+            [
+                [true, false, false],
+                [true, false, false],
+                [false, true, true],
+                [false, false, false],
+            ],
+            [
+                self::kindsOf($members->of($this->uuidOf(self::ALICE))),
+                self::kindsOf($members->of($this->uuidOf(self::TEAM))),
+                self::kindsOf($members->of($this->uuidOf(self::LOOP_B))),
+                self::kindsOf($members->of($this->uuidOf(self::DENY))),
+            ],
+        );
+    }
+
+    public function test_an_administrators_group_without_a_back_link_holds_its_tagged_values_but_none_with_a_uid(): void
+    {
+        $this->storage->store(EntryFixture::withUuid(Entry::create(
+            self::UNIQUE,
+            [
+                'objectClass' => ['groupOfUniqueNames'],
+                'cn' => ['unique'],
+                'uniqueMember' => [self::TEAM, self::ALICE . "#'0101'B"],
+                'uniqueMember;x-site' => [self::LOOP_A],
+            ],
+        )));
+
+        $members = $this->close(
+            new CredentialPolicy(),
+            Subject::group(
+                self::UNIQUE,
+                'uniqueMember',
+            ),
+            withMembers: true,
+        )->members;
+
+        self::assertNotNull($members);
+        self::assertSame(
+            [true, true, false],
+            [
+                $members->of($this->uuidOf(self::TEAM))->isAdministrator,
+                $members->of($this->uuidOf(self::LOOP_A))->isAdministrator,
+                $members->of($this->uuidOf(self::ALICE))->isAdministrator,
+            ],
+        );
+    }
+
+    public function test_a_named_entry_that_is_not_a_group_class_holds_no_one(): void
+    {
+        $odd = 'cn=odd,ou=groups,dc=foo,dc=bar';
+        $this->storage->store(EntryFixture::withUuid(Entry::create(
+            $odd,
+            ['objectClass' => ['device', 'extensibleObject'], 'cn' => ['odd'], 'member' => [self::ALICE]],
+        )));
+
+        $members = $this->close(
+            new CredentialPolicy(denyGroups: [new Dn($odd)]),
+            withMembers: true,
+        )->members;
+
+        self::assertNotNull($members);
+        self::assertFalse($members->of($this->uuidOf(self::ALICE))->isDenied);
+    }
+
+    public function test_a_store_keeping_values_by_name_lets_an_entry_join_by_arriving_at_one(): void
+    {
+        self::assertTrue($this->close(
+            new CredentialPolicy(denyGroups: [new Dn(self::DENY)]),
+            withMembers: true,
+        )->joinsOnArrival);
+    }
+
+    public function test_no_entry_joins_by_arriving_when_no_group_is_found(): void
+    {
+        self::assertFalse($this->close(
+            new CredentialPolicy(denySubtrees: [new Dn('ou=people,dc=foo,dc=bar')]),
+            withMembers: true,
+        )->joinsOnArrival);
+    }
+
+    public function test_an_entry_joins_by_arriving_where_a_group_found_names_one_not_stored_yet(): void
+    {
+        self::assertTrue($this->close(
+            new CredentialPolicy(denyGroups: [new Dn(self::DENY)]),
+            withMembers: true,
+            references: $this->parkedUnder(self::TEAM),
+        )->joinsOnArrival);
+    }
+
+    public function test_no_entry_joins_by_arriving_where_only_a_group_not_found_names_one_not_stored_yet(): void
+    {
+        self::assertFalse($this->close(
+            new CredentialPolicy(denyGroups: [new Dn(self::DENY)]),
+            withMembers: true,
+            references: $this->parkedUnder(self::LOOP_A),
+        )->joinsOnArrival);
+    }
+
+    private function parkedUnder(string $group): ReferenceIntegrityInterface
+    {
+        $references = $this->createStub(ReferenceIntegrityInterface::class);
+        $references
+            ->method('isBoundByName')
+            ->willReturn(false);
+        $references
+            ->method('unresolvedReferences')
+            ->willReturnCallback(static fn(Dn $owner): array => $owner->equals(new Dn($group)) ? ['member'] : []);
+
+        return $references;
     }
 
     private function close(
         CredentialPolicy $policy,
         ?SubjectMatcherInterface $administrators = null,
         string $base = self::BASE,
+        bool $withMembers = false,
+        ReferenceIntegrityInterface $references = new ResolvedReferences(),
     ): WatchedGroups {
         $accessControl = new ReloadableAccessControl(new RuleBasedAccessControl(
             AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators)),
         ));
         $accessControl->setBackend($this->backend);
-        $subject = new GroupClosure(
+
+        return $this->subject(
+            $accessControl,
+            $references,
+        )->close(
+            $policy,
+            new Dn($base),
+            $withMembers,
+        );
+    }
+
+    private function subject(
+        ReloadableAccessControl $accessControl,
+        ReferenceIntegrityInterface $references = new ResolvedReferences(),
+    ): GroupClosure {
+        return new GroupClosure(
             $this->backend,
             $accessControl,
             new LinkedAttributes($this->serverOptions()->getSchema()),
             new AttributeTypeSpelling($this->serverOptions()->getSchema()),
+            $references,
         );
+    }
 
-        return $subject->close(
-            $policy,
-            new Dn($base),
-        );
+    /**
+     * @return array{bool, bool, bool}
+     */
+    private static function kindsOf(AccountMemberships $memberships): array
+    {
+        return [
+            $memberships->isDenied,
+            $memberships->isAllowed,
+            $memberships->isAdministrator,
+        ];
     }
 
     private function uuidOf(string $dn): string

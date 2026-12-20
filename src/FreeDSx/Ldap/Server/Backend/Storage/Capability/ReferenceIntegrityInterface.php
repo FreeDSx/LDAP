@@ -34,4 +34,9 @@ interface ReferenceIntegrityInterface
      * The first reference left unresolved, by the order its entry was stored, or null when there is none.
      */
     public function firstUnresolvedReference(): ?UnresolvedReference;
+
+    /**
+     * Whether a value follows its name rather than the entry it named.
+     */
+    public function isBoundByName(): bool;
 }

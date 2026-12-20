@@ -21,12 +21,15 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Matching\NameAndOptionalUid;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
@@ -37,11 +40,12 @@ use Throwable;
 
 use function array_chunk;
 use function array_map;
+use function array_unique;
 use function array_values;
 use function strtolower;
 
 /**
- * Finds a policy's groups and those nested in them, one level per search.
+ * Finds a policy's groups and those nested in them, one level per search, and optionally who is in them.
  *
  * @internal
  *
@@ -61,24 +65,28 @@ class GroupClosure implements GroupClosureInterface
         private readonly ReloadableAccessControl $accessControl,
         private readonly LinkedAttributes $linked,
         private readonly AttributeTypeSpelling $spelling,
+        private readonly ReferenceIntegrityInterface $references,
     ) {}
 
     public function close(
         CredentialPolicy $policy,
         Dn $base,
+        bool $withMembers,
     ): WatchedGroups {
         $base = $this->spelling->dn($base);
+        $denied = $this->policyRoots(
+            $policy->denyGroups,
+            $base,
+        );
+        $allowed = $this->policyRoots(
+            $policy->allowGroups,
+            $base,
+        );
+        $administrators = $this->administratorRoots();
         $named = [];
-        $roots = [];
 
-        foreach ([...$policy->denyGroups, ...$policy->allowGroups] as $group) {
-            $group = $this->spelling->dn($group);
-
-            // A group outside the sync base never resolves.
-            if ($group->isDescendantOf($base)) {
-                $named[] = $group;
-                $roots[self::MEMBER_ATTRIBUTE][] = $group;
-            }
+        foreach ([...$denied, ...$allowed, ...$administrators] as [$group]) {
+            $named[] = $group;
         }
         foreach ([...$policy->denySubtrees, ...$policy->allowSubtrees] as $subtree) {
             $subtree = $this->spelling->dn($subtree);
@@ -87,92 +95,224 @@ class GroupClosure implements GroupClosureInterface
                 $named[] = $subtree;
             }
         }
-        foreach ($this->administratorGroups() as $subject) {
-            $group = $this->spelling->dn($subject->groupDn());
-            $named[] = $group;
-            $roots[Attribute::normalizeName($subject->memberAttribute())][] = $group;
-        }
 
-        return $this->closeOver(
-            $roots,
+        $roles = array_map(
+            fn(array $roots): ClosedRole => $this->closeRole(
+                $roots,
+                $withMembers,
+            ),
+            [
+                $denied,
+                $allowed,
+                $administrators,
+            ],
+        );
+
+        return $this->watched(
+            $roles,
             $named,
+            $withMembers,
         );
     }
 
     /**
-     * @param array<string, list<Dn>> $roots The groups to start from, by the attribute followed.
+     * @param array{0: ClosedRole, 1: ClosedRole, 2: ClosedRole} $roles The deny, allow and administrators groups.
      * @param list<Dn> $named The names the policy gives.
      *
      * @throws OperationException
      */
-    private function closeOver(
-        array $roots,
+    private function watched(
+        array $roles,
         array $named,
+        bool $withMembers,
     ): WatchedGroups {
-        $uuids = [];
-        $nestedBy = [];
-
-        foreach ($roots as $attribute => $groups) {
-            $backlink = $this->linked->backlinks()->reversing($attribute)[0] ?? null;
-
-            if ($backlink !== null) {
-                $nestedBy[] = $attribute;
-            }
-
-            $uuids += $this->groupsOf(
-                $groups,
-                $attribute,
-                $backlink,
-            );
-        }
+        [$denied, $allowed, $administrators] = $roles;
+        $groups = $denied->groups + $allowed->groups + $administrators->groups;
+        $hasParked = $denied->hasParked || $allowed->hasParked || $administrators->hasParked;
 
         return new WatchedGroups(
-            $uuids,
+            $groups,
             $named,
-            $nestedBy,
+            array_values(array_unique([
+                ...$denied->nestedBy,
+                ...$allowed->nestedBy,
+                ...$administrators->nestedBy,
+            ])),
+            $withMembers
+                ? new CredentialMemberSets(
+                    $denied->members,
+                    $allowed->members,
+                    $administrators->members,
+                )
+                : null,
+            // A value kept by name, or a parked reference, joins whoever lands at the name.
+            $withMembers && $groups !== [] && ($hasParked || $this->references->isBoundByName()),
+        );
+    }
+
+    /**
+     * @param list<Dn> $groups The deny or allow groups the policy names.
+     * @return list<array{0: Dn, 1: string}>
+     */
+    private function policyRoots(
+        array $groups,
+        Dn $base,
+    ): array {
+        $roots = [];
+
+        foreach ($groups as $group) {
+            $group = $this->spelling->dn($group);
+
+            // A group outside the sync base never resolves.
+            if ($group->isDescendantOf($base)) {
+                $roots[] = [
+                    $group,
+                    self::MEMBER_ATTRIBUTE,
+                ];
+            }
+        }
+
+        return $roots;
+    }
+
+    /**
+     * Access control that lists no administrators has none to follow, and its resolve refuses everyone.
+     *
+     * @return list<array{0: Dn, 1: string}>
+     */
+    private function administratorRoots(): array
+    {
+        try {
+            $administrators = $this->accessControl->administrators();
+        } catch (Throwable) {
+            return [];
+        }
+        $roots = [];
+
+        foreach ($administrators as $subject) {
+            if ($subject instanceof GroupSubjectInterface) {
+                $roots[] = [
+                    $this->spelling->dn($subject->groupDn()),
+                    Attribute::normalizeName($subject->memberAttribute()),
+                ];
+            }
+        }
+
+        return $roots;
+    }
+
+    /**
+     * @param list<array{0: Dn, 1: string}> $roots The groups the role names, each with the attribute naming members.
+     *
+     * @throws OperationException
+     */
+    private function closeRole(
+        array $roots,
+        bool $withMembers,
+    ): ClosedRole {
+        $closed = new ClosedRole();
+
+        foreach ($roots as [$dn, $attribute]) {
+            $closed = $closed->with($this->closeRoot(
+                $dn,
+                $attribute,
+                $withMembers,
+            ));
+        }
+
+        return $closed;
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function closeRoot(
+        Dn $dn,
+        string $attribute,
+        bool $withMembers,
+    ): ClosedRole {
+        $backlink = $this->linked->backlinks()->reversing($attribute)[0] ?? null;
+        $nestedBy = $backlink === null ? [] : [$attribute];
+        $root = $this->readRoot(
+            $dn,
+            $attribute,
+            $backlink === null && $withMembers,
+        );
+
+        if ($root === null) {
+            return new ClosedRole(nestedBy: $nestedBy);
+        }
+        if ($backlink === null) {
+            return $withMembers
+                ? new ClosedRole(
+                    self::uuidsOf([$root]),
+                    $this->directMembers(
+                        $root,
+                        $attribute,
+                    ),
+                    hasParked: $this->isParked(
+                        [$root],
+                        $attribute,
+                    ),
+                )
+                : new ClosedRole(self::uuidsOf([$root]));
+        }
+        $isGroup = $this->linked->isBacklinkedBy(
+            $root,
+            $attribute,
+        );
+
+        if (!$isGroup) {
+            return new ClosedRole(nestedBy: $nestedBy);
+        }
+
+        return $this->nested(
+            $root,
+            $attribute,
+            $backlink,
+            $withMembers,
         );
     }
 
     /**
      * Each group is followed once, which ends a cycle.
      *
-     * @param list<Dn> $roots The groups to start from.
-     * @return array<string, true>
-     *
      * @throws OperationException
      */
-    private function groupsOf(
-        array $roots,
+    private function nested(
+        Entry $root,
         string $attribute,
-        ?string $backlink,
-    ): array {
-        $found = $this->read($roots);
-        $classes = $this->linked->holderClassesOf($attribute);
-
-        if ($backlink === null || $classes === []) {
-            return self::uuidsOf($found);
-        }
+        string $backlink,
+        bool $withMembers,
+    ): ClosedRole {
+        $classes = $withMembers ? null : $this->linked->holderClassesOf($attribute);
+        $found = [$root->getDn()->normalizedString() => $root];
         $level = $found;
+        $members = [];
 
-        while ($level !== []) {
+        while ($level !== [] && $classes !== []) {
             $next = [];
-
             $chunks = array_chunk(
                 self::dnsOf($level),
                 self::CHUNK,
             );
 
             foreach ($chunks as $groups) {
-                $nested = $this->nestedIn(
+                $entries = $this->search(
                     $groups,
                     $backlink,
                     $classes,
                 );
 
-                foreach ($nested as $entry) {
+                foreach ($entries as $entry) {
+                    $members += self::uuidsOf([$entry]);
                     $name = $entry->getDn()->normalizedString();
+                    $isGroup = $this->linked->isBacklinkedBy(
+                        $entry,
+                        $attribute,
+                    );
 
-                    if (!isset($found[$name])) {
+                    if ($isGroup && !isset($found[$name])) {
                         $found[$name] = $entry;
                         $next[$name] = $entry;
                     }
@@ -181,34 +321,110 @@ class GroupClosure implements GroupClosureInterface
             $level = $next;
         }
 
-        return self::uuidsOf($found);
+        if (!$withMembers) {
+            return new ClosedRole(
+                self::uuidsOf($found),
+                nestedBy: [$attribute],
+            );
+        }
+
+        return new ClosedRole(
+            self::uuidsOf($found),
+            $members,
+            [$attribute],
+            $this->isParked(
+                $found,
+                $attribute,
+            ),
+        );
     }
 
     /**
-     * @param list<Dn> $groups The groups to read, of which a missing one is left out.
-     * @return array<string, Entry>
+     * Whether any of the groups names, under the attribute, an entry that is not stored yet.
+     *
+     * @param array<array-key, Entry> $groups
+     */
+    private function isParked(
+        array $groups,
+        string $attribute,
+    ): bool {
+        $member = new Attribute($attribute);
+
+        foreach ($groups as $group) {
+            foreach ($this->references->unresolvedReferences($group->getDn()) as $name) {
+                if ((new Attribute($name))->equals($member)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param bool $withValues Whether to read the group's own values, all that name its members without a back-link.
      *
      * @throws OperationException
      */
-    private function read(array $groups): array
-    {
-        $entries = [];
+    private function readRoot(
+        Dn $group,
+        string $attribute,
+        bool $withValues,
+    ): ?Entry {
+        $attributes = [
+            strtolower(AttributeTypeOid::NAME_ENTRY_UUID),
+            strtolower(AttributeTypeOid::NAME_OBJECT_CLASS),
+        ];
 
-        foreach ($groups as $group) {
-            $entry = $this->backend->get(
-                $group,
+        if ($withValues) {
+            $attributes[] = $attribute;
+        }
+
+        return $this->backend->get(
+            $group,
+            new EntryProjection(
+                $attributes,
+                $withValues ? null : 0,
+            ),
+        );
+    }
+
+    /**
+     * Every description of the attribute counts, as the live check reads tagged values too.
+     *
+     * @return array<string, true>
+     *
+     * @throws OperationException
+     */
+    private function directMembers(
+        Entry $group,
+        string $attribute,
+    ): array {
+        $members = [];
+        $values = $this->linked->valuesUnder(
+            $group,
+            $attribute,
+        );
+
+        foreach ($values as $value) {
+            // A plain name never matches a value carrying a UID.
+            if (NameAndOptionalUid::parse($value)->uid !== null) {
+                continue;
+            }
+            $member = $this->backend->get(
+                new Dn($value),
                 new EntryProjection(
                     [strtolower(AttributeTypeOid::NAME_ENTRY_UUID)],
                     0,
                 ),
             );
 
-            if ($entry !== null) {
-                $entries[$entry->getDn()->normalizedString()] = $entry;
+            if ($member !== null) {
+                $members += self::uuidsOf([$member]);
             }
         }
 
-        return $entries;
+        return $members;
     }
 
     /**
@@ -224,7 +440,7 @@ class GroupClosure implements GroupClosureInterface
     }
 
     /**
-     * @param array<string, Entry> $entries
+     * @param array<array-key, Entry> $entries
      * @return array<string, true>
      */
     private static function uuidsOf(array $entries): array
@@ -243,15 +459,13 @@ class GroupClosure implements GroupClosureInterface
     }
 
     /**
-     * Limited to classes holding the member attribute, as only a group nests further.
-     *
-     * @param list<Dn> $groups The groups whose nested groups are found.
-     * @param list<string>|null $classes The classes a group may have, or null for any.
+     * @param list<Dn> $groups The groups whose members are found.
+     * @param list<string>|null $classes The classes a result may have, or null for any.
      * @return Generator<Entry>
      *
      * @throws OperationException
      */
-    private function nestedIn(
+    private function search(
         array $groups,
         string $backlink,
         ?array $classes,
@@ -279,6 +493,7 @@ class GroupClosure implements GroupClosureInterface
         $request = (new SearchRequest(
             $filter,
             AttributeTypeOid::NAME_ENTRY_UUID,
+            AttributeTypeOid::NAME_OBJECT_CLASS,
         ))
             ->base('')
             ->useSubtreeScope();
@@ -298,28 +513,5 @@ class GroupClosure implements GroupClosureInterface
                 withDerived: false,
             ),
         )->entries();
-    }
-
-    /**
-     * Access control that lists no administrators has none to follow.
-     *
-     * @return list<GroupSubjectInterface>
-     */
-    private function administratorGroups(): array
-    {
-        try {
-            $administrators = $this->accessControl->administrators();
-        } catch (Throwable) {
-            return [];
-        }
-        $groups = [];
-
-        foreach ($administrators as $subject) {
-            if ($subject instanceof GroupSubjectInterface) {
-                $groups[] = $subject;
-            }
-        }
-
-        return $groups;
     }
 }
