@@ -16,15 +16,23 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\NoLinkReach;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
+use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupClosure;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupClosureInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
@@ -36,6 +44,7 @@ final class CredentialMemberSetsTest extends TestCase
         'direct',
         'nested',
         'tagged',
+        'by-oid',
         'odd',
         'allowed',
         'looped',
@@ -45,15 +54,19 @@ final class CredentialMemberSetsTest extends TestCase
         'outsider',
     ];
 
-    public function test_the_member_sets_decide_every_account_as_its_live_groups_do(): void
+    private const WIDE = 105;
+
+    private ?ThrowawayMysqlDatabase $mysql = null;
+
+    protected function tearDown(): void
     {
-        $container = KeyedNamingContexts::in(Container::forServer(
-            TestServerOptions::sqlite()->setAdministrators(Subject::group(
-                'cn=admins,ou=groups,' . self::BASE,
-                'uniqueMember',
-            )),
-        ));
-        $container->get(LdapImporter::class)->importEntries($this->directory());
+        $this->mysql?->drop();
+    }
+
+    #[DataProvider('storesDataProvider')]
+    public function test_the_member_sets_decide_every_account_as_its_live_groups_do(string $store): void
+    {
+        $container = $this->container($store);
         $policy = new CredentialPolicy(
             denyGroups: [$this->group('deny')],
             allowGroups: [$this->group('allow')],
@@ -62,6 +75,7 @@ final class CredentialMemberSetsTest extends TestCase
             'direct' => 'refused:DeniedGroup',
             'nested' => 'refused:DeniedGroup',
             'tagged' => 'refused:DeniedGroup',
+            'by-oid' => 'refused:DeniedGroup',
             'odd' => 'refused:NotAllowed',
             'allowed' => 'allowed',
             'looped' => 'allowed',
@@ -89,6 +103,88 @@ final class CredentialMemberSetsTest extends TestCase
                 ),
             ],
         );
+    }
+
+    #[DataProvider('storesDataProvider')]
+    public function test_the_store_finds_in_one_read_the_groups_and_members_the_searches_find(string $store): void
+    {
+        $container = $this->container($store);
+        $policy = new CredentialPolicy(
+            denyGroups: [$this->group('deny')],
+            allowGroups: [$this->group('allow'), $this->group('wide')],
+        );
+        $searched = new GroupClosure(
+            $container->get(ReadBackendInterface::class),
+            $container->get(ReloadableAccessControl::class),
+            $container->get(LinkedAttributes::class),
+            $container->get(AttributeTypeSpelling::class),
+            $container->get(ReferenceIntegrityInterface::class),
+            new NoLinkReach(),
+        );
+        $read = $container->get(GroupClosureInterface::class);
+
+        self::assertEquals(
+            [
+                $searched->close(
+                    $policy,
+                    new Dn(self::BASE),
+                    true,
+                ),
+                $searched->close(
+                    $policy,
+                    new Dn(self::BASE),
+                    false,
+                ),
+            ],
+            [
+                $read->close(
+                    $policy,
+                    new Dn(self::BASE),
+                    true,
+                ),
+                $read->close(
+                    $policy,
+                    new Dn(self::BASE),
+                    false,
+                ),
+            ],
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function storesDataProvider(): array
+    {
+        return [
+            'sqlite' => ['sqlite'],
+            'mysql' => ['mysql'],
+        ];
+    }
+
+    private function container(string $store): Container
+    {
+        $options = $store === 'mysql'
+            ? TestServerOptions::forStorage($this->mysql()->config())
+            : TestServerOptions::sqlite();
+        $container = KeyedNamingContexts::in(Container::forServer($options->setAdministrators(Subject::group(
+            'cn=admins,ou=groups,' . self::BASE,
+            'uniqueMember',
+        ))));
+        $container->get(LdapImporter::class)->importEntries($this->directory());
+
+        return $container;
+    }
+
+    private function mysql(): ThrowawayMysqlDatabase
+    {
+        $this->mysql ??= ThrowawayMysqlDatabase::create();
+
+        if ($this->mysql === null) {
+            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
+        }
+
+        return $this->mysql;
     }
 
     /**
@@ -183,6 +279,10 @@ final class CredentialMemberSetsTest extends TestCase
                 $this->group('empty')->toString(),
                 ['objectClass' => 'groupOfNames', 'cn' => 'empty'],
             ),
+            Entry::fromArray(
+                $this->group('oid-team')->toString(),
+                ['objectClass' => '2.5.6.9', 'cn' => 'oid-team', 'member' => $this->account('by-oid')->toString()],
+            ),
             $this->groupEntry(
                 'deny',
                 [
@@ -191,6 +291,7 @@ final class CredentialMemberSetsTest extends TestCase
                         $this->group('team')->toString(),
                         $this->group('odd')->toString(),
                         $this->group('empty')->toString(),
+                        $this->group('oid-team')->toString(),
                     ],
                 ],
             ),
@@ -218,7 +319,33 @@ final class CredentialMemberSetsTest extends TestCase
                     'uniqueMember;x-site' => $this->account('tagged-administrator')->toString(),
                 ],
             ),
+            ...$this->wide(),
         ];
+    }
+
+    /**
+     * More groups at one level than one search names, each holding the same account.
+     *
+     * @return list<Entry>
+     */
+    private function wide(): array
+    {
+        $groups = [];
+        $names = [];
+
+        for ($i = 0; $i < self::WIDE; $i++) {
+            $groups[] = $this->groupEntry(
+                'wide-' . $i,
+                ['member' => [$this->account('outsider')->toString()]],
+            );
+            $names[] = $this->group('wide-' . $i)->toString();
+        }
+        $groups[] = $this->groupEntry(
+            'wide',
+            ['member' => $names],
+        );
+
+        return $groups;
     }
 
     /**

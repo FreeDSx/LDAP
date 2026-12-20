@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\SidecarRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\EntryLinkReach;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\LinkReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
@@ -155,6 +156,11 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             SidecarRows::class => $this->makeSidecarRows(...),
             EntryIndexWriter::class => $this->makeEntryIndexWriter(...),
             EntryLinks::class => $this->makeEntryLinks(...),
+            EntryLinkReach::class => static fn(Container $container): EntryLinkReach => new EntryLinkReach(
+                $container->get(PdoDialectInterface::class),
+                $container->get(PdoConnection::class),
+                $container->get(LinkedAttributes::class),
+            ),
             EntryLinkWriter::class => $this->makeEntryLinkWriter(...),
             PendingLinkWriter::class => $this->makePendingLinkWriter(...),
             DeferredLinkWriter::class => $this->makeDeferredLinkWriter(...),

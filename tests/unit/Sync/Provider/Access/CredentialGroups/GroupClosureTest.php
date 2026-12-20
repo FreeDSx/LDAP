@@ -27,8 +27,12 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\AccountMemberships;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\LinkReach;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\LinkReachInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\NoLinkReach;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
+use FreeDSx\Ldap\Server\Backend\Storage\Link\UnresolvedReference;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\GroupClosure;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups\WatchedGroups;
@@ -391,12 +395,54 @@ final class GroupClosureTest extends TestCase
         )->joinsOnArrival);
     }
 
+    public function test_a_store_that_reads_the_nesting_at_once_takes_the_place_of_the_searches(): void
+    {
+        $reach = $this->createMock(LinkReachInterface::class);
+        $reach
+            ->expects(self::once())
+            ->method('reachedFrom')
+            ->with(
+                self::callback(static fn(array $from): bool => ($from[0] ?? null) instanceof Dn
+                    && $from[0]->toString() === self::DENY),
+                'member',
+            )
+            ->willReturn(new LinkReach(
+                [$this->uuidOf(self::ALICE) => true],
+                [$this->uuidOf(self::TEAM) => new Dn(self::TEAM)],
+            ));
+
+        $watched = $this->subject(
+            $this->accessControl(),
+            reach: $reach,
+        )->close(
+            new CredentialPolicy(denyGroups: [new Dn(self::DENY)]),
+            new Dn(self::BASE),
+            true,
+        );
+
+        self::assertSame(
+            [true, true, true, false],
+            [
+                $watched->members?->of($this->uuidOf(self::ALICE))->isDenied,
+                $watched->isWatched($this->uuidOf(self::DENY)),
+                $watched->isWatched($this->uuidOf(self::TEAM)),
+                $watched->isWatched($this->uuidOf(self::EMPTY)),
+            ],
+        );
+    }
+
     private function parkedUnder(string $group): ReferenceIntegrityInterface
     {
         $references = $this->createStub(ReferenceIntegrityInterface::class);
         $references
             ->method('isBoundByName')
             ->willReturn(false);
+        $references
+            ->method('firstUnresolvedReference')
+            ->willReturn(new UnresolvedReference(
+                new Dn($group),
+                'member',
+            ));
         $references
             ->method('unresolvedReferences')
             ->willReturnCallback(static fn(Dn $owner): array => $owner->equals(new Dn($group)) ? ['member'] : []);
@@ -411,13 +457,8 @@ final class GroupClosureTest extends TestCase
         bool $withMembers = false,
         ReferenceIntegrityInterface $references = new ResolvedReferences(),
     ): WatchedGroups {
-        $accessControl = new ReloadableAccessControl(new RuleBasedAccessControl(
-            AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators)),
-        ));
-        $accessControl->setBackend($this->backend);
-
         return $this->subject(
-            $accessControl,
+            $this->accessControl($administrators),
             $references,
         )->close(
             $policy,
@@ -426,9 +467,20 @@ final class GroupClosureTest extends TestCase
         );
     }
 
+    private function accessControl(?SubjectMatcherInterface $administrators = null): ReloadableAccessControl
+    {
+        $accessControl = new ReloadableAccessControl(new RuleBasedAccessControl(
+            AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators)),
+        ));
+        $accessControl->setBackend($this->backend);
+
+        return $accessControl;
+    }
+
     private function subject(
         ReloadableAccessControl $accessControl,
         ReferenceIntegrityInterface $references = new ResolvedReferences(),
+        LinkReachInterface $reach = new NoLinkReach(),
     ): GroupClosure {
         return new GroupClosure(
             $this->backend,
@@ -436,6 +488,7 @@ final class GroupClosureTest extends TestCase
             new LinkedAttributes($this->serverOptions()->getSchema()),
             new AttributeTypeSpelling($this->serverOptions()->getSchema()),
             $references,
+            $reach,
         );
     }
 
