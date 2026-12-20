@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\CredentialPolicyUnavailableException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Throwable;
@@ -48,6 +50,17 @@ readonly class NodeCredentialAdmission implements NodeCredentialAdmissionInterfa
                 $this->policies->read($token->getNode()->id),
                 new Dn(''),
             );
+        } catch (CredentialPolicyUnavailableException $e) {
+            // A node removed since its last check is refused as a revoked one is.
+            if ($e->reason === CredentialPolicyReason::OwnNodeMissing) {
+                throw new OperationException(
+                    AccessControlInterface::ACCESS_DENIED,
+                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                    $e,
+                );
+            }
+
+            self::failUnavailable($e);
         } catch (Throwable $e) {
             self::failUnavailable($e);
         }
