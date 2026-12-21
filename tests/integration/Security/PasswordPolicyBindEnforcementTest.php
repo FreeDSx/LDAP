@@ -890,6 +890,32 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         }
     }
 
+    public function test_a_bind_to_an_account_no_policy_governs_is_rejected_as_locked_after_its_end_time(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user([
+                PasswordPolicyOid::NAME_PWD_END_TIME => $this->minutesAgo(10),
+            ]),
+            null,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        try {
+            $authenticator->authenticate(
+                self::USER_DN,
+                self::PASSWORD,
+            );
+        } finally {
+            self::assertSame(
+                PwdPolicyError::ACCOUNT_LOCKED,
+                $this->context->getOutcome()?->errorCode,
+            );
+            $this->assertRefusedAs(AccountState::NoLongerValid);
+        }
+    }
+
     public function test_a_bind_under_an_unparsable_specification_is_refused_as_a_wrong_password_is(): void
     {
         $authenticator = $this->authenticatorFor(
@@ -1400,7 +1426,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
 
     private function authenticatorFor(
         Entry $user,
-        PasswordPolicy $policy,
+        ?PasswordPolicy $policy,
         Entry ...$administration,
     ): PasswordPolicyAwareAuthenticator {
         $container = $this->containerFor(EntryFixture::inMemoryStorage(...$this->directoryHolding(
@@ -1414,6 +1440,10 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             $this->logger,
             EventLogPolicy::all()->withExceptionTraces(),
         );
+        $accountStates = $this->fromContainer(
+            AccountStateEvaluator::class,
+            [ClockInterface::class => $this->clock],
+        );
         $guard = new PasswordPolicyBindGuard(
             $this->fromContainer(
                 BindFailureRecorder::class,
@@ -1424,10 +1454,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 [ClockInterface::class => $this->clock],
             ),
             new EntryBindStrategy(
-                $this->fromContainer(
-                    AccountStateEvaluator::class,
-                    [ClockInterface::class => $this->clock],
-                ),
+                $accountStates,
                 $container->get(WriteOperationDispatcher::class),
                 $eventLogger,
             ),
@@ -1438,6 +1465,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 reportAccountLock: true,
             ),
             $this->sleeper,
+            $accountStates,
         );
 
         return new PasswordPolicyAwareAuthenticator(

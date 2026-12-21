@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordPolicyOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
  * Reports the password-policy outcome of a bind or an old-password check to the response control and the event log.
@@ -50,11 +51,48 @@ readonly class BindOutcomeReporter
         PasswordPolicyOutcome $outcome,
         AccountState $state,
     ): void {
-        $this->refusedWith(
-            $attempt,
+        $this->refusedFor(
+            $attempt->dn,
+            $attempt->subject(),
             $outcome,
             $state,
             ServerEvent::PasswordPolicyBindRefused,
+        );
+    }
+
+    /**
+     * Reports a bind refused by the state of an account no policy governs, naming that state.
+     */
+    public function ungovernedRefused(
+        string $name,
+        Dn $dn,
+        PasswordPolicyOutcome $outcome,
+        AccountState $state,
+    ): void {
+        $this->refusedFor(
+            $dn,
+            [EventContext::USERNAME => $name],
+            $outcome,
+            $state,
+            ServerEvent::PasswordPolicyBindRefused,
+        );
+    }
+
+    /**
+     * Reports an old-password check refused by the state of an account no policy governs, naming that state.
+     */
+    public function ungovernedOldPasswordRefused(
+        Dn $dn,
+        TokenInterface $actor,
+        PasswordPolicyOutcome $outcome,
+        AccountState $state,
+    ): void {
+        $this->refusedFor(
+            $dn,
+            $actor,
+            $outcome,
+            $state,
+            ServerEvent::PasswordPolicyChangeRejected,
         );
     }
 
@@ -66,8 +104,9 @@ readonly class BindOutcomeReporter
         PasswordPolicyOutcome $outcome,
         AccountState $state,
     ): void {
-        $this->refusedWith(
-            $attempt,
+        $this->refusedFor(
+            $attempt->dn,
+            $attempt->subject(),
             $outcome,
             $state,
             ServerEvent::PasswordPolicyChangeRejected,
@@ -200,17 +239,24 @@ readonly class BindOutcomeReporter
             : $outcome->withoutError();
     }
 
-    private function refusedWith(
-        PasswordBindAttempt $attempt,
+    /**
+     * @param TokenInterface|array<string, string> $subject
+     */
+    private function refusedFor(
+        Dn $dn,
+        TokenInterface|array $subject,
         PasswordPolicyOutcome $outcome,
         AccountState $state,
         ServerEvent $event,
     ): void {
         $this->context->setOutcome($this->lockAsReported($outcome));
-        $this->recordFor(
-            $attempt,
+        $this->eventLogger->record(
             $event,
-            [EventContext::REASON => $state->value],
+            [
+                EventContext::TARGET => [EventContext::DN => $dn->toString()],
+                EventContext::REASON => $state->value,
+            ],
+            subject: $subject,
         );
     }
 

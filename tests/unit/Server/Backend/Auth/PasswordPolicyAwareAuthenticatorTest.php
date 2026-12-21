@@ -254,6 +254,69 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
         self::assertNull($this->context->getOutcome());
     }
 
+    public function test_a_disabled_account_no_policy_governs_is_refused_after_its_password_is_checked(): void
+    {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn($this->lockedEntry());
+        $this->inner
+            ->expects(self::once())
+            ->method('authenticate')
+            ->willReturn(BindToken::fromDn(self::DN));
+
+        try {
+            $this->authenticator(null)->authenticate(
+                'foo',
+                'secret',
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+
+        self::assertSame(
+            [],
+            $this->writes,
+        );
+        self::assertTrue($this->context->getOutcome()?->denied);
+    }
+
+    public function test_a_wrong_password_for_a_disabled_account_no_policy_governs_is_refused_as_the_disable(): void
+    {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn($this->lockedEntry());
+        $this->inner
+            ->expects(self::once())
+            ->method('authenticate')
+            ->willThrowException(new OperationException(
+                'Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+            ));
+
+        try {
+            $this->authenticator(null)->authenticate(
+                'foo',
+                'wrong',
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+
+        self::assertSame(
+            [],
+            $this->writes,
+        );
+        self::assertTrue($this->context->getOutcome()?->denied);
+    }
+
     public function test_a_locked_account_is_refused_after_its_password_is_checked(): void
     {
         $this->nameResolver
@@ -528,6 +591,10 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             },
         );
         $clock = FrozenClock::fromString('2026-05-20T12:00:00Z');
+        $accountStates = $this->fromContainer(
+            AccountStateEvaluator::class,
+            [ClockInterface::class => $clock],
+        );
         $guard = new PasswordPolicyBindGuard(
             $this->fromContainer(
                 BindFailureRecorder::class,
@@ -538,10 +605,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 [ClockInterface::class => $clock],
             ),
             new EntryBindStrategy(
-                $this->fromContainer(
-                    AccountStateEvaluator::class,
-                    [ClockInterface::class => $clock],
-                ),
+                $accountStates,
                 $updates,
             ),
             new BindOutcomeReporter(
@@ -550,6 +614,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 new AccountChangeReporter(new EventLogger(null)),
             ),
             $this->sleeper,
+            $accountStates,
         );
 
         return new PasswordPolicyAwareAuthenticator(

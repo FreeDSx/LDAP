@@ -305,6 +305,55 @@ final class SaslBindPolicyEnforcerTest extends TestCase
         );
     }
 
+    public function test_a_disabled_account_no_policy_governs_is_refused_once_the_exchange_completes(): void
+    {
+        $enforcer = $this->enforcer(
+            null,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+        );
+
+        try {
+            $enforcer->preBind(
+                self::USER_DN,
+                new Dn(self::USER_DN),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            PwdPolicyError::ACCOUNT_LOCKED,
+            $this->context->getOutcome()?->errorCode,
+        );
+    }
+
+    public function test_a_failed_exchange_on_a_disabled_account_no_policy_governs_is_refused_as_the_disable(): void
+    {
+        $enforcer = $this->enforcer(
+            null,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+        );
+
+        try {
+            $enforcer->recordFailure(self::USER_DN);
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            PwdPolicyError::ACCOUNT_LOCKED,
+            $this->context->getOutcome()?->errorCode,
+        );
+    }
+
     public function test_must_change_flags_the_context_and_surfaces_a_control(): void
     {
         $enforcer = $this->enforcer(
@@ -379,6 +428,10 @@ final class SaslBindPolicyEnforcerTest extends TestCase
         ));
         $this->backend = $container->get(StorageReadBackend::class);
 
+        $accountStates = $this->fromContainer(
+            AccountStateEvaluator::class,
+            [ClockInterface::class => $this->clock],
+        );
         $guard = new PasswordPolicyBindGuard(
             $this->fromContainer(
                 BindFailureRecorder::class,
@@ -389,10 +442,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
                 [ClockInterface::class => $this->clock],
             ),
             new EntryBindStrategy(
-                $this->fromContainer(
-                    AccountStateEvaluator::class,
-                    [ClockInterface::class => $this->clock],
-                ),
+                $accountStates,
                 $container->get(WriteOperationDispatcher::class),
             ),
             new BindOutcomeReporter(
@@ -405,6 +455,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
                 reportAccountLock: true,
             ),
             $this->sleeper,
+            $accountStates,
         );
 
         return new SaslBindPolicyEnforcer(

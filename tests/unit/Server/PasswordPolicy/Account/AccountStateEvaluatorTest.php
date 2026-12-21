@@ -301,6 +301,57 @@ final class AccountStateEvaluatorTest extends TestCase
         );
     }
 
+    /**
+     * @return array<string, array{UserPasswordState, AccountState}>
+     */
+    public static function ungovernedStateProvider(): array
+    {
+        return [
+            'no state' => [
+                new UserPasswordState(),
+                AccountState::Active,
+            ],
+            'a disable' => [
+                new UserPasswordState(lockout: new LockoutState(permanentlyLocked: true)),
+                AccountState::Disabled,
+            ],
+            'before the start time' => [
+                new UserPasswordState(validity: new ValidityWindow(startTime: self::at('+1 second'))),
+                AccountState::NotYetValid,
+            ],
+            'exactly at the end time' => [
+                new UserPasswordState(validity: new ValidityWindow(endTime: self::at('+0 seconds'))),
+                AccountState::NoLongerValid,
+            ],
+            'a disable outside the validity window' => [
+                new UserPasswordState(
+                    lockout: new LockoutState(permanentlyLocked: true),
+                    validity: new ValidityWindow(endTime: self::at('-1 hour')),
+                ),
+                AccountState::Disabled,
+            ],
+            'a lock from failed binds' => [
+                new UserPasswordState(lockout: new LockoutState(lockedAt: self::at('-5 minutes'))),
+                AccountState::Active,
+            ],
+            'no bind for a long time' => [
+                new UserPasswordState(expiration: new ExpirationState(lastSuccess: self::at('-1000 days'))),
+                AccountState::Active,
+            ],
+        ];
+    }
+
+    #[DataProvider('ungovernedStateProvider')]
+    public function test_an_ungoverned_account_is_refused_only_by_what_its_own_entry_decides(
+        UserPasswordState $state,
+        AccountState $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            $this->subject->ungovernedStateOf($state),
+        );
+    }
+
     private static function at(string $modifier): DateTimeImmutable
     {
         return (new DateTimeImmutable(self::NOW))->modify($modifier);

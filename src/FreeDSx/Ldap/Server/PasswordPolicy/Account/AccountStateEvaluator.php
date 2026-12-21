@@ -58,6 +58,18 @@ readonly class AccountStateEvaluator
     }
 
     /**
+     * The states an account's own entry decides with no policy governing it: a disable and the validity window.
+     */
+    public function ungovernedStateOf(UserPasswordState $state): AccountState
+    {
+        if ($state->lockout->permanentlyLocked) {
+            return AccountState::Disabled;
+        }
+
+        return $this->windowStateOf($state->validity) ?? AccountState::Active;
+    }
+
+    /**
      * The lock alone, for replica-local state that carries no validity window or idle time of its own.
      */
     public function lockStateOf(

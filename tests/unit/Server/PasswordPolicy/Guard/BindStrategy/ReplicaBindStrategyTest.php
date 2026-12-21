@@ -1162,6 +1162,7 @@ final class ReplicaBindStrategyTest extends TestCase
                 reportAccountLock: true,
             ),
             $this->sleeper,
+            $this->accountStates,
         );
     }
 

@@ -18,6 +18,7 @@ use DateTimeImmutable;
 use LogicException;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
@@ -356,6 +357,111 @@ final class PasswordPolicyBindGuardTest extends TestCase
             PwdPolicyError::ACCOUNT_LOCKED,
             $this->context->getOutcome()?->errorCode,
         );
+    }
+
+    public function test_preBindUngoverned_allows_an_account_its_entry_does_not_disable(): void
+    {
+        $this->subject->preBindUngoverned(
+            'foo',
+            Entry::fromArray(self::DN),
+        );
+
+        self::assertNull($this->context->getOutcome());
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyBindRefused);
+    }
+
+    public function test_preBindUngoverned_refuses_a_disabled_account_as_a_wrong_password_without_a_delay(): void
+    {
+        try {
+            $this->subject->preBindUngoverned(
+                'foo',
+                $this->disabledEntry(),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.'],
+                [$e->getCode(), $e->getMessage()],
+            );
+        }
+
+        self::assertSame(
+            [AccountState::Disabled->value],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyBindRefused,
+                EventContext::REASON,
+            ),
+        );
+        self::assertSame(
+            [],
+            $this->sleeper->durations,
+        );
+        self::assertTrue($this->strategy->recordedChanges->isEmpty());
+    }
+
+    public function test_preBindUngoverned_refuses_an_account_past_its_end_time(): void
+    {
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->preBindUngoverned(
+            'foo',
+            Entry::fromArray(
+                self::DN,
+                [PasswordPolicyOid::NAME_PWD_END_TIME => '20260520115959Z'],
+            ),
+        );
+    }
+
+    public function test_preBindUngoverned_reports_a_locked_account_when_configured(): void
+    {
+        try {
+            $this->reportingGuard()->preBindUngoverned(
+                'foo',
+                $this->disabledEntry(),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException) {
+        }
+
+        self::assertSame(
+            PwdPolicyError::ACCOUNT_LOCKED,
+            $this->context->getOutcome()?->errorCode,
+        );
+    }
+
+    public function test_preVerifyUngoverned_refuses_a_disabled_account_as_a_rejected_change(): void
+    {
+        try {
+            $this->subject->preVerifyUngoverned(
+                $this->disabledEntry(),
+                BindToken::fromDn(self::DN),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            [AccountState::Disabled->value],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyChangeRejected,
+                EventContext::REASON,
+            ),
+        );
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyBindRefused);
+    }
+
+    public function test_preVerifyUngoverned_allows_an_account_its_entry_does_not_disable(): void
+    {
+        $this->subject->preVerifyUngoverned(
+            Entry::fromArray(self::DN),
+            BindToken::fromDn(self::DN),
+        );
+
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyChangeRejected);
     }
 
     public function test_recordFailure_below_threshold_writes_without_locking(): void
@@ -751,6 +857,14 @@ final class PasswordPolicyBindGuardTest extends TestCase
         );
     }
 
+    private function disabledEntry(): Entry
+    {
+        return Entry::fromArray(
+            self::DN,
+            [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+        );
+    }
+
     /**
      * A guard over a strategy that decides each bind but stores none of it, reporting a lock's reason.
      */
@@ -800,6 +914,10 @@ final class PasswordPolicyBindGuardTest extends TestCase
                 $reportAccountLock,
             ),
             $this->sleeper,
+            $this->fromContainer(
+                AccountStateEvaluator::class,
+                [ClockInterface::class => $this->clock],
+            ),
         );
     }
 

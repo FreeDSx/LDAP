@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy\Guard;
 
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
@@ -24,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
@@ -32,6 +34,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Decision\RecordedOutcome;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStrategyInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
  * Applies the password-policy decisions of a bind, or of an old-password check, against the bind strategy's state.
@@ -44,6 +47,7 @@ final readonly class PasswordPolicyBindGuard
         private PasswordPolicyBindStrategyInterface $strategy,
         private BindOutcomeReporter $reporter,
         private SleeperInterface $sleeper,
+        private AccountStateEvaluator $accountStates,
     ) {}
 
     /**
@@ -95,6 +99,58 @@ final readonly class PasswordPolicyBindGuard
             $attempt,
             $outcome,
         );
+    }
+
+    /**
+     * Refuses a bind to an account no policy governs where its own entry disables it.
+     *
+     * @throws OperationException when the account is disabled or outside its validity window.
+     */
+    public function preBindUngoverned(
+        string $name,
+        Entry $entry,
+    ): void {
+        $state = $this->accountStates->ungovernedStateOf(UserPasswordState::fromEntry($entry));
+
+        if ($state->allowsBind()) {
+            return;
+        }
+
+        $outcome = PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
+
+        $this->reporter->ungovernedRefused(
+            $name,
+            $entry->getDn(),
+            $outcome,
+            $state,
+        );
+        self::refuseWith($outcome);
+    }
+
+    /**
+     * Refuses an old-password check for an account no policy governs wherever a bind to it would be refused.
+     *
+     * @throws OperationException when the account is disabled or outside its validity window.
+     */
+    public function preVerifyUngoverned(
+        Entry $target,
+        TokenInterface $actor,
+    ): void {
+        $state = $this->accountStates->ungovernedStateOf(UserPasswordState::fromEntry($target));
+
+        if ($state->allowsBind()) {
+            return;
+        }
+
+        $outcome = PasswordPolicyOutcome::refused(PwdPolicyError::ACCOUNT_LOCKED);
+
+        $this->reporter->ungovernedOldPasswordRefused(
+            $target->getDn(),
+            $actor,
+            $outcome,
+            $state,
+        );
+        self::refuseWith($outcome);
     }
 
     /**
@@ -236,6 +292,14 @@ final readonly class PasswordPolicyBindGuard
         // Otherwise a refused account answers measurably faster than a name that does not exist.
         $this->sleeper->sleep($this->failureRecorder->initialDelay($attempt->policy));
 
+        self::refuseWith($outcome);
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private static function refuseWith(PasswordPolicyOutcome $outcome): never
+    {
         throw new OperationException(
             $outcome->diagnostic,
             $outcome->ldapResultCode,
