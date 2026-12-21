@@ -54,3 +54,11 @@ cn: clear
 sn: Clear
 uid: clear
 userPassword: {CLEAR}clearsecret
+
+# Stored as the RFC 7677 example SCRAM-SHA-256 verifier of "pencil": SCRAM checks it without the cleartext.
+dn: cn=verifier,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: verifier
+sn: Verifier
+uid: verifier
+userPassword: {SCRAM-SHA-256}SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ==$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=

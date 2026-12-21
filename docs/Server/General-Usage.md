@@ -996,15 +996,14 @@ or `setUseSsl`).
 ### Challenge-Based Mechanisms (CRAM-MD5 and SCRAM)
 
 `CRAM-MD5` and the `SCRAM-*` family are challenge-response mechanisms. The server issues a challenge
-to the client and verifies the response against a digest computed from the user's plaintext password. The server calls
-`PasswordAuthenticatableInterface::getSaslIdentity()` to retrieve the password.
+to the client and verifies the response against what `PasswordAuthenticatableInterface::getSaslIdentity()` returns.
 
-The built-in `PasswordAuthenticator` reads the raw `userPassword` attribute from the resolved entry. This works when
-passwords are stored in plaintext. If passwords are stored as one-way hashes (bcrypt, argon2) you must supply a
-custom authenticator that can return a recoverable value.
+`CRAM-MD5` needs a cleartext or `{CLEAR}` password. `SCRAM-SHA-256` also verifies against a stored
+[SCRAM-SHA-256 verifier](Configuration.md#passwordconfigsetstorage), and the other SCRAM variants need cleartext.
+Accounts hashed with bcrypt or argon2id bind only with `PLAIN` or a simple bind.
 
-**Note**: Because challenge mechanisms require a recoverable password, they are fundamentally incompatible with
-one-way hashing. If one-way hashing is a hard requirement, use `PLAIN` over TLS instead.
+A SCRAM name is resolved by the configured identity resolver; a DN is refused, other than the manager's or a node's. A
+new replica refuses SCRAM binds with `unavailable` until it has synced the shared configuration.
 
 DIGEST-MD5 is not offered, as RFC 6331 moved it to Historic. Use `SCRAM-SHA-256` instead.
 

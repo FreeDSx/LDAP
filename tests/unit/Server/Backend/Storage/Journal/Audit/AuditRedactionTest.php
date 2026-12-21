@@ -45,6 +45,10 @@ final class AuditRedactionTest extends TestCase
             new Attribute('cn', 'a'),
             new Attribute('userPassword', 'secret'),
             new Attribute('pwdHistory', '20250515120000Z#1.3.6#6#secret'),
+            new Attribute(
+                'freeDSxScramMockSecret',
+                'secret',
+            ),
         );
 
         $result = AuditRedaction::default()->apply($entry);

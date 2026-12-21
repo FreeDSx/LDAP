@@ -48,6 +48,8 @@ trait ReplicaAccessTestsTrait
 
     private const POLICY_ACCOUNT = 'cn=user,dc=foo,dc=bar';
 
+    private const POLICY_ACCOUNT_UID = 'user';
+
     private const ADMITTED_ACCOUNT = 'cn=lockme,ou=people,dc=foo,dc=bar';
 
     private const PROVIDER_ADMINISTRATOR = 'cn=admin,dc=foo,dc=bar';
@@ -533,7 +535,7 @@ trait ReplicaAccessTestsTrait
 
         return $this->resultCodeOf(fn(LdapClient $client) => $client->bindSasl(
             $options
-                ->setUsername(self::POLICY_ACCOUNT)
+                ->setUsername(self::POLICY_ACCOUNT_UID)
                 ->setPassword('12345'),
             $mechanism,
         ));

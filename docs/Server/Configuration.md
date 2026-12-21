@@ -822,7 +822,9 @@ $server = new LdapServer(
 ```
 
 **Note**: Challenge-based mechanisms (CRAM-MD5, SCRAM-*) require `getSaslIdentity()` to return a
-`SaslIdentity` with a plaintext or recoverable password. Return `null` to reject SASL for that user.
+`SaslIdentity` with a plaintext or recoverable password, or for SCRAM-SHA-256 a stored verifier in the RFC 5803 form
+`SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`, with or without a `{SCRAM-SHA-256}` prefix. Return `null`
+to reject SASL for that user.
 
 **Default**: `null` (resolved automatically as described above)
 
@@ -1642,7 +1644,7 @@ Use the constants defined on `ServerOptions` to specify mechanisms:
 
 All mechanisms call `getSaslIdentity()` on `PasswordAuthenticatableInterface`. PLAIN accepts any hash scheme
 supported by `PasswordStorageService`. Challenge mechanisms (CRAM-MD5, SCRAM-*) require a plaintext or recoverable
-password since the digest is computed server-side.
+password since the digest is computed server-side, though SCRAM-SHA-256 also verifies a stored SCRAM-SHA-256 verifier.
 
 DIGEST-MD5 is not offered, as RFC 6331 moved it to Historic. Use `SASL_SCRAM_SHA_256` instead.
 

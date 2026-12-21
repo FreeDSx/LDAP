@@ -206,8 +206,8 @@ default from `PasswordConfig::setStorage()`. The accepted values are `argon2id`,
 and `clear`; an unrecognised value fails the write closed. A value that already carries a scheme prefix is stored as
 given, and a bulk load uses the server default rather than any governing policy.
 
-`clear` stores the password reversibly, so SASL mechanisms that verify against the cleartext (such as CRAM-MD5,
-DIGEST-MD5, and SCRAM) can authenticate entries governed by that policy.
+`clear` stores the password reversibly, which CRAM-MD5 and every SCRAM variant verify against. `scram-sha-256` lets
+SCRAM-SHA-256 authenticate entries governed by that policy without the cleartext.
 
 Work factors stay server-wide: a policy selects only the scheme, applied with the server's factors when it matches the
 configured scheme and the scheme's defaults otherwise. Keep `PasswordConfig::setHashLimits()` within reach of any scheme

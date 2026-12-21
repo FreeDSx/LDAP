@@ -19,6 +19,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\SaslEntry;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\OutsideSharedConfigurationScenario;
@@ -60,6 +61,25 @@ trait ReplicaSharedConfigurationTestsTrait
                     ?->get('entryUUID')?->firstValue(),
                 self::SHARED_SECTIONS,
             ),
+        );
+    }
+
+    public function test_the_providers_scram_secret_reaches_the_replica(): void
+    {
+        $provided = $this->asProviderManager(
+            static fn(LdapClient $manager): ?string => $manager->read(
+                ConfigDn::Sasl->value,
+                [SaslEntry::SECRET],
+            )?->get(SaslEntry::SECRET)?->firstValue(),
+        );
+
+        self::assertNotNull($provided);
+        self::assertSame(
+            $provided,
+            $this->waitForReplicaConfig(
+                ConfigDn::Sasl->value,
+                attributes: [SaslEntry::SECRET],
+            )?->get(SaslEntry::SECRET)?->firstValue(),
         );
     }
 

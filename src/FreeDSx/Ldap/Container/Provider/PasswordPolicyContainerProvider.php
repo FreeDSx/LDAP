@@ -15,6 +15,8 @@ namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramMockSecretInterface;
 use FreeDSx\Ldap\Protocol\Decoder\Request\PasswordModifyRequestDecoder;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
@@ -27,7 +29,9 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
 use FreeDSx\Ldap\Server\Backend\Auth\PolicyPasswordStorageSelector;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredScramMockSecret;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
@@ -90,7 +94,24 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             PasswordGenerator::class => $this->makePasswordGenerator(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
             CredentialHashFloor::class => $this->makeCredentialHashFloor(...),
+            ScramMockSecretInterface::class => static fn(Container $c): ScramMockSecretInterface
+                => new StoredScramMockSecret($c->get(ReadEntryInterface::class)),
+            ScramCredentialChooser::class => $this->makeScramCredentialChooser(...),
         ];
+    }
+
+    private function makeScramCredentialChooser(Container $container): ScramCredentialChooser
+    {
+        $configured = $container->get(ServerOptions::class)->getPasswordConfig()->getStorage();
+        $scram = $configured->getScheme() === PasswordStorageScheme::ScramSha256
+            ? $configured
+            : self::defaultStorageFor(PasswordStorageScheme::ScramSha256);
+
+        return new ScramCredentialChooser(
+            $container->get(ScramMockSecretInterface::class),
+            $container->get(PasswordStorageService::class),
+            $scram->getScramIterations(),
+        );
     }
 
     private function makePasswordChangeConstraints(Container $container): PasswordChangeConstraintChain

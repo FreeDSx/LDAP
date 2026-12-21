@@ -650,6 +650,118 @@ final class SaslIntegrationTest extends ServerTestCase
         }
     }
 
+    public function testScramSimpleAndPlainBindsAllVerifyAgainstAStoredScramVerifier(): void
+    {
+        $scram = $this->buildClient('tcp')->bindSasl(
+            (new ScramOptions())->setUsername('verifier')->setPassword('pencil'),
+            MechanismName::SCRAM_SHA256,
+        );
+        $plain = $this->buildClient('tcp')->bindSasl(
+            (new PlainOptions())->setUsername('verifier')->setPassword('pencil'),
+            MechanismName::PLAIN,
+        );
+        $simple = $this->buildClient('tcp')->bind(
+            'cn=verifier,dc=foo,dc=bar',
+            'pencil',
+        );
+
+        self::assertSame(
+            [
+                ResultCode::SUCCESS,
+                ResultCode::SUCCESS,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $this->resultCodeOf($scram),
+                $this->resultCodeOf($plain),
+                $this->resultCodeOf($simple),
+            ],
+        );
+    }
+
+    public function testAnUnknownNameIsSentTheSameSaltOnEveryAttempt(): void
+    {
+        $first = $this->saltAndIterationsSentTo('nobody');
+
+        self::assertSame(
+            $first,
+            $this->saltAndIterationsSentTo('nobody'),
+        );
+        self::assertStringEndsWith(
+            ',i=15000',
+            $first,
+        );
+    }
+
+    public function testAScramExchangeRestartedUnderAnotherNameIsRefused(): void
+    {
+        $queue = $this->rawQueue();
+
+        try {
+            $queue->sendMessage(new LdapMessageRequest(
+                1,
+                new SaslBindRequest(
+                    'SCRAM-SHA-256',
+                    'n,,n=nobody,r=firstnonce',
+                ),
+            ));
+            $queue->getMessage(1);
+            $queue->sendMessage(new LdapMessageRequest(
+                2,
+                new SaslBindRequest(
+                    'SCRAM-SHA-256',
+                    'n,,n=verifier,r=secondnonce',
+                ),
+            ));
+            $restarted = $queue->getMessage(2)->getResponse();
+
+            self::assertInstanceOf(
+                BindResponse::class,
+                $restarted,
+            );
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $restarted->getResultCode(),
+            );
+            self::assertNull($restarted->getSaslCredentials());
+        } finally {
+            $queue->close();
+        }
+    }
+
+    private function saltAndIterationsSentTo(string $username): string
+    {
+        $challenge = (new Sasl())
+            ->get(MechanismName::SCRAM_SHA256)
+            ->challenge();
+        $queue = $this->rawQueue();
+
+        try {
+            $queue->sendMessage(new LdapMessageRequest(
+                1,
+                new SaslBindRequest(
+                    'SCRAM-SHA-256',
+                    $challenge->challenge(
+                        null,
+                        (new ScramOptions())->setUsername($username),
+                    )->getResponse(),
+                ),
+            ));
+            $serverFirst = $queue->getMessage(1)->getResponse();
+            self::assertInstanceOf(
+                BindResponse::class,
+                $serverFirst,
+            );
+
+            return (string) strstr(
+                (string) $serverFirst->getSaslCredentials(),
+                ',s=',
+            );
+        } finally {
+            $queue->close();
+        }
+    }
+
     /**
      * The stock client never puts these credentials in an initial bind, so the request is sent raw.
      */

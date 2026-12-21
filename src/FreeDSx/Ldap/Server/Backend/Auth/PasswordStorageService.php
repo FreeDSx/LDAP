@@ -267,6 +267,20 @@ readonly class PasswordStorageService
     }
 
     /**
+     * Whether SASLprep accepts the password and leaves something to derive a SCRAM key from.
+     */
+    public static function isPreparable(
+        #[SensitiveParameter]
+        string $plain,
+    ): bool {
+        try {
+            return SaslPrep::prepare($plain) !== '';
+        } catch (SaslException) {
+            return false;
+        }
+    }
+
+    /**
      * @throws InvalidArgumentException
      */
     private function assertCleartextVerifiable(
@@ -432,17 +446,6 @@ readonly class PasswordStorageService
         );
 
         return PasswordStorageScheme::ScramSha256->value . $credential->toString();
-    }
-
-    private static function isPreparable(
-        #[SensitiveParameter]
-        string $plain,
-    ): bool {
-        try {
-            return SaslPrep::prepare($plain) !== '';
-        } catch (SaslException) {
-            return false;
-        }
     }
 
     private static function isBcryptHashable(

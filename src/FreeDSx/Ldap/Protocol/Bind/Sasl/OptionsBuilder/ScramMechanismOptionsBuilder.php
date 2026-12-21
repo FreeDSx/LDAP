@@ -13,19 +13,24 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 
+use Exception;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramChoice;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
 use FreeDSx\Sasl\Options\ScramOptions;
 
+use function preg_match;
+use function str_replace;
+use function strpos;
+use function substr;
+
 /**
- * Builds options for SCRAM SASL mechanisms on the server side.
- *
- * SCRAM is client-initiated: the client sends its username in the client-first-message.
- * This builder is stateful — it extracts and stores the username from the client-first
- * round so it can look up the password for the client-final round.
+ * Builds the server's SCRAM options, choosing the credential at the first message and checking it at the last.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -35,7 +40,12 @@ class ScramMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
 
     private ?string $username = null;
 
-    public function __construct(private readonly PasswordAuthenticatableInterface $handler) {}
+    private ?ScramChoice $choice = null;
+
+    public function __construct(
+        private readonly PasswordAuthenticatableInterface $handler,
+        private readonly ScramCredentialChooser $chooser,
+    ) {}
 
     /**
      * {@inheritDoc}
@@ -46,35 +56,74 @@ class ScramMechanismOptionsBuilder implements MechanismOptionsBuilderInterface
             return null;
         }
 
-        // Client-final-message contains the proof field 'p='.
-        // At this point we need the password to verify the client's proof.
-        if (str_contains($received, ',p=')) {
-            if ($this->username === null) {
-                throw new OperationException(
-                    'Received a SCRAM client-final-message before client-first-message.',
-                    ResultCode::PROTOCOL_ERROR,
-                );
-            }
-
-            $identity = $this->handler->getSaslIdentity(
-                $this->username,
+        // The name is chosen once, as the exchange's name is taken from its first message.
+        if ($this->username === null || $this->choice === null) {
+            return $this->clientFirstOptions(
+                $received,
                 $mechanism,
             );
-
-            // A name with no secret to key on fails as a wrong password does, to be refused and delayed alike.
-            if ($identity === null) {
-                $this->lacksSecret = true;
-
-                return (new ScramOptions())->setPassword(bin2hex(random_bytes(16)));
-            }
-
-            return (new ScramOptions())->setPassword($this->requireIdentity($identity)->sharedSecret());
         }
 
-        // Client-first-message: extract and store the username for the next round.
-        $this->username = $this->parseUsername($received);
+        return $this->clientFinalOptions(
+            $this->username,
+            $this->choice,
+            $mechanism,
+        );
+    }
 
-        return null;
+    private function clientFirstOptions(
+        string $received,
+        MechanismName $mechanism,
+    ): ScramOptions {
+        $this->username = $this->parseUsername($received);
+        $this->choice = $this->chooser->choose(
+            $this->username,
+            $mechanism,
+            $this->identityFor(
+                $this->username,
+                $mechanism,
+            ),
+        );
+        $this->lacksSecret = $this->choice->isMock();
+
+        return (new ScramOptions())->setCredential($this->choice->credential);
+    }
+
+    private function clientFinalOptions(
+        string $username,
+        ScramChoice $choice,
+        MechanismName $mechanism,
+    ): ScramOptions {
+        if ($choice->isMock()) {
+            return (new ScramOptions())->setCredential($choice->credential);
+        }
+
+        // A password reset between the rounds must not let the old one finish the bind.
+        $identity = $this->identityFor(
+            $username,
+            $mechanism,
+        );
+
+        if ($identity === null || !$choice->isStill($identity)) {
+            return (new ScramOptions())->setCredential($choice->unmatchable());
+        }
+        $this->requireIdentity($identity);
+
+        return (new ScramOptions())->setCredential($choice->credential);
+    }
+
+    private function identityFor(
+        string $username,
+        MechanismName $mechanism,
+    ): ?SaslIdentity {
+        try {
+            return $this->handler->getSaslIdentity(
+                $username,
+                $mechanism,
+            );
+        } catch (Exception) {
+            return null;
+        }
     }
 
     /**
