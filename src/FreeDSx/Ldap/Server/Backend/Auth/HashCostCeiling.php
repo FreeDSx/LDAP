@@ -15,6 +15,9 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
+use FreeDSx\Sasl\Exception\SaslException;
+use FreeDSx\Sasl\Mechanism\HashAlgorithm;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
 use SensitiveParameter;
 
 use function intdiv;
@@ -36,6 +39,13 @@ use function substr;
  */
 readonly class HashCostCeiling
 {
+    /**
+     * The fewest PBKDF2 iterations RFC 7677 allows a SCRAM-SHA-256 verifier.
+     */
+    public const SCRAM_MIN_ITERATIONS = 4096;
+
+    private const SCRAM_MAX_SALT_BYTES = 64;
+
     /**
      * A bcrypt hash: "$2a$", "$2b$", "$2x$" or "$2y$", then its two-digit cost.
      */
@@ -97,8 +107,24 @@ readonly class HashCostCeiling
             PasswordStorageScheme::Bcrypt->value => $this->admitsBcrypt($encoded),
             PasswordStorageScheme::Argon2->value => $this->admitsArgon2($encoded),
             '{CRYPT}' => $this->admitsCrypt($encoded),
+            PasswordStorageScheme::ScramSha256->value => $this->admitsScram($encoded),
             default => true,
         };
+    }
+
+    private function admitsScram(string $encoded): bool
+    {
+        try {
+            $credential = ScramCredential::fromString($encoded);
+        } catch (SaslException) {
+            return false;
+        }
+        $iterations = $credential->getIterations();
+
+        return $credential->getAlgorithm() === HashAlgorithm::SHA256
+            && strlen($credential->getSalt()) <= self::SCRAM_MAX_SALT_BYTES
+            && $iterations >= self::SCRAM_MIN_ITERATIONS
+            && $iterations <= $this->scramIterations();
     }
 
     private function admitsBcrypt(string $encoded): bool
@@ -219,6 +245,18 @@ readonly class HashCostCeiling
         return max(
             $this->limits->getArgon2Threads(),
             $this->hashing->getArgon2Threads(),
+        );
+    }
+
+    private function scramIterations(): int
+    {
+        if ($this->hashing->getScheme() !== PasswordStorageScheme::ScramSha256) {
+            return $this->limits->getScramIterations();
+        }
+
+        return max(
+            $this->limits->getScramIterations(),
+            $this->hashing->getScramIterations(),
         );
     }
 

@@ -20,6 +20,10 @@ use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Sasl\Exception\SaslException;
+use FreeDSx\Sasl\Mechanism\HashAlgorithm;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
+use FreeDSx\Sasl\SaslPrep;
 use SensitiveParameter;
 
 use function base64_decode;
@@ -55,6 +59,13 @@ readonly class PasswordStorageService
      * The most bytes of a password bcrypt reads.
      */
     private const BCRYPT_MAX_BYTES = 72;
+
+    private const SCRAM_SALT_BYTES = 16;
+
+    /**
+     * Verified in place of a password SASLprep refuses, which then costs what a wrong password does.
+     */
+    private const SCRAM_STAND_IN = 'stand-in';
 
     public function __construct(
         private PasswordStorage $storage,
@@ -96,6 +107,7 @@ readonly class PasswordStorageService
                     'threads' => $this->storage->getArgon2Threads(),
                 ],
             ),
+            PasswordStorageScheme::ScramSha256 => $this->hashScram($plain),
         };
     }
 
@@ -195,21 +207,17 @@ readonly class PasswordStorageService
     }
 
     /**
-     * Whether the configured scheme can hash a password in full, which bcrypt cannot past 72 bytes or with a NUL byte.
+     * Whether the configured scheme can hash the password in full, which bcrypt and SCRAM cannot always do.
      */
     public function isHashable(
         #[SensitiveParameter]
         string $plain,
     ): bool {
-        if ($this->storage->getScheme() !== PasswordStorageScheme::Bcrypt) {
-            return true;
-        }
-
-        return strlen($plain) <= self::BCRYPT_MAX_BYTES
-            && !str_contains(
-                $plain,
-                "\0",
-            );
+        return match ($this->storage->getScheme()) {
+            PasswordStorageScheme::Bcrypt => self::isBcryptHashable($plain),
+            PasswordStorageScheme::ScramSha256 => self::isPreparable($plain),
+            default => true,
+        };
     }
 
     /**
@@ -235,8 +243,7 @@ readonly class PasswordStorageService
         #[SensitiveParameter]
         string $plain,
     ): void {
-        // Bcrypt refuses a NUL byte.
-        $this->encode(self::withoutNul($plain));
+        $this->encode($this->encodableStandIn($plain));
     }
 
     /**
@@ -333,6 +340,7 @@ readonly class PasswordStorageService
             PasswordStorageScheme::Ssha->value => $this->verifySsha(...),
             PasswordStorageScheme::Bcrypt->value, '{CRYPT}' => $this->verifyCrypt(...),
             PasswordStorageScheme::Argon2->value => password_verify(...),
+            PasswordStorageScheme::ScramSha256->value => $this->verifyScram(...),
             '{SHA}' => $this->verifySha(...),
             '{MD5}' => $this->verifyMd5(...),
             '{SMD5}' => $this->verifySmd5(...),
@@ -388,6 +396,64 @@ readonly class PasswordStorageService
             "\1",
             $plain,
         );
+    }
+
+    private function encodableStandIn(
+        #[SensitiveParameter]
+        string $plain,
+    ): string {
+        if ($this->storage->getScheme() === PasswordStorageScheme::ScramSha256 && !self::isPreparable($plain)) {
+            return self::SCRAM_STAND_IN;
+        }
+
+        return self::withoutNul($plain);
+    }
+
+    private function verifyScram(
+        #[SensitiveParameter]
+        string $plain,
+        string $encoded,
+    ): bool {
+        $preparable = self::isPreparable($plain);
+        $matches = ScramCredential::fromString($encoded)->isPassword($preparable ? $plain : self::SCRAM_STAND_IN);
+
+        return $preparable && $matches;
+    }
+
+    private function hashScram(
+        #[SensitiveParameter]
+        string $plain,
+    ): string {
+        $credential = ScramCredential::derive(
+            HashAlgorithm::SHA256,
+            $plain,
+            random_bytes(self::SCRAM_SALT_BYTES),
+            $this->storage->getScramIterations(),
+        );
+
+        return PasswordStorageScheme::ScramSha256->value . $credential->toString();
+    }
+
+    private static function isPreparable(
+        #[SensitiveParameter]
+        string $plain,
+    ): bool {
+        try {
+            return SaslPrep::prepare($plain) !== '';
+        } catch (SaslException) {
+            return false;
+        }
+    }
+
+    private static function isBcryptHashable(
+        #[SensitiveParameter]
+        string $plain,
+    ): bool {
+        return strlen($plain) <= self::BCRYPT_MAX_BYTES
+            && !str_contains(
+                $plain,
+                "\0",
+            );
     }
 
     private function hashSsha(

@@ -62,6 +62,27 @@ uid: clear-user
 sn: User
 userPassword: initial-pass
 
+# Everything under here is stored as a SCRAM-SHA-256 verifier
+dn: ou=scram-zone,dc=foo,dc=bar
+objectClass: organizationalUnit
+ou: scram-zone
+administrativeRole: 2.5.23.4
+
+dn: cn=policy,ou=scram-zone,dc=foo,dc=bar
+objectClass: subentry
+objectClass: pwdPolicy
+cn: policy
+subtreeSpecification: { }
+pwdAttribute: userPassword
+pwdStorageScheme: scram-sha-256
+
+dn: cn=scram-user,ou=scram-zone,dc=foo,dc=bar
+objectClass: inetOrgPerson
+cn: scram-user
+uid: scram-user
+sn: User
+userPassword: initial-pass
+
 # The governing policy names a scheme the server does not implement, so writes under it fail closed
 dn: ou=broken-zone,dc=foo,dc=bar
 objectClass: organizationalUnit

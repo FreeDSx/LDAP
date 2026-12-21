@@ -72,6 +72,52 @@ final class PasswordStorageTest extends TestCase
         );
     }
 
+    public function test_scram_sha_256_defaults_to_15000_iterations(): void
+    {
+        $hashing = PasswordStorage::scramSha256();
+
+        self::assertSame(
+            [
+                PasswordStorageScheme::ScramSha256,
+                15000,
+            ],
+            [
+                $hashing->getScheme(),
+                $hashing->getScramIterations(),
+            ],
+        );
+    }
+
+    public function test_the_bounds_scram_sha_256_accepts_are_allowed(): void
+    {
+        self::assertSame(
+            [
+                4096,
+                1_000_000,
+            ],
+            [
+                PasswordStorage::scramSha256(4096)->getScramIterations(),
+                PasswordStorage::scramSha256(1_000_000)->getScramIterations(),
+            ],
+        );
+    }
+
+    public function test_scram_iterations_below_what_rfc_7677_allows_are_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The SCRAM iterations must be at least 4096.');
+
+        PasswordStorage::scramSha256(4095);
+    }
+
+    public function test_scram_iterations_above_what_scram_accepts_are_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The SCRAM iterations must be at most 1000000.');
+
+        PasswordStorage::scramSha256(1_000_001);
+    }
+
     public function test_the_bounds_argon2id_and_bcrypt_accept_are_allowed(): void
     {
         $argon2 = PasswordStorage::argon2id(

@@ -53,6 +53,7 @@ final class PasswordHashLimits
      * @param positive-int $argon2Memory
      * @param positive-int $argon2MemoryPasses
      * @param positive-int $argon2Threads
+     * @param positive-int $scramIterations
      * @param positive-int $maxPasswordLength
      * @param positive-int $minShaCryptRounds
      * @param positive-int $minBcryptCost
@@ -68,6 +69,7 @@ final class PasswordHashLimits
         private int $argon2Memory = 262_144,
         private int $argon2MemoryPasses = 1_048_576,
         private int $argon2Threads = 4,
+        private int $scramIterations = 1_000_000,
         private int $maxPasswordLength = 512,
         private int $minShaCryptRounds = 5000,
         private int $minBcryptCost = 10,
@@ -123,6 +125,11 @@ final class PasswordHashLimits
             $argon2Threads,
             1,
             'argon2Threads',
+        );
+        self::atLeast(
+            $scramIterations,
+            1,
+            'scramIterations',
         );
         self::atLeast(
             $maxPasswordLength,
@@ -282,6 +289,32 @@ final class PasswordHashLimits
             $threads,
             1,
             'argon2Threads',
+        );
+
+        return $this;
+    }
+
+    /**
+     * The most PBKDF2 iterations a SCRAM-SHA-256 verifier may name.
+     *
+     * @return positive-int
+     */
+    public function getScramIterations(): int
+    {
+        return $this->scramIterations;
+    }
+
+    /**
+     * @param positive-int $iterations
+     *
+     * @throws InvalidArgumentException when the limit is below 1
+     */
+    public function setScramIterations(int $iterations): self
+    {
+        $this->scramIterations = self::atLeast(
+            $iterations,
+            1,
+            'scramIterations',
         );
 
         return $this;

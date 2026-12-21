@@ -28,6 +28,20 @@ final class PasswordHashLimitsTest extends TestCase
         new PasswordHashLimits(bcryptCost: 0);
     }
 
+    public function test_the_scram_iteration_limit_defaults_to_a_million_and_can_be_lowered(): void
+    {
+        self::assertSame(
+            [
+                1_000_000,
+                50_000,
+            ],
+            [
+                (new PasswordHashLimits())->getScramIterations(),
+                (new PasswordHashLimits())->setScramIterations(50_000)->getScramIterations(),
+            ],
+        );
+    }
+
     public function test_a_limit_below_one_is_refused_when_set(): void
     {
         $this->expectException(InvalidArgumentException::class);

@@ -25,6 +25,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\ServerOptions;
 
+use function in_array;
+
 /**
  * The password policy of a server-owned account, seeded to delay wrong passwords without lockout, expiry or a reset.
  *
@@ -135,15 +137,22 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
         }
         if (!self::hashesAboveTheFloor($policy)) {
             throw new InvalidArgumentException(
-                'A system password policy cannot store with ssha or clear, which fall below the minimum hash cost.',
+                'A system password policy can only store with argon2id or bcrypt, which meet the minimum hash cost.',
             );
         }
     }
 
     private static function hashesAboveTheFloor(PasswordPolicy $policy): bool
     {
-        return $policy->storageScheme !== PasswordStorageScheme::Ssha
-            && $policy->storageScheme !== PasswordStorageScheme::Clear;
+        return in_array(
+            $policy->storageScheme,
+            [
+                null,
+                PasswordStorageScheme::Argon2,
+                PasswordStorageScheme::Bcrypt,
+            ],
+            true,
+        );
     }
 
     /**

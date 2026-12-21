@@ -180,6 +180,25 @@ final class PasswordStorageEncoderTest extends TestCase
         );
     }
 
+    public function test_it_refuses_a_value_the_scram_scheme_cannot_encode(): void
+    {
+        $scram = $this->serviceFor(PasswordStorage::scramSha256(4096));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $encoder = $this->encoderWith(
+            $scram,
+            $scram,
+        );
+
+        $encoder->encode(
+            $this->userWith("pass\x07word"),
+            [],
+            $this->clientContext(),
+        );
+    }
+
     private function userWith(string ...$passwords): Entry
     {
         return new Entry(

@@ -19,8 +19,11 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordReplacement;
@@ -234,6 +237,31 @@ final class PasswordReplacementTest extends TestCase
             'new-secret',
             $prepared->encoded,
         ));
+    }
+
+    public function test_a_password_the_scram_scheme_cannot_hash_is_refused(): void
+    {
+        $scram = PasswordStorage::scramSha256(4096);
+        $this->storage = new PasswordStorageService(
+            $scram,
+            new HashCostCeiling(
+                new PasswordHashLimits(),
+                $scram,
+            ),
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->replacement()->prepare(
+            new PasswordModifyRequest(
+                null,
+                null,
+                "new\x07secret",
+            ),
+            self::target(self::USER_DN),
+            BindToken::fromDn(self::USER_DN),
+        );
     }
 
     private function replacement(bool $isProtected = true): PasswordReplacement

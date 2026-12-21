@@ -26,6 +26,10 @@ final class HashCostCeilingTest extends TestCase
 {
     private const BCRYPT_TAIL = 'abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234';
 
+    private const SCRAM_KEY = 'a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=';
+
+    private const SCRAM_SALT_AND_KEYS = 'c2FsdA==$' . self::SCRAM_KEY . ':' . self::SCRAM_KEY;
+
     private HashCostCeiling $subject;
 
     protected function setUp(): void
@@ -226,6 +230,73 @@ final class HashCostCeilingTest extends TestCase
             'c2FsdGVkaGFzaA==',
             true,
         ];
+        yield 'scram at the least iterations RFC 7677 allows' => [
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$4096:' . self::SCRAM_SALT_AND_KEYS,
+            true,
+        ];
+        yield 'scram at the iteration limit' => [
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$1000000:' . self::SCRAM_SALT_AND_KEYS,
+            true,
+        ];
+        yield 'scram below the least iterations RFC 7677 allows' => [
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$4095:' . self::SCRAM_SALT_AND_KEYS,
+            false,
+        ];
+        yield 'scram with the longest salt' => [
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$4096:c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nz'
+                . 'c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzcw==$' . self::SCRAM_KEY . ':' . self::SCRAM_KEY,
+            true,
+        ];
+        yield 'scram with a salt over the longest' => [
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$4096:c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nz'
+                . 'c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=$' . self::SCRAM_KEY . ':' . self::SCRAM_KEY,
+            false,
+        ];
+        yield 'scram of another hash' => [
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-1$4096:QSXCR+Q6sek8bf92$6dlGYMOdZcOPutkcNY8U2g7vK9Y=:D+CSWLOshSulAsxiupA+qs2/fTE=',
+            false,
+        ];
+        yield 'scram without its keys' => [
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$4096:c2FsdA==',
+            false,
+        ];
+    }
+
+    public function test_a_lowered_scram_limit_refuses_what_the_default_admits(): void
+    {
+        $subject = new HashCostCeiling(
+            new PasswordHashLimits(scramIterations: 10_000),
+            PasswordStorage::argon2id(),
+        );
+
+        self::assertFalse($subject->admits(
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$10001:' . self::SCRAM_SALT_AND_KEYS,
+        ));
+    }
+
+    public function test_the_scram_limit_rises_to_the_iterations_the_server_hashes_with(): void
+    {
+        $subject = new HashCostCeiling(
+            new PasswordHashLimits(scramIterations: 10_000),
+            PasswordStorage::scramSha256(20_000),
+        );
+
+        self::assertTrue($subject->admits(
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$20000:' . self::SCRAM_SALT_AND_KEYS,
+        ));
+        self::assertFalse($subject->admits(
+            'SCRAM-SHA-256',
+            'SCRAM-SHA-256$20001:' . self::SCRAM_SALT_AND_KEYS,
+        ));
     }
 
     public function test_lowered_limits_refuse_what_the_defaults_admit(): void
