@@ -69,6 +69,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Backend\Auth\SubjectDnCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Write\AccountLockWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
@@ -100,6 +101,7 @@ use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
 use FreeDSx\Ldap\Server\Middleware\NodeSessionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuditMiddleware;
 use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
+use FreeDSx\Ldap\Server\Middleware\SessionStandingMiddleware;
 use FreeDSx\Ldap\Server\Middleware\PasswordPolicyRequestMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\HandlerInvoker;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
@@ -130,6 +132,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordResetGate;
+use FreeDSx\Ldap\Server\Session\SessionStandingInterface;
+use FreeDSx\Ldap\Server\Session\SessionStandingVerifier;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
@@ -228,6 +232,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             DataSyncGateMiddleware::class => $this->makeDataSyncGateMiddleware(...),
             ResponseWriterMiddleware::class => $this->makeResponseWriterMiddleware(...),
             NodeSessionMiddleware::class => $this->makeNodeSessionMiddleware(...),
+            SessionStandingInterface::class => $this->makeSessionStanding(...),
+            SessionStandingMiddleware::class => $this->makeSessionStandingMiddleware(...),
             MiddlewareChain::class => $this->makeMiddlewareChain(...),
         ];
     }
@@ -471,6 +477,26 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         return new NodeTokenRevocation(
             $container->get(NodeIdentities::class),
             $container->get(EventLogger::class),
+        );
+    }
+
+    private function makeSessionStanding(Container $container): SessionStandingVerifier
+    {
+        return new SessionStandingVerifier(
+            $container->get(ReadEntryInterface::class),
+            $container->get(AccountStateEvaluator::class),
+            $container->get(TokenRevocationInterface::class),
+            $container->get(EventLogger::class),
+        );
+    }
+
+    private function makeSessionStandingMiddleware(Container $container): SessionStandingMiddleware
+    {
+        return new SessionStandingMiddleware(
+            $container->get(ServerAuthorization::class),
+            $container->get(SessionStandingInterface::class),
+            $container->get(EventLogger::class),
+            $container->get(ClockInterface::class),
         );
     }
 
@@ -730,6 +756,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                     : []),
                 // Bind and password-change refusals answer outside this pipeline and are checked ahead of the bind.
                 $container->get(PasswordPolicyRequestMiddleware::class),
+                // Ahead of the bind it pins, and of every step that reads the identity.
+                $container->get(SessionStandingMiddleware::class),
                 $container->get(BindMiddleware::class),
                 // Resolves the token that every middleware below this one relies on.
                 $container->get(AuthorizationResolutionMiddleware::class),

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
@@ -21,8 +22,8 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
-use FreeDSx\Ldap\Server\Token\NoTokenRevocation;
-use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
+use FreeDSx\Ldap\Server\Session\NoSessionStanding;
+use FreeDSx\Ldap\Server\Session\SessionStandingInterface;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncEnding;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
@@ -47,7 +48,7 @@ final readonly class SyncPersistStreamer
         private SyncCheckpoints $checkpoints,
         private PollInterval $poll,
         private SyncBaseLocator $bases,
-        private TokenRevocationInterface $revocation = new NoTokenRevocation(),
+        private SessionStandingInterface $standings = new NoSessionStanding(),
         private SyncResultBatcher $batcher = new SyncResultBatcher(),
     ) {}
 
@@ -59,6 +60,7 @@ final readonly class SyncPersistStreamer
      * @return Generator<LdapMessageResponse>
      *
      * @throws OperationException when the identity the search runs as is revoked.
+     * @throws SessionEndedException when the account the search runs as can no longer be used.
      */
     public function stream(
         JournalPosition $start,
@@ -71,11 +73,24 @@ final readonly class SyncPersistStreamer
             // Read first, as a change at or before it must not reach a revoked identity.
             $head = $this->checkpoints->head();
 
-            if ($this->revocation->isRevoked($query->audience->token)) {
+            $standing = $query->isProxied
+                ? $this->standings->proxiedStandingOf($query->audience->token)
+                : $this->standings->standingOf($query->audience->token);
+
+            if ($standing->isRevoked) {
                 throw new OperationException(
                     AccessControlInterface::ACCESS_DENIED,
                     ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
                 );
+            }
+            if ($standing->endedBy !== null) {
+                throw new SessionEndedException($standing->endedBy);
+            }
+            // Its audience was decided for the old DN, which only a new search decides afresh.
+            if ($standing->movedTo !== null) {
+                yield SyncEnding::refreshRequired($messageId);
+
+                return;
             }
             $credentials = $query->audience->credentials;
 

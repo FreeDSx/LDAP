@@ -38,6 +38,10 @@ class BindToken implements AuthenticatedTokenInterface
 
     private readonly ?Dn $authorizingDn;
 
+    private ?EntryPin $entryPin = null;
+
+    private ?EntryPin $authorizingEntryPin = null;
+
     /**
      * @param AuthzId $authzId the resolved authorization identity (its DN, or the username when it is not a DN)
      * @param string|null $authcId the authentication identity as presented, for auditing; defaults to the authzId value
@@ -150,5 +154,56 @@ class BindToken implements AuthenticatedTokenInterface
     public function getVersion(): int
     {
         return $this->version;
+    }
+
+    /**
+     * Ties the identity to the entry it bound as, apart from any later entry stored at the same DN.
+     */
+    public function pinToEntry(EntryPin $pin): void
+    {
+        $this->entryPin = $pin;
+    }
+
+    /**
+     * The entry the identity was tied to, or null when it never was.
+     */
+    public function getEntryPin(): ?EntryPin
+    {
+        return $this->entryPin;
+    }
+
+    /**
+     * Ties the authorizing identity to its entry, as this identity stands only while that entry does.
+     */
+    public function pinAuthorizingEntry(EntryPin $pin): void
+    {
+        $this->authorizingEntryPin = $pin;
+    }
+
+    /**
+     * The entry the authorizing identity was tied to, or null when it never was.
+     */
+    public function getAuthorizingEntryPin(): ?EntryPin
+    {
+        return $this->authorizingEntryPin;
+    }
+
+    /**
+     * The same identity at the DN its entry was renamed or moved to.
+     */
+    public function movedTo(Dn $dn): self
+    {
+        $moved = new self(
+            AuthzId::fromDn($dn),
+            $this->authcId,
+            $this->version,
+            $this->authorizingDn,
+        );
+        $moved->id = $this->id;
+        $moved->entryPin = $this->entryPin;
+        $moved->authorizingEntryPin = $this->authorizingEntryPin;
+        $moved->mustChangePassword = $this->mustChangePassword;
+
+        return $moved;
     }
 }

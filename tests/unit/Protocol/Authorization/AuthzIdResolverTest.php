@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\EntryPin;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -232,6 +233,59 @@ final class AuthzIdResolverTest extends TestCase
         self::assertSame(
             self::ADMIN_DN,
             $token->getAuthorizingDn()?->toString(),
+        );
+    }
+
+    public function test_assume_ties_the_proxied_token_to_the_entry_of_the_session_it_acts_for(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(self::PROXIED_DN)));
+        $session = BindToken::fromDn(self::ADMIN_DN);
+        $session->pinToEntry(new EntryPin('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'));
+
+        $token = $this->subject->assume(
+            $session,
+            AuthzId::fromString('dn:' . self::PROXIED_DN),
+        );
+
+        self::assertInstanceOf(
+            BindToken::class,
+            $token,
+        );
+        self::assertSame(
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            $token->getAuthorizingEntryPin()?->entryUuid,
+        );
+    }
+
+    public function test_assume_ties_the_proxied_token_to_the_entry_it_acts_as(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(Entry::fromArray(
+                self::PROXIED_DN,
+                ['entryUUID' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'],
+            ));
+
+        $token = $this->subject->assume(
+            BindToken::fromDn(self::ADMIN_DN),
+            AuthzId::fromString('dn:' . self::PROXIED_DN),
+        );
+
+        self::assertInstanceOf(
+            BindToken::class,
+            $token,
+        );
+        self::assertSame(
+            'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            $token->getEntryPin()?->entryUuid,
         );
     }
 

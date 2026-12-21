@@ -73,6 +73,8 @@ final readonly class EventLogPolicy
             ServerEvent::JournalPruneFailed,
             ServerEvent::AuditWriteFailed,
             ServerEvent::NoticeOfDisconnectSent,
+            ServerEvent::SessionEnded,
+            ServerEvent::SessionIdentityMoved,
             ServerEvent::WriteTimeout,
             ServerEvent::IdleTimeout,
             ServerEvent::ReadTimeout,

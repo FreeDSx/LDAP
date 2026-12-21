@@ -35,5 +35,6 @@ readonly class SyncQuery
         public int $messageId,
         public string $contentKey,
         public Cancellation $cancellation,
+        public bool $isProxied = false,
     ) {}
 }

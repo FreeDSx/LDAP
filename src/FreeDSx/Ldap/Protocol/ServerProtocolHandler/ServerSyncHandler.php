@@ -126,6 +126,7 @@ final class ServerSyncHandler implements ServerProtocolHandlerInterface
             $messageId,
             $contentKey,
             $cancellation,
+            $message->controls()->has(Control::OID_PROXY_AUTHORIZATION),
         );
         $sinceSeq = $this->resumable(
             $this->checkpoints->resumeFrom(

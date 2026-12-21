@@ -41,6 +41,7 @@ final class SyncQueryFixture
         string $contentKey = self::CONTENT_KEY,
         Cancellation $cancellation = new Cancellation(),
         CredentialWithholdingInterface $credentials = new NoCredentialWithholding(),
+        bool $isProxied = false,
     ): SyncQuery {
         return new SyncQuery(
             $scope,
@@ -54,6 +55,7 @@ final class SyncQueryFixture
             $messageId,
             $contentKey,
             $cancellation,
+            $isProxied,
         );
     }
 
