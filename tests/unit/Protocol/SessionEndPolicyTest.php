@@ -10,6 +10,7 @@ use FreeDSx\Ldap\Exception\MessageDecodeException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\DisconnectSender;
@@ -20,6 +21,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
@@ -185,6 +187,16 @@ final class SessionEndPolicyTest extends TestCase
         self::assertSame(
             ResultCode::UNAVAILABLE,
             $this->resultCodeOfOnlyNotice(),
+        );
+    }
+
+    public function test_a_session_whose_account_can_no_longer_be_used_is_ended_as_invalid_credentials(): void
+    {
+        $this->subject->end(new SessionEndedException(SessionEndedReason::Deleted));
+
+        self::assertSame(
+            [ResultCode::INVALID_CREDENTIALS, SessionEndedReason::Deleted->diagnostic()],
+            [$this->resultCodeOfOnlyNotice(), $this->diagnosticOfOnlyNotice()],
         );
     }
 

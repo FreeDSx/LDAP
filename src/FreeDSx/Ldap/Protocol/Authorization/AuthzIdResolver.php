@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\EntryPin;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -129,12 +130,27 @@ final readonly class AuthzIdResolver
             $authzId,
         );
 
-        return BindToken::fromSasl(
+        $assumed = BindToken::fromSasl(
             username: $proxiedDn->toString(),
             resolvedDn: $proxiedDn,
             version: $token->getVersion(),
             authorizingDn: $token->getResolvedDn(),
         );
+        $uuid = $entry->getUuid();
+
+        // An empty pin would mean no entry holds the DN.
+        if ($uuid !== null) {
+            $assumed->pinToEntry(new EntryPin($uuid));
+        }
+        // The proxied identity stands only while the session's own account does.
+        $pin = $token instanceof BindToken
+            ? $token->getEntryPin()
+            : null;
+        if ($pin !== null) {
+            $assumed->pinAuthorizingEntry($pin);
+        }
+
+        return $assumed;
     }
 
     /**

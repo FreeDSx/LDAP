@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -60,8 +61,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
+use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
+use FreeDSx\Ldap\Server\Session\SessionStanding;
+use FreeDSx\Ldap\Server\Session\SessionStandingInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use FreeDSx\Ldap\Sync\Provider\Access\CredentialWithholdingInterface;
 use FreeDSx\Ldap\Sync\Provider\Access\NoCredentialWithholding;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCheckpoints;
@@ -132,10 +135,14 @@ final class SyncPersistStreamerTest extends TestCase
 
     private Closure $onFind;
 
-    private bool $revoked = false;
+    private SessionStanding $standing;
+
+    private SessionStanding $proxiedStanding;
 
     protected function setUp(): void
     {
+        $this->standing = SessionStanding::current();
+        $this->proxiedStanding = SessionStanding::current();
         $this->onSleep = static function (): void {};
         $this->onFind = static function (): void {};
         $this->journal = new InMemoryChangeJournal(new ReplicaId(self::ORIGIN));
@@ -231,7 +238,7 @@ final class SyncPersistStreamerTest extends TestCase
     public function test_a_revoked_identity_ends_the_stream_at_the_next_poll(): void
     {
         $this->onSleep = function (): void {
-            $this->revoked = true;
+            $this->standing = SessionStanding::revoked();
         };
 
         try {
@@ -246,6 +253,45 @@ final class SyncPersistStreamerTest extends TestCase
         self::assertNotNull($this->firstSent(
             fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SyncNewCookie,
         ));
+    }
+
+    public function test_an_account_that_can_no_longer_be_used_ends_the_session_at_the_next_poll(): void
+    {
+        $this->onSleep = function (): void {
+            $this->standing = SessionStanding::ended(SessionEndedReason::Disabled);
+        };
+
+        $this->expectException(SessionEndedException::class);
+
+        $this->drive($this->subject);
+    }
+
+    public function test_a_proxied_search_is_checked_as_the_identity_it_acts_as(): void
+    {
+        $this->onSleep = function (): void {
+            $this->proxiedStanding = SessionStanding::ended(SessionEndedReason::Disabled);
+        };
+
+        $this->expectException(SessionEndedException::class);
+
+        $this->drive(
+            $this->subject,
+            isProxied: true,
+        );
+    }
+
+    public function test_an_identity_whose_entry_moved_ends_with_refresh_required(): void
+    {
+        $this->onSleep = function (): void {
+            $this->standing = SessionStanding::moved(new Dn(self::MOVED_DN));
+        };
+
+        $this->drive($this->subject);
+
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->doneCode(),
+        );
     }
 
     public function test_a_change_that_lands_during_the_loop_is_pushed_as_an_add(): void
@@ -908,10 +954,13 @@ final class SyncPersistStreamerTest extends TestCase
         $filterEvaluator
             ->method('evaluate')
             ->willReturn(true);
-        $revocation = $this->createStub(TokenRevocationInterface::class);
-        $revocation
-            ->method('isRevoked')
-            ->willReturnCallback(fn(): bool => $this->revoked);
+        $standings = $this->createStub(SessionStandingInterface::class);
+        $standings
+            ->method('standingOf')
+            ->willReturnCallback(fn(): SessionStanding => $this->standing);
+        $standings
+            ->method('proxiedStandingOf')
+            ->willReturnCallback(fn(): SessionStanding => $this->proxiedStanding);
 
         return new SyncPersistStreamer(
             changes: new SyncChanges(
@@ -937,7 +986,7 @@ final class SyncPersistStreamerTest extends TestCase
                     $this->fromContainer(NamingContextRegistry::class),
                 ),
             ),
-            revocation: $revocation,
+            standings: $standings,
         );
     }
 
@@ -975,6 +1024,7 @@ final class SyncPersistStreamerTest extends TestCase
             '',
         ),
         CredentialWithholdingInterface $credentials = new NoCredentialWithholding(),
+        bool $isProxied = false,
     ): void {
         $cancellation = new Cancellation();
         $stream = ResponseStream::streaming(
@@ -995,6 +1045,7 @@ final class SyncPersistStreamerTest extends TestCase
                     5,
                     cancellation: $cancellation,
                     credentials: $credentials,
+                    isProxied: $isProxied,
                 ),
             ),
             fn(): OperationOutcomeResult => OperationOutcomeResult::succeeded(),

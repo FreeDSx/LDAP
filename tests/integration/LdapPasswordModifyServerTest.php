@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap;
 
 use FreeDSx\Asn1\Asn1;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -23,6 +24,7 @@ use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -376,6 +378,34 @@ final class LdapPasswordModifyServerTest extends ServerTestCase
         } catch (OperationException $e) {
             $this->assertSame(
                 ResultCode::PROTOCOL_ERROR,
+                $e->getCode(),
+            );
+        }
+
+        $verifyClient = $this->buildClient('tcp');
+        $verifyClient->bind(
+            self::USER_DN,
+            self::USER_PASSWORD,
+        );
+        $verifyClient->unbind();
+    }
+
+    public function testAPasswordModifyCarryingProxiedAuthorizationIsRefusedAndChangesNothing(): void
+    {
+        $this->ldapClient()->bind(
+            self::USER_DN,
+            self::USER_PASSWORD,
+        );
+
+        try {
+            $this->ldapClient()->sendAndReceive(
+                new PasswordModifyRequest(newPassword: 'newpass123'),
+                Controls::proxyAuthorization(AuthzId::fromString('dn:cn=other,dc=foo,dc=bar')),
+            );
+            $this->fail('A password modify carrying proxied authorization should have been refused.');
+        } catch (OperationException $e) {
+            $this->assertSame(
+                ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
                 $e->getCode(),
             );
         }

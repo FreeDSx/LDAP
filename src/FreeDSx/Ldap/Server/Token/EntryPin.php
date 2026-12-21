@@ -14,16 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Token;
 
 /**
- * Revokes no session.
- *
- * @internal
+ * The entry an identity was tied to when it bound, by entryUUID, or null when no entry held its DN then.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class NoTokenRevocation implements TokenRevocationInterface
+final readonly class EntryPin
 {
-    public function isRevoked(TokenInterface $token): bool
-    {
-        return false;
-    }
+    public function __construct(public ?string $entryUuid) {}
 }

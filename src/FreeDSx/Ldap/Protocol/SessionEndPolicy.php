@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\ConnectionException as LdapConnectionException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -94,6 +95,11 @@ readonly class SessionEndPolicy
                 ResultCode::UNAVAILABLE,
                 $exception,
                 ConnectionObservation::Unavailable,
+            ),
+            // RFC 4511 §4.4.1, with the code a bind as the account would now get.
+            $exception instanceof SessionEndedException => $this->disconnect(
+                $exception->getMessage(),
+                ResultCode::INVALID_CREDENTIALS,
             ),
             default => $this->unexpectedFailure($exception),
         };

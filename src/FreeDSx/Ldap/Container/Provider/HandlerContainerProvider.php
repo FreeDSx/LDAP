@@ -94,6 +94,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Session\SessionStandingVerifier;
 use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
@@ -415,8 +416,13 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     $provider->getPollInterval(),
                 ),
                 bases: $container->get(SyncBaseLocator::class),
-                revocation: new NodeTokenRevocation(
-                    $container->get(NodeIdentities::class),
+                standings: new SessionStandingVerifier(
+                    $container->get(ReadEntryInterface::class),
+                    $container->get(AccountStateEvaluator::class),
+                    new NodeTokenRevocation(
+                        $container->get(NodeIdentities::class),
+                        $context->eventLogger,
+                    ),
                     $context->eventLogger,
                 ),
             ),

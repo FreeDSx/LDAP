@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
@@ -452,7 +453,7 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
-    public function testADisabledAccountNoPolicyGovernsCannotChangeItsPasswordByItsOldOne(): void
+    public function testADisabledAccountNoPolicyGovernsHasItsSessionEndedBeforeItCanChangeItsPassword(): void
     {
         $this->useSubentryPolicyServer();
         $dn = 'cn=outside-user,dc=foo,dc=bar';
@@ -463,26 +464,12 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
         $this->disable($dn);
 
-        self::assertSame(
-            [ResultCode::INVALID_CREDENTIALS, ResultCode::INVALID_CREDENTIALS],
-            [
-                $this->passwordModifyCode(
-                    $session,
-                    self::PASSWORD,
-                ),
-                $this->modifyCodeOn(
-                    $session,
-                    $dn,
-                    Change::delete(
-                        'userPassword',
-                        self::PASSWORD,
-                    ),
-                    Change::add(
-                        'userPassword',
-                        self::NEW_PASSWORD,
-                    ),
-                ),
-            ],
+        $this->expectException(NoticeOfDisconnectException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->passwordModifyCode(
+            $session,
+            self::PASSWORD,
         );
     }
 
@@ -2256,23 +2243,6 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
                 null,
                 $oldPassword,
                 self::NEW_PASSWORD,
-            ));
-        } catch (OperationException $e) {
-            return $e->getCode();
-        }
-
-        return ResultCode::SUCCESS;
-    }
-
-    private function modifyCodeOn(
-        LdapClient $client,
-        string $dn,
-        Change ...$changes,
-    ): int {
-        try {
-            $client->send(Operations::modify(
-                $dn,
-                ...$changes,
             ));
         } catch (OperationException $e) {
             return $e->getCode();

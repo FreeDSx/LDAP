@@ -15,11 +15,13 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use Closure;
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\CancelRequestException;
+use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
@@ -29,8 +31,10 @@ use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshPresent;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -41,6 +45,7 @@ use FreeDSx\Ldap\Sync\SyncRepl;
 use RuntimeException;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Sync\PersistDeletionLog;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
@@ -91,6 +96,12 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
     private const WATCHED_OTHER = 'cn=other,ou=watched,dc=foo,dc=bar';
 
     private const WATCHED_ALIAS = 'cn=watched-alias,ou=watched,dc=foo,dc=bar';
+
+    private const PERSIST_ACCOUNT = 'cn=user,dc=foo,dc=bar';
+
+    private const PERSIST_ACCOUNT_RENAMED = 'cn=renamed-user,dc=foo,dc=bar';
+
+    private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
     /**
      * Whether signals were handled asynchronously before a listen deadline was armed, or null when none was.
@@ -831,6 +842,121 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         );
     }
 
+    public function testAPersistOfAnAccountDisabledDuringItEndsTheSession(): void
+    {
+        $this->expectException(NoticeOfDisconnectException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->persistAsAccountAcrossAWrite(static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::modify(
+            self::PERSIST_ACCOUNT,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        )));
+    }
+
+    public function testAProxiedPersistIsEndedOnceTheAccountTheSessionBoundAsIsDisabled(): void
+    {
+        $changed = false;
+        $this->expectException(NoticeOfDisconnectException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        try {
+            $this->onAnotherConnection($this->createWatchedSubtree(...));
+            $client = $this->listenClient();
+            $client->bind(
+                self::ADMIN_DN,
+                '12345',
+            );
+            $request = Operations::read(self::WATCHED);
+            $request->useIntermediateResponseHandler($this->changeBaseAfterRefresh(
+                static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::modify(
+                    self::ADMIN_DN,
+                    Change::replace(
+                        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                        PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                    ),
+                )),
+                $changed,
+            ));
+
+            $this->armListenDeadline();
+            $this->persistUntilItEnds(
+                $client,
+                $request,
+                Controls::proxyAuthorization(AuthzId::fromString('dn:' . self::PERSIST_ACCOUNT)),
+            );
+        } finally {
+            $manager = $this->buildClient('tcp');
+            $manager->bind(
+                AuthOptionGroup::MANAGER_DN,
+                AuthOptionGroup::MANAGER_PASSWORD,
+            );
+            $manager->sendAndReceive(Operations::modify(
+                self::ADMIN_DN,
+                Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            ));
+            $this->onAnotherConnection($this->removeWatchedSubtree(...));
+        }
+    }
+
+    public function testAPersistProxiedAsAnAccountDisabledDuringItIsRefusedWhileTheSessionStaysBound(): void
+    {
+        $changed = false;
+
+        try {
+            $this->onAnotherConnection($this->createWatchedSubtree(...));
+            $client = $this->listenClient();
+            $client->bind(
+                self::ADMIN_DN,
+                '12345',
+            );
+            $request = Operations::read(self::WATCHED);
+            $request->useIntermediateResponseHandler($this->changeBaseAfterRefresh(
+                static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::modify(
+                    self::PERSIST_ACCOUNT,
+                    Change::replace(
+                        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                        PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                    ),
+                )),
+                $changed,
+            ));
+
+            $this->armListenDeadline();
+            self::assertSame(
+                [ResultCode::AUTHORIZATION_DENIED, 'dn:' . self::ADMIN_DN],
+                [
+                    $this->persistUntilItEnds(
+                        $client,
+                        $request,
+                        Controls::proxyAuthorization(AuthzId::fromString('dn:' . self::PERSIST_ACCOUNT)),
+                    ),
+                    $client->whoami(),
+                ],
+            );
+        } finally {
+            $this->onAnotherConnection(static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::modify(
+                self::PERSIST_ACCOUNT,
+                Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            )));
+            $this->onAnotherConnection($this->removeWatchedSubtree(...));
+        }
+        self::assertTrue($changed);
+    }
+
+    public function testAPersistOfAnAccountRenamedDuringItEndsWithRefreshRequired(): void
+    {
+        self::assertSame(
+            ResultCode::SYNCHRONIZATION_REFRESH_REQUIRED,
+            $this->persistAsAccountAcrossAWrite(static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::rename(
+                self::PERSIST_ACCOUNT,
+                'cn=renamed-user',
+            ))),
+        );
+    }
+
     public function testAPersistEndsWithRefreshRequiredWhenItsBaseIsReplacedByANewEntryAtItsName(): void
     {
         $this->assertBaseChangeEndsThePersist(
@@ -1083,6 +1209,57 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         return $code;
     }
 
+    /**
+     * The code a persist ended with once its own account was changed after its refresh, the account restored after.
+     */
+    private function persistAsAccountAcrossAWrite(Closure $write): ?int
+    {
+        $changed = false;
+
+        try {
+            $this->onAnotherConnection($this->createWatchedSubtree(...));
+            $client = $this->listenClient();
+            $client->bind(
+                self::PERSIST_ACCOUNT,
+                '12345',
+            );
+            $request = Operations::read(self::WATCHED);
+            $request->useIntermediateResponseHandler($this->changeBaseAfterRefresh(
+                $write,
+                $changed,
+            ));
+
+            $this->armListenDeadline();
+            $code = $this->persistUntilItEnds(
+                $client,
+                $request,
+            );
+        } finally {
+            $this->onAnotherConnection($this->removeWatchedSubtree(...));
+            $this->onAnotherConnection(static function (LdapClient $writer): void {
+                if ($writer->read(self::PERSIST_ACCOUNT_RENAMED) !== null) {
+                    $writer->sendAndReceive(Operations::rename(
+                        self::PERSIST_ACCOUNT_RENAMED,
+                        'cn=user',
+                    ));
+                }
+                $locked = $writer->read(
+                    self::PERSIST_ACCOUNT,
+                    [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+                )?->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+                if ($locked !== null) {
+                    $writer->sendAndReceive(Operations::modify(
+                        self::PERSIST_ACCOUNT,
+                        Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+                    ));
+                }
+            });
+        }
+        self::assertTrue($changed);
+
+        return $code;
+    }
+
     private function assertAnIncrementalPollAfterABaseWriteAnswersNoSuchObject(Closure $write): void
     {
         try {
@@ -1108,11 +1285,13 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
     private function persistUntilItEnds(
         LdapClient $client,
         SearchRequest $request,
+        Control ...$controls,
     ): ?int {
         try {
             $client->sendAndReceive(
                 $request,
                 Controls::syncRequest(mode: SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+                ...$controls,
             );
         } catch (OperationException $e) {
             return $e->getCode();
