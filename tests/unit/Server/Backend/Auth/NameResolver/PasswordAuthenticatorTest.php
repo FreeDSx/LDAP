@@ -405,8 +405,32 @@ final class PasswordAuthenticatorTest extends TestCase
             new Attribute('userPassword', $hashed),
         );
 
-        self::assertNull(
-            $this->subject($entry)->getSaslIdentity('alice', MechanismName::SCRAM_SHA256),
+        self::assertNull($this->subject($entry)->getSaslIdentity(
+            'alice',
+            MechanismName::CRAM_MD5,
+        ));
+    }
+
+    public function test_get_sasl_identity_gives_scram_the_stored_values_of_a_one_way_hash(): void
+    {
+        $hashed = '{SHA}' . base64_encode(sha1(
+            'secret',
+            true,
+        ));
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'userPassword',
+                $hashed,
+            ),
+        );
+
+        self::assertSame(
+            [$hashed],
+            $this->subject($entry)->getSaslIdentity(
+                'alice',
+                MechanismName::SCRAM_SHA256,
+            )?->passwords,
         );
     }
 
@@ -474,7 +498,24 @@ final class PasswordAuthenticatorTest extends TestCase
 
         self::assertNull($this->subject($entry)->getSaslIdentity(
             'alice',
-            MechanismName::SCRAM_SHA256,
+            MechanismName::CRAM_MD5,
+        ));
+    }
+
+    public function test_get_sasl_identity_never_gives_cram_md5_a_scram_verifier_to_key_on(): void
+    {
+        $entry = new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'userPassword',
+                '{SCRAM-SHA-256}SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ=='
+                . '$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=',
+            ),
+        );
+
+        self::assertNull($this->subject($entry)->getSaslIdentity(
+            'alice',
+            MechanismName::CRAM_MD5,
         ));
     }
 

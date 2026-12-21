@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactory;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchange;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchangeInput;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
@@ -797,6 +798,7 @@ final class SaslExchangeTest extends TestCase
                     PasswordStorageService::class,
                     options: TestServerOptions::cheaplyHashed(),
                 ),
+                $this->fromContainer(ScramCredentialChooser::class),
             ),
             criticalControls: new CriticalControlValidator(),
             policyContext: $this->policyContext,

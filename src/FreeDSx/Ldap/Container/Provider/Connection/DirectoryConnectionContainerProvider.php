@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactor
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderInterface;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchange;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
 use FreeDSx\Ldap\Protocol\Bind\SaslBind;
 use FreeDSx\Ldap\Protocol\Bind\SimpleBind;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
@@ -517,17 +518,20 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         $authenticator = $container->get(ConfigIdentityAuthenticator::class);
         $passwordStorage = $container->get(PasswordStorageService::class);
+        $scramChooser = $container->get(ScramCredentialChooser::class);
 
         if (!in_array(ServerOptions::SASL_EXTERNAL, $container->get(ServerOptions::class)->getSaslMechanisms(), true)) {
             return new MechanismOptionsBuilderFactory(
                 $authenticator,
                 $passwordStorage,
+                $scramChooser,
             );
         }
 
         return new MechanismOptionsBuilderFactory(
             $authenticator,
             $passwordStorage,
+            $scramChooser,
             $this->makeExternalOptionsBuilderFactory($container),
         );
     }

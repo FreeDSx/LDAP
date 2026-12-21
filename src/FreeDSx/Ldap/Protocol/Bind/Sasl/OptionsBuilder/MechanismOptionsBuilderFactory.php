@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 use Closure;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Sasl\Mechanism\MechanismName;
@@ -33,6 +34,7 @@ final readonly class MechanismOptionsBuilderFactory
     public function __construct(
         private PasswordAuthenticatableInterface $authenticator,
         private PasswordStorageService $passwordStorage,
+        private ScramCredentialChooser $scramChooser,
         private ?Closure $externalBuilderFactory = null,
     ) {}
 
@@ -50,7 +52,10 @@ final readonly class MechanismOptionsBuilderFactory
             $mechanism === MechanismName::CRAM_MD5
                 => new CramMD5MechanismOptionsBuilder($this->authenticator),
             $mechanism->isScram()
-                => new ScramMechanismOptionsBuilder($this->authenticator),
+                => new ScramMechanismOptionsBuilder(
+                    $this->authenticator,
+                    $this->scramChooser,
+                ),
             $mechanism === MechanismName::EXTERNAL && $this->externalBuilderFactory !== null
                 => ($this->externalBuilderFactory)(),
             default => throw new OperationException(

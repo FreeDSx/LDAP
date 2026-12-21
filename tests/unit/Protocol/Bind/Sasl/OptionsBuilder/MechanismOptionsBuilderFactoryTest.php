@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\CramMD5MechanismOptionsBuilde
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactory;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\PlainMechanismOptionsBuilder;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\ScramMechanismOptionsBuilder;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
@@ -48,6 +49,7 @@ final class MechanismOptionsBuilderFactoryTest extends TestCase
                 PasswordStorageService::class,
                 options: TestServerOptions::cheaplyHashed(),
             ),
+            $this->fromContainer(ScramCredentialChooser::class),
         );
     }
 
@@ -113,6 +115,7 @@ final class MechanismOptionsBuilderFactoryTest extends TestCase
                 PasswordStorageService::class,
                 options: $options,
             ),
+            $this->fromContainer(ScramCredentialChooser::class),
         );
 
         $options = $subject->make(MechanismName::PLAIN)->buildOptions(

@@ -207,6 +207,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ReplicaDirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\SaslEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
@@ -987,19 +988,24 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The manager's policy comes before the manager, whose entry links to it; a replica seeds no section.
+     * The manager's policy comes before the manager, whose entry links to it; a replica seeds nothing it syncs.
      */
     private function makeSeededEntries(Container $container): SeededEntries
     {
-        $sections = $container->get(ServerOptions::class)->getReplicationConfig()->isConsumer()
+        $isConsumer = $container->get(ServerOptions::class)->getReplicationConfig()->isConsumer();
+        $shared = $isConsumer
             ? []
-            : $container->get(ConfigSections::class)->all();
+            : array_map(
+                static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
+                $container->get(ConfigSections::class)->all(),
+            );
+
+        if (!$isConsumer) {
+            $shared[] = new SaslEntry();
+        }
 
         return new SeededEntries([
-            ...array_map(
-                static fn(ConfigSectionInterface $section): SeededEntryInterface => new SectionSeededEntry($section),
-                $sections,
-            ),
+            ...$shared,
             SystemPolicyEntry::forManager(),
             SystemPolicyEntry::forNodes(),
             new ManagerEntry(),

@@ -15,239 +15,355 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\ScramMechanismOptionsBuilder;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Sasl\Mechanism\MechanismName;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
+use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
 use FreeDSx\Sasl\Options\ScramOptions;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Protocol\FixedScramMockSecret;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+
+use function strlen;
+use function substr;
 
 final class ScramMechanismOptionsBuilderTest extends TestCase
 {
-    private PasswordAuthenticatableInterface&MockObject $mockHandler;
+    use ServerContainerTrait;
+
+    /**
+     * The RFC 7677 example credential for the password "pencil".
+     */
+    private const VERIFIER = '{SCRAM-SHA-256}SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ=='
+        . '$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=';
+
+    private const CLIENT_FIRST = 'n,,n=user,r=nonce';
+
+    private const CLIENT_FINAL = 'c=biws,r=fullnonce,p=proof==';
+
+    private const USER_DN = 'cn=user,dc=example,dc=com';
+
+    private PasswordAuthenticatableInterface&MockObject $handler;
 
     private ScramMechanismOptionsBuilder $subject;
 
     protected function setUp(): void
     {
-        $this->mockHandler = $this->createMock(PasswordAuthenticatableInterface::class);
-        $this->subject = new ScramMechanismOptionsBuilder($this->mockHandler);
+        $this->handler = $this->createMock(PasswordAuthenticatableInterface::class);
+        $this->subject = $this->builderWith(new FixedScramMockSecret());
     }
 
     public function test_it_returns_null_when_no_bytes_received(): void
     {
-        self::assertNull($this->subject->buildOptions(null, MechanismName::SCRAM_SHA256));
-    }
-
-    public function test_it_returns_null_for_client_first_message(): void
-    {
-        // Client-first: GS2 header + username + cnonce, no proof field.
-        $clientFirst = 'n,,n=testuser,r=clientnonce123';
-
-        self::assertNull($this->subject->buildOptions($clientFirst, MechanismName::SCRAM_SHA256));
-    }
-
-    public function test_it_extracts_username_from_client_first_and_provides_password_on_client_final(): void
-    {
-        $identity = new SaslIdentity(
-            ['secret'],
-            new Dn('cn=testuser,dc=example,dc=com'),
-        );
-
-        $this->mockHandler
-            ->expects(self::once())
-            ->method('getSaslIdentity')
-            ->with('testuser', MechanismName::SCRAM_SHA256)
-            ->willReturn($identity);
-
-        $this->subject->buildOptions('n,,n=testuser,r=clientnonce123', MechanismName::SCRAM_SHA256);
-        $options = $this->subject->buildOptions('c=biws,r=clientnonce123servernonce,p=dGVzdA==', MechanismName::SCRAM_SHA256);
-
-        self::assertInstanceOf(ScramOptions::class, $options);
-        self::assertSame('secret', $options->getPassword());
-    }
-
-    public function test_it_passes_the_mechanism_name_to_the_handler(): void
-    {
-        $identity = new SaslIdentity(
-            ['pw'],
-            new Dn('cn=user,dc=example,dc=com'),
-        );
-
-        $this->mockHandler
-            ->expects(self::once())
-            ->method('getSaslIdentity')
-            ->with('user', MechanismName::SCRAM_SHA512)
-            ->willReturn($identity);
-
-        $this->subject->buildOptions('n,,n=user,r=nonce', MechanismName::SCRAM_SHA512);
-        $this->subject->buildOptions('c=biws,r=fullnonce,p=proof==', MechanismName::SCRAM_SHA512);
-    }
-
-    public function test_it_answers_an_unknown_name_with_an_unpredictable_password(): void
-    {
-        $this->mockHandler
-            ->method('getSaslIdentity')
-            ->willReturn(null);
-
-        $this->subject->buildOptions(
-            'n,,n=unknown,r=nonce',
+        self::assertNull($this->subject->buildOptions(
+            null,
             MechanismName::SCRAM_SHA256,
+        ));
+    }
+
+    public function test_the_client_first_message_is_answered_with_the_stored_verifier(): void
+    {
+        $this->handler
+            ->expects(self::once())
+            ->method('getSaslIdentity')
+            ->with(
+                'user',
+                MechanismName::SCRAM_SHA256,
+            )
+            ->willReturn($this->verifierIdentity());
+
+        self::assertEquals(
+            ScramCredential::fromString(substr(
+                self::VERIFIER,
+                strlen('{SCRAM-SHA-256}'),
+            )),
+            self::credentialOf($this->subject->buildOptions(
+                self::CLIENT_FIRST,
+                MechanismName::SCRAM_SHA256,
+            )),
         );
+    }
+
+    public function test_the_client_final_message_reads_the_identity_again_and_acts_as_it(): void
+    {
+        $this->handler
+            ->expects(self::exactly(2))
+            ->method('getSaslIdentity')
+            ->willReturn($this->verifierIdentity());
+
         $first = $this->subject->buildOptions(
-            'c=biws,r=fullnonce,p=someproof==',
+            self::CLIENT_FIRST,
             MechanismName::SCRAM_SHA256,
         );
-        $second = $this->subject->buildOptions(
-            'c=biws,r=fullnonce,p=someproof==',
+        $final = $this->subject->buildOptions(
+            self::CLIENT_FINAL,
             MechanismName::SCRAM_SHA256,
         );
 
-        self::assertInstanceOf(
-            ScramOptions::class,
-            $first,
+        self::assertSame(
+            self::credentialOf($first),
+            self::credentialOf($final),
         );
-        self::assertInstanceOf(
-            ScramOptions::class,
-            $second,
+        self::assertSame(
+            self::USER_DN,
+            $this->subject->getResolvedDn()?->toString(),
+        );
+        self::assertFalse($this->subject->lacksSecret());
+    }
+
+    public function test_a_password_changed_between_the_rounds_no_longer_verifies(): void
+    {
+        $this->handler
+            ->method('getSaslIdentity')
+            ->willReturnOnConsecutiveCalls(
+                $this->verifierIdentity(),
+                new SaslIdentity(
+                    ['{SCRAM-SHA-256}changed'],
+                    new Dn(self::USER_DN),
+                ),
+            );
+
+        $first = self::credentialOf($this->subject->buildOptions(
+            self::CLIENT_FIRST,
+            MechanismName::SCRAM_SHA256,
+        ));
+        $final = self::credentialOf($this->subject->buildOptions(
+            self::CLIENT_FINAL,
+            MechanismName::SCRAM_SHA256,
+        ));
+
+        self::assertSame(
+            [
+                $first->getSalt(),
+                $first->getIterations(),
+            ],
+            [
+                $final->getSalt(),
+                $final->getIterations(),
+            ],
         );
         self::assertNotSame(
-            $first->getPassword(),
-            $second->getPassword(),
+            $first->getStoredKey(),
+            $final->getStoredKey(),
         );
         self::assertNull($this->subject->getResolvedDn());
     }
 
-    public function test_it_throws_protocol_error_when_client_final_received_before_client_first(): void
+    public function test_an_account_gone_by_the_client_final_message_no_longer_verifies(): void
     {
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::PROTOCOL_ERROR);
+        $this->handler
+            ->method('getSaslIdentity')
+            ->willReturnOnConsecutiveCalls(
+                $this->verifierIdentity(),
+                null,
+            );
 
-        // Client-final arrives without a prior client-first.
-        $this->subject->buildOptions('c=biws,r=fullnonce,p=proof==', MechanismName::SCRAM_SHA256);
+        $first = self::credentialOf($this->subject->buildOptions(
+            self::CLIENT_FIRST,
+            MechanismName::SCRAM_SHA256,
+        ));
+        $final = self::credentialOf($this->subject->buildOptions(
+            self::CLIENT_FINAL,
+            MechanismName::SCRAM_SHA256,
+        ));
+
+        self::assertNotSame(
+            $first->getStoredKey(),
+            $final->getStoredKey(),
+        );
+        self::assertNull($this->subject->getResolvedDn());
     }
 
-    public function test_it_decodes_rfc5802_encoded_username(): void
+    public function test_an_unknown_name_is_reported_as_lacking_a_secret_and_not_read_again(): void
     {
-        $identity = new SaslIdentity(
-            ['pw'],
-            new Dn('cn=user,dc=example,dc=com'),
-        );
-
-        $this->mockHandler
+        $this->handler
             ->expects(self::once())
-            ->method('getSaslIdentity')
-            ->with('user,name=test', MechanismName::SCRAM_SHA256)
-            ->willReturn($identity);
-
-        // ',' encoded as '=2C', '=' encoded as '=3D'
-        $this->subject->buildOptions('n,,n=user=2Cname=3Dtest,r=nonce', MechanismName::SCRAM_SHA256);
-        $this->subject->buildOptions('c=biws,r=fullnonce,p=proof==', MechanismName::SCRAM_SHA256);
-    }
-
-    public function test_it_handles_channel_binding_gs2_header(): void
-    {
-        $identity = new SaslIdentity(
-            ['pw'],
-            new Dn('cn=user,dc=example,dc=com'),
-        );
-
-        $this->mockHandler
-            ->method('getSaslIdentity')
-            ->willReturn($identity);
-
-        // 'p=tls-unique,,' GS2 header for channel-binding variants
-        $this->subject->buildOptions('p=tls-unique,,n=user,r=nonce', MechanismName::SCRAM_SHA256_PLUS);
-        $options = $this->subject->buildOptions('c=cD10bHMtdW5pcXVlLCwx,r=fullnonce,p=proof==', MechanismName::SCRAM_SHA256_PLUS);
-
-        self::assertInstanceOf(ScramOptions::class, $options);
-    }
-
-    public function test_it_parses_username_from_client_first_without_gs2_header(): void
-    {
-        $identity = new SaslIdentity(
-            ['pw'],
-            new Dn('cn=user,dc=example,dc=com'),
-        );
-
-        $this->mockHandler
-            ->expects(self::once())
-            ->method('getSaslIdentity')
-            ->with('user', MechanismName::SCRAM_SHA256)
-            ->willReturn($identity);
-
-        // No ',,' separator — treat the whole string as the bare client-first-message.
-        $this->subject->buildOptions('n=user,r=nonce', MechanismName::SCRAM_SHA256);
-        $options = $this->subject->buildOptions('c=biws,r=fullnonce,p=proof==', MechanismName::SCRAM_SHA256);
-
-        self::assertInstanceOf(ScramOptions::class, $options);
-    }
-
-    public function test_it_throws_protocol_error_when_client_first_has_no_username_field(): void
-    {
-        self::expectException(OperationException::class);
-        self::expectExceptionCode(ResultCode::PROTOCOL_ERROR);
-
-        // After stripping the GS2 header the bare message contains no 'n=' field.
-        $this->subject->buildOptions('n,,r=nonce-only', MechanismName::SCRAM_SHA256);
-    }
-
-    public function test_a_name_with_no_secret_to_key_on_is_reported_as_lacking_one(): void
-    {
-        $this->mockHandler
             ->method('getSaslIdentity')
             ->willReturn(null);
 
-        $this->clientFinalFor('unknown');
+        $first = $this->subject->buildOptions(
+            self::CLIENT_FIRST,
+            MechanismName::SCRAM_SHA256,
+        );
+        $final = $this->subject->buildOptions(
+            self::CLIENT_FINAL,
+            MechanismName::SCRAM_SHA256,
+        );
+
+        self::assertSame(
+            self::credentialOf($first),
+            self::credentialOf($final),
+        );
+        self::assertTrue($this->subject->lacksSecret());
+        self::assertNull($this->subject->getResolvedDn());
+    }
+
+    public function test_a_second_client_first_message_does_not_change_the_name(): void
+    {
+        $this->handler
+            ->expects(self::once())
+            ->method('getSaslIdentity')
+            ->with(
+                'nobody',
+                MechanismName::SCRAM_SHA256,
+            )
+            ->willReturn(null);
+
+        $first = $this->subject->buildOptions(
+            'n,,n=nobody,r=nonce',
+            MechanismName::SCRAM_SHA256,
+        );
+        $second = $this->subject->buildOptions(
+            self::CLIENT_FIRST,
+            MechanismName::SCRAM_SHA256,
+        );
+
+        self::assertSame(
+            self::credentialOf($first),
+            self::credentialOf($second),
+        );
+        self::assertTrue($this->subject->lacksSecret());
+    }
+
+    public function test_a_lookup_that_fails_is_answered_as_an_unknown_name(): void
+    {
+        $this->handler
+            ->method('getSaslIdentity')
+            ->willThrowException(new RuntimeException('The backend is down.'));
+
+        $this->subject->buildOptions(
+            self::CLIENT_FIRST,
+            MechanismName::SCRAM_SHA256,
+        );
 
         self::assertTrue($this->subject->lacksSecret());
     }
 
-    public function test_a_name_with_a_secret_to_key_on_is_not_reported_as_lacking_one(): void
+    public function test_a_server_without_the_secret_answers_every_name_as_unavailable(): void
     {
-        $this->mockHandler
-            ->method('getSaslIdentity')
-            ->willReturn(new SaslIdentity(
-                ['pw'],
-                new Dn('cn=testuser,dc=example,dc=com'),
-            ));
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
 
-        $this->clientFinalFor('testuser');
-
-        self::assertFalse($this->subject->lacksSecret());
-    }
-
-    public function test_get_resolved_dn_is_populated_after_successful_client_final(): void
-    {
-        $identity = new SaslIdentity(
-            ['pw'],
-            new Dn('cn=testuser,dc=example,dc=com'),
-        );
-
-        $this->mockHandler
-            ->method('getSaslIdentity')
-            ->willReturn($identity);
-
-        $this->subject->buildOptions('n,,n=testuser,r=nonce', MechanismName::SCRAM_SHA256);
-        $this->subject->buildOptions('c=biws,r=fullnonce,p=proof==', MechanismName::SCRAM_SHA256);
-
-        self::assertSame(
-            'cn=testuser,dc=example,dc=com',
-            $this->subject->getResolvedDn()?->toString(),
+        $this->builderWith(new FixedScramMockSecret(null))->buildOptions(
+            self::CLIENT_FIRST,
+            MechanismName::SCRAM_SHA256,
         );
     }
 
-    private function clientFinalFor(string $username): void
+    public function test_it_throws_protocol_error_when_client_final_received_before_client_first(): void
     {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::PROTOCOL_ERROR);
+
         $this->subject->buildOptions(
-            'n,,n=' . $username . ',r=nonce',
+            self::CLIENT_FINAL,
             MechanismName::SCRAM_SHA256,
         );
+    }
+
+    public function test_it_throws_protocol_error_when_client_first_has_no_username_field(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::PROTOCOL_ERROR);
+
         $this->subject->buildOptions(
-            'c=biws,r=fullnonce,p=proof==',
+            'n,,r=nonce-only',
             MechanismName::SCRAM_SHA256,
         );
+    }
+
+    public function test_it_decodes_rfc5802_encoded_username(): void
+    {
+        $this->handler
+            ->expects(self::once())
+            ->method('getSaslIdentity')
+            ->with(
+                'user,name=test',
+                MechanismName::SCRAM_SHA256,
+            )
+            ->willReturn(null);
+
+        $this->subject->buildOptions(
+            'n,,n=user=2Cname=3Dtest,r=nonce',
+            MechanismName::SCRAM_SHA256,
+        );
+    }
+
+    public function test_it_reads_the_username_after_a_channel_binding_gs2_header(): void
+    {
+        $this->handler
+            ->expects(self::once())
+            ->method('getSaslIdentity')
+            ->with(
+                'user',
+                MechanismName::SCRAM_SHA256_PLUS,
+            )
+            ->willReturn(null);
+
+        $this->subject->buildOptions(
+            'p=tls-unique,,n=user,r=nonce',
+            MechanismName::SCRAM_SHA256_PLUS,
+        );
+    }
+
+    public function test_it_reads_the_username_from_a_client_first_without_gs2_header(): void
+    {
+        $this->handler
+            ->expects(self::once())
+            ->method('getSaslIdentity')
+            ->with(
+                'user',
+                MechanismName::SCRAM_SHA256,
+            )
+            ->willReturn(null);
+
+        $this->subject->buildOptions(
+            'n=user,r=nonce',
+            MechanismName::SCRAM_SHA256,
+        );
+    }
+
+    private function verifierIdentity(): SaslIdentity
+    {
+        return new SaslIdentity(
+            [self::VERIFIER],
+            new Dn(self::USER_DN),
+        );
+    }
+
+    private function builderWith(FixedScramMockSecret $secret): ScramMechanismOptionsBuilder
+    {
+        return new ScramMechanismOptionsBuilder(
+            $this->handler,
+            new ScramCredentialChooser(
+                $secret,
+                $this->fromContainer(
+                    PasswordStorageService::class,
+                    options: TestServerOptions::cheaplyHashed(),
+                ),
+                4096,
+            ),
+        );
+    }
+
+    private static function credentialOf(?ChallengeOptionsInterface $options): ScramCredential
+    {
+        self::assertInstanceOf(
+            ScramOptions::class,
+            $options,
+        );
+
+        $credential = $options->getCredential();
+        self::assertNotNull($credential);
+
+        return $credential;
     }
 }

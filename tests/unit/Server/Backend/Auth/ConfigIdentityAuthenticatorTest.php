@@ -187,6 +187,37 @@ final class ConfigIdentityAuthenticatorTest extends TestCase
         );
     }
 
+    public function test_scram_names_no_account_by_dn_other_than_the_manager_or_a_node(): void
+    {
+        $this->custom
+            ->expects(self::never())
+            ->method('getSaslIdentity');
+
+        self::assertNull($this->subject->getSaslIdentity(
+            'uid=someone,dc=example,dc=com',
+            MechanismName::SCRAM_SHA256,
+        ));
+    }
+
+    public function test_a_sasl_mechanism_other_than_scram_still_names_an_account_by_dn(): void
+    {
+        $identity = new SaslIdentity(
+            ['secret'],
+            new Dn('uid=someone,dc=example,dc=com'),
+        );
+        $this->custom
+            ->method('getSaslIdentity')
+            ->willReturn($identity);
+
+        self::assertSame(
+            $identity,
+            $this->subject->getSaslIdentity(
+                'uid=someone,dc=example,dc=com',
+                MechanismName::PLAIN,
+            ),
+        );
+    }
+
     public function test_a_sasl_identity_another_authenticator_gives_the_manager_is_refused(): void
     {
         $this->custom

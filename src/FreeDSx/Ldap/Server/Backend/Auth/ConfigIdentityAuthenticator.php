@@ -80,6 +80,10 @@ readonly class ConfigIdentityAuthenticator implements PasswordAuthenticatableInt
                 $mechanism,
             );
         }
+        // A SCRAM salt would tell a DN apart from an identity naming the same account.
+        if ($mechanism->isScram() && Dn::isValid($username)) {
+            return null;
+        }
 
         $identity = ($this->custom ?? $this->stored)->getSaslIdentity(
             $username,

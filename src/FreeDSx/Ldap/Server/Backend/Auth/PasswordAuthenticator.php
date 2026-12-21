@@ -108,6 +108,15 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
             );
         }
 
+        // SCRAM can verify against a stored verifier, which has no plaintext to recover.
+        if ($mechanism->isScram()) {
+            return new SaslIdentity(
+                $credentials,
+                $entry->getDn(),
+                $this->recoveredSecret($credentials[0]),
+            );
+        }
+
         return $this->challengeResponseIdentity(
             $credentials,
             $entry->getDn(),
@@ -123,9 +132,9 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         array $credentials,
         Dn $dn,
     ): ?SaslIdentity {
-        $secret = $this->passwordStorage->recover($credentials[0]);
+        $secret = $this->recoveredSecret($credentials[0]);
 
-        if ($secret === null || $secret === '') {
+        if ($secret === null) {
             return null;
         }
 
@@ -134,6 +143,13 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
             $dn,
             $secret,
         );
+    }
+
+    private function recoveredSecret(string $stored): ?string
+    {
+        $secret = $this->passwordStorage->recover($stored);
+
+        return $secret === '' ? null : $secret;
     }
 
     /**

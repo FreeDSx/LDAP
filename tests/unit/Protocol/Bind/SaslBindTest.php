@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactory;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchange;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
 use FreeDSx\Ldap\Protocol\Bind\SaslBind;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
@@ -670,6 +671,7 @@ final class SaslBindTest extends TestCase
                     PasswordStorageService::class,
                     options: TestServerOptions::cheaplyHashed(),
                 ),
+                $this->fromContainer(ScramCredentialChooser::class),
             ),
             new CriticalControlValidator(),
             new PasswordPolicyContext(),
