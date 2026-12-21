@@ -536,6 +536,28 @@ final class PasswordPolicyChangeGuardTest extends TestCase
         });
     }
 
+    public function test_a_disabled_account_no_policy_governs_may_not_have_an_old_password_checked(): void
+    {
+        $this->assertWrongPassword(function (): void {
+            $this->guard(null)->assertOldPasswordCheckable(
+                $this->entryWithPassword([
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ]),
+                BindToken::fromDn(self::DN),
+            );
+        });
+    }
+
+    public function test_an_account_no_policy_governs_may_have_an_old_password_checked(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->guard(null)->assertOldPasswordCheckable(
+            $this->entryWithPassword(),
+            BindToken::fromDn(self::DN),
+        );
+    }
+
     public function test_an_account_that_may_bind_may_have_an_old_password_checked(): void
     {
         $this->expectNotToPerformAssertions();
@@ -695,6 +717,10 @@ final class PasswordPolicyChangeGuardTest extends TestCase
                     $reportAccountLock,
                 ),
                 new RecordingSleeper(),
+                $this->fromContainer(
+                    AccountStateEvaluator::class,
+                    [ClockInterface::class => $this->clock],
+                ),
             ),
         );
     }

@@ -316,6 +316,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(PasswordPolicyBindStrategyInterface::class),
             $container->get(BindOutcomeReporter::class),
             $container->get(SleeperInterface::class),
+            $container->get(AccountStateEvaluator::class),
         );
     }
 

@@ -94,12 +94,10 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
             );
         }
         if ($policy === null) {
-            return $this->admitted(
+            return $this->authenticateUngoverned(
                 $name,
-                $this->decoratedAuthenticator->authenticate(
-                    $name,
-                    $password,
-                ),
+                $password,
+                $entry,
             );
         }
 
@@ -149,6 +147,43 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
             $username,
             $mechanism,
         );
+    }
+
+    /**
+     * Refuses an account no policy governs where its own entry disables it, answering alike for any password.
+     *
+     * @throws OperationException
+     */
+    private function authenticateUngoverned(
+        string $name,
+        #[SensitiveParameter]
+        string $password,
+        Entry $entry,
+    ): AuthenticatedTokenInterface {
+        try {
+            $token = $this->decoratedAuthenticator->authenticate(
+                $name,
+                $password,
+            );
+        } catch (OperationException $cause) {
+            $this->guard->preBindUngoverned(
+                $name,
+                $entry,
+            );
+
+            throw $cause;
+        }
+
+        $token = $this->admitted(
+            $name,
+            $token,
+        );
+        $this->guard->preBindUngoverned(
+            $name,
+            $entry,
+        );
+
+        return $token;
     }
 
     /**

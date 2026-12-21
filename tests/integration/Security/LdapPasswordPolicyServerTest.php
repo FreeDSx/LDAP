@@ -387,6 +387,105 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function ungovernedAccountProvider(): array
+    {
+        return [
+            'outside any administrative point' => ['cn=outside-user,dc=foo,dc=bar'],
+            'in a branch the specification chops' => ['cn=exempt-user,ou=exempt,ou=secure,dc=foo,dc=bar'],
+        ];
+    }
+
+    #[DataProvider('ungovernedAccountProvider')]
+    public function testADisabledAccountNoPolicyGovernsIsRefusedUntilTheDisableIsDeleted(string $dn): void
+    {
+        $this->useSubentryPolicyServer();
+        $this->disable($dn);
+
+        $disabled = $this->policyBind(
+            $dn,
+            self::PASSWORD,
+        )[0];
+
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            $dn,
+            Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+        ));
+
+        self::assertSame(
+            [ResultCode::INVALID_CREDENTIALS, ResultCode::SUCCESS],
+            [
+                $disabled,
+                $this->policyBind(
+                    $dn,
+                    self::PASSWORD,
+                )[0],
+            ],
+        );
+    }
+
+    public function testADisabledAccountNoPolicyGovernsAnswersTheSameForTheRightAndAWrongPassword(): void
+    {
+        $this->useSubentryPolicyServer(['--report-account-lock']);
+        $dn = 'cn=outside-user,dc=foo,dc=bar';
+        $this->disable($dn);
+
+        $right = $this->policyBind(
+            $dn,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            [
+                [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', PwdPolicyError::ACCOUNT_LOCKED],
+                $right,
+            ],
+            [
+                $right,
+                $this->policyBind(
+                    $dn,
+                    self::WRONG_PASSWORD,
+                ),
+            ],
+        );
+    }
+
+    public function testADisabledAccountNoPolicyGovernsCannotChangeItsPasswordByItsOldOne(): void
+    {
+        $this->useSubentryPolicyServer();
+        $dn = 'cn=outside-user,dc=foo,dc=bar';
+        $session = $this->buildClient('tcp');
+        $session->bind(
+            $dn,
+            self::PASSWORD,
+        );
+        $this->disable($dn);
+
+        self::assertSame(
+            [ResultCode::INVALID_CREDENTIALS, ResultCode::INVALID_CREDENTIALS],
+            [
+                $this->passwordModifyCode(
+                    $session,
+                    self::PASSWORD,
+                ),
+                $this->modifyCodeOn(
+                    $session,
+                    $dn,
+                    Change::delete(
+                        'userPassword',
+                        self::PASSWORD,
+                    ),
+                    Change::add(
+                        'userPassword',
+                        self::NEW_PASSWORD,
+                    ),
+                ),
+            ],
+        );
+    }
+
     public function testRecordingBindStateLeavesTheModifyMetadataAsItWas(): void
     {
         $this->useSubentryPolicyServer();
@@ -2163,6 +2262,34 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         }
 
         return ResultCode::SUCCESS;
+    }
+
+    private function modifyCodeOn(
+        LdapClient $client,
+        string $dn,
+        Change ...$changes,
+    ): int {
+        try {
+            $client->send(Operations::modify(
+                $dn,
+                ...$changes,
+            ));
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return ResultCode::SUCCESS;
+    }
+
+    private function disable(string $dn): void
+    {
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            $dn,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
     }
 
     private function lockUser(): void

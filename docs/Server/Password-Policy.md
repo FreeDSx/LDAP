@@ -33,7 +33,8 @@ enforces policy across four paths:
 - **RFC 3062 Password Modify** — quality, history, minimum age, safe-modify, and self-service rules on the new password.
 - **Plain `ldapmodify` of `userPassword`** — the same change-time rules as the Password Modify extended operation.
 
-Policy is **opt-in**: nothing is enforced until a policy source is configured.
+Policy is **opt-in**: nothing is enforced until a policy source is configured, except an administrator's
+[disable](#locking-and-unlocking-an-account) and the [validity window](#validity-window), which apply to every account.
 
 ## Enabling Password Policy
 
@@ -191,7 +192,7 @@ For a given user the governing policy is resolved as:
 3. The default DN from `PasswordConfig::setDefaultPolicyDn()` (if configured).
 4. The in-memory policy from `PasswordConfig::setPolicy()` (if configured).
 
-If none apply, then no policy is enforced for the user.
+If none apply, then no policy is enforced for the user beyond an administrator's disable and the validity window.
 
 ## Enforced Behaviours
 

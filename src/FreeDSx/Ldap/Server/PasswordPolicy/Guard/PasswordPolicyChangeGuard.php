@@ -216,6 +216,10 @@ final readonly class PasswordPolicyChangeGuard
         $policy = $this->resolver->resolveFor($target);
 
         if ($policy === null) {
+            $this->bindGuard->preVerifyUngoverned(
+                $target,
+                $actor,
+            );
             $this->assertMatches(
                 $oldPassword,
                 self::untaggedValues(
@@ -265,6 +269,11 @@ final readonly class PasswordPolicyChangeGuard
         $policy = $this->resolver->resolveFor($target);
 
         if ($policy === null) {
+            $this->bindGuard->preVerifyUngoverned(
+                $target,
+                $actor,
+            );
+
             return;
         }
 

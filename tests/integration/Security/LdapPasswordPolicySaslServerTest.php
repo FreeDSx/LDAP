@@ -221,6 +221,41 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         );
     }
 
+    public function testASaslBindToADisabledAccountNoPolicyGovernsAnswersTheSameForTheRightAndAWrongPassword(): void
+    {
+        $this->useSubentryPolicyServer(['--report-account-lock']);
+        $this->ldapClient()->bind(
+            'cn=admin,dc=foo,dc=bar',
+            '12345',
+        );
+        $this->ldapClient()->sendAndReceive(Operations::modify(
+            'cn=exempt-user,ou=exempt,ou=secure,dc=foo,dc=bar',
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
+
+        $right = $this->plainPolicyBind(
+            'exempt-user',
+            '12345',
+        );
+
+        self::assertSame(
+            [
+                [ResultCode::INVALID_CREDENTIALS, PwdPolicyError::ACCOUNT_LOCKED],
+                $right,
+            ],
+            [
+                $right,
+                $this->plainPolicyBind(
+                    'exempt-user',
+                    'not-the-password',
+                ),
+            ],
+        );
+    }
+
     public function testASaslBindUnderAPolicyThatCannotBeReadIsRefusedAsAWrongPasswordIs(): void
     {
         $right = $this->failedPlainBind(
@@ -530,6 +565,31 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         }
 
         self::fail('The SASL bind should have been refused.');
+    }
+
+    /**
+     * @return array{int, int|null}
+     */
+    private function plainPolicyBind(
+        string $user,
+        string $password,
+    ): array {
+        $queue = $this->rawQueue();
+        $queue->sendMessage(new LdapMessageRequest(
+            1,
+            new SaslBindRequest(
+                MechanismName::PLAIN->value,
+                "\x00" . $user . "\x00" . $password,
+            ),
+            Controls::pwdPolicy(),
+        ));
+        $message = $queue->getMessage(1);
+        $queue->close();
+
+        return [
+            $this->resultCodeOf($message),
+            $message->controls()->getByClass(PwdPolicyResponseControl::class)?->getError(),
+        ];
     }
 
     private function completePlainExchange(

@@ -475,6 +475,54 @@ final class PasswordModifyServiceTest extends TestCase
         );
     }
 
+    public function test_a_disabled_account_no_policy_governs_is_refused_before_its_old_password_is_verified(): void
+    {
+        $passwordStorage = new CountingPasswordStorageService(PasswordStorage::ssha());
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(
+                new Dn(self::USER_DN),
+                new Attribute(
+                    'userPassword',
+                    '12345',
+                ),
+                new Attribute(
+                    'entryUUID',
+                    self::USER_UUID,
+                ),
+                new Attribute(
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                    PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ),
+            ));
+
+        try {
+            $this->service(
+                null,
+                $passwordStorage,
+            )->change(
+                new PasswordModifyRequest(
+                    null,
+                    '12345',
+                    'newpass',
+                ),
+                $this->userToken,
+                new ControlBag(),
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertSame(
+            0,
+            $passwordStorage->verifications(),
+        );
+    }
+
     public function test_a_disallowed_self_change_is_refused_before_its_old_password_is_verified(): void
     {
         $passwordStorage = new CountingPasswordStorageService(PasswordStorage::ssha());
@@ -1257,6 +1305,7 @@ final class PasswordModifyServiceTest extends TestCase
                     new AccountChangeReporter($eventLogger),
                 ),
                 new RecordingSleeper(),
+                $this->fromContainer(AccountStateEvaluator::class),
             ),
         );
 

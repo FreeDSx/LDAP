@@ -67,6 +67,11 @@ readonly class SaslBindPolicyEnforcer
         );
 
         if ($attempt === null) {
+            $this->guard->preBindUngoverned(
+                $username,
+                $entry,
+            );
+
             return;
         }
 
@@ -92,6 +97,11 @@ readonly class SaslBindPolicyEnforcer
             $entry,
         );
         if ($attempt === null) {
+            $this->guard->preBindUngoverned(
+                $username,
+                $entry,
+            );
+
             return null;
         }
 
