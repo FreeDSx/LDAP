@@ -34,6 +34,8 @@ final class PerPolicyPasswordStorageTest extends ServerTestCase
 
     private const BROKEN_USER_DN = 'cn=broken-user,ou=broken-zone,dc=foo,dc=bar';
 
+    private const SCRAM_USER_DN = 'cn=scram-user,ou=scram-zone,dc=foo,dc=bar';
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-backend-storage');
@@ -104,6 +106,25 @@ final class PerPolicyPasswordStorageTest extends ServerTestCase
         );
         $this->assertBindsAs(
             self::CLEAR_USER_DN,
+            'fresh-pass',
+        );
+    }
+
+    public function test_a_password_written_under_a_scram_policy_is_stored_as_a_scram_verifier(): void
+    {
+        $this->authenticateAdmin();
+
+        $this->replacePassword(
+            self::SCRAM_USER_DN,
+            'fresh-pass',
+        );
+
+        self::assertStringStartsWith(
+            '{SCRAM-SHA-256}SCRAM-SHA-256$15000:',
+            $this->storedPasswordFor(self::SCRAM_USER_DN),
+        );
+        $this->assertBindsAs(
+            self::SCRAM_USER_DN,
             'fresh-pass',
         );
     }

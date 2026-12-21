@@ -272,6 +272,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             PasswordStorageScheme::Bcrypt => PasswordStorage::bcrypt(),
             PasswordStorageScheme::Ssha => PasswordStorage::ssha(),
             PasswordStorageScheme::Clear => PasswordStorage::clear(),
+            PasswordStorageScheme::ScramSha256 => PasswordStorage::scramSha256(),
         };
     }
 

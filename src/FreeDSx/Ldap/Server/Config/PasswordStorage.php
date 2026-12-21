@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
 
 use function sprintf;
 
@@ -44,11 +46,14 @@ final readonly class PasswordStorage
      */
     private const ARGON2_MIN_MEMORY_PER_THREAD = 8;
 
+    private const DEFAULT_SCRAM_ITERATIONS = 15000;
+
     /**
      * @param int<4, 31> $bcryptCost
      * @param positive-int $argon2Memory
      * @param positive-int $argon2Passes
      * @param positive-int $argon2Threads
+     * @param positive-int $scramIterations
      */
     private function __construct(
         private PasswordStorageScheme $scheme,
@@ -56,6 +61,7 @@ final readonly class PasswordStorage
         private int $argon2Memory = self::DEFAULT_ARGON2_MEMORY,
         private int $argon2Passes = self::DEFAULT_ARGON2_PASSES,
         private int $argon2Threads = self::DEFAULT_ARGON2_THREADS,
+        private int $scramIterations = self::DEFAULT_SCRAM_ITERATIONS,
     ) {}
 
     /**
@@ -138,6 +144,32 @@ final readonly class PasswordStorage
         return new self(PasswordStorageScheme::Clear);
     }
 
+    /**
+     * A SCRAM-SHA-256 verifier (RFC 5803), which a SCRAM bind checks without the cleartext.
+     *
+     * @param positive-int $iterations
+     *
+     * @throws InvalidArgumentException when the iterations are outside what SCRAM-SHA-256 accepts
+     */
+    public static function scramSha256(int $iterations = self::DEFAULT_SCRAM_ITERATIONS): self
+    {
+        self::atLeast(
+            $iterations,
+            HashCostCeiling::SCRAM_MIN_ITERATIONS,
+            'SCRAM iterations',
+        );
+        self::atMost(
+            $iterations,
+            ScramCredential::MAX_ITERATIONS,
+            'SCRAM iterations',
+        );
+
+        return new self(
+            PasswordStorageScheme::ScramSha256,
+            scramIterations: $iterations,
+        );
+    }
+
     public function getScheme(): PasswordStorageScheme
     {
         return $this->scheme;
@@ -181,6 +213,16 @@ final readonly class PasswordStorage
     public function getArgon2Threads(): int
     {
         return $this->argon2Threads;
+    }
+
+    /**
+     * The PBKDF2 iterations, used when the scheme is SCRAM-SHA-256.
+     *
+     * @return positive-int
+     */
+    public function getScramIterations(): int
+    {
+        return $this->scramIterations;
     }
 
     /**

@@ -142,7 +142,7 @@ $options->setManagerPassword('{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$...');
 The manager's password policy is `cn=manager,cn=system policies,cn=config`, seeded so that it never locks the manager
 out, expires its password, or forces a change. A wrong password is answered after a delay instead, starting at one
 second and doubling to at most five, and failures stop counting after five minutes. A correct password is never
-delayed. The manager can tune it with a modify, though not to store with `ssha` or `clear`.
+delayed. The manager can tune it with a modify, though it stores only with `argon2id` or `bcrypt`.
 
 With no password configured, the manager cannot simple bind. To let it bind only by certificate, map a client
 certificate to `dn:cn=manager,cn=config` with an `ExternalCredentialMapperInterface` for SASL EXTERNAL. The default

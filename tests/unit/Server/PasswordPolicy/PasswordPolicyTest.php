@@ -196,6 +196,7 @@ final class PasswordPolicyTest extends TestCase
             'bcrypt' => ['bcrypt', PasswordStorageScheme::Bcrypt],
             'ssha' => ['ssha', PasswordStorageScheme::Ssha],
             'clear' => ['clear', PasswordStorageScheme::Clear],
+            'scram-sha-256' => ['scram-sha-256', PasswordStorageScheme::ScramSha256],
             'mixed case' => ['BCrypt', PasswordStorageScheme::Bcrypt],
         ];
     }

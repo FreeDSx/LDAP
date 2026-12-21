@@ -875,9 +875,13 @@ Password Modify requests.
 #### PasswordConfig:setStorage
 
 The scheme a new `userPassword` is stored under, applied on add, modify and Password Modify:
-`PasswordStorage::argon2id()`, `PasswordStorage::bcrypt()`, `PasswordStorage::ssha()`, or `PasswordStorage::clear()` to
-keep it cleartext for the challenge-response SASL mechanisms. Values already stored keep their own scheme. A governing
-policy's [`pwdStorageScheme`](Password-Policy.md#storage-scheme) overrides this default for the entries it covers.
+`PasswordStorage::argon2id()`, `PasswordStorage::bcrypt()`, `PasswordStorage::ssha()`,
+`PasswordStorage::scramSha256()`, or `PasswordStorage::clear()` to keep it cleartext for the challenge-response SASL
+mechanisms. Values already stored keep their own scheme. A governing policy's
+[`pwdStorageScheme`](Password-Policy.md#storage-scheme) overrides this default for the entries it covers.
+
+`scramSha256()` stores an RFC 5803 SCRAM-SHA-256 verifier with 15,000 PBKDF2 iterations by default (4,096 to
+1,000,000). A password SASLprep refuses is refused with `constraintViolation`.
 
 ```php
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -920,8 +924,8 @@ $options->setPasswordConfig(new PasswordConfig(
 ```
 
 **Default**: SHA crypt 1,000,000 rounds, bcrypt cost 14, extended DES 1,000,000 rounds, argon2 256 MiB of memory,
-memory times passes of 1 GiB and 4 threads, and passwords of 512 bytes. The minimums are SHA crypt 5,000 rounds,
-bcrypt cost 10, and argon2 7 MiB of memory with memory times passes of 35 MiB
+memory times passes of 1 GiB and 4 threads, SCRAM-SHA-256 1,000,000 iterations, and passwords of 512 bytes. The
+minimums are SHA crypt 5,000 rounds, bcrypt cost 10, and argon2 7 MiB of memory with memory times passes of 35 MiB
 
 ------------------
 #### PasswordConfig:setAllowPreHashedPasswords
@@ -1398,7 +1402,7 @@ provider as its node with this password. A node cannot write, and is refused onc
 changes. A server also refuses a node holding a password hashed below its own minimum costs, and a replica refuses
 every node. Each refusal logs `server.config.node_refused`. The nodes' password policy can be edited
 like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can never lock out, expire or force
-a change of a node's password, or store with `ssha` or `clear`.
+a change of a node's password, and it stores only with `argon2id` or `bcrypt`.
 
 A provider whose id names a `read-only` node takes that entry over as its own and removes its password and
 credential policy, logging `server.config.node_taken_over`.

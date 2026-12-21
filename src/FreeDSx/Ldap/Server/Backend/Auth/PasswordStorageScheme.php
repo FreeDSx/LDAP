@@ -22,4 +22,5 @@ enum PasswordStorageScheme: string
     case Bcrypt = '{BCRYPT}';
     case Argon2 = '{ARGON2}';
     case Clear = '{CLEAR}';
+    case ScramSha256 = '{SCRAM-SHA-256}';
 }

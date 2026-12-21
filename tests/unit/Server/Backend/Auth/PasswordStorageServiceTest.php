@@ -23,6 +23,8 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Sasl\Mechanism\HashAlgorithm;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -33,6 +35,12 @@ use function str_repeat;
 
 final class PasswordStorageServiceTest extends TestCase
 {
+    /**
+     * The RFC 7677 example credential for the password "pencil".
+     */
+    private const SCRAM_VERIFIER = '{SCRAM-SHA-256}SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ=='
+        . '$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=';
+
     private PasswordStorageService $subject;
 
     protected function setUp(): void
@@ -82,6 +90,10 @@ final class PasswordStorageServiceTest extends TestCase
                     passes: 1,
                 ),
                 '{ARGON2}',
+            ],
+            'scram-sha-256' => [
+                PasswordStorage::scramSha256(4096),
+                '{SCRAM-SHA-256}',
             ],
         ];
     }
@@ -353,6 +365,7 @@ final class PasswordStorageServiceTest extends TestCase
             '{BCRYPT}' => ['{BCRYPT}$2y$04$abcdefghijklmnopqrstuu'],
             '{ARGON2}' => ['{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$c2FsdA$aGFzaA'],
             '{SHA}' => ['{SHA}aGFzaA=='],
+            '{SCRAM-SHA-256}' => [self::SCRAM_VERIFIER],
         ];
     }
 
@@ -492,6 +505,7 @@ final class PasswordStorageServiceTest extends TestCase
             'md5' => ['{MD5}aGFzaA=='],
             'smd5' => ['{SMD5}aGFzaA=='],
             'crypt' => ['{CRYPT}$6$saltsaltsalt$hash'],
+            'scram-sha-256' => [self::SCRAM_VERIFIER],
         ];
     }
 
@@ -807,6 +821,105 @@ final class PasswordStorageServiceTest extends TestCase
             'a',
             73,
         )));
+    }
+
+    public function test_a_scram_verifier_carries_its_hash_and_iterations(): void
+    {
+        self::assertStringStartsWith(
+            '{SCRAM-SHA-256}SCRAM-SHA-256$4096:',
+            $this->hasherFor(PasswordStorage::scramSha256(4096))->encode('secret'),
+        );
+    }
+
+    public function test_a_scram_verifier_made_elsewhere_verifies(): void
+    {
+        self::assertTrue($this->subject->verify(
+            'pencil',
+            self::SCRAM_VERIFIER,
+        ));
+        self::assertFalse($this->subject->verify(
+            'pencils',
+            self::SCRAM_VERIFIER,
+        ));
+    }
+
+    public function test_a_password_saslprep_refuses_does_not_verify_against_a_scram_verifier(): void
+    {
+        self::assertFalse($this->subject->verify(
+            "pen\x07cil",
+            self::SCRAM_VERIFIER,
+        ));
+    }
+
+    public function test_a_password_saslprep_normalizes_verifies_against_a_scram_verifier_of_its_normal_form(): void
+    {
+        self::assertTrue($this->subject->verify(
+            "\u{FF50}encil",
+            self::SCRAM_VERIFIER,
+        ));
+    }
+
+    public function test_scram_cannot_hash_a_password_saslprep_refuses(): void
+    {
+        $hasher = $this->hasherFor(PasswordStorage::scramSha256(4096));
+
+        self::assertFalse($hasher->isHashable("pass\x07word"));
+        self::assertTrue($hasher->isHashable('password'));
+    }
+
+    public function test_a_dummy_scram_verify_accepts_a_password_saslprep_refuses(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->hasherFor(PasswordStorage::scramSha256(4096))->verifyDummy("pass\x07word");
+    }
+
+    public function test_a_scram_verifier_below_the_iterations_rfc_7677_allows_is_refused_as_unverifiable(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->assertVerifiable(
+            '{SCRAM-SHA-256}SCRAM-SHA-256$1000:W22ZaJ0SNY7soEsUEjb6gQ=='
+            . '$A7Cm0NrG3AFMNXYvoYKO3pDoaPPmqMJvmB38BNQzecg=:kyhP+VzX9vuGpnNS4by3UyHkedgzBWv0ceFzKMuu+74=',
+        );
+    }
+
+    public function test_a_password_saslprep_maps_to_nothing_is_neither_hashable_nor_verified(): void
+    {
+        $hasher = $this->hasherFor(PasswordStorage::scramSha256(4096));
+        $empty = "\u{200B}\u{00AD}";
+
+        self::assertFalse($hasher->isHashable($empty));
+        self::assertFalse($hasher->verify(
+            $empty,
+            '{SCRAM-SHA-256}' . ScramCredential::derive(
+                HashAlgorithm::SHA256,
+                "\u{00AD}",
+                'salt',
+                4096,
+            )->toString(),
+        ));
+    }
+
+    public function test_a_malformed_scram_verifier_never_verifies_and_is_recorded_over_the_limits(): void
+    {
+        $logger = new RecordingLogger();
+        $subject = $this->hasherFor(
+            PasswordStorage::bcrypt(4),
+            eventLogger: new EventLogger(
+                $logger,
+                EventLogPolicy::all(),
+            ),
+        );
+
+        self::assertFalse($subject->verify(
+            'pencil',
+            '{SCRAM-SHA-256}SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ==',
+        ));
+        self::assertSame(
+            ServerEvent::PasswordHashOverLimits->value,
+            $logger->records[0]['context'][EventContext::EVENT] ?? null,
+        );
     }
 
     private function limitedToBcryptCostFour(): PasswordStorageService

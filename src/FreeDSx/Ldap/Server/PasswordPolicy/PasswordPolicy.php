@@ -87,6 +87,7 @@ final readonly class PasswordPolicy
             'bcrypt' => PasswordStorageScheme::Bcrypt,
             'ssha' => PasswordStorageScheme::Ssha,
             'clear' => PasswordStorageScheme::Clear,
+            'scram-sha-256' => PasswordStorageScheme::ScramSha256,
             default => throw new PasswordPolicyException(sprintf(
                 'pwdPolicy entry "%s" names an unsupported %s.',
                 $entry->getDn()->toString(),

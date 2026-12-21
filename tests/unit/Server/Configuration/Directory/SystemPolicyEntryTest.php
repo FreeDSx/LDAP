@@ -165,7 +165,7 @@ final class SystemPolicyEntryTest extends TestCase
         string $scheme,
     ): void {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('A system password policy cannot store with ssha or clear');
+        $this->expectExceptionMessage('A system password policy can only store with argon2id or bcrypt');
 
         $policy->assertValid($policy->seed(TestServerOptions::defaults())->set(
             'pwdStorageScheme',
@@ -185,6 +185,10 @@ final class SystemPolicyEntryTest extends TestCase
         yield 'the nodes under clear' => [
             SystemPolicyEntry::forNodes(),
             'clear',
+        ];
+        yield 'the nodes under scram-sha-256' => [
+            SystemPolicyEntry::forNodes(),
+            'scram-sha-256',
         ];
     }
 
