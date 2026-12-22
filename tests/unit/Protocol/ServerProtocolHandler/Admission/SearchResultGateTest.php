@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -32,6 +33,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
+use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -413,11 +415,13 @@ final class SearchResultGateTest extends TestCase
 
     public function test_a_request_for_no_attributes_returns_only_the_dn(): void
     {
-        $returned = $this->gate(
+        $gate = $this->gate(
             $this->allowing(),
             selected: [new Attribute('1.1')],
-        )->admit($this->person('cn=a,dc=foo,dc=bar'));
+        );
+        $returned = $gate->admit($this->person('cn=a,dc=foo,dc=bar'));
 
+        self::assertTrue($gate->canReadDNsOnly());
         self::assertSame(
             [],
             $this->descriptions($returned),
@@ -426,6 +430,71 @@ final class SearchResultGateTest extends TestCase
             'cn=a,dc=foo,dc=bar',
             $returned?->getDn()->toString(),
         );
+    }
+
+    public function test_a_named_attribute_alongside_the_no_attributes_selector_still_needs_values(): void
+    {
+        $gate = $this->gate(
+            $this->allowing(),
+            selected: [new Attribute('1.1'), new Attribute('mail')],
+        );
+
+        self::assertFalse($gate->canReadDNsOnly());
+    }
+
+    public function test_a_dn_only_request_keeps_filter_values_when_some_entries_withhold_them(): void
+    {
+        $gate = $this->gate(
+            $this->allowing(AttributeRule::deny(
+                Subject::anyone(),
+                Target::dn('cn=a,dc=foo,dc=bar'),
+                'cn',
+            )->forRead()),
+            selected: [new Attribute('1.1')],
+        );
+
+        self::assertFalse($gate->canReadDNsOnly());
+    }
+
+    public function test_a_dn_only_request_keeps_a_confidential_type_readable_through_a_group(): void
+    {
+        $this->serverOptions()->setAclRules(AclRules::fromEmpty(
+            operations: [OperationRule::allow(Subject::anyone())],
+            confidential: [
+                ConfidentialAccessRule::allow(
+                    Subject::group(
+                        self::STAFF,
+                        cacheTtl: 0,
+                    ),
+                    'userPassword',
+                ),
+            ],
+        ));
+        $gate = $this->fromContainer(
+            SearchResultGateFactory::class,
+            [InMemoryStorage::class => $this->fromContainer(InMemoryStorage::class)],
+        )->forRequest(
+            new SearchRequest(
+                Filters::present('userPassword'),
+                SearchRequest::ATTRIBUTES_NONE,
+            ),
+            BindToken::fromDn('cn=a,dc=foo,dc=bar'),
+        );
+
+        self::assertTrue($gate->admitsEveryMatch());
+        self::assertFalse($gate->canReadDNsOnly());
+    }
+
+    public function test_a_dn_only_request_keeps_filter_values_when_the_policy_can_change(): void
+    {
+        $this->serverOptions()->setConfigReloader($this->createStub(ConfigReloaderInterface::class));
+        $gate = $this->gate(
+            new ReloadableAccessControl($this->allowing()),
+            selected: [new Attribute('1.1')],
+        );
+
+        self::assertTrue($gate->admitsEveryMatch());
+        self::assertFalse($gate->canReadDNsOnly());
     }
 
     public function test_a_reload_decides_the_entries_still_to_come(): void

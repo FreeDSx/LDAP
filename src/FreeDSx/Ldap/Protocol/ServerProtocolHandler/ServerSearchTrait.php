@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Schema;
@@ -41,6 +42,7 @@ use FreeDSx\Ldap\Search\Filter\FilterAttributes;
 use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
@@ -298,6 +300,19 @@ trait ServerSearchTrait
         );
 
         return new ControlBag(...$filtered);
+    }
+
+    private function attributesForRead(
+        SearchRequest $request,
+        SearchResultGate $gate,
+    ): SearchAttributes {
+        if ($request->getScope() === SearchRequest::SCOPE_BASE_OBJECT) {
+            return SearchAttributes::Requested;
+        }
+
+        return $gate->canReadDNsOnly()
+            ? SearchAttributes::DNsOnly
+            : SearchAttributes::Requested;
     }
 
     /**

@@ -55,6 +55,82 @@ trait UnsortedReadContractTests
 
     private UnsortedReads $subject;
 
+    public function test_a_dn_only_read_leaves_stored_attributes_out_of_each_exact_batch(): void
+    {
+        $this->storeUnsortedNumbered(
+            0,
+            3,
+        );
+        $stream = $this->subject->stream(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::raw('(sn=x)'),
+            projection: new EntryProjection(['sn']),
+            bounds: new ReadBounds(sizeHint: 1),
+            dnOnlyWhenMatched: true,
+        ));
+
+        $dns = [];
+        foreach ($stream->entries() as $entry) {
+            $dns[] = $entry->getDn()->toString();
+            self::assertCount(
+                0,
+                $entry->getAttributes(),
+            );
+        }
+
+        self::assertSame(
+            self::unsortedRange(
+                0,
+                3,
+            ),
+            $dns,
+        );
+        self::assertCount(
+            2,
+            $this->pdo->runsMatching('SELECT entry_id, lc_dn, dn'),
+        );
+        self::assertSame(
+            [],
+            $this->pdo->runsMatching('SELECT entry_id, lc_dn, dn, attributes'),
+        );
+    }
+
+    #[DataProvider('filtersNeedingValues')]
+    public function test_a_dn_only_read_keeps_the_attributes_needed_to_check_candidates(string $filter): void
+    {
+        $this->storeUnsortedNumbered(
+            0,
+            2,
+        );
+        $stream = $this->subject->stream(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::raw($filter),
+            projection: new EntryProjection(['cn', 'sn']),
+            dnOnlyWhenMatched: true,
+        ));
+
+        self::assertFalse($stream->isPreFiltered);
+        $values = [];
+        foreach ($stream->entries() as $entry) {
+            $values[] = $entry->get('cn')?->firstValue();
+        }
+
+        self::assertContains(
+            'e00001',
+            $values,
+        );
+        self::assertNotEmpty($this->pdo->runsMatching('SELECT entry_id, lc_dn, dn, attributes'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function filtersNeedingValues(): iterable
+    {
+        yield 'inexact substring' => ['(cn=e*1)'];
+        yield 'narrow driver of a conjunction' => ['(&(cn=e00001)(sn=x))'];
+    }
+
     #[DataProvider('childBatches')]
     public function test_a_size_hint_shrinks_only_the_first_batch_of_an_exact_search(
         string $filter,

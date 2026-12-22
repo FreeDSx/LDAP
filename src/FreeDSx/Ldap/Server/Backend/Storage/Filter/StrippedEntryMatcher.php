@@ -107,6 +107,17 @@ class StrippedEntryMatcher
         );
     }
 
+    public function readsConfidentialType(FilterInterface $filter): bool
+    {
+        foreach ($this->readSetOf($filter)->types ?? [] as $type) {
+            if ($this->schema->isConfidential($type)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * The types the filter reads when each is stored on the entry under its own name, or null when any one is not.
      *

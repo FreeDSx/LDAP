@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
@@ -205,6 +206,39 @@ trait PagingControlTestsTrait
         );
     }
 
+    public function testPagingReturnsEachDnOnceWhenNoAttributesAreRequested(): void
+    {
+        $this->authenticateUser();
+        $paging = $this->ldapClient()->paging(
+            Operations::search(Filters::present('objectClass'))
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope()
+                ->select(SearchRequest::ATTRIBUTES_NONE),
+            2,
+        );
+        $seen = [];
+
+        while ($paging->hasEntries()) {
+            foreach ($paging->getEntries() as $entry) {
+                $dn = $entry->getDn()->toString();
+                self::assertArrayNotHasKey(
+                    $dn,
+                    $seen,
+                );
+                self::assertCount(
+                    0,
+                    $entry->getAttributes(),
+                );
+                $seen[$dn] = true;
+            }
+        }
+
+        self::assertCount(
+            8,
+            $seen,
+        );
+    }
+
     /**
      * The base entry and ou=people are in scope but carry no cn, so both are read as candidates and dropped after.
      */
@@ -257,7 +291,10 @@ trait PagingControlTestsTrait
             ->useSubtreeScope();
 
         $paging = $this->ldapClient()
-            ->paging($search, 3)
+            ->paging(
+                (clone $search)->select(SearchRequest::ATTRIBUTES_NONE),
+                3,
+            )
             ->useControls(new SortingControl(SortKey::ascending('cn')));
 
         $dns = [];
@@ -265,6 +302,10 @@ trait PagingControlTestsTrait
         // Cut off well past the three pages the walk needs, rather than hanging when it never ends.
         for ($page = 0; $page < 10 && $paging->hasEntries(); $page++) {
             foreach ($paging->getEntries() as $entry) {
+                self::assertCount(
+                    0,
+                    $entry->getAttributes(),
+                );
                 $dns[] = $entry->getDn()->toString();
             }
         }

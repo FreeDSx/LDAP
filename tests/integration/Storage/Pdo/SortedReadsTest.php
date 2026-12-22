@@ -95,6 +95,53 @@ final class SortedReadsTest extends TestCase
         );
     }
 
+    public function test_a_sorted_dn_only_read_omits_stored_attributes_from_every_exact_batch(): void
+    {
+        $this->storeNumbered(4);
+        $dns = $this->dns(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::raw('(sn=x)'),
+            projection: new EntryProjection(['sn']),
+            sortKeys: [SortKey::descending('cn')],
+            bounds: new ReadBounds(sizeHint: 1),
+            dnOnlyWhenMatched: true,
+        ));
+
+        self::assertSame(
+            self::numberedRange(
+                3,
+                0,
+            ),
+            $dns,
+        );
+        self::assertCount(
+            2,
+            $this->pdo->runsMatching('SELECT entry_id, lc_dn, dn'),
+        );
+        self::assertSame(
+            [],
+            $this->pdo->runsMatching('SELECT entry_id, lc_dn, dn, attributes'),
+        );
+    }
+
+    public function test_a_sorted_dn_only_read_keeps_the_values_an_inexact_filter_needs(): void
+    {
+        $this->storeNumbered(2);
+        $stream = $this->subject->stream(new StorageListOptions(
+            scope: $this->subtreeScope(),
+            filter: Filters::raw('(cn=e*1)'),
+            projection: new EntryProjection(['cn']),
+            sortKeys: [SortKey::descending('cn')],
+            dnOnlyWhenMatched: true,
+        ));
+
+        self::assertFalse($stream->isPreFiltered);
+        self::assertSame(
+            'e00001',
+            $stream->entries()->current()->get('cn')?->firstValue(),
+        );
+    }
+
     public function test_a_sorted_list_sorts_ten_thousand_keys_at_a_time_and_reads_its_entries_by_key(): void
     {
         $this->storeNumbered(10_001);

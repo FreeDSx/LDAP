@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo;
 
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
@@ -384,7 +385,7 @@ final class SortedListQueryTest extends TestCase
                     filter: null,
                     limit: null,
                     sortKeys: $sortKeys,
-                    withChildFlag: true,
+                    columns: ListColumns::EntriesWithChildFlag,
                 ),
             ];
             yield "$name: a filtered subtree" => [
@@ -403,7 +404,7 @@ final class SortedListQueryTest extends TestCase
                     ),
                     limit: null,
                     sortKeys: $sortKeys,
-                    withChildFlag: true,
+                    columns: ListColumns::EntriesWithChildFlag,
                 ),
             ];
             yield "$name: one level" => [
@@ -413,7 +414,7 @@ final class SortedListQueryTest extends TestCase
                     filter: null,
                     limit: null,
                     sortKeys: $sortKeys,
-                    withChildFlag: true,
+                    columns: ListColumns::EntriesWithChildFlag,
                 ),
             ];
         }

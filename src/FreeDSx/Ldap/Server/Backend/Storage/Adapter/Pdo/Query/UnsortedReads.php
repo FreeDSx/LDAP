@@ -146,12 +146,17 @@ readonly class UnsortedReads
         ?SqlFilterResult $filterResult,
         ?NamingContextScope $namingContext,
     ): EntryStream {
+        $exact = $filterResult?->isExact === true;
+        if ($exact) {
+            $options = $options->forMatches();
+        }
+
         $maxRows = $options->bounds->rowsToRead();
         $batchSize = self::batchSize($maxRows);
         $spec = ListQuerySpec::fromOptions(
             $options,
             $filterResult,
-            $filterResult?->isExact === true
+            $exact
                 ? $options->bounds->firstBatchSize($batchSize)
                 : $batchSize,
             [],
@@ -189,7 +194,7 @@ readonly class UnsortedReads
                     $maxRows,
                     $walk,
                 ),
-            $filterResult !== null && $filterResult->isExact,
+            $exact,
         );
     }
 

@@ -269,7 +269,7 @@ final readonly class StorageReadBackend implements ReadBackendInterface
         return $this->searchStream->buildForBaseObject(
             $entry,
             $request,
-            $read->withDerived,
+            $read->attributes->includesDerived(),
         );
     }
 

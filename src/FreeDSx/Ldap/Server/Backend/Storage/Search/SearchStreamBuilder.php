@@ -84,7 +84,7 @@ final readonly class SearchStreamBuilder
                     ? null
                     : $request->getFilter(),
                 ($read->limits ?? $this->limits)->maxSearchLookthrough(),
-                $read->withDerived,
+                $read->attributes->includesDerived(),
             ),
             true,
         );

@@ -218,6 +218,7 @@ trait PdoEntryListDialectTrait
     ): string {
         return match ($columns) {
             ListColumns::Keys => 'entry_id',
+            ListColumns::Names => 'entry_id, lc_dn, dn',
             ListColumns::Entries => $this->listColumns(),
             ListColumns::EntriesWithChildFlag => $this->listColumns() . <<<SQL
                 , EXISTS (

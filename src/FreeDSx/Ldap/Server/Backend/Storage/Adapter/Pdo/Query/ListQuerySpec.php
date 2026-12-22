@@ -44,7 +44,7 @@ final readonly class ListQuerySpec
         public ?int $limit,
         public array $sortKeys = [],
         public ?PageCursor $after = null,
-        public bool $withChildFlag = false,
+        private ListColumns $columns = ListColumns::Entries,
         public ?NamingContextScope $namingContext = null,
     ) {
         $this->refuseFilterForAnotherContext();
@@ -66,7 +66,7 @@ final readonly class ListQuerySpec
             limit: $limit,
             sortKeys: $sortKeys,
             after: $options->bounds->resumeAfter(),
-            withChildFlag: $options->projection->withHasSubordinates,
+            columns: ListColumns::forEntries($options->projection),
             namingContext: $namingContext,
         );
     }
@@ -101,7 +101,7 @@ final readonly class ListQuerySpec
      */
     public function entryColumns(): ListColumns
     {
-        return ListColumns::forEntries($this->withChildFlag);
+        return $this->columns;
     }
 
     /**
@@ -117,7 +117,7 @@ final readonly class ListQuerySpec
             limit: $limit ?? $this->limit,
             sortKeys: $this->sortKeys,
             after: $after,
-            withChildFlag: $this->withChildFlag,
+            columns: $this->columns,
             namingContext: $this->namingContext,
         );
     }
