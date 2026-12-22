@@ -18,6 +18,7 @@ Access Control
 * [Filter Rules](#filter-rules)
 * [Confidential Attributes](#confidential-attributes)
 * [Control Rules](#control-rules)
+    * [Proxied Authorization](#proxied-authorization)
     * [Subtree Delete](#subtree-delete)
 * [Extended Operation Rules](#extended-operation-rules)
 
@@ -649,6 +650,8 @@ The gated controls are:
 * **Relax Rules control** (`Control::OID_RELAX_RULES`). See [Schema Validation](Schema.md#validation-mode).
 * **Subtree Delete control** (`Control::OID_SUBTREE_DELETE`). See [Subtree Delete](#subtree-delete).
 * **Content Sync control** (`Control::OID_SYNC_REQUEST`). See [Replication](Replication.md#access-control).
+* **Proxied Authorization control** (`Control::OID_PROXY_AUTHORIZATION`). See
+  [Proxied Authorization](#proxied-authorization).
 
 The set is fixed. Each of these controls conveys authority that no other rule covers.
 
@@ -667,6 +670,25 @@ AclRules::fromEmpty()->replaceControlRules(
 ```
 
 A client attaches the control with `Controls::relaxRules()`, e.g. `$client->create($entry, Controls::relaxRules())`.
+
+### Proxied Authorization
+
+A rule granting the Proxied Authorization control lets its subject act as any identity its target matches. The same
+grant lets a SASL bind name an authorization identity.
+
+```php
+// The portal service may act as anyone under ou=people.
+$rules->append(ControlRule::allow(
+    Subject::dn('cn=portal,ou=services,dc=example,dc=com'),
+    Target::subtree('ou=people,dc=example,dc=com'),
+    Control::OID_PROXY_AUTHORIZATION,
+));
+```
+
+A client attaches it via `Controls::proxyAuthorization(AuthzId::fromString('dn:...'))`.
+
+No identity may act as the manager, a node, or an account that is disabled or outside its validity window. A refused
+request is answered with `authorizationDenied` (123), and a refused SASL bind with `invalidCredentials` (49).
 
 ### Subtree Delete
 

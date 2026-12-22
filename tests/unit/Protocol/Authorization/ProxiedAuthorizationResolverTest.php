@@ -43,6 +43,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Protocol\ProxyTargetPolicyFixture;
 
 final class ProxiedAuthorizationResolverTest extends TestCase
 {
@@ -79,6 +80,7 @@ final class ProxiedAuthorizationResolverTest extends TestCase
                     EventLogPolicy::all(),
                 ),
                 new NoCredentialPolicyGate(),
+                ProxyTargetPolicyFixture::policy(),
             ),
         );
         $this->boundToken = BindToken::fromDn(

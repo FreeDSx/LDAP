@@ -43,6 +43,7 @@ use OpenSSLCertificateSigningRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Protocol\ProxyTargetPolicyFixture;
 
 final class ExternalMechanismOptionsBuilderTest extends TestCase
 {
@@ -68,6 +69,7 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
                 EventLogPolicy::all(),
             ),
             new NoCredentialPolicyGate(),
+            ProxyTargetPolicyFixture::policy(),
         );
     }
 

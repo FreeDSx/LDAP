@@ -13,14 +13,17 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
+use Closure;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ProxyAuthorizationControl;
 use FreeDSx\Ldap\Controls;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filters;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -182,6 +185,41 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
         );
     }
 
+    public function test_a_disabled_account_is_refused_as_the_proxied_identity_while_the_session_stays_bound(): void
+    {
+        $this->ldapClient()->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+        $this->setProxiedDisabled(true);
+
+        try {
+            self::assertSame(
+                [ResultCode::AUTHORIZATION_DENIED, ResultCode::AUTHORIZATION_DENIED, 'dn:cn=user,dc=foo,dc=bar'],
+                [
+                    $this->codeOf(fn() => $this->ldapClient()->read(
+                        self::PROXIED_DN,
+                        [],
+                        Controls::proxyAuthorization(AuthzId::fromString('dn:' . self::PROXIED_DN)),
+                    )),
+                    $this->codeOf(fn() => $this->ldapClient()->sendAndReceive(
+                        Operations::modify(
+                            self::PROXIED_DN,
+                            Change::replace(
+                                'description',
+                                'written as a disabled account',
+                            ),
+                        ),
+                        Controls::proxyAuthorization(AuthzId::fromString('dn:' . self::PROXIED_DN)),
+                    )),
+                    $this->ldapClient()->whoami(),
+                ],
+            );
+        } finally {
+            $this->setProxiedDisabled(false);
+        }
+    }
+
     public function test_proxy_is_denied_for_a_target_outside_the_permitted_subtree(): void
     {
         $this->ldapClient()->bind('cn=user,dc=foo,dc=bar', '12345');
@@ -197,5 +235,37 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
                 ->useSubtreeScope(),
             Controls::proxyAuthorization(AuthzId::fromString('dn:dc=foo,dc=bar')),
         );
+    }
+
+    private function setProxiedDisabled(bool $isDisabled): void
+    {
+        $change = $isDisabled
+            ? Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            )
+            : Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+
+        $admin = $this->buildClient('tcp');
+        $admin->bind(
+            'cn=admin,dc=foo,dc=bar',
+            '12345',
+        );
+        $admin->sendAndReceive(Operations::modify(
+            self::PROXIED_DN,
+            $change,
+        ));
+        $admin->unbind();
+    }
+
+    private function codeOf(Closure $operation): ?int
+    {
+        try {
+            $operation();
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return null;
     }
 }

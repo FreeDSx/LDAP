@@ -23,7 +23,6 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
@@ -53,7 +52,7 @@ final readonly class AuthzIdResolver
         private AttributeTypeSpelling $spelling,
         private EventLogger $eventLogger,
         private CredentialPolicyGateInterface $credentialPolicy,
-        private ManagerElevation $elevation = new ManagerElevation(),
+        private ProxyTargetPolicy $targets,
     ) {}
 
     /**
@@ -117,8 +116,7 @@ final readonly class AuthzIdResolver
         }
         $proxiedDn = $entry->getDn();
 
-        // No identity may act as the manager: only a bind as it grants its privileges.
-        if ($this->elevation->isManager($proxiedDn)) {
+        if ($this->targets->refuses($entry)) {
             $this->deny(
                 $token,
                 $authzId->toString(),

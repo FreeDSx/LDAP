@@ -131,6 +131,28 @@ final class LdapSessionStandingTest extends ServerTestCase
         $this->assertEndedWithInvalidCredentials($session);
     }
 
+    public function testASaslBindActingAsADisabledAccountIsRefusedWithInvalidCredentials(): void
+    {
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            self::USER_DN,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
+
+        $this->expectException(BindException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->buildClient('tcp')->bindSasl(
+            (new PlainOptions())
+                ->setUsername('admin')
+                ->setPassword(self::PASSWORD)
+                ->setAuthzId('dn:' . self::USER_DN),
+            MechanismName::PLAIN,
+        );
+    }
+
     public function testASessionFollowsItsEntryWhenItIsMovedAndWhenItsParentIsRenamed(): void
     {
         $session = $this->sessionAs(self::USER_DN);

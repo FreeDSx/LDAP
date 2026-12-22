@@ -20,15 +20,18 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -37,6 +40,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Protocol\ProxyTargetPolicyFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class AuthzIdResolverTest extends TestCase
@@ -51,6 +55,8 @@ final class AuthzIdResolverTest extends TestCase
 
     private BindNameResolverInterface&MockObject $identityResolver;
 
+    private RecordingLogger $logger;
+
     private AuthzIdResolver $subject;
 
     private BindToken $boundToken;
@@ -60,16 +66,18 @@ final class AuthzIdResolverTest extends TestCase
         $this->accessControl = $this->createMock(AccessControlInterface::class);
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->identityResolver = $this->createMock(BindNameResolverInterface::class);
+        $this->logger = new RecordingLogger();
         $this->subject = new AuthzIdResolver(
             $this->accessControl,
             $this->backend,
             $this->identityResolver,
             new AttributeTypeSpelling(SchemaResource::Core->load()),
             new EventLogger(
-                new RecordingLogger(),
+                $this->logger,
                 EventLogPolicy::all(),
             ),
             new NoCredentialPolicyGate(),
+            ProxyTargetPolicyFixture::policy(),
         );
         $this->boundToken = BindToken::fromDn(
             self::ADMIN_DN,
@@ -233,6 +241,54 @@ final class AuthzIdResolverTest extends TestCase
         self::assertSame(
             self::ADMIN_DN,
             $token->getAuthorizingDn()?->toString(),
+        );
+    }
+
+    public function test_assume_denies_a_target_whose_account_is_disabled(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(Entry::fromArray(
+                self::PROXIED_DN,
+                [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+            ));
+
+        try {
+            $this->subject->assume(
+                $this->boundToken,
+                AuthzId::fromString('dn:' . self::PROXIED_DN),
+            );
+            self::fail('Acting as a disabled account should have been denied.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::AUTHORIZATION_DENIED,
+                $e->getCode(),
+            );
+        }
+        self::assertSame(
+            ['dn:' . self::PROXIED_DN],
+            $this->logger->valuesOf(
+                ServerEvent::ProxyAuthorizationDenied,
+                EventContext::AUTHZ_ID,
+            ),
+        );
+    }
+
+    public function test_resolve_leaves_a_disabled_account_to_the_checks_of_its_own_bind(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn(Entry::fromArray(
+                self::PROXIED_DN,
+                [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+            ));
+
+        self::assertSame(
+            self::PROXIED_DN,
+            $this->subject->resolve(AuthzId::fromString('dn:' . self::PROXIED_DN))?->getDn()->toString(),
         );
     }
 
@@ -532,6 +588,33 @@ final class AuthzIdResolverTest extends TestCase
         );
     }
 
+    public function test_assume_answers_a_target_outside_the_grant_alike_whatever_state_it_holds(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(Entry::fromArray(
+                self::PROXIED_DN,
+                [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => 'not-a-time'],
+            ));
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException(new OperationException(
+                'Insufficient access rights.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::AUTHORIZATION_DENIED);
+
+        $this->subject->assume(
+            $this->boundToken,
+            AuthzId::fromString('dn:' . self::PROXIED_DN),
+        );
+    }
+
     public function test_resolve_and_assume_skip_oversized_dn_authz_ids_without_querying_backend(): void
     {
         $oversized = 'dn:cn=' . str_repeat(
@@ -562,6 +645,7 @@ final class AuthzIdResolverTest extends TestCase
             new AttributeTypeSpelling(SchemaResource::Core->load()),
             new EventLogger(null),
             $gate,
+            ProxyTargetPolicyFixture::policy(),
         );
     }
 }
