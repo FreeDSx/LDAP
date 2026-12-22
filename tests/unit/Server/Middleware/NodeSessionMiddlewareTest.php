@@ -102,19 +102,37 @@ final class NodeSessionMiddlewareTest extends TestCase
             'cn=x,dc=foo,dc=bar',
             'cn=y',
         )];
-        yield 'a password change' => [new PasswordModifyRequest(
-            null,
-            'old',
-            'new',
-        )];
     }
 
-    public function test_a_revoked_node_is_refused(): void
+    public function test_a_password_change_from_a_node_passes_to_where_its_target_is_authorized(): void
+    {
+        $this->boundAs(NodeFixture::token(NodeFixture::entry()));
+        $this->revoked(false);
+
+        $this->subject->process(
+            $this->contextFor(self::passwordChange()),
+            $this->next,
+        );
+
+        self::assertNotNull($this->next->received);
+    }
+
+    #[DataProvider('revokedRequestProvider')]
+    public function test_a_revoked_node_is_refused(RequestInterface $request): void
     {
         $this->boundAs(NodeFixture::token(NodeFixture::entry()));
         $this->revoked(true);
 
-        $this->assertRefused(Operations::whoami());
+        $this->assertRefused($request);
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function revokedRequestProvider(): iterable
+    {
+        yield 'a who am i' => [Operations::whoami()];
+        yield 'a password change' => [self::passwordChange()];
     }
 
     #[DataProvider('unansweredProvider')]
@@ -151,6 +169,15 @@ final class NodeSessionMiddlewareTest extends TestCase
         );
 
         self::assertNotNull($this->next->received);
+    }
+
+    private static function passwordChange(): PasswordModifyRequest
+    {
+        return new PasswordModifyRequest(
+            null,
+            null,
+            'new',
+        );
     }
 
     private function assertRefused(RequestInterface $request): void

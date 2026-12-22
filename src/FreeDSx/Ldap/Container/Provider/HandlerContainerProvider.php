@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\LinkReachInterface;
@@ -84,6 +85,7 @@ use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordReplacement;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordChangeWriter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
+use FreeDSx\Ldap\Server\PasswordModify\Target\NodeRotationAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -293,6 +295,11 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     accessControl: $container->get(AccessControlInterface::class),
                     reservedContexts: $container->get(ReservedContextWriteGuard::class),
                     changeGuard: $context->changeGuard,
+                ),
+                rotations: new NodeRotationAuthorizer(
+                    entries: $container->get(ReadEntryInterface::class),
+                    confidentiality: $context->replicationConfidentiality,
+                    passwordStorage: $container->get(PasswordStorageService::class),
                 ),
                 replacement: new PasswordReplacement(
                     selector: $container->get(PasswordStorageSelector::class),

@@ -1396,20 +1396,21 @@ A [Password Modify](General-Usage.md#server-generated-passwords) naming the node
 pre-hashed. Either way the manager needs TLS, StartTLS or a unix socket, as does the node's bind, unless
 [setRequireConfidentiality](#setrequireconfidentiality-1) is lifted.
 
-`freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
-node is registered only its password, `description`, credential policy and disable can change; to rename it or give it
-another role, register it
-again. The manager disables a node by setting its `pwdAccountLockedTime` to `000001010000Z`, and enables it again by
-removing that value; a server cannot disable its own registration.
-By default a password is stored as a SCRAM-SHA-256 verifier. A replica binds to its provider as its node with
-this password, by simple bind or SCRAM-SHA-256. A node cannot write, and is refused once it is removed, disabled or its
-password changes. A server also refuses a node holding a password hashed below its own minimum costs, and a replica
-refuses every node. Each refusal logs `server.config.node_refused`. The nodes' password policy can be edited
-like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can never lock out, expire or force
-a change of a node's password, and it stores only with `scram-sha-256`, `argon2id` or `bcrypt`.
+`freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. To
+rename a node or change its role, register it again. Beyond its password and `description`, the manager can set:
+
+* `pwdAccountLockedTime` to `000001010000Z`, which disables the node until the value is removed.
+* `freeDSxNodeRotationRequested` to the current time, which lets the node change its own password once, over TLS,
+  StartTLS or a unix socket.
+* A [credential policy](#credential-policy), on a `read-only` node.
+
+Removing a node, disabling it or changing its password ends its open sessions.
+
+The nodes' password policy is `cn=nodes,cn=system policies,cn=config`. It can never lock out a node, or expire or force
+a change of its password, and stores only with `scram-sha-256` (the default), `argon2id` or `bcrypt`.
 
 A provider whose id names a `read-only` node takes that entry over as its own and removes its password,
-credential policy and any disable, logging `server.config.node_taken_over`.
+credential policy and any disable or rotation request, logging `server.config.node_taken_over`.
 
 The same record can be replayed offline with [applyChanges()](General-Usage.md#replaying-ldif-changelogs), once the
 provider has started for the first time, though offline it must carry a cleartext `userPassword` of at least 32

@@ -45,6 +45,7 @@ readonly class NodeRegistrations
         AttributeTypeOid::NAME_USER_PASSWORD,
         AttributeTypeOid::NAME_DESCRIPTION,
         PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        NodeEntry::ATTRIBUTE_ROTATION_REQUESTED,
         ...NodeEntry::CREDENTIAL_POLICY,
     ];
 
@@ -104,7 +105,21 @@ readonly class NodeRegistrations
         if (!self::hasRole($entry)) {
             self::refuse('The role of a node must be "read-write" or "read-only".');
         }
+        if (self::tagsRotationRequest($entry)) {
+            self::refuse('A rotation request cannot carry options.');
+        }
         self::assertUsablePolicy($entry);
+    }
+
+    private static function tagsRotationRequest(Entry $entry): bool
+    {
+        foreach ($entry->getAttributes() as $attribute) {
+            if ($attribute->hasOptions() && self::isAnyOf($attribute, [NodeEntry::ATTRIBUTE_ROTATION_REQUESTED])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -120,7 +135,7 @@ readonly class NodeRegistrations
             }
 
             throw new OperationException(
-                'Only the password, the description, the credential policy and the disable of a node can be changed.',
+                'The modify names an attribute that cannot be changed on a node.',
                 ResultCode::UNWILLING_TO_PERFORM,
             );
         }

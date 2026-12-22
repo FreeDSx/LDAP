@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordModify;
 
 use FreeDSx\Ldap\Control\ControlBag;
-use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
@@ -22,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Write\EntryUpdateCapture;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PreparedPassword;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReason;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateChange;
@@ -47,23 +47,19 @@ class PasswordChangeWriter
      * @throws OperationException
      */
     public function write(
-        Dn $targetDn,
+        TargetEntry $target,
         PreparedPassword $prepared,
         AuthenticatedTokenInterface $token,
         ControlBag $controls,
     ): void {
+        $targetDn = $target->entry->getDn();
         $capture = $this->accountChanges->capture();
 
         // The policy's bookkeeping rides as system changes, applied against the entry as it stands at the write.
         $this->writeDispatcher->handle(
             new UpdateCommand(
                 $targetDn,
-                [
-                    Change::replace(
-                        'userPassword',
-                        $prepared->encoded,
-                    ),
-                ],
+                $target->changesStoring($prepared->encoded),
                 $prepared->decision->changes->changes,
             ),
             WriteContext::passwordChange(

@@ -96,13 +96,14 @@ readonly class OwnNodeInitializer implements DirectoryInitializerInterface
     }
 
     /**
-     * Drops the password, the credential policy and any disable under every attribute option.
+     * Drops the password, the credential policy, any disable and any rotation request under every attribute option.
      */
     private static function withoutReadOnlyState(Entry $entry): Entry
     {
         $removed = [
             new Attribute(AttributeTypeOid::NAME_USER_PASSWORD),
             new Attribute(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            new Attribute(NodeEntry::ATTRIBUTE_ROTATION_REQUESTED),
             ...array_map(
                 static fn(string $name): Attribute => new Attribute($name),
                 NodeEntry::CREDENTIAL_POLICY,

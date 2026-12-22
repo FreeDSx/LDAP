@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
@@ -47,6 +48,7 @@ use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordReplacement;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordChangeWriter;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
+use FreeDSx\Ldap\Server\PasswordModify\Target\NodeRotationAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
@@ -1318,6 +1320,11 @@ final class PasswordModifyServiceTest extends TestCase
                 $this->accessControl,
                 self::reservedContexts(),
                 $changeGuard,
+            ),
+            new NodeRotationAuthorizer(
+                $this->createMock(ReadEntryInterface::class),
+                NodeFixture::confidentiality(),
+                $passwordStorage,
             ),
             new PasswordReplacement(
                 new FixedPasswordStorageSelector($passwordStorage),
