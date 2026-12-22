@@ -19,12 +19,9 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -248,10 +245,7 @@ final class NodeElevationTest extends TestCase
         bool $isProtected = true,
     ): NodeElevation {
         return new NodeElevation(
-            new NodeIdentities(
-                $this->entries,
-                new CredentialHashFloor(new PasswordHashLimits()),
-            ),
+            NodeFixture::identities($this->entries),
             new AttributeTypeSpelling(SchemaResource::Core->load()),
             NodeFixture::admission(
                 $isReplica,

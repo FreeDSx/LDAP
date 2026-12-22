@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Utility\Uuid;
@@ -390,6 +391,77 @@ final class NodeRegistryServerTest extends ServerTestCase
         yield 'a subtree delete' => [[Controls::subtreeDelete()]];
     }
 
+    /**
+     * @param callable(LdapClient): mixed $bind
+     */
+    #[DataProvider('nodeBindProvider')]
+    public function test_a_disabled_node_is_refused_until_the_manager_enables_it_again(callable $bind): void
+    {
+        $this->register(self::NODE_DN);
+        $this->asManager(self::disable(self::NODE_DN));
+
+        try {
+            $bind($this->ldapClient());
+            self::fail('The bind of a disabled node should have been refused.');
+        } catch (BindException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::NODE_DN,
+            Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+        )));
+        $bind($this->ldapClient());
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{callable(LdapClient): mixed}>
+     */
+    public static function nodeBindProvider(): iterable
+    {
+        yield 'a simple bind' => [static fn(LdapClient $client) => $client->bind(
+            self::NODE_DN,
+            self::PASSWORD,
+        )];
+        yield 'a SCRAM bind' => [static fn(LdapClient $client) => $client->bindSasl(
+            (new ScramOptions())
+                ->setUsername(self::NODE_DN)
+                ->setPassword(self::PASSWORD),
+            MechanismName::SCRAM_SHA256,
+        )];
+    }
+
+    public function test_a_node_cannot_be_locked_until_a_time(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::NODE_DN,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                '20990101000000Z',
+            ),
+        )));
+    }
+
+    public function test_the_provider_cannot_disable_its_own_registration(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->asManager(self::disable(self::PROVIDER_DN));
+    }
+
     public function test_the_manager_removes_a_node_with_the_subtree_control(): void
     {
         $this->register(self::NODE_DN);
@@ -548,6 +620,7 @@ final class NodeRegistryServerTest extends ServerTestCase
     public static function registrationChangeProvider(): iterable
     {
         yield 'removed' => [static fn(LdapClient $manager) => $manager->delete(self::NODE_DN)];
+        yield 'disabled' => [self::disable(self::NODE_DN)];
         yield 'given another password' => [static fn(LdapClient $manager) => $manager->sendAndReceive(
             new PasswordModifyRequest(
                 self::NODE_DN,
@@ -611,6 +684,20 @@ final class NodeRegistryServerTest extends ServerTestCase
                 self::GROUP_DN,
             ),
         )));
+    }
+
+    /**
+     * @return callable(LdapClient): mixed
+     */
+    private static function disable(string $dn): callable
+    {
+        return static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            $dn,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
     }
 
     private function read(string $dn): ?Entry

@@ -17,10 +17,13 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\NodeRefusedException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
  * Reads the identity of a registered node from its stored entry.
@@ -34,12 +37,13 @@ readonly class NodeIdentities
     public function __construct(
         private ReadEntryInterface $entries,
         private CredentialHashFloor $floor,
+        private AccountStateEvaluator $accountStates,
     ) {}
 
     /**
      * The node registered at the DN.
      *
-     * @throws NodeRefusedException when no node is registered there, or a password stored for it is below the floor
+     * @throws NodeRefusedException when no usable node is registered there, or one of its passwords is below the floor
      */
     public function find(Dn $dn): NodeIdentity
     {
@@ -50,8 +54,27 @@ readonly class NodeIdentities
         if (!$this->meetsFloor($entry)) {
             throw new NodeRefusedException(NodeRefusedReason::BelowFloor);
         }
+        $this->assertUsable($entry);
 
         return $identity;
+    }
+
+    /**
+     * @throws NodeRefusedException when the entry is disabled, outside its validity window, or either cannot be read
+     */
+    private function assertUsable(Entry $entry): void
+    {
+        try {
+            $state = $this->accountStates->ungovernedStateOf(UserPasswordState::ownStateFromEntry($entry));
+        } catch (OperationException) {
+            // An unreadable disable or window fails closed.
+            throw new NodeRefusedException(NodeRefusedReason::Disabled);
+        }
+        $refusal = NodeRefusedReason::forState($state);
+
+        if ($refusal !== null) {
+            throw new NodeRefusedException($refusal);
+        }
     }
 
     /**

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
@@ -95,12 +96,13 @@ readonly class OwnNodeInitializer implements DirectoryInitializerInterface
     }
 
     /**
-     * Drops the password and credential policy under every attribute option.
+     * Drops the password, the credential policy and any disable under every attribute option.
      */
     private static function withoutReadOnlyState(Entry $entry): Entry
     {
         $removed = [
             new Attribute(AttributeTypeOid::NAME_USER_PASSWORD),
+            new Attribute(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
             ...array_map(
                 static fn(string $name): Attribute => new Attribute($name),
                 NodeEntry::CREDENTIAL_POLICY,
