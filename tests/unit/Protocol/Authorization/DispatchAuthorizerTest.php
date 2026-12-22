@@ -38,6 +38,7 @@ use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Protocol\ProxyTargetPolicyFixture;
 
 final class DispatchAuthorizerTest extends TestCase
 {
@@ -72,6 +73,7 @@ final class DispatchAuthorizerTest extends TestCase
                     new AttributeTypeSpelling(SchemaResource::Core->load()),
                     new EventLogger(null),
                     new NoCredentialPolicyGate(),
+                    ProxyTargetPolicyFixture::policy(),
                 ),
             ),
         );

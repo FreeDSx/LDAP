@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Protocol\Authorization\DispatchAuthorizer;
 use FreeDSx\Ldap\Protocol\Authorization\ProxiedAuthorizationResolver;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyTargetPolicy;
 use FreeDSx\Ldap\Protocol\Bind\AnonymousBind;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\ExternalMechanismOptionsBuilder;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactory;
@@ -206,6 +207,10 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             TokenRevocationInterface::class => $this->makeTokenRevocation(...),
             ConfigIdentityAuthenticator::class => $this->makeConfigIdentityAuthenticator(...),
             AuthzIdResolver::class => $this->makeAuthzIdResolver(...),
+            ProxyTargetPolicy::class => static fn(Container $container): ProxyTargetPolicy => new ProxyTargetPolicy(
+                $container->get(AccountStateEvaluator::class),
+                $container->get(ManagerElevation::class),
+            ),
             SimpleBind::class => $this->makeSimpleBind(...),
             SaslBindPolicyEnforcer::class => $this->makeSaslBindPolicyEnforcer(...),
             MechanismOptionsBuilderFactory::class => $this->makeMechanismOptionsBuilderFactory(...),
@@ -519,7 +524,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(AttributeTypeSpelling::class),
             $container->get(EventLogger::class),
             $container->get(CredentialPolicyGateInterface::class),
-            $container->get(ManagerElevation::class),
+            $container->get(ProxyTargetPolicy::class),
         );
     }
 

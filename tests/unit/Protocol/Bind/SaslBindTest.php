@@ -68,6 +68,7 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Protocol\ProxyTargetPolicyFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -712,6 +713,7 @@ final class SaslBindTest extends TestCase
             new AttributeTypeSpelling(SchemaResource::Core->load()),
             new EventLogger(null),
             new NoCredentialPolicyGate(),
+            ProxyTargetPolicyFixture::policy(),
         );
     }
 

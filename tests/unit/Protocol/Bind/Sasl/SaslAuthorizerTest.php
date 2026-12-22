@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
@@ -42,6 +43,7 @@ use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Protocol\ProxyTargetPolicyFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class SaslAuthorizerTest extends TestCase
@@ -83,6 +85,7 @@ final class SaslAuthorizerTest extends TestCase
                 $spelling,
                 new EventLogger(null),
                 new NoCredentialPolicyGate(),
+                ProxyTargetPolicyFixture::policy(),
             ),
             new NodeElevation(
                 new NodeIdentities(
@@ -244,6 +247,27 @@ final class SaslAuthorizerTest extends TestCase
                 self::NODE_DN,
                 new Dn(self::NODE_DN),
             ),
+        );
+    }
+
+    public function test_acting_as_a_disabled_account_is_refused_even_with_the_proxy_grant(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(Entry::fromArray(
+                self::ALICE_DN,
+                [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL],
+            ));
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject->authorize(
+            $this->contextWith('dn:' . self::ALICE_DN),
+            $this->authenticated,
         );
     }
 
