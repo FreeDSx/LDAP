@@ -120,6 +120,15 @@ final class NodeRegistrationsTest extends TestCase
                 Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
             ),
         ];
+        yield 'asking a node to change its password' => [
+            Operations::modify(
+                self::NODE_DN,
+                Change::replace(
+                    'freeDSxNodeRotationRequested',
+                    '20261222120000Z',
+                ),
+            ),
+        ];
         yield 'enabling this server again' => [
             Operations::modify(
                 self::OWN_DN,
@@ -245,6 +254,7 @@ final class NodeRegistrationsTest extends TestCase
             'freeDSxCredentialDenyGroup' => [self::GROUP_DN],
             'freeDSxCredentialDenySubtree' => [self::SUBTREE_DN],
         ]];
+        yield 'a node asked to change its password' => [['freeDSxNodeRotationRequested' => ['20261222120000Z']]];
         yield 'a read-write node whose credential policy is emptied' => [[
             'freeDSxNodeRole' => ['read-write'],
             'freeDSxCredentialDenyGroup' => [],
@@ -301,6 +311,9 @@ final class NodeRegistrationsTest extends TestCase
         ]];
         yield 'a credential policy under an attribute option' => [[
             'freeDSxCredentialDenyGroup;x-a' => [self::GROUP_DN],
+        ]];
+        yield 'a rotation request under an attribute option' => [[
+            'freeDSxNodeRotationRequested;x-a' => ['20261222120000Z'],
         ]];
         yield 'a credential policy value that is no DN' => [['freeDSxCredentialDenySubtree' => ['admins']]];
     }

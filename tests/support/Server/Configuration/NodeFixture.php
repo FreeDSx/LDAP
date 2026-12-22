@@ -94,6 +94,22 @@ final class NodeFixture
     }
 
     /**
+     * A node the manager asked to change its own password.
+     */
+    public static function askedToRotate(string $password = self::PASSWORD_HASH): Entry
+    {
+        return self::entry()
+            ->set(
+                'userPassword',
+                $password,
+            )
+            ->set(
+                NodeEntry::ATTRIBUTE_ROTATION_REQUESTED,
+                '20261222120000Z',
+            );
+    }
+
+    /**
      * The entry a manager adds to register a node, its password given in the clear, already hashed, or left out.
      */
     public static function registration(

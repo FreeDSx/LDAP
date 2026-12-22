@@ -30,7 +30,7 @@ use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use function in_array;
 
 /**
- * Refuses a node whose registration has changed since it bound, and any write a node sends.
+ * Refuses a node whose registration has changed since it bound, and any write it sends but a password change.
  *
  * @internal
  *
@@ -39,6 +39,8 @@ use function in_array;
 readonly class NodeSessionMiddleware implements MiddlewareInterface
 {
     /**
+     * Without the password modify, which is refused where its target is authorized.
+     *
      * @var list<OperationType>
      */
     private const WRITE_OPERATIONS = [
@@ -46,7 +48,6 @@ readonly class NodeSessionMiddleware implements MiddlewareInterface
         OperationType::Modify,
         OperationType::Delete,
         OperationType::ModifyDn,
-        OperationType::PasswordModify,
     ];
 
     public function __construct(

@@ -33,6 +33,11 @@ readonly class NodeEntry
 
     public const ATTRIBUTE_ROLE = 'freeDSxNodeRole';
 
+    /**
+     * Held while the node may change its own password, which it may do once.
+     */
+    public const ATTRIBUTE_ROTATION_REQUESTED = 'freeDSxNodeRotationRequested';
+
     public const ATTRIBUTE_ALLOW_GROUP = 'freeDSxCredentialAllowGroup';
 
     public const ATTRIBUTE_ALLOW_SUBTREE = 'freeDSxCredentialAllowSubtree';

@@ -636,6 +636,136 @@ final class NodeRegistryServerTest extends ServerTestCase
         )];
     }
 
+    public function test_a_node_the_manager_asked_changes_its_password_and_its_session_ends(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->requestRotation();
+        $node = $this->protectedNode();
+        self::changeOwnPassword($node);
+
+        try {
+            $node->whoami();
+            self::fail('The session of a node whose password changed should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                $e->getCode(),
+            );
+        }
+
+        self::assertFalse($this->read(self::NODE_DN)?->has('freeDSxNodeRotationRequested'));
+    }
+
+    public function test_only_the_new_password_binds_once_a_node_has_changed_it(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->requestRotation();
+        self::changeOwnPassword($this->protectedNode());
+
+        try {
+            $this->ldapClient()->bind(
+                self::NODE_DN,
+                self::PASSWORD,
+            );
+            self::fail('The password the node replaced should have been refused.');
+        } catch (BindException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+        $this->ldapClient()->bindSasl(
+            (new ScramOptions())
+                ->setUsername(self::NODE_DN)
+                ->setPassword(self::OTHER_PASSWORD),
+            MechanismName::SCRAM_SHA256,
+        );
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function test_a_node_changes_its_password_only_once_for_each_request(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->requestRotation();
+        self::changeOwnPassword($this->protectedNode());
+        $node = $this->protectedNode(self::OTHER_PASSWORD);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        self::changeOwnPassword($node);
+    }
+
+    public function test_a_node_the_manager_did_not_ask_cannot_change_its_password(): void
+    {
+        $this->register(self::NODE_DN);
+        $node = $this->protectedNode();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        self::changeOwnPassword($node);
+    }
+
+    public function test_a_node_cannot_change_the_password_of_an_entry_it_is_granted_to(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->requestRotation();
+        $node = $this->protectedNode();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $node->sendAndReceive(new PasswordModifyRequest(
+            'cn=user,dc=foo,dc=bar',
+            null,
+            self::OTHER_PASSWORD,
+        ));
+    }
+
+    public function test_a_node_cannot_change_its_password_over_an_unprotected_connection(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->requestRotation();
+        $this->ldapClient()->bind(
+            self::NODE_DN,
+            self::PASSWORD,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONFIDENTIALITY_REQUIRED);
+
+        self::changeOwnPassword($this->ldapClient());
+    }
+
+    public function test_the_node_policy_rules_for_an_own_change_do_not_hold_a_node_back(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::NodePolicy->value,
+            Change::replace(
+                'pwdSafeModify',
+                'TRUE',
+            ),
+            Change::replace(
+                'pwdMinAge',
+                '86400',
+            ),
+        )));
+        $this->requestRotation();
+
+        self::changeOwnPassword($this->protectedNode());
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->protectedNode(self::OTHER_PASSWORD)->whoami(),
+        );
+    }
+
     public function test_not_even_the_manager_may_forward_password_policy_state(): void
     {
         $this->expectException(OperationException::class);
@@ -671,6 +801,38 @@ final class NodeRegistryServerTest extends ServerTestCase
             self::PASSWORD,
             $role,
         )));
+    }
+
+    private function requestRotation(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::NODE_DN,
+            Change::replace(
+                'freeDSxNodeRotationRequested',
+                '20261222120000Z',
+            ),
+        )));
+    }
+
+    private function protectedNode(string $password = self::PASSWORD): LdapClient
+    {
+        $node = $this->buildClient('tcp');
+        $node->startTls();
+        $node->bind(
+            self::NODE_DN,
+            $password,
+        );
+
+        return $node;
+    }
+
+    private static function changeOwnPassword(LdapClient $node): void
+    {
+        $node->sendAndReceive(new PasswordModifyRequest(
+            null,
+            null,
+            self::OTHER_PASSWORD,
+        ));
     }
 
     private function setPolicy(

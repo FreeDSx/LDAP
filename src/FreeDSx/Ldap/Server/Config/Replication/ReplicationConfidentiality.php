@@ -37,4 +37,12 @@ readonly class ReplicationConfidentiality
         return !$this->required
             || $this->protection->isProtected();
     }
+
+    /**
+     * Whether the connection is protected, even when the provider does not require it.
+     */
+    public function isProtected(): bool
+    {
+        return $this->protection->isProtected();
+    }
 }

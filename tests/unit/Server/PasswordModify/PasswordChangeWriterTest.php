@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordModify;
 
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Change;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
@@ -28,6 +27,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PreparedPassword;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordChangeWriter;
+use FreeDSx\Ldap\Server\PasswordModify\Target\TargetEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\OperationalChanges;
 use FreeDSx\Ldap\Server\PasswordPolicy\Decision\PasswordChangeDecision;
@@ -145,7 +145,10 @@ final class PasswordChangeWriterTest extends TestCase
     private function write(PasswordChangeDecision $decision): void
     {
         $this->subject->write(
-            new Dn(self::USER_DN),
+            new TargetEntry(
+                Entry::create(self::USER_DN),
+                isSelf: true,
+            ),
             new PreparedPassword(
                 '{CLEAR}new-secret',
                 null,

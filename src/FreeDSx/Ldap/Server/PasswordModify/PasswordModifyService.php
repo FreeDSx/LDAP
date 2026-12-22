@@ -18,8 +18,10 @@ use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordReplacement;
+use FreeDSx\Ldap\Server\PasswordModify\Target\NodeRotationAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetAuthorizer;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 
 /**
  * Performs the RFC 3062 password change.
@@ -30,6 +32,7 @@ final readonly class PasswordModifyService
 {
     public function __construct(
         private TargetAuthorizer $targets,
+        private NodeRotationAuthorizer $rotations,
         private PasswordReplacement $replacement,
         private PasswordChangeWriter $writer,
     ) {}
@@ -43,19 +46,23 @@ final readonly class PasswordModifyService
         AuthenticatedTokenInterface $token,
         ControlBag $controls,
     ): PasswordModifyResult {
-        $target = $this->targets->authorize(
-            $request,
-            $token,
-        );
+        $target = $token instanceof NodeToken
+            ? $this->rotations->authorize(
+                $request,
+                $token,
+            )
+            : $this->targets->authorize(
+                $request,
+                $token,
+            );
         $prepared = $this->replacement->prepare(
             $request,
             $target,
             $token,
         );
-        $targetDn = $target->entry->getDn();
 
         $this->writer->write(
-            $targetDn,
+            $target,
             $prepared,
             $token,
             $controls,
@@ -67,7 +74,7 @@ final readonly class PasswordModifyService
         }
 
         return new PasswordModifyResult(
-            $targetDn,
+            $target->entry->getDn(),
             $prepared->generated,
         );
     }
