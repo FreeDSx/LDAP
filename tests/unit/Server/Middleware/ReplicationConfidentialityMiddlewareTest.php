@@ -27,15 +27,12 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
-use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Middleware\ReplicationConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Token\AnonToken;
@@ -44,6 +41,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class ReplicationConfidentialityMiddlewareTest extends TestCase
@@ -310,10 +308,7 @@ final class ReplicationConfidentialityMiddlewareTest extends TestCase
         return new ReplicationConfidentialityMiddleware(
             $confidentiality,
             new NodeElevation(
-                new NodeIdentities(
-                    $this->createStub(ReadEntryInterface::class),
-                    new CredentialHashFloor(new PasswordHashLimits()),
-                ),
+                NodeFixture::identities($this->createStub(ReadEntryInterface::class)),
                 new AttributeTypeSpelling(SchemaResource::Core->load()),
                 new NodeAdmission(
                     $confidentiality,

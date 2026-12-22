@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 
 use function array_push;
@@ -43,6 +44,7 @@ readonly class NodeRegistrations
     private const CHANGEABLE = [
         AttributeTypeOid::NAME_USER_PASSWORD,
         AttributeTypeOid::NAME_DESCRIPTION,
+        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
         ...NodeEntry::CREDENTIAL_POLICY,
     ];
 
@@ -61,7 +63,7 @@ readonly class NodeRegistrations
     /**
      * Whether the request registers, changes or removes a node.
      *
-     * @throws OperationException when it would change what names a node or remove this server
+     * @throws OperationException when it would change what names a node, or remove or disable this server
      */
     public function permits(RequestInterface $request): bool
     {
@@ -70,6 +72,7 @@ readonly class NodeRegistrations
         }
         if ($request instanceof ModifyRequest && NodeEntry::isNode($request->getDn())) {
             self::assertChangeable($request->getChanges());
+            $this->assertNotDisablingOwn($request);
 
             return true;
         }
@@ -117,7 +120,7 @@ readonly class NodeRegistrations
             }
 
             throw new OperationException(
-                'Only the password, the description and the credential policy of a registered node can be changed.',
+                'Only the password, the description, the credential policy and the disable of a node can be changed.',
                 ResultCode::UNWILLING_TO_PERFORM,
             );
         }
@@ -165,7 +168,7 @@ readonly class NodeRegistrations
      */
     private function assertNotOwn(Dn $dn): void
     {
-        if ($this->own === null || !$this->own->equals($dn)) {
+        if (!$this->isOwn($dn)) {
             return;
         }
 
@@ -173,6 +176,45 @@ readonly class NodeRegistrations
             'A server cannot remove its own registration.',
             ResultCode::UNWILLING_TO_PERFORM,
         );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function assertNotDisablingOwn(ModifyRequest $request): void
+    {
+        if (!$this->isOwn($request->getDn())) {
+            return;
+        }
+
+        foreach ($request->getChanges() as $change) {
+            if (!self::setsLock($change)) {
+                continue;
+            }
+
+            throw new OperationException(
+                'A server cannot disable its own registration.',
+                ResultCode::UNWILLING_TO_PERFORM,
+            );
+        }
+    }
+
+    private function isOwn(Dn $dn): bool
+    {
+        return $this->own !== null
+            && $this->own->equals($dn);
+    }
+
+    private static function setsLock(Change $change): bool
+    {
+        $attribute = $change->getAttribute();
+
+        return $change->getType() !== Change::TYPE_DELETE
+            && $attribute->count() > 0
+            && self::isAnyOf(
+                $attribute,
+                [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+            );
     }
 
     private static function isNamedByNodeId(Entry $entry): bool

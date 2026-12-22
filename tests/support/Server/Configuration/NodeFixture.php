@@ -14,13 +14,21 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
+use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentity;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
+use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\NodeToken;
 use RuntimeException;
@@ -45,6 +53,20 @@ final class NodeFixture
     public const BELOW_FLOOR_PASSWORD_HASH = '{BCRYPT}$2y$04$EGUIFPm0twiqGKv1A362eOsfVtFHwdMchOkEuubbe86JZ5wsTzFRa';
 
     private function __construct() {}
+
+    public static function identities(
+        ReadEntryInterface $entries,
+        ClockInterface $clock = new SystemClock(),
+    ): NodeIdentities {
+        return new NodeIdentities(
+            $entries,
+            new CredentialHashFloor(new PasswordHashLimits()),
+            new AccountStateEvaluator(
+                $clock,
+                new FailureLockout($clock),
+            ),
+        );
+    }
 
     public static function entry(
         string $id = 'edge1',

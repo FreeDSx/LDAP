@@ -14,10 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Node;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -44,10 +42,7 @@ final class NodeTokenRevocationTest extends TestCase
         $this->entries = $this->createMock(ReadEntryInterface::class);
         $this->logger = new RecordingLogger();
         $this->subject = new NodeTokenRevocation(
-            new NodeIdentities(
-                $this->entries,
-                new CredentialHashFloor(new PasswordHashLimits()),
-            ),
+            NodeFixture::identities($this->entries),
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
@@ -108,6 +103,23 @@ final class NodeTokenRevocationTest extends TestCase
         self::assertTrue($this->subject->isRevoked(NodeFixture::token($entry)));
         self::assertSame(
             [NodeRefusedReason::BelowFloor->value],
+            $this->logger->valuesOf(
+                ServerEvent::NodeRefused,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_node_whose_entry_is_disabled_is_revoked_and_logged_as_disabled(): void
+    {
+        $this->storing(NodeFixture::entry()->set(
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+        ));
+
+        self::assertTrue($this->subject->isRevoked(NodeFixture::token(NodeFixture::entry())));
+        self::assertSame(
+            [NodeRefusedReason::Disabled->value],
             $this->logger->valuesOf(
                 ServerEvent::NodeRefused,
                 EventContext::REASON,

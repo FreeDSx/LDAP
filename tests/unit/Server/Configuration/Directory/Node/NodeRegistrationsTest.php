@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
@@ -104,6 +105,54 @@ final class NodeRegistrationsTest extends TestCase
                 ),
             ),
         ];
+        yield 'disabling a node' => [
+            Operations::modify(
+                self::NODE_DN,
+                Change::replace(
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                    PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                ),
+            ),
+        ];
+        yield 'enabling a node again' => [
+            Operations::modify(
+                self::NODE_DN,
+                Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            ),
+        ];
+        yield 'enabling this server again' => [
+            Operations::modify(
+                self::OWN_DN,
+                Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
+            ),
+        ];
+    }
+
+    #[DataProvider('ownDisableProvider')]
+    public function test_this_server_cannot_be_disabled(Change $change): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->subject->permits(Operations::modify(
+            'CN=DC1,' . ConfigDn::Nodes->value,
+            $change,
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{Change}>
+     */
+    public static function ownDisableProvider(): iterable
+    {
+        yield 'by a replace' => [Change::replace(
+            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+        )];
+        yield 'by an add in another case' => [Change::add(
+            'PWDACCOUNTLOCKEDTIME',
+            PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+        )];
     }
 
     #[DataProvider('unrelatedWriteProvider')]

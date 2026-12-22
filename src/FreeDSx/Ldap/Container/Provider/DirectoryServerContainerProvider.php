@@ -240,6 +240,7 @@ use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
+use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSender;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
@@ -354,6 +355,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             NodeIdentities::class => static fn(Container $c): NodeIdentities => new NodeIdentities(
                 $c->get(ReadEntryInterface::class),
                 $c->get(CredentialHashFloor::class),
+                $c->get(AccountStateEvaluator::class),
             ),
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: $c->get(ReservedContextWriteGuard::class),

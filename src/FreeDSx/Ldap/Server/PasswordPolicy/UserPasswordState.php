@@ -61,6 +61,15 @@ final readonly class UserPasswordState
         PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
     ];
 
+    /**
+     * The attributes an account's own entry decides its use by, read apart from any password-derived state.
+     */
+    private const OWN_STATE_ATTRIBUTES = [
+        PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        PasswordPolicyOid::NAME_PWD_START_TIME,
+        PasswordPolicyOid::NAME_PWD_END_TIME,
+    ];
+
     public function __construct(
         public LockoutState $lockout = new LockoutState(),
         public ExpirationState $expiration = new ExpirationState(),
@@ -93,6 +102,33 @@ final readonly class UserPasswordState
                 $e,
             );
         }
+    }
+
+    /**
+     * The disable and the validity window alone, unaffected by any other state the entry holds.
+     *
+     * @throws OperationException when the lock or a validity time fails to parse.
+     */
+    public static function ownStateFromEntry(Entry $entry): self
+    {
+        $attributes = [];
+
+        foreach (self::OWN_STATE_ATTRIBUTES as $name) {
+            // Only the untagged attribute counts, as an attribute option names a separate attribute.
+            $attribute = $entry->get(
+                $name,
+                true,
+            );
+
+            if ($attribute !== null) {
+                $attributes[] = $attribute;
+            }
+        }
+
+        return self::fromEntry(new Entry(
+            $entry->getDn(),
+            ...$attributes,
+        ));
     }
 
     /**

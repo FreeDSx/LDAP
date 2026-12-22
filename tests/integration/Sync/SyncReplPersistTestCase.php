@@ -42,6 +42,7 @@ use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use FreeDSx\Ldap\Sync\SyncRepl;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -647,7 +648,11 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         self::assertTrue($persisted->isModify());
     }
 
-    public function testListenEndsOnceTheNodeItBoundAsIsRemoved(): void
+    /**
+     * @param callable(LdapClient): mixed $cutOff
+     */
+    #[DataProvider('nodeCutOffProvider')]
+    public function testListenEndsOnceTheNodeItBoundAsIsCutOff(callable $cutOff): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
             self::NODE_DN,
@@ -662,16 +667,16 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         $syncRepl->request()
             ->base('dc=foo,dc=bar')
             ->useSubtreeScope();
-        $removed = false;
+        $cut = false;
 
         $this->armListenDeadline();
         try {
-            $syncRepl->listen(function () use (&$removed): void {
-                if ($removed) {
+            $syncRepl->listen(function () use (&$cut, $cutOff): void {
+                if ($cut) {
                     return;
                 }
-                $removed = true;
-                $this->asManager(static fn(LdapClient $manager) => $manager->delete(self::NODE_DN));
+                $cut = true;
+                $this->asManager($cutOff);
             });
             self::fail('The listen should have ended with an error.');
         } catch (OperationException $e) {
@@ -680,10 +685,25 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
                 $e->getCode(),
             );
         } finally {
-            if (!$removed) {
-                $this->asManager(static fn(LdapClient $manager) => $manager->delete(self::NODE_DN));
-            }
+            $this->asManager(static fn(LdapClient $manager) => $manager->read(self::NODE_DN) === null
+                ? null
+                : $manager->delete(self::NODE_DN));
         }
+    }
+
+    /**
+     * @return iterable<string, array{callable(LdapClient): mixed}>
+     */
+    public static function nodeCutOffProvider(): iterable
+    {
+        yield 'removed' => [static fn(LdapClient $manager) => $manager->delete(self::NODE_DN)];
+        yield 'disabled' => [static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::NODE_DN,
+            Change::replace(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ))];
     }
 
     public function testListenOnTheSharedConfigurationAsAReadOnlyNodeGetsANewNodeWithoutItsPassword(): void

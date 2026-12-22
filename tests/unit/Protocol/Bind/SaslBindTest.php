@@ -42,7 +42,6 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
@@ -55,8 +54,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
-use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -694,10 +691,7 @@ final class SaslBindTest extends TestCase
         return new SaslAuthorizer(
             $resolver,
             new NodeElevation(
-                new NodeIdentities(
-                    $this->createStub(ReadEntryInterface::class),
-                    new CredentialHashFloor(new PasswordHashLimits()),
-                ),
+                NodeFixture::identities($this->createStub(ReadEntryInterface::class)),
                 new AttributeTypeSpelling(SchemaResource::Core->load()),
                 NodeFixture::admission(),
             ),

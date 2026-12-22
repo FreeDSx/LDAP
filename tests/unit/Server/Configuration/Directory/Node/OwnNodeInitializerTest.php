@@ -115,6 +115,25 @@ final class OwnNodeInitializerTest extends TestCase
         );
     }
 
+    public function test_a_disabled_read_only_node_under_its_id_is_taken_over_enabled(): void
+    {
+        $this->storage->store(Entry::fromArray(
+            self::OWN_DN,
+            [
+                'objectClass' => ['top', 'freeDSxServerConfig', 'freeDSxNode'],
+                'cn' => ['provider'],
+                'freeDSxNodeRole' => ['read-only'],
+                'pwdAccountLockedTime' => ['000001010000Z'],
+                'pwdAccountLockedTime;x-old' => ['000001010000Z'],
+                'entryUUID' => [self::UUID],
+            ],
+        ));
+
+        $this->start(TestServerOptions::providerRole());
+
+        self::assertFalse($this->node()?->has('pwdAccountLockedTime'));
+    }
+
     #[DataProvider('otherRoleProvider')]
     public function test_a_server_that_is_no_provider_registers_nothing(ReplicationConfig $replication): void
     {

@@ -501,6 +501,72 @@ final class UserPasswordStateTest extends TestCase
         );
     }
 
+    public function test_its_own_state_holds_the_disable_and_the_validity_window_alone(): void
+    {
+        $state = UserPasswordState::ownStateFromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            [
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+                PasswordPolicyOid::NAME_PWD_START_TIME => '20250101000000Z',
+                PasswordPolicyOid::NAME_PWD_END_TIME => '20260101000000Z',
+                PasswordPolicyOid::NAME_PWD_FAILURE_TIME => '20250105080000Z',
+                PasswordPolicyOid::NAME_PWD_RESET => 'TRUE',
+            ],
+        ));
+
+        self::assertTrue($state->lockout->permanentlyLocked);
+        self::assertEquals(
+            new ValidityWindow(
+                startTime: $this->at('20250101000000Z'),
+                endTime: $this->at('20260101000000Z'),
+            ),
+            $state->validity,
+        );
+        self::assertSame(
+            [],
+            $state->lockout->failureTimes,
+        );
+        self::assertFalse($state->change->mustChange);
+    }
+
+    public function test_its_own_state_reads_the_untagged_lock_beside_a_tagged_one(): void
+    {
+        $state = UserPasswordState::ownStateFromEntry(new Entry(
+            'uid=alice,dc=example,dc=com',
+            new Attribute(
+                'pwdAccountLockedTime;x-a',
+                '20200101000000Z',
+            ),
+            new Attribute(
+                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+            ),
+        ));
+
+        self::assertTrue($state->lockout->permanentlyLocked);
+    }
+
+    public function test_its_own_state_ignores_an_unreadable_value_outside_it(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        UserPasswordState::ownStateFromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            [PasswordPolicyOid::NAME_PWD_FAILURE_TIME => 'not-a-time'],
+        ));
+    }
+
+    public function test_its_own_state_refuses_an_unreadable_validity_time(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::OTHER);
+
+        UserPasswordState::ownStateFromEntry(Entry::fromArray(
+            'uid=alice,dc=example,dc=com',
+            [PasswordPolicyOid::NAME_PWD_END_TIME => 'not-a-time'],
+        ));
+    }
+
     private function at(string $generalizedTime): DateTimeImmutable
     {
         return GeneralizedTime::parse($generalizedTime);
