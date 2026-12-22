@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
@@ -67,6 +68,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingRequest;
@@ -166,6 +168,48 @@ class ServerPagingHandlerTest extends TestCase
             });
 
         $this->subject = $this->makeHandler();
+    }
+
+    public function test_a_page_can_read_only_dns_for_matches_when_no_attributes_are_requested(): void
+    {
+        $this->mockBackend
+            ->expects(self::once())
+            ->method('search')
+            ->with(
+                self::anything(),
+                self::anything(),
+                self::anything(),
+                self::callback(static fn(SearchReadOptions $read): bool => $read->attributes === SearchAttributes::DNsOnly),
+            )
+            ->willReturnCallback($this->sliceAware());
+
+        $this->drive(
+            $this->subject,
+            $this->makeSearchMessage(
+                searchRequest: $this->makeSearchRequest('(cn=*)')->select(SearchRequest::ATTRIBUTES_NONE),
+            ),
+        );
+    }
+
+    public function test_a_paged_dn_only_base_search_skips_checking_visibility_of_every_entry(): void
+    {
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope->expects(self::never())->method('isEveryEntryVisible');
+        $access = $this->createStub(AccessControlInterface::class);
+        $access->method('readScope')->willReturn($scope);
+        $this->mockBackend
+            ->expects(self::once())
+            ->method('search')
+            ->willReturnCallback($this->sliceAware());
+
+        $this->drive(
+            $this->makeHandler($access),
+            $this->makeSearchMessage(
+                searchRequest: $this->makeSearchRequest('(cn=*)')
+                    ->select(SearchRequest::ATTRIBUTES_NONE)
+                    ->useBaseScope(),
+            ),
+        );
     }
 
     public function test_a_page_is_filled_past_entries_access_control_hides(): void

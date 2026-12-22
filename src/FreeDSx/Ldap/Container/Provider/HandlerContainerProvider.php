@@ -548,7 +548,8 @@ final class HandlerContainerProvider implements ContainerProviderInterface
 
     private function makeSearchResultGateFactory(Container $container): SearchResultGateFactory
     {
-        $schema = $container->get(ServerOptions::class)->getSchema();
+        $options = $container->get(ServerOptions::class);
+        $schema = $options->getSchema();
 
         return new SearchResultGateFactory(
             $container->get(AccessControlInterface::class),
@@ -559,6 +560,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $container->get(LinkedLeafWitness::class),
             ),
             $schema,
+            fixedAccess: $options->getConfigReloader() === null,
         );
     }
 

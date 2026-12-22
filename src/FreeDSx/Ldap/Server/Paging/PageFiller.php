@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -83,6 +84,10 @@ final readonly class PageFiller
             $request,
             $token,
         );
+        $attributes = $this->attributesForRead(
+            $request,
+            $gate,
+        );
         $exhausted = false;
         $hasFurtherMatch = false;
 
@@ -98,6 +103,7 @@ final readonly class PageFiller
                 $pagingRequest,
                 $page->nextSlice($isFilling, $budget->deadline()),
                 $budget->remainingLookthrough(),
+                $attributes,
             )->fetched();
 
             $end = $this->collectSlice(
@@ -282,6 +288,7 @@ final readonly class PageFiller
         PagingRequest $pagingRequest,
         PageSlice $slice,
         int $lookthrough,
+        SearchAttributes $attributes,
     ): EntryStream {
         return $this->backend->search(
             $pagingRequest->getSearchRequest(),
@@ -297,6 +304,7 @@ final readonly class PageFiller
                     maxLinkedValues: $this->limits->maxLinkedValues(),
                 ),
                 slice: $slice,
+                attributes: $attributes,
             ),
         );
     }

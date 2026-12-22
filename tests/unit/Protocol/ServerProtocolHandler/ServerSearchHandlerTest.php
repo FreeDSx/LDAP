@@ -48,6 +48,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
@@ -60,6 +61,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
@@ -131,6 +133,54 @@ final class ServerSearchHandlerTest extends TestCase
             });
 
         $this->subject = $this->makeHandler($this->mockAccessControl);
+    }
+
+    public function test_it_lets_storage_read_only_dns_for_matches_when_no_attributes_are_requested(): void
+    {
+        $this->mockBackend
+            ->expects(self::once())
+            ->method('search')
+            ->with(
+                self::anything(),
+                self::anything(),
+                self::anything(),
+                self::callback(static fn(SearchReadOptions $read): bool => $read->attributes === SearchAttributes::DNsOnly),
+            )
+            ->willReturn(EntryStream::of($this->makeGenerator()));
+
+        $this->drive(
+            $this->subject,
+            new LdapMessageRequest(
+                2,
+                (new SearchRequest(
+                    Filters::present('cn'),
+                    SearchRequest::ATTRIBUTES_NONE,
+                ))->base('dc=foo,dc=bar')->useSubtreeScope(),
+            ),
+        );
+    }
+
+    public function test_a_dn_only_base_search_skips_checking_visibility_of_every_entry(): void
+    {
+        $scope = $this->createMock(ReadScopeInterface::class);
+        $scope->expects(self::never())->method('isEveryEntryVisible');
+        $access = $this->createStub(AccessControlInterface::class);
+        $access->method('readScope')->willReturn($scope);
+        $this->mockBackend
+            ->expects(self::once())
+            ->method('search')
+            ->willReturn(EntryStream::of($this->makeGenerator()));
+
+        $this->drive(
+            $this->makeHandler($access),
+            new LdapMessageRequest(
+                2,
+                (new SearchRequest(
+                    Filters::present('cn'),
+                    SearchRequest::ATTRIBUTES_NONE,
+                ))->base('dc=foo,dc=bar')->useBaseScope(),
+            ),
+        );
     }
 
     public function test_it_should_send_entries_from_the_backend_to_the_client(): void

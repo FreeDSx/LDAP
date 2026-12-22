@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+
 /**
  * What a list query selects for each entry it reads.
  *
@@ -28,6 +30,11 @@ enum ListColumns
     case Keys;
 
     /**
+     * The entry key and both spellings of the DN.
+     */
+    case Names;
+
+    /**
      * The stored entry.
      */
     case Entries;
@@ -37,10 +44,12 @@ enum ListColumns
      */
     case EntriesWithChildFlag;
 
-    public static function forEntries(bool $withChildFlag): self
+    public static function forEntries(EntryProjection $projection): self
     {
-        return $withChildFlag
-            ? self::EntriesWithChildFlag
-            : self::Entries;
+        return match (true) {
+            $projection->withHasSubordinates => self::EntriesWithChildFlag,
+            $projection->attributes === [] => self::Names,
+            default => self::Entries,
+        };
     }
 }

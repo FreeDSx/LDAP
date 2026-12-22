@@ -69,6 +69,7 @@ final class SearchResultGate
         private readonly AttributeProjection $projection,
         private readonly TokenInterface $token,
         private readonly FilterInterface $filter,
+        private readonly bool $fixedAccess = false,
     ) {
         $this->scope = $this->accessControl->readScope($this->token);
         $this->linkedReads = $this->linkedReadsOf($this->scope);
@@ -169,6 +170,17 @@ final class SearchResultGate
         $name = Attribute::normalizeName($attribute);
 
         return $this->readVerdicts[$name] ??= $this->scope->verdict($name);
+    }
+
+    /**
+     * Group membership can change a confidential grant even when the policy never reloads.
+     */
+    public function canReadDNsOnly(): bool
+    {
+        return $this->projection->returnsNoAttributes()
+            && $this->fixedAccess
+            && !$this->strippedMatcher->readsConfidentialType($this->filter)
+            && $this->admitsEveryMatch();
     }
 
     /**

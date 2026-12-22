@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\NoOperationSignal;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -575,7 +576,7 @@ class GroupClosure implements GroupClosureInterface
                     maxSearchLookthrough: 0,
                     maxLinkedValues: 0,
                 ),
-                withDerived: false,
+                attributes: SearchAttributes::Stored,
                 signal: $signal,
             ),
         )->entries();

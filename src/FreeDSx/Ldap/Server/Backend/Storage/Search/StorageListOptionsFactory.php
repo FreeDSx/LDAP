@@ -90,6 +90,7 @@ final readonly class StorageListOptionsFactory
                 $read,
             ),
             sortKeys: $this->sortKeysOf($controls),
+            dnOnlyWhenMatched: $read->attributes === SearchAttributes::DNsOnly,
             bounds: new ReadBounds(
                 deadline: $read->slice->deadline ?? ($timeLimit > 0
                     ? microtime(true) + $timeLimit
@@ -125,7 +126,7 @@ final readonly class StorageListOptionsFactory
                 $typedownKeys,
             ),
             linkCap: EntryProjection::linkCapFor(($read->limits ?? $this->limits)->maxLinkedValues()),
-            withHasSubordinates: $read->withDerived && $this->wantsHasSubordinates($request),
+            withHasSubordinates: $read->attributes->includesDerived() && $this->wantsHasSubordinates($request),
             windows: $this->linkWindows($request),
             backlinks: $this->linked
                 ->backlinks()

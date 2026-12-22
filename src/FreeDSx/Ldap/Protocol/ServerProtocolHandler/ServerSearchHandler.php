@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
@@ -81,6 +82,10 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
             return $refusal;
         }
 
+        $gate = $this->gateFactory->forRequest(
+            $request,
+            $token,
+        );
         $backendResult = $this->backend->search(
             $request,
             $this->subentryVisibility(
@@ -94,6 +99,10 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
             new SearchReadOptions(
                 limits: $this->limits,
                 signal: $cancellation,
+                attributes: $this->attributesForRead(
+                    $request,
+                    $gate,
+                ),
             ),
         );
 
@@ -102,7 +111,7 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
                 $backendResult,
                 $request,
                 $state,
-                $token,
+                $gate,
             ),
             $state,
         );
@@ -136,17 +145,13 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
         EntryStream $backend,
         SearchRequest $request,
         SearchResultState $state,
-        TokenInterface $token,
+        SearchResultGate $gate,
     ): Generator {
         $sizeLimit = $this->effectiveLimit(
             $request->getSizeLimit(),
             $this->limits->maxSearchSize(),
         );
         $emitted = 0;
-        $gate = $this->gateFactory->forRequest(
-            $request,
-            $token,
-        );
 
         foreach ($backend->entries() as $entry) {
             $returned = $gate->admit($entry);

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Search;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +25,9 @@ final class SearchReadOptionsTest extends TestCase
 
         self::assertNull($read->limits);
         self::assertNull($read->slice);
-        self::assertTrue($read->withDerived);
+        self::assertSame(
+            SearchAttributes::Requested,
+            $read->attributes,
+        );
     }
 }

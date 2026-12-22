@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\ChangeStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -78,7 +79,7 @@ final class SyncRefresherTest extends TestCase
 
     private ?SearchLimits $searchedWithin = null;
 
-    private ?bool $searchedWithDerived = null;
+    private ?SearchAttributes $searchedAttributes = null;
 
     protected function setUp(): void
     {
@@ -93,7 +94,7 @@ final class SyncRefresherTest extends TestCase
             ): EntryStream {
                 $this->searched = $request;
                 $this->searchedWithin = $read->limits;
-                $this->searchedWithDerived = $read->withDerived;
+                $this->searchedAttributes = $read->attributes;
 
                 return EntryStream::of($this->stream(...$this->stored));
             });
@@ -214,7 +215,10 @@ final class SyncRefresherTest extends TestCase
     {
         $this->refresh();
 
-        self::assertFalse($this->searchedWithDerived);
+        self::assertSame(
+            SearchAttributes::Stored,
+            $this->searchedAttributes,
+        );
     }
 
     public function test_a_full_refresh_ignores_the_servers_size_time_and_lookthrough_limits(): void

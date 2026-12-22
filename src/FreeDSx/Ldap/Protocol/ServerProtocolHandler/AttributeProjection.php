@@ -103,6 +103,11 @@ final class AttributeProjection
         );
     }
 
+    public function returnsNoAttributes(): bool
+    {
+        return $this->returnNone;
+    }
+
     public function project(Entry $entry): Entry
     {
         if ($this->returnNone) {

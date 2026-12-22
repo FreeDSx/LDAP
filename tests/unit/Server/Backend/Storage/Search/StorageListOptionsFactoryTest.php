@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -128,6 +129,36 @@ final class StorageListOptionsFactoryTest extends TestCase
                 'surname',
             ],
             $this->subject->projectionFor($request)->attributes,
+        );
+    }
+
+    public function test_a_dn_only_read_keeps_filter_attributes_until_a_match_is_confirmed(): void
+    {
+        $options = $this->subject->make(
+            $this->request->setAttributes(SearchRequest::ATTRIBUTES_NONE),
+            new Dn('dc=foo,dc=bar'),
+            new ControlBag(),
+            SubentryVisibility::All,
+            new SearchReadOptions(attributes: SearchAttributes::DNsOnly),
+        );
+
+        self::assertSame(
+            ['objectclass'],
+            $options->projection->attributes,
+        );
+        self::assertSame(
+            [],
+            $options->forMatches()->projection->attributes,
+        );
+    }
+
+    public function test_requesting_no_attributes_alone_keeps_filter_values_for_admission(): void
+    {
+        $options = $this->make($this->request->setAttributes(SearchRequest::ATTRIBUTES_NONE));
+
+        self::assertSame(
+            ['objectclass'],
+            $options->forMatches()->projection->attributes,
         );
     }
 

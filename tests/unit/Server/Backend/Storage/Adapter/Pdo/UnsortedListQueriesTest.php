@@ -461,7 +461,7 @@ final class UnsortedListQueriesTest extends TestCase
                 filter: null,
                 limit: null,
                 after: PageCursor::afterEntry(41),
-                withChildFlag: true,
+                columns: ListColumns::EntriesWithChildFlag,
             ),
             500,
         );
@@ -737,7 +737,7 @@ final class UnsortedListQueriesTest extends TestCase
         ));
 
         self::assertSame(
-            self::flat($dialect->queryFetchAll(ListColumns::forEntries(false))
+            self::flat($dialect->queryFetchAll(ListColumns::Entries)
                 . ' WHERE ' . $dialect->querySubentryCondition(
                     'entry_id',
                     true,

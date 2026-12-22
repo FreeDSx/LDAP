@@ -33,6 +33,7 @@ final readonly class StorageListOptions
 {
     /**
      * @param SortKey[] $sortKeys
+     * @param bool $dnOnlyWhenMatched Whether the projection is needed only to evaluate the filter.
      */
     public function __construct(
         public ListScope $scope,
@@ -40,7 +41,29 @@ final readonly class StorageListOptions
         public EntryProjection $projection = new EntryProjection(),
         public array $sortKeys = [],
         public ReadBounds $bounds = new ReadBounds(),
+        private bool $dnOnlyWhenMatched = false,
     ) {}
+
+    /**
+     * Once storage has settled the filter, its attributes need not travel with the result.
+     */
+    public function forMatches(): self
+    {
+        if (!$this->dnOnlyWhenMatched) {
+            return $this;
+        }
+
+        return new self(
+            scope: $this->scope,
+            filter: $this->filter,
+            projection: new EntryProjection(
+                attributes: [],
+                linkCap: 0,
+            ),
+            sortKeys: $this->sortKeys,
+            bounds: $this->bounds,
+        );
+    }
 
     /**
      * Every entry in scope, for internal callers that have no requested filter to apply.

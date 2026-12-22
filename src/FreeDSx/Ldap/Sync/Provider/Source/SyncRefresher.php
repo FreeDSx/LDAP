@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
+use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -98,7 +99,7 @@ readonly class SyncRefresher
                     maxLinkedValues: 0,
                 ))->mergedOver($this->limits),
                 // RFC 4533 §4.2: the attributes computed per read are left out of every entry sent.
-                withDerived: false,
+                attributes: SearchAttributes::Stored,
                 signal: $query->cancellation,
             ),
         );

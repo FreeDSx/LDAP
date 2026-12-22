@@ -56,6 +56,10 @@ readonly class SortedReads
             $options->filter,
             $namingContext?->key,
         );
+        $exact = $filterResult?->isExact === true;
+        if ($exact) {
+            $options = $options->forMatches();
+        }
 
         return EntryStream::positioned(
             $this->generateSortedBatches(
@@ -69,7 +73,7 @@ readonly class SortedReads
                 $options,
                 $options->bounds->rowsToRead(),
             ),
-            $filterResult !== null && $filterResult->isExact,
+            $exact,
         );
     }
 
