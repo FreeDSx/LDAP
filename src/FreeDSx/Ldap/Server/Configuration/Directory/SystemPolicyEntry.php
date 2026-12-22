@@ -44,6 +44,7 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
     private function __construct(
         ConfigDn $dn,
         private bool $neverLocks,
+        private bool $storesVerifiers,
     ) {
         $this->dn = $dn->dn();
     }
@@ -53,14 +54,19 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
         return new self(
             ConfigDn::ManagerPolicy,
             neverLocks: false,
+            storesVerifiers: false,
         );
     }
 
+    /**
+     * A node's secret is stored as a SCRAM verifier, which the manager's password is kept off.
+     */
     public static function forNodes(): self
     {
         return new self(
             ConfigDn::NodePolicy,
             neverLocks: true,
+            storesVerifiers: true,
         );
     }
 
@@ -79,6 +85,7 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
             PasswordPolicyOid::NAME_PWD_MIN_DELAY,
             PasswordPolicyOid::NAME_PWD_MAX_DELAY,
             PasswordPolicyOid::NAME_PWD_FAILURE_COUNT_INTERVAL,
+            PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME,
         ];
     }
 
@@ -101,6 +108,7 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
                 PasswordPolicyOid::NAME_PWD_MIN_DELAY => ['1'],
                 PasswordPolicyOid::NAME_PWD_MAX_DELAY => ['5'],
                 PasswordPolicyOid::NAME_PWD_FAILURE_COUNT_INTERVAL => ['300'],
+                ...($this->storesVerifiers ? [PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME => ['scram-sha-256']] : []),
             ],
         );
     }
@@ -135,15 +143,19 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
                 'The node password policy cannot lock out, expire or force a change of a password.',
             );
         }
-        if (!self::hashesAboveTheFloor($policy)) {
+        if (!$this->hashesAboveTheFloor($policy)) {
             throw new InvalidArgumentException(
-                'A system password policy can only store with argon2id or bcrypt, which meet the minimum hash cost.',
+                'A system password policy can only store with a scheme that meets the minimum hash cost.',
             );
         }
     }
 
-    private static function hashesAboveTheFloor(PasswordPolicy $policy): bool
+    private function hashesAboveTheFloor(PasswordPolicy $policy): bool
     {
+        if ($this->storesVerifiers && $policy->storageScheme === PasswordStorageScheme::ScramSha256) {
+            return true;
+        }
+
         return in_array(
             $policy->storageScheme,
             [

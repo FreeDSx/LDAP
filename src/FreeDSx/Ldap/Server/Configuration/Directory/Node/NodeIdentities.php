@@ -75,7 +75,7 @@ readonly class NodeIdentities
                 continue;
             }
             foreach ($attribute->getValues() as $value) {
-                if (!$this->floor->meets($value)) {
+                if (!$this->floor->meetsForNode($value)) {
                     return false;
                 }
             }

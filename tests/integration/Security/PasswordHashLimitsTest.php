@@ -156,7 +156,7 @@ final class PasswordHashLimitsTest extends TestCase
     }
 
     /**
-     * The user holds a cost 5 bcrypt hash, and the server hashes with SSHA so its own cost raises no bcrypt limit.
+     * The user holds a cost 5 bcrypt hash, and the server hashes with bcrypt at cost 4, raising no limit above it.
      */
     private function authenticatorWith(
         PasswordHashLimits $limits,
@@ -205,7 +205,7 @@ final class PasswordHashLimitsTest extends TestCase
             ->setPasswordConfig(
                 (new PasswordConfig())
                     ->setHashLimits($limits)
-                    ->setStorage(PasswordStorage::ssha()),
+                    ->setStorage(PasswordStorage::bcrypt(4)),
             );
     }
 }

@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use SensitiveParameter;
 
 use function array_diff;
 
@@ -128,7 +129,7 @@ readonly class StoredPassword
         }
 
         foreach ($supplied as $value) {
-            if ($this->floor->meets($value)) {
+            if ($this->meetsFloor($entry->getDn(), $value)) {
                 continue;
             }
 
@@ -138,6 +139,16 @@ readonly class StoredPassword
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }
+    }
+
+    private function meetsFloor(
+        Dn $dn,
+        #[SensitiveParameter]
+        string $value,
+    ): bool {
+        return NodeEntry::isNode($dn)
+            ? $this->floor->meetsForNode($value)
+            : $this->floor->meets($value);
     }
 
     private static function isCredential(Dn $dn): bool

@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -108,6 +109,7 @@ final class MechanismOptionsBuilderFactoryTest extends TestCase
                 new Dn('cn=user,dc=foo,dc=bar'),
             ));
         $options = TestServerOptions::cheaplyHashed();
+        $options->getPasswordConfig()->setStorage(PasswordStorage::bcrypt(4));
         $options->getPasswordConfig()->setHashLimits(new PasswordHashLimits(bcryptCost: 4));
         $subject = new MechanismOptionsBuilderFactory(
             $this->mockAuthenticator,

@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
+use FreeDSx\Sasl\Options\ScramOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
@@ -78,7 +79,7 @@ final class NodeRegistryServerTest extends ServerTestCase
         );
     }
 
-    public function test_the_manager_registers_a_node_whose_password_is_stored_hashed(): void
+    public function test_the_manager_registers_a_node_whose_password_is_stored_as_a_scram_verifier(): void
     {
         $this->register(self::NODE_DN);
 
@@ -87,8 +88,8 @@ final class NodeRegistryServerTest extends ServerTestCase
             ['read-only'],
             $node?->get('freeDSxNodeRole')?->getValues(),
         );
-        self::assertMatchesRegularExpression(
-            '/^\{[A-Z0-9]+\}/',
+        self::assertStringStartsWith(
+            '{SCRAM-SHA-256}SCRAM-SHA-256$',
             (string) $node->get('userPassword')?->firstValue(),
         );
     }
@@ -425,6 +426,23 @@ final class NodeRegistryServerTest extends ServerTestCase
                 ->setUsername(self::NODE_DN)
                 ->setPassword(self::PASSWORD),
             MechanismName::PLAIN,
+        );
+
+        self::assertSame(
+            'dn:' . self::NODE_DN,
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function test_a_node_scram_binds_with_its_password(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->ldapClient()->bindSasl(
+            (new ScramOptions())
+                ->setUsername(self::NODE_DN)
+                ->setPassword(self::PASSWORD),
+            MechanismName::SCRAM_SHA256,
         );
 
         self::assertSame(

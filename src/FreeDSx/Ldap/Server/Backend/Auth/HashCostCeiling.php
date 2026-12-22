@@ -31,7 +31,7 @@ use function substr;
 /**
  * Decides whether a verify fits the limits, by the presented password's length and the stored hash's cost and format.
  *
- * Note: The limits never fall below what the server's own scheme and cost produce; its own hashes always verify.
+ * Note: The limits never fall below what the server hashes with under any scheme a policy can select.
  *
  * @internal
  *
@@ -202,62 +202,51 @@ readonly class HashCostCeiling
 
     private function bcryptCost(): int
     {
-        if ($this->hashing->getScheme() !== PasswordStorageScheme::Bcrypt) {
-            return $this->limits->getBcryptCost();
-        }
-
         return max(
             $this->limits->getBcryptCost(),
-            $this->hashing->getBcryptCost(),
+            $this->hashingUnder(PasswordStorageScheme::Bcrypt)->getBcryptCost(),
         );
     }
 
     private function argon2Memory(): int
     {
-        if ($this->hashing->getScheme() !== PasswordStorageScheme::Argon2) {
-            return $this->limits->getArgon2Memory();
-        }
-
         return max(
             $this->limits->getArgon2Memory(),
-            $this->hashing->getArgon2Memory(),
+            $this->hashingUnder(PasswordStorageScheme::Argon2)->getArgon2Memory(),
         );
     }
 
     private function argon2MemoryPasses(): int
     {
-        if ($this->hashing->getScheme() !== PasswordStorageScheme::Argon2) {
-            return $this->limits->getArgon2MemoryPasses();
-        }
+        $hashing = $this->hashingUnder(PasswordStorageScheme::Argon2);
 
         return max(
             $this->limits->getArgon2MemoryPasses(),
-            $this->hashing->getArgon2Memory() * $this->hashing->getArgon2Passes(),
+            $hashing->getArgon2Memory() * $hashing->getArgon2Passes(),
         );
     }
 
     private function argon2Threads(): int
     {
-        if ($this->hashing->getScheme() !== PasswordStorageScheme::Argon2) {
-            return $this->limits->getArgon2Threads();
-        }
-
         return max(
             $this->limits->getArgon2Threads(),
-            $this->hashing->getArgon2Threads(),
+            $this->hashingUnder(PasswordStorageScheme::Argon2)->getArgon2Threads(),
         );
     }
 
     private function scramIterations(): int
     {
-        if ($this->hashing->getScheme() !== PasswordStorageScheme::ScramSha256) {
-            return $this->limits->getScramIterations();
-        }
-
         return max(
             $this->limits->getScramIterations(),
-            $this->hashing->getScramIterations(),
+            $this->hashingUnder(PasswordStorageScheme::ScramSha256)->getScramIterations(),
         );
+    }
+
+    private function hashingUnder(PasswordStorageScheme $scheme): PasswordStorage
+    {
+        return $this->hashing->getScheme() === $scheme
+            ? $this->hashing
+            : $scheme->defaultStorage();
     }
 
     private static function extendedDesRounds(string $count): int

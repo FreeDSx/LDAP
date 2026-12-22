@@ -25,4 +25,9 @@ use FreeDSx\Ldap\Entry\Entry;
 interface PasswordStorageSelector
 {
     public function serviceFor(Entry $entry): PasswordStorageService;
+
+    /**
+     * The service governing the position named by a bind name that reached no entry.
+     */
+    public function serviceForName(string $name): PasswordStorageService;
 }

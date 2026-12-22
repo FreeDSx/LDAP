@@ -77,6 +77,18 @@ final class PolicyPasswordStorageSelectorTest extends TestCase
         );
     }
 
+    public function test_it_selects_the_service_for_the_policy_covering_a_name_without_an_entry(): void
+    {
+        $selector = $this->selectorFor(new PasswordPolicy(
+            storageScheme: PasswordStorageScheme::Bcrypt,
+        ));
+
+        self::assertSame(
+            $this->bcrypt,
+            $selector->serviceForName('cn=nobody,dc=foo,dc=bar'),
+        );
+    }
+
     private function selectorFor(?PasswordPolicy $governing): PolicyPasswordStorageSelector
     {
         return new PolicyPasswordStorageSelector(

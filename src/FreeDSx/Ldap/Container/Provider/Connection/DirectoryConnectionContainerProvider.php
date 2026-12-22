@@ -64,6 +64,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslBindPolicyEnforcer;
@@ -421,6 +422,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $this->bindNameResolverFor($container),
             $container->get(ReadBackendInterface::class),
             $container->get(PasswordStorageService::class),
+            $container->get(PasswordStorageSelector::class),
         );
     }
 

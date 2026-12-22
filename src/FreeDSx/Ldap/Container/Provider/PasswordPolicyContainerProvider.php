@@ -27,7 +27,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageServices;
 use FreeDSx\Ldap\Server\Backend\Auth\PolicyPasswordStorageSelector;
-use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -105,7 +104,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
         $configured = $container->get(ServerOptions::class)->getPasswordConfig()->getStorage();
         $scram = $configured->getScheme() === PasswordStorageScheme::ScramSha256
             ? $configured
-            : self::defaultStorageFor(PasswordStorageScheme::ScramSha256);
+            : PasswordStorageScheme::ScramSha256->defaultStorage();
 
         return new ScramCredentialChooser(
             $container->get(ScramMockSecretInterface::class),
@@ -269,7 +268,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             if ($scheme === $configured->getScheme()) {
                 continue;
             }
-            $storage = self::defaultStorageFor($scheme);
+            $storage = $scheme->defaultStorage();
             $byScheme[$scheme->value] = new PasswordStorageService(
                 $storage,
                 new HashCostCeiling(
@@ -284,17 +283,6 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             $default,
             $byScheme,
         );
-    }
-
-    private static function defaultStorageFor(PasswordStorageScheme $scheme): PasswordStorage
-    {
-        return match ($scheme) {
-            PasswordStorageScheme::Argon2 => PasswordStorage::argon2id(),
-            PasswordStorageScheme::Bcrypt => PasswordStorage::bcrypt(),
-            PasswordStorageScheme::Ssha => PasswordStorage::ssha(),
-            PasswordStorageScheme::Clear => PasswordStorage::clear(),
-            PasswordStorageScheme::ScramSha256 => PasswordStorage::scramSha256(),
-        };
     }
 
     private function makePasswordStorageSelector(Container $container): PasswordStorageSelector

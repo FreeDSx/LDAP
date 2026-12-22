@@ -274,7 +274,7 @@ $options = new ServerOptions(
 ```
 
 The base DN on the primary `ClientOptions` is the subtree the replica mirrors, and must fall within what the provider
-lets the node sync.
+lets the node sync. A replica can bind with SCRAM-SHA-256 instead when the provider offers it.
 
 ### Requirements
 

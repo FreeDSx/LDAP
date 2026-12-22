@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -165,7 +166,7 @@ final class SystemPolicyEntryTest extends TestCase
         string $scheme,
     ): void {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('A system password policy can only store with argon2id or bcrypt');
+        $this->expectExceptionMessage('A system password policy can only store with a scheme that meets');
 
         $policy->assertValid($policy->seed(TestServerOptions::defaults())->set(
             'pwdStorageScheme',
@@ -186,10 +187,29 @@ final class SystemPolicyEntryTest extends TestCase
             SystemPolicyEntry::forNodes(),
             'clear',
         ];
-        yield 'the nodes under scram-sha-256' => [
-            SystemPolicyEntry::forNodes(),
+        yield 'the manager under scram-sha-256' => [
+            SystemPolicyEntry::forManager(),
             'scram-sha-256',
         ];
+    }
+
+    public function test_the_node_policy_stores_node_secrets_as_scram_verifiers(): void
+    {
+        $nodes = SystemPolicyEntry::forNodes();
+        $seeded = $nodes->seed(TestServerOptions::defaults());
+
+        $nodes->assertValid($seeded);
+
+        self::assertSame(
+            [
+                PasswordStorageScheme::ScramSha256,
+                null,
+            ],
+            [
+                PasswordPolicy::fromEntry($seeded)->storageScheme,
+                PasswordPolicy::fromEntry($this->subject->seed(TestServerOptions::defaults()))->storageScheme,
+            ],
+        );
     }
 
     #[DataProvider('strongSchemeProvider')]
