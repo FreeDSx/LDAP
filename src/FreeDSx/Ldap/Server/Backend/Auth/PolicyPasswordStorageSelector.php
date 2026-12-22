@@ -36,4 +36,11 @@ final readonly class PolicyPasswordStorageSelector implements PasswordStorageSel
             $this->resolver->resolveFor($entry)?->storageScheme,
         );
     }
+
+    public function serviceForName(string $name): PasswordStorageService
+    {
+        return $this->services->forScheme(
+            $this->resolver->resolveForUnknownName($name)?->storageScheme,
+        );
+    }
 }

@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth;
 
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
+
 /**
  * Storage scheme used by {@see PasswordStorageService} when encoding a new password.
  */
@@ -23,4 +25,18 @@ enum PasswordStorageScheme: string
     case Argon2 = '{ARGON2}';
     case Clear = '{CLEAR}';
     case ScramSha256 = '{SCRAM-SHA-256}';
+
+    /**
+     * The storage a password policy selecting this scheme hashes with, when it is not the configured one.
+     */
+    public function defaultStorage(): PasswordStorage
+    {
+        return match ($this) {
+            self::Argon2 => PasswordStorage::argon2id(),
+            self::Bcrypt => PasswordStorage::bcrypt(),
+            self::Ssha => PasswordStorage::ssha(),
+            self::Clear => PasswordStorage::clear(),
+            self::ScramSha256 => PasswordStorage::scramSha256(),
+        };
+    }
 }

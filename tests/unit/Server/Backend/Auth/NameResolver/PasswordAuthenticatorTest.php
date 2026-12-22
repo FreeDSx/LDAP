@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -29,6 +30,7 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -623,13 +625,15 @@ final class PasswordAuthenticatorTest extends TestCase
             ->method('resolve')
             ->willReturn($entry);
 
+        $passwordStorage = $this->fromContainer(
+            PasswordStorageService::class,
+            options: TestServerOptions::cheaplyHashed(),
+        );
         $identity = (new PasswordAuthenticator(
             $this->mockResolver,
             $this->mockBackend,
-            $this->fromContainer(
-                PasswordStorageService::class,
-                options: TestServerOptions::cheaplyHashed(),
-            ),
+            $passwordStorage,
+            new FixedPasswordStorageSelector($passwordStorage),
         ))->getSaslIdentity('alice', MechanismName::SCRAM_SHA256);
 
         self::assertInstanceOf(SaslIdentity::class, $identity);
@@ -649,6 +653,35 @@ final class PasswordAuthenticatorTest extends TestCase
         self::assertGreaterThan(
             $compared * self::MIN_COMPARISON_COST_RATIO,
             $unresolved,
+        );
+    }
+
+    public function test_a_name_resolving_to_nothing_is_compared_under_the_storage_its_position_selects(): void
+    {
+        $passwordStorage = $this->fromContainer(
+            PasswordStorageService::class,
+            options: TestServerOptions::cheaplyHashed(),
+        );
+        $selector = $this->createMock(PasswordStorageSelector::class);
+        $selector->expects(self::once())
+            ->method('serviceForName')
+            ->with('cn=nobody,dc=example,dc=com')
+            ->willReturn($passwordStorage);
+        $resolver = $this->createMock(BindNameResolverInterface::class);
+        $resolver->method('resolve')
+            ->willReturn(null);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        (new PasswordAuthenticator(
+            $resolver,
+            $this->mockBackend,
+            $passwordStorage,
+            $selector,
+        ))->authenticate(
+            'cn=nobody,dc=example,dc=com',
+            'wrong',
         );
     }
 
@@ -757,6 +790,7 @@ final class PasswordAuthenticatorTest extends TestCase
             $resolver,
             $this->mockBackend,
             $passwordStorage,
+            new FixedPasswordStorageSelector($passwordStorage),
         );
     }
 
@@ -770,6 +804,7 @@ final class PasswordAuthenticatorTest extends TestCase
             $resolver,
             $this->mockBackend,
             $passwordStorage,
+            new FixedPasswordStorageSelector($passwordStorage),
         );
     }
 
@@ -782,14 +817,16 @@ final class PasswordAuthenticatorTest extends TestCase
                 $this->mockBackend,
             )
             ->willReturn($resolvedEntry);
+        $passwordStorage = $this->fromContainer(
+            PasswordStorageService::class,
+            options: TestServerOptions::cheaplyHashed(),
+        );
 
         return new PasswordAuthenticator(
             $this->mockResolver,
             $this->mockBackend,
-            $this->fromContainer(
-                PasswordStorageService::class,
-                options: TestServerOptions::cheaplyHashed(),
-            ),
+            $passwordStorage,
+            new FixedPasswordStorageSelector($passwordStorage),
         );
     }
 }

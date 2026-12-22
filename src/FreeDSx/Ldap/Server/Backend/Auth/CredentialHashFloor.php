@@ -15,6 +15,9 @@ namespace FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
+use FreeDSx\Sasl\Exception\SaslException;
+use FreeDSx\Sasl\Mechanism\HashAlgorithm;
+use FreeDSx\Sasl\Mechanism\ScramCredential;
 use SensitiveParameter;
 
 use function preg_match;
@@ -30,6 +33,8 @@ use function strtoupper;
 readonly class CredentialHashFloor
 {
     private const SCHEMED = '/^\{([A-Za-z0-9.\/_-]+)\}(.*)$/s';
+
+    private const SCRAM_SHA256 = 'SCRAM-SHA-256';
 
     /**
      * A bcrypt hash: its variant, its two-digit cost, then its salt and digest.
@@ -77,6 +82,16 @@ readonly class CredentialHashFloor
     }
 
     /**
+     * Whether a node may hold the password: one that meets the floor, or a SCRAM-SHA-256 verifier.
+     */
+    public function meetsForNode(
+        #[SensitiveParameter]
+        string $password,
+    ): bool {
+        return $this->meets($password) || self::meetsScram($password);
+    }
+
+    /**
      * Whether the hashes a storage writes meet the floor, letting a cleartext password it hashes hold a credential.
      */
     public function admitsStorage(PasswordStorage $storage): bool
@@ -89,6 +104,41 @@ readonly class CredentialHashFloor
             PasswordStorageScheme::Bcrypt => $storage->getBcryptCost() >= $this->limits->getMinBcryptCost(),
             default => false,
         };
+    }
+
+    private static function meetsScram(
+        #[SensitiveParameter]
+        string $password,
+    ): bool {
+        $verifier = self::hashUnder(
+            self::SCRAM_SHA256,
+            $password,
+        );
+
+        if ($verifier === null) {
+            return false;
+        }
+
+        try {
+            $credential = ScramCredential::fromString($verifier);
+        } catch (SaslException) {
+            return false;
+        }
+
+        return $credential->getAlgorithm() === HashAlgorithm::SHA256
+            && $credential->getIterations() >= HashCostCeiling::SCRAM_MIN_ITERATIONS;
+    }
+
+    private static function hashUnder(
+        string $scheme,
+        #[SensitiveParameter]
+        string $password,
+    ): ?string {
+        if (preg_match(self::SCHEMED, $password, $matches) !== 1 || strtoupper($matches[1]) !== $scheme) {
+            return null;
+        }
+
+        return $matches[2];
     }
 
     private function meetsArgon2(string $hash): bool

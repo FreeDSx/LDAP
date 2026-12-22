@@ -38,6 +38,7 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
         private BindNameResolverInterface $resolver,
         private ReadBackendInterface $backend,
         private PasswordStorageService $passwordStorage,
+        private PasswordStorageSelector $storageSelector,
     ) {}
 
     public function authenticate(
@@ -52,18 +53,25 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
             );
         } catch (AmbiguousBindNameException $ambiguous) {
             $this->denyUncomparedCredentials(
+                $this->storageSelector->serviceForName($name),
                 $password,
                 $ambiguous,
             );
         }
 
         if ($entry === null) {
-            $this->denyUncomparedCredentials($password);
+            $this->denyUncomparedCredentials(
+                $this->storageSelector->serviceForName($name),
+                $password,
+            );
         }
 
         $credentials = $this->storedCredentials($entry);
         if ($credentials === []) {
-            $this->denyUncomparedCredentials($password);
+            $this->denyUncomparedCredentials(
+                $this->storageSelector->serviceFor($entry),
+                $password,
+            );
         }
 
         foreach ($credentials as $stored) {
@@ -173,11 +181,12 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
      * Refuses a bind that reached no stored value, at the cost of one that did.
      */
     private function denyUncomparedCredentials(
+        PasswordStorageService $standIn,
         #[SensitiveParameter]
         string $password,
         ?Throwable $cause = null,
     ): never {
-        $this->passwordStorage->verifyDummy($password);
+        $standIn->verifyDummy($password);
         $this->denyCredentials($cause);
     }
 

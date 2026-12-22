@@ -28,4 +28,9 @@ final readonly class FixedPasswordStorageSelector implements PasswordStorageSele
     {
         return $this->service;
     }
+
+    public function serviceForName(string $name): PasswordStorageService
+    {
+        return $this->service;
+    }
 }

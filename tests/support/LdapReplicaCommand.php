@@ -9,6 +9,7 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\LdapServer;
+use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -26,6 +27,8 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\InMemoryReplicationCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\ReplicationCheckpointInterface;
+use FreeDSx\Sasl\Mechanism\MechanismName;
+use FreeDSx\Sasl\Options\ScramOptions;
 use RuntimeException;
 use Symfony\Component\Console\Command\Command;
 use Throwable;
@@ -185,6 +188,12 @@ final class LdapReplicaCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Make every authenticated account an administrator of the replica.',
+            )
+            ->addOption(
+                'scram-bind',
+                null,
+                InputOption::VALUE_NONE,
+                'Bind to the provider with SCRAM-SHA-256 as the replica node, which the provider then offers.',
             );
 
         foreach ($this->optionGroups() as $group) {
@@ -350,6 +359,23 @@ final class LdapReplicaCommand extends Command
             ));
     }
 
+    private function replicaBind(InputInterface $input): BindRequest
+    {
+        if ($input->getOption('scram-bind') !== true) {
+            return Operations::bind(
+                SyncOptionGroup::REPLICA_DN,
+                SyncOptionGroup::REPLICA_PASSWORD,
+            );
+        }
+
+        return Operations::bindSasl(
+            (new ScramOptions())
+                ->setUsername(SyncOptionGroup::REPLICA_DN)
+                ->setPassword(SyncOptionGroup::REPLICA_PASSWORD),
+            MechanismName::SCRAM_SHA256,
+        );
+    }
+
     private function consumerConfig(
         InputInterface $input,
         int $providerPort,
@@ -365,10 +391,7 @@ final class LdapReplicaCommand extends Command
                 )),
             $this->checkpoint($input),
         );
-        $consumerConfig->setBind(Operations::bind(
-            SyncOptionGroup::REPLICA_DN,
-            SyncOptionGroup::REPLICA_PASSWORD,
-        ));
+        $consumerConfig->setBind($this->replicaBind($input));
         $consumerConfig->setForwardInterval((float) $this->getStringOption(
             $input,
             'forward-interval',
@@ -444,6 +467,9 @@ final class LdapReplicaCommand extends Command
         // The provider's password section reaches the replica, which serves it in place of its own options.
         if ($input->getOption('report-account-lock') === true) {
             $args[] = '--report-account-lock';
+        }
+        if ($input->getOption('scram-bind') === true) {
+            $args[] = '--sasl';
         }
 
         $changes = $this->getStringOption(

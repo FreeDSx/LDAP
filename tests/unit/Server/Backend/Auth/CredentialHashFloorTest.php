@@ -31,6 +31,9 @@ final class CredentialHashFloorTest extends TestCase
 
     private const SHA256_CRYPT = '{CRYPT}$5$saltsaltsalt$0fgxaC8HaowC6TR4FZE88lVWtv8.0rsmj71G5BImol3';
 
+    private const SCRAM_VERIFIER = '{SCRAM-SHA-256}SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ=='
+        . '$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=';
+
     private CredentialHashFloor $subject;
 
     protected function setUp(): void
@@ -148,6 +151,51 @@ final class CredentialHashFloorTest extends TestCase
         yield 'MD5 crypt' => ['{CRYPT}$1$saltsalt$qjXMvbEw8oaL.CzflDugX/'];
         yield 'cleartext' => ['a-secret'];
         yield 'an empty value' => [''];
+    }
+
+    public function test_a_scram_verifier_meets_a_nodes_floor_but_not_the_managers(): void
+    {
+        self::assertSame(
+            [
+                false,
+                true,
+            ],
+            [
+                $this->subject->meets(self::SCRAM_VERIFIER),
+                $this->subject->meetsForNode(self::SCRAM_VERIFIER),
+            ],
+        );
+    }
+
+    public function test_a_hash_meeting_the_floor_meets_a_nodes_floor(): void
+    {
+        self::assertTrue($this->subject->meetsForNode(self::ARGON2ID_AT_THE_FLOOR));
+    }
+
+    #[DataProvider('failingNodeProvider')]
+    public function test_a_node_password_below_the_floor_or_malformed_fails_it(string $password): void
+    {
+        self::assertFalse($this->subject->meetsForNode($password));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function failingNodeProvider(): iterable
+    {
+        yield 'a SCRAM verifier below the minimum iterations' => [str_replace(
+            '$4096:',
+            '$4095:',
+            self::SCRAM_VERIFIER,
+        )];
+        yield 'a SCRAM verifier of another hash' => [str_replace(
+            '}SCRAM-SHA-256$',
+            '}SCRAM-SHA-1$',
+            self::SCRAM_VERIFIER,
+        )];
+        yield 'a malformed SCRAM verifier' => ['{SCRAM-SHA-256}SCRAM-SHA-256$4096:garbage'];
+        yield 'argon2id below the minimum memory' => [self::ARGON2ID_CHEAP];
+        yield 'cleartext' => ['a-secret'];
     }
 
     public function test_lowered_minimums_admit_a_cheaper_hash(): void

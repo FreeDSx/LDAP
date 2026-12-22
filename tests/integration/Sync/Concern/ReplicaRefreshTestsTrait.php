@@ -156,6 +156,31 @@ trait ReplicaRefreshTestsTrait
         self::assertNotNull($this->tryReadFromReplica(ResumedRefreshScenario::ADDED_DN));
     }
 
+    public function test_a_replica_binding_with_scram_syncs_from_its_provider(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scram-bind',
+            ],
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+
+        $this->writeToProvider(static function (LdapClient $provider): void {
+            $provider->create(Entry::fromArray(
+                'ou=scram,dc=foo,dc=bar',
+                [
+                    'objectClass' => 'organizationalUnit',
+                    'ou' => 'scram',
+                ],
+            ));
+        });
+
+        self::assertNotNull($this->waitForReplica('ou=scram,dc=foo,dc=bar'));
+    }
+
     public function test_a_replica_whose_primary_goes_silent_reconnects_after_the_idle_timeout(): void
     {
         $this->createServerProcess(

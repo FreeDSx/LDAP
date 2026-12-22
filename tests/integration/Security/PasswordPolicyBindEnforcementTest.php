@@ -62,6 +62,7 @@ use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
 use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -1473,6 +1474,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
                 $nameResolver,
                 $this->backend,
                 $this->fromContainer(PasswordStorageService::class),
+                new FixedPasswordStorageSelector($this->fromContainer(PasswordStorageService::class)),
             ),
             $nameResolver,
             $this->backend,

@@ -278,7 +278,7 @@ final class HashCostCeilingTest extends TestCase
 
         self::assertFalse($subject->admits(
             'SCRAM-SHA-256',
-            'SCRAM-SHA-256$10001:' . self::SCRAM_SALT_AND_KEYS,
+            'SCRAM-SHA-256$15001:' . self::SCRAM_SALT_AND_KEYS,
         ));
     }
 
@@ -374,17 +374,42 @@ final class HashCostCeilingTest extends TestCase
         ));
     }
 
-    public function test_the_server_cost_raises_no_limit_for_a_scheme_it_does_not_hash_with(): void
+    public function test_lowered_limits_admit_what_a_policy_selected_scheme_hashes_with(): void
     {
         $subject = new HashCostCeiling(
-            new PasswordHashLimits(bcryptCost: 10),
+            new PasswordHashLimits(
+                bcryptCost: 10,
+                scramIterations: 10_000,
+            ),
             PasswordStorage::argon2id(),
         );
 
-        self::assertFalse($subject->admits(
-            'BCRYPT',
-            '$2y$11$' . str_repeat('a', 53),
-        ));
+        self::assertSame(
+            [
+                true,
+                false,
+                true,
+                false,
+            ],
+            [
+                $subject->admits(
+                    'BCRYPT',
+                    '$2y$12$' . self::BCRYPT_TAIL,
+                ),
+                $subject->admits(
+                    'BCRYPT',
+                    '$2y$13$' . self::BCRYPT_TAIL,
+                ),
+                $subject->admits(
+                    'SCRAM-SHA-256',
+                    'SCRAM-SHA-256$15000:' . self::SCRAM_SALT_AND_KEYS,
+                ),
+                $subject->admits(
+                    'SCRAM-SHA-256',
+                    'SCRAM-SHA-256$15001:' . self::SCRAM_SALT_AND_KEYS,
+                ),
+            ],
+        );
     }
 
     public function test_a_password_at_the_default_length_limit_is_admitted(): void

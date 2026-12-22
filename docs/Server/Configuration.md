@@ -904,14 +904,14 @@ $options->setPasswordConfig(
 
 The most work a stored password hash may ask for. A hash over a limit is refused on write and never verifies. Any
 password check that meets one logs `ldap.password.hash_over_limits`: a bind, an old password check, or the password
-history check. The limits never fall below the configured hashing.
+history check. The limits never fall below the configured hashing, or the hashing a policy's `pwdStorageScheme` selects.
 
 `maxPasswordLength` caps the bytes of a password the server verifies, since some schemes cost more the longer it is. A
 longer password fails to bind, and a cleartext `userPassword` or Password Modify new password over it is refused with
 `constraintViolation`. It cannot be set below 64, the length of a secret generated for a node.
 
 The `min*` limits are the least work a [manager](Access-Control.md#manager) or [node](#registered-nodes) password hash
-must ask for.
+must ask for. A node's SCRAM-SHA-256 verifier must ask for at least 4096 iterations.
 
 ```php
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -1399,12 +1399,12 @@ pre-hashed. Either way the manager needs TLS, StartTLS or a unix socket, as does
 `freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. Once a
 node is registered only its password, `description` and credential policy can change; to rename it or give it
 another role, register it
-again. A password is stored hashed at the [minimum hash costs](#passwordconfigsethashlimits). A replica binds to its
-provider as its node with this password. A node cannot write, and is refused once it is removed or its password
+again. By default a password is stored as a SCRAM-SHA-256 verifier. A replica binds to its provider as its node with
+this password, by simple bind or SCRAM-SHA-256. A node cannot write, and is refused once it is removed or its password
 changes. A server also refuses a node holding a password hashed below its own minimum costs, and a replica refuses
 every node. Each refusal logs `server.config.node_refused`. The nodes' password policy can be edited
 like the manager's and exists at `cn=nodes,cn=system policies,cn=config`, though it can never lock out, expire or force
-a change of a node's password, and it stores only with `argon2id` or `bcrypt`.
+a change of a node's password, and it stores only with `scram-sha-256`, `argon2id` or `bcrypt`.
 
 A provider whose id names a `read-only` node takes that entry over as its own and removes its password and
 credential policy, logging `server.config.node_taken_over`.
@@ -1540,9 +1540,9 @@ $options = new ServerOptions(
 #### setBind
 
 A `ConsumerConfig` setter for how the replica authenticates to the provider, as a `BindRequest` from `Operations::bind()`
-(simple) or `Operations::bindSasl()` (SASL, including EXTERNAL for client-certificate auth). It must bind as the node
-its id names: a simple bind of that node's DN, or a SASL bind the provider maps to it. The replica refuses to start
-otherwise.
+(simple) or `Operations::bindSasl()` (SASL, such as SCRAM-SHA-256, or EXTERNAL for client-certificate auth). It must
+bind as the node its id names: a simple bind of that node's DN, or a SASL bind the provider maps to it. The replica
+refuses to start otherwise. A SCRAM-SHA-256 bind names the node's DN and needs the provider to offer the mechanism.
 
 **Default**: none (required)
 

@@ -41,6 +41,9 @@ final class StoredPasswordTest extends TestCase
     private const STRONG = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$d3lBQTQ2TS9KV3lvNzRPUg'
         . '$DFq7FW/Cl1hkmIUILHM1Rens4u6n+iE2fxWzRQbwrKI';
 
+    private const SCRAM_VERIFIER = '{SCRAM-SHA-256}SCRAM-SHA-256$4096:W22ZaJ0SNY7soEsUEjb6gQ=='
+        . '$WG5d8oPm3OtcPnkdi4Uo7BkeZkBFzpcXkuLmtbsT4qY=:wfPLwcE6nTWhTAmQ7tl2KeoiWGPlZqQxSrmfPwDl2dU=';
+
     #[DataProvider('credentialDnProvider')]
     public function test_a_new_password_below_the_minimum_cost_on_a_credential_is_refused(string $dn): void
     {
@@ -94,6 +97,20 @@ final class StoredPasswordTest extends TestCase
         self::assertSame(
             [self::STRONG],
             $entry->get('userPassword')?->getValues(),
+        );
+    }
+
+    public function test_a_scram_verifier_for_the_manager_is_refused(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->prepare(
+            Entry::fromArray(
+                self::MANAGER_DN,
+                ['userPassword' => [self::SCRAM_VERIFIER]],
+            ),
+            [],
         );
     }
 
