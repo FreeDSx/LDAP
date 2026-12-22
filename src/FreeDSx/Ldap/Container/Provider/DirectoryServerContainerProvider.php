@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Container\OfflineWrites;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
@@ -157,6 +158,7 @@ use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverChain;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
@@ -315,6 +317,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReloadableAccessControl::class),
             ),
             AccessControlInterface::class => $this->makeAccessControl(...),
+            ProxyGrant::class => static fn(Container $c): ProxyGrant => new ProxyGrant(
+                $c->get(AccessControlInterface::class),
+                new ManagerElevation(),
+            ),
             BindNameResolverInterface::class => $this->makeIdentityResolverChain(...),
             CredentialPolicyEvaluator::class => $this->makeCredentialPolicyEvaluator(...),
             NodeCredentialPolicies::class => $this->makeNodeCredentialPolicies(...),

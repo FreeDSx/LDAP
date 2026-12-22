@@ -56,6 +56,12 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar, dc=other,dc=test and the root',
             )
             ->addOption(
+                'allow-people-sync',
+                null,
+                InputOption::VALUE_NONE,
+                'Grant the identities under ou=people,dc=foo,dc=bar the content-sync control over dc=foo,dc=bar',
+            )
+            ->addOption(
                 'no-provider',
                 null,
                 InputOption::VALUE_NONE,
@@ -113,6 +119,13 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 $this->syncControlRule(Target::subtree('dc=other,dc=test')),
                 $this->syncControlRule(Target::dn('')),
             ));
+        }
+        if ($input->getOption('allow-people-sync') === true) {
+            $options->setAclRules($options->getAclRules()->append(ControlRule::allow(
+                Subject::dnSubtree('ou=people,dc=foo,dc=bar'),
+                Target::subtree('dc=foo,dc=bar'),
+                Control::OID_SYNC_REQUEST,
+            )));
         }
         $this->denyReadToSync(
             $input,

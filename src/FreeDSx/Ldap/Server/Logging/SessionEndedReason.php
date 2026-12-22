@@ -49,6 +49,11 @@ enum SessionEndedReason: string
     case Unverified = 'unverified';
 
     /**
+     * The identity the session authenticated as is no longer granted the one it acts as.
+     */
+    case NotAuthorized = 'not_authorized';
+
+    /**
      * The reason an account state ends a session, or null when it does not.
      */
     public static function forState(AccountState $state): ?self
@@ -70,6 +75,7 @@ enum SessionEndedReason: string
             self::Moved => 'The account bound to this session was moved.',
             self::Disabled => 'The account bound to this session was disabled.',
             self::NotYetValid, self::NoLongerValid => 'The account bound to this session is outside its validity period.',
+            self::NotAuthorized => 'The grant this session acts under was withdrawn.',
         };
     }
 }

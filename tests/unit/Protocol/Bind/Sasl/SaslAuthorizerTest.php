@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
@@ -25,6 +26,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -79,7 +81,10 @@ final class SaslAuthorizerTest extends TestCase
         $spelling = new AttributeTypeSpelling(SchemaResource::Core->load());
         $this->subject = new SaslAuthorizer(
             new AuthzIdResolver(
-                $this->accessControl,
+                new ProxyGrant(
+                    $this->accessControl,
+                    new ManagerElevation(),
+                ),
                 $this->backend,
                 $this->createMock(BindNameResolverInterface::class),
                 $spelling,

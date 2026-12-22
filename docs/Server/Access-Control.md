@@ -688,7 +688,8 @@ $rules->append(ControlRule::allow(
 A client attaches it via `Controls::proxyAuthorization(AuthzId::fromString('dn:...'))`.
 
 No identity may act as the manager, a node, or an account that is disabled or outside its validity window. A refused
-request is answered with `authorizationDenied` (123), and a refused SASL bind with `invalidCredentials` (49).
+request is answered with `authorizationDenied` (123), and a refused SASL bind with `invalidCredentials` (49). A session
+or persist acting as another identity ends once the grant no longer covers it.
 
 ### Subtree Delete
 

@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdType;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -55,6 +56,7 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
         private AccountStateEvaluator $accountStates,
         private TokenRevocationInterface $nodeRevocation,
         private EventLogger $events,
+        private ProxyGrant $grant,
     ) {
         $this->stateProjection = self::stateProjection();
         $this->uuidProjection = new EntryProjection(
@@ -95,7 +97,14 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
                 $token->getEntryPin(),
             )
             : SessionStanding::ended($authorizingEnd);
+        $isGranted = $standing->endedBy !== null || $this->isGranted(
+            $token,
+            $standing,
+        );
 
+        if (!$isGranted) {
+            $standing = SessionStanding::ended(SessionEndedReason::NotAuthorized);
+        }
         if ($standing->endedBy !== null) {
             $this->recordEnded(
                 $token,
@@ -128,12 +137,54 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
             $token,
             $token->getEntryPin(),
         );
+        $isGranted = $standing->endedBy === null && $this->isGranted(
+            $token,
+            $standing,
+        );
 
-        if ($standing->endedBy !== null) {
+        if (!$isGranted) {
             $this->refuseProxy($token);
         }
 
         return $standing;
+    }
+
+    /**
+     * A session acting as another stands only while its grant covers that identity, at any DN it has followed to.
+     */
+    private function isGranted(
+        BindToken $token,
+        SessionStanding $standing,
+    ): bool {
+        $authorizingDn = $token->getAuthorizingDn();
+
+        if ($authorizingDn === null) {
+            return true;
+        }
+
+        return $this->grant->stillHolds(
+            $this->currentDnOf(
+                $token->getAuthorizingEntryPin(),
+                $authorizingDn,
+            ),
+            $standing->movedTo ?? $token->getResolvedDn(),
+        );
+    }
+
+    private function currentDnOf(
+        ?EntryPin $pin,
+        Dn $dn,
+    ): Dn {
+        $uuid = $pin?->entryUuid;
+
+        if ($uuid === null) {
+            return $dn;
+        }
+
+        return $this->entries->findByUuid(
+            $uuid,
+            $this->uuidProjection,
+        )?->getDn() ?? $dn;
     }
 
     private function standingOfPin(
@@ -180,7 +231,7 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
     }
 
     /**
-     * Where the authorizing entry now is does not matter, as the authorization was decided at bind.
+     * Only the authorizing account's own state, as where its entry now is matters to the grant alone.
      *
      * @throws OperationException when the stored state cannot be read
      */

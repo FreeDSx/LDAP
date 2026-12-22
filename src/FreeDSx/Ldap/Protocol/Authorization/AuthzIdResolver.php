@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnexpectedValueException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -46,7 +45,7 @@ use function strlen;
 final readonly class AuthzIdResolver
 {
     public function __construct(
-        private AccessControlInterface $accessControl,
+        private ProxyGrant $grant,
         private ReadBackendInterface $backend,
         private BindNameResolverInterface $identityResolver,
         private AttributeTypeSpelling $spelling,
@@ -101,7 +100,7 @@ final readonly class AuthzIdResolver
         }
 
         // A proxy request for any other identity needs the grant before its target is resolved.
-        if (!$this->accessControl->mayUseControl($token, Control::OID_PROXY_AUTHORIZATION)) {
+        if (!$this->grant->mayActAsAnother($token)) {
             $this->deny(
                 $token,
                 $authzId->toString(),
@@ -206,7 +205,7 @@ final readonly class AuthzIdResolver
         AuthenticatedTokenInterface $token,
         AuthzId $authzId,
     ): TokenInterface {
-        if (!$this->accessControl->mayUseControl($token, Control::OID_PROXY_AUTHORIZATION)) {
+        if (!$this->grant->mayActAsAnother($token)) {
             $this->deny(
                 $token,
                 $authzId->toString(),
@@ -279,13 +278,12 @@ final readonly class AuthzIdResolver
         Dn $proxiedDn,
         AuthzId $authzId,
     ): void {
-        try {
-            $this->accessControl->authorizeControl(
-                $token,
-                $proxiedDn,
-                Control::OID_PROXY_AUTHORIZATION,
-            );
-        } catch (OperationException) {
+        $isCovered = $this->grant->covers(
+            $token,
+            $proxiedDn,
+        );
+
+        if (!$isCovered) {
             $this->deny(
                 $token,
                 $authzId->toString(),

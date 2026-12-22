@@ -19,12 +19,14 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -68,7 +70,10 @@ final class AuthzIdResolverTest extends TestCase
         $this->identityResolver = $this->createMock(BindNameResolverInterface::class);
         $this->logger = new RecordingLogger();
         $this->subject = new AuthzIdResolver(
-            $this->accessControl,
+            new ProxyGrant(
+                $this->accessControl,
+                new ManagerElevation(),
+            ),
             $this->backend,
             $this->identityResolver,
             new AttributeTypeSpelling(SchemaResource::Core->load()),
@@ -639,7 +644,10 @@ final class AuthzIdResolverTest extends TestCase
     private function subjectGatedBy(CredentialPolicyGateInterface $gate): AuthzIdResolver
     {
         return new AuthzIdResolver(
-            $this->accessControl,
+            new ProxyGrant(
+                $this->accessControl,
+                new ManagerElevation(),
+            ),
             $this->backend,
             $this->identityResolver,
             new AttributeTypeSpelling(SchemaResource::Core->load()),

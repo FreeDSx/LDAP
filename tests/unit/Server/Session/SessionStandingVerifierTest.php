@@ -17,7 +17,10 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -33,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\EntryPin;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -61,6 +65,8 @@ final class SessionStandingVerifierTest extends TestCase
 
     private const AUTHORIZER_UUID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
+    private const RENAMED_AUTHORIZER_DN = 'cn=renamed-authorizer,dc=foo,dc=bar';
+
     private ReadEntryInterface&MockObject $entries;
 
     private TokenRevocationInterface&Stub $nodeRevocation;
@@ -78,6 +84,20 @@ final class SessionStandingVerifierTest extends TestCase
      * @var list<string>|null the attributes the last read by entryUUID asked for
      */
     private ?array $readAttributes = null;
+
+    private bool $mayProxy = true;
+
+    /**
+     * @var list<string>|null the normalized DNs the grant lets act as another, or null for every DN
+     */
+    private ?array $proxyingActors = null;
+
+    /**
+     * @var list<string>|null the normalized DNs the grant covers, or null for every DN
+     */
+    private ?array $grantedTargets = null;
+
+    private ?TokenInterface $grantedActor = null;
 
     protected function setUp(): void
     {
@@ -107,6 +127,38 @@ final class SessionStandingVerifierTest extends TestCase
             });
         $this->nodeRevocation = $this->createStub(TokenRevocationInterface::class);
         $this->logger = new RecordingLogger();
+        $accessControl = $this->createStub(AccessControlInterface::class);
+        $accessControl
+            ->method('mayUseControl')
+            ->willReturnCallback(function (TokenInterface $actor): bool {
+                $isProxying = $this->proxyingActors === null || ($actor instanceof BindToken && in_array(
+                    $actor->getResolvedDn()->normalizedString(),
+                    $this->proxyingActors,
+                    true,
+                ));
+
+                return $this->mayProxy && $isProxying;
+            });
+        $accessControl
+            ->method('authorizeControl')
+            ->willReturnCallback(function (
+                TokenInterface $actor,
+                Dn $target,
+            ): void {
+                $this->grantedActor = $actor;
+                $isCovered = $this->grantedTargets === null || in_array(
+                    $target->normalizedString(),
+                    $this->grantedTargets,
+                    true,
+                );
+
+                if (!$isCovered) {
+                    throw new OperationException(
+                        'Insufficient access rights.',
+                        ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                    );
+                }
+            });
         $this->subject = new SessionStandingVerifier(
             $this->entries,
             new AccountStateEvaluator(
@@ -120,6 +172,10 @@ final class SessionStandingVerifierTest extends TestCase
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
+            ),
+            new ProxyGrant(
+                $accessControl,
+                new ManagerElevation(),
             ),
         );
     }
@@ -307,6 +363,132 @@ final class SessionStandingVerifierTest extends TestCase
         self::assertEquals(
             SessionStanding::ended(SessionEndedReason::Deleted),
             $this->subject->proxiedStandingOf($token),
+        );
+    }
+
+    public function test_a_session_acting_for_another_is_ended_once_its_grant_is_withdrawn(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->mayProxy = false;
+
+        self::assertEquals(
+            SessionStanding::ended(SessionEndedReason::NotAuthorized),
+            $this->subject->standingOf($token),
+        );
+        self::assertSame(
+            [SessionEndedReason::NotAuthorized->value],
+            $this->logger->valuesOf(
+                ServerEvent::SessionEnded,
+                EventContext::REASON,
+            ),
+        );
+    }
+
+    public function test_a_session_acting_for_another_is_ended_once_its_entry_moves_out_of_the_grant(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->grantedTargets = [(new Dn(self::USER_DN))->normalizedString()];
+        $this->moveUserTo(self::RENAMED_DN);
+
+        self::assertEquals(
+            SessionStanding::ended(SessionEndedReason::NotAuthorized),
+            $this->subject->standingOf($token),
+        );
+    }
+
+    public function test_a_session_acting_for_another_follows_its_entry_to_a_dn_the_grant_covers(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->grantedTargets = [(new Dn(self::RENAMED_DN))->normalizedString()];
+        $this->moveUserTo(self::RENAMED_DN);
+
+        self::assertSame(
+            self::RENAMED_DN,
+            $this->subject->standingOf($token)->movedTo?->toString(),
+        );
+    }
+
+    public function test_the_grant_is_judged_for_the_account_the_session_authenticated_as(): void
+    {
+        $this->subject->standingOf($this->pinnedActingFor());
+
+        self::assertInstanceOf(
+            BindToken::class,
+            $this->grantedActor,
+        );
+        self::assertSame(
+            self::AUTHORIZER_DN,
+            $this->grantedActor->getResolvedDn()->toString(),
+        );
+    }
+
+    public function test_a_session_keeps_a_grant_that_still_names_its_authenticating_entry_after_a_rename(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->proxyingActors = [(new Dn(self::RENAMED_AUTHORIZER_DN))->normalizedString()];
+        $this->renameAuthorizer();
+
+        self::assertEquals(
+            SessionStanding::current(),
+            $this->subject->standingOf($token),
+        );
+    }
+
+    public function test_a_session_is_ended_once_its_authenticating_entry_moves_out_of_the_grant(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->proxyingActors = [(new Dn(self::AUTHORIZER_DN))->normalizedString()];
+        $this->renameAuthorizer();
+
+        self::assertEquals(
+            SessionStanding::ended(SessionEndedReason::NotAuthorized),
+            $this->subject->standingOf($token),
+        );
+    }
+
+    public function test_an_account_that_can_no_longer_be_used_ends_the_session_before_its_grant_is_judged(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->mayProxy = false;
+        unset($this->stored[(new Dn(self::AUTHORIZER_DN))->normalizedString()]);
+
+        self::assertEquals(
+            SessionStanding::ended(SessionEndedReason::Deleted),
+            $this->subject->standingOf($token),
+        );
+    }
+
+    public function test_a_session_acting_as_itself_does_not_need_the_grant(): void
+    {
+        $token = $this->pinned(self::USER_DN);
+        $this->mayProxy = false;
+
+        self::assertEquals(
+            SessionStanding::current(),
+            $this->subject->standingOf($token),
+        );
+    }
+
+    public function test_a_proxied_identity_whose_grant_is_withdrawn_is_refused_without_ending_the_session(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->mayProxy = false;
+
+        try {
+            $this->subject->proxiedStandingOf($token);
+            self::fail('The proxied identity should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::AUTHORIZATION_DENIED,
+                $e->getCode(),
+            );
+        }
+        self::assertSame(
+            [],
+            $this->logger->valuesOf(
+                ServerEvent::SessionEnded,
+                EventContext::REASON,
+            ),
         );
     }
 
@@ -511,5 +693,20 @@ final class SessionStandingVerifierTest extends TestCase
             ['entryUUID' => $uuid] + $state,
         );
         $this->stored[$entry->getDn()->normalizedString()] = $entry;
+    }
+
+    private function renameAuthorizer(): void
+    {
+        unset($this->stored[(new Dn(self::AUTHORIZER_DN))->normalizedString()]);
+        $this->store(
+            self::RENAMED_AUTHORIZER_DN,
+            uuid: self::AUTHORIZER_UUID,
+        );
+    }
+
+    private function moveUserTo(string $dn): void
+    {
+        unset($this->stored[(new Dn(self::USER_DN))->normalizedString()]);
+        $this->store($dn);
     }
 }

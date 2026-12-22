@@ -20,12 +20,14 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\ExternalMechanismOptionsBuilder;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -60,7 +62,10 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
         $this->accessControl = $this->createMock(AccessControlInterface::class);
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->authzIdResolver = new AuthzIdResolver(
-            $this->accessControl,
+            new ProxyGrant(
+                $this->accessControl,
+                new ManagerElevation(),
+            ),
             $this->backend,
             $this->createMock(BindNameResolverInterface::class),
             new AttributeTypeSpelling(SchemaResource::Core->load()),

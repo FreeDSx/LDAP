@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Protocol\Authorization\DispatchAuthorizer;
 use FreeDSx\Ldap\Protocol\Authorization\ProxiedAuthorizationResolver;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Protocol\Authorization\ProxyTargetPolicy;
 use FreeDSx\Ldap\Protocol\Bind\AnonymousBind;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\ExternalMechanismOptionsBuilder;
@@ -494,6 +495,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(AccountStateEvaluator::class),
             $container->get(TokenRevocationInterface::class),
             $container->get(EventLogger::class),
+            $container->get(ProxyGrant::class),
         );
     }
 
@@ -518,7 +520,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeAuthzIdResolver(Container $container): AuthzIdResolver
     {
         return new AuthzIdResolver(
-            $container->get(AccessControlInterface::class),
+            $container->get(ProxyGrant::class),
             $container->get(ReadBackendInterface::class),
             $container->get(BindNameResolverInterface::class),
             $container->get(AttributeTypeSpelling::class),
