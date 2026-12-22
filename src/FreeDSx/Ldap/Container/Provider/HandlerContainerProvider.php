@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Protocol\Factory\HandlerContext;
 use FreeDSx\Ldap\Protocol\Factory\HandlerId;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerFactoryMap;
@@ -424,6 +425,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                         $context->eventLogger,
                     ),
                     $context->eventLogger,
+                    $container->get(ProxyGrant::class),
                 ),
             ),
             clock: $container->get(ClockInterface::class),

@@ -103,6 +103,10 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
 
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
+    private const PROXIED_PERSON = 'cn=alice,ou=people,dc=foo,dc=bar';
+
+    private const PROXIED_PERSON_MOVED = 'cn=alice,dc=foo,dc=bar';
+
     /**
      * Whether signals were handled asynchronously before a listen deadline was armed, or null when none was.
      */
@@ -946,6 +950,52 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         self::assertTrue($changed);
     }
 
+    public function testAPersistProxiedAsAnIdentityMovedOutOfItsGrantIsRefusedWhileTheSessionStaysBound(): void
+    {
+        $changed = false;
+
+        try {
+            $this->onAnotherConnection($this->createWatchedSubtree(...));
+            $client = $this->listenClient();
+            $client->bind(
+                self::PERSIST_ACCOUNT,
+                '12345',
+            );
+            $request = Operations::read(self::WATCHED);
+            $request->useIntermediateResponseHandler($this->changeBaseAfterRefresh(
+                static fn(LdapClient $writer) => $writer->sendAndReceive(Operations::move(
+                    self::PROXIED_PERSON,
+                    'dc=foo,dc=bar',
+                )),
+                $changed,
+            ));
+
+            $this->armListenDeadline();
+            self::assertSame(
+                [ResultCode::AUTHORIZATION_DENIED, 'dn:' . self::PERSIST_ACCOUNT],
+                [
+                    $this->persistUntilItEnds(
+                        $client,
+                        $request,
+                        Controls::proxyAuthorization(AuthzId::fromString('dn:' . self::PROXIED_PERSON)),
+                    ),
+                    $client->whoami(),
+                ],
+            );
+        } finally {
+            $this->onAnotherConnection(static function (LdapClient $writer): void {
+                if ($writer->read(self::PROXIED_PERSON_MOVED) !== null) {
+                    $writer->sendAndReceive(Operations::move(
+                        self::PROXIED_PERSON_MOVED,
+                        'ou=people,dc=foo,dc=bar',
+                    ));
+                }
+            });
+            $this->onAnotherConnection($this->removeWatchedSubtree(...));
+        }
+        self::assertTrue($changed);
+    }
+
     public function testAPersistOfAnAccountRenamedDuringItEndsWithRefreshRequired(): void
     {
         self::assertSame(
@@ -1027,6 +1077,8 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             '--storage=sqlite',
             '--seed=' . self::SEED_LDIF,
             '--allow-sync',
+            '--allow-people-sync',
+            '--allow-proxy',
             '--manager',
         ];
     }

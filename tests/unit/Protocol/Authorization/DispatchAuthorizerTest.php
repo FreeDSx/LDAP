@@ -26,10 +26,12 @@ use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Protocol\Authorization\ProxiedAuthorizationResolver;
+use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
+use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -67,7 +69,10 @@ final class DispatchAuthorizerTest extends TestCase
             new PasswordResetGate(),
             new ProxiedAuthorizationResolver(
                 new AuthzIdResolver(
-                    $this->accessControl,
+                    new ProxyGrant(
+                        $this->accessControl,
+                        new ManagerElevation(),
+                    ),
                     $this->backend,
                     $this->createMock(BindNameResolverInterface::class),
                     new AttributeTypeSpelling(SchemaResource::Core->load()),

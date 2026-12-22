@@ -18,13 +18,18 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ProxyAuthorizationControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Sasl\Mechanism\MechanismName;
+use FreeDSx\Sasl\Options\PlainOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
@@ -33,6 +38,12 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 final class LdapProxiedAuthorizationControlTest extends ServerTestCase
 {
     private const PROXIED_DN = 'cn=alice,ou=people,dc=foo,dc=bar';
+
+    private const MOVED_DN = 'cn=alice,dc=foo,dc=bar';
+
+    private const PROXYING_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const RENAMED_PROXYING_DN = 'cn=renamed-user,dc=foo,dc=bar';
 
     public static function setUpBeforeClass(): void
     {
@@ -45,7 +56,10 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
         static::initSharedServer(
             'ldap-backend-storage',
             'tcp',
-            ['--allow-proxy'],
+            [
+                '--allow-proxy',
+                '--sasl',
+            ],
         );
     }
 
@@ -237,6 +251,94 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
         );
     }
 
+    public function test_a_sasl_session_acting_as_an_identity_moved_out_of_its_grant_is_ended(): void
+    {
+        $session = $this->sessionActingAsTheProxiedIdentity();
+
+        try {
+            $this->asAdministrator(Operations::move(
+                self::PROXIED_DN,
+                'dc=foo,dc=bar',
+            ));
+            $this->assertEndedWithInvalidCredentials($session);
+        } finally {
+            $this->restore(
+                self::MOVED_DN,
+                Operations::move(
+                    self::MOVED_DN,
+                    'ou=people,dc=foo,dc=bar',
+                ),
+            );
+        }
+    }
+
+    public function test_a_sasl_session_is_ended_once_its_authenticated_identity_is_renamed_out_of_the_grant(): void
+    {
+        $session = $this->sessionActingAsTheProxiedIdentity();
+
+        try {
+            $this->asAdministrator(Operations::rename(
+                self::PROXYING_DN,
+                'cn=renamed-user',
+            ));
+            $this->assertEndedWithInvalidCredentials($session);
+        } finally {
+            $this->restore(
+                self::RENAMED_PROXYING_DN,
+                Operations::rename(
+                    self::RENAMED_PROXYING_DN,
+                    'cn=user',
+                ),
+            );
+        }
+    }
+
+    private function sessionActingAsTheProxiedIdentity(): LdapClient
+    {
+        $session = $this->buildClient('tcp');
+        $session->bindSasl(
+            (new PlainOptions())
+                ->setUsername(self::PROXYING_DN)
+                ->setPassword('12345')
+                ->setAuthzId('dn:' . self::PROXIED_DN),
+            MechanismName::PLAIN,
+        );
+        self::assertSame(
+            'dn:' . self::PROXIED_DN,
+            $session->whoami(),
+        );
+
+        return $session;
+    }
+
+    private function assertEndedWithInvalidCredentials(LdapClient $session): void
+    {
+        try {
+            $session->whoami();
+            self::fail('The session should have been ended with a notice of disconnection.');
+        } catch (NoticeOfDisconnectException $e) {
+            self::assertSame(
+                ResultCode::INVALID_CREDENTIALS,
+                $e->getCode(),
+            );
+        }
+    }
+
+    private function restore(
+        string $dn,
+        RequestInterface $request,
+    ): void {
+        $admin = $this->buildClient('tcp');
+        $admin->bind(
+            'cn=admin,dc=foo,dc=bar',
+            '12345',
+        );
+        if ($admin->read($dn) !== null) {
+            $admin->sendAndReceive($request);
+        }
+        $admin->unbind();
+    }
+
     private function setProxiedDisabled(bool $isDisabled): void
     {
         $change = $isDisabled
@@ -246,15 +348,20 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
             )
             : Change::reset(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
 
+        $this->asAdministrator(Operations::modify(
+            self::PROXIED_DN,
+            $change,
+        ));
+    }
+
+    private function asAdministrator(RequestInterface $request): void
+    {
         $admin = $this->buildClient('tcp');
         $admin->bind(
             'cn=admin,dc=foo,dc=bar',
             '12345',
         );
-        $admin->sendAndReceive(Operations::modify(
-            self::PROXIED_DN,
-            $change,
-        ));
+        $admin->sendAndReceive($request);
         $admin->unbind();
     }
 
