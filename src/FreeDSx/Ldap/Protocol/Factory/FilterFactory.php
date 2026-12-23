@@ -35,6 +35,16 @@ use FreeDSx\Ldap\Search\Filter\SubstringFilter;
 class FilterFactory
 {
     /**
+     * The most AND, OR, or NOT filters a received filter may be nested within.
+     */
+    public const MAX_NESTING_DEPTH = 30;
+
+    /**
+     * @var int
+     */
+    private static $depth = 0;
+
+    /**
      * @var array
      */
     protected static $map = [
@@ -56,6 +66,13 @@ class FilterFactory
      */
     public static function get(AbstractType $type): FilterInterface
     {
+        if (self::$depth > self::MAX_NESTING_DEPTH) {
+            throw new ProtocolException(sprintf(
+                'The filter is nested more than %s levels deep.',
+                self::MAX_NESTING_DEPTH
+            ));
+        }
+
         $filterClass = self::$map[$type->getTagNumber()] ?? null;
         if ($filterClass === null) {
             throw new ProtocolException(sprintf(
@@ -71,7 +88,12 @@ class FilterFactory
             ));
         }
 
-        return call_user_func($filterConstruct, $type);
+        self::$depth++;
+        try {
+            return call_user_func($filterConstruct, $type);
+        } finally {
+            self::$depth--;
+        }
     }
 
     /**

@@ -13,9 +13,12 @@ namespace integration\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Factory\FilterFactory;
+use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 
 class LdapServerTest extends ServerTestCase
@@ -147,6 +150,30 @@ class LdapServerTest extends ServerTestCase
         $this->assertStringContainsString(
             'filter => (objectClass=*)',
             $output
+        );
+    }
+
+    public function testItPerformsASearchWithAFilterNestedToTheMaxDepth(): void
+    {
+        $this->authenticate();
+        $filter = $this->nestedFilter(FilterFactory::MAX_NESTING_DEPTH);
+
+        $this->client->search(Operations::search($filter)->base('dc=foo,dc=bar'));
+        $output = $this->waitForServerOutput('---search---');
+
+        $this->assertStringContainsString(
+            'filter => ' . $filter->toString(),
+            $output
+        );
+    }
+
+    public function testItDisconnectsAClientThatNestsAFilterPastTheMaxDepth(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionCode(ResultCode::PROTOCOL_ERROR);
+
+        $this->client->search(
+            Operations::search($this->nestedFilter(FilterFactory::MAX_NESTING_DEPTH + 1))->base('dc=foo,dc=bar')
         );
     }
 
@@ -382,5 +409,15 @@ class LdapServerTest extends ServerTestCase
 
         $result = $client2->read();
         $this->assertNotNull($result);
+    }
+
+    private function nestedFilter(int $depth): FilterInterface
+    {
+        $filter = Filters::present('cn');
+        for ($i = 0; $i < $depth; $i++) {
+            $filter = Filters::not($filter);
+        }
+
+        return $filter;
     }
 }
