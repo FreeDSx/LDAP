@@ -1,6 +1,11 @@
 CHANGELOG
 =========
 
+0.9.1 (2026-12-23)
+------------------
+* Limit LDAP server filter depth to 30.
+* Bump the ASN1 library to address various decoding issues.
+
 0.9.0 (2026-08-28)
 ------------------
 * Fix the LDAP server shut down when connections arrive while others are still queued.
