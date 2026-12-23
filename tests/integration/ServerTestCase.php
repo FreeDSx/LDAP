@@ -175,9 +175,8 @@ class ServerTestCase extends LdapTestCase
 
         $process = new Process($processArgs);
         $process->start();
-        $output = self::waitForProcess(
+        $output = self::waitUntilReady(
             $process,
-            ServerLauncher::READY_MARKER,
             $this->serverStartupSeconds(),
         );
 
@@ -442,9 +441,9 @@ class ServerTestCase extends LdapTestCase
 
         $process = new Process($processArgs);
         $process->start();
-        self::waitForProcess(
+        self::waitUntilReady(
             $process,
-            ServerLauncher::READY_MARKER,
+            self::SERVER_MAX_WAIT_SECONDS,
         );
 
         self::$sharedProcess = $process;
@@ -511,6 +510,26 @@ class ServerTestCase extends LdapTestCase
         }
 
         return $found;
+    }
+
+    /**
+     * Stops a server that never becomes ready, as it would otherwise keep the port from every later test.
+     */
+    private static function waitUntilReady(
+        Process $process,
+        int $maxWaitSeconds,
+    ): string {
+        try {
+            return self::waitForProcess(
+                $process,
+                ServerLauncher::READY_MARKER,
+                $maxWaitSeconds,
+            );
+        } catch (Exception $e) {
+            self::stopProcessTree($process);
+
+            throw $e;
+        }
     }
 
     private static function waitForProcess(
