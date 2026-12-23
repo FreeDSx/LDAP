@@ -135,6 +135,8 @@ final class ServerEventTest extends TestCase
                 LogLevel::INFO,
                 LogLevel::WARNING,
                 LogLevel::WARNING,
+                LogLevel::WARNING,
+                LogLevel::WARNING,
                 LogLevel::ERROR,
             ],
             [
@@ -142,6 +144,8 @@ final class ServerEventTest extends TestCase
                 ServerEvent::ReplicaSyncStopped->level(),
                 ServerEvent::ReplicaSyncFailed->level(),
                 ServerEvent::ReplicaForwardFailed->level(),
+                ServerEvent::ReplicaCredentialsRefused->level(),
+                ServerEvent::ReplicaRotationFailed->level(),
                 ServerEvent::ReplicaSyncHalted->level(),
             ],
         );

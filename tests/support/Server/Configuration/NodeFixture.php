@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -25,6 +27,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentity;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
@@ -65,6 +68,17 @@ final class NodeFixture
                 $clock,
                 new FailureLockout($clock),
             ),
+        );
+    }
+
+    /**
+     * The node a replica registered as edge1 runs as.
+     */
+    public static function ownNode(): OwnNode
+    {
+        return new OwnNode(
+            new NodeId('edge1'),
+            new AttributeTypeSpelling(SchemaResource::Core->load()),
         );
     }
 

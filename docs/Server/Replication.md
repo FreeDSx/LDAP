@@ -23,6 +23,7 @@ Sync is off by default.
     * [How It Works](#how-it-works-1)
     * [Shared Configuration](#shared-configuration)
     * [Before the First Refresh](#before-the-first-refresh)
+    * [Rotating a Replica's Password](#rotating-a-replicas-password)
     * [When a Sync Halts](#when-a-sync-halts)
     * [Restoring the Provider](#restoring-the-provider)
     * [Monitoring a Replica](#monitoring-a-replica)
@@ -282,7 +283,8 @@ A replica refuses to start unless:
 
 * it binds as its own node, by DN and password or by SASL ([setBind](Configuration.md#setbind));
 * its connection is encrypted and verifies the provider's certificate
-  ([setUseStartTls](Configuration.md#setusestarttls), [setSslCaCert](../Client/Configuration.md#setsslcacert));
+  ([setUseStartTls](Configuration.md#setusestarttls), [setSslCaCert](../Client/Configuration.md#setsslcacert)), or is a
+  unix socket;
 * its base DN is the root or one of its naming contexts;
 * it uses PDO [storage](Configuration.md#storage) (SQLite or MySQL);
 * its checkpoint file, if any, can be read and written.
@@ -336,6 +338,19 @@ own errors reach the client unchanged.
 
 After changing the administrators, remove each replica's checkpoint to have it reload.
 
+### Rotating a Replica's Password
+
+A replica changes its own password when the manager sets `freeDSxNodeRotationRequested` on its
+[node entry](Configuration.md#registered-nodes). It must bind by password, simple or by SASL PLAIN or SCRAM-SHA-256,
+over a connection that meets the [requirements](#requirements) even where they are lifted. The new password is derived
+from the configured one and a value in the replica's database, so neither one alone reveals it. Have the server
+generate the configured password, and keep it as it is after a rotation. A rotation that fails logs
+`server.replica.rotation_failed` and is tried again every five minutes.
+
+A replica that logs `server.replica.credentials_refused`, such as after losing its database, recovers once the manager
+sets the node's password to the configured one. Rotation is not a remedy for a compromised replica: disable or remove
+its node, or register it with a new password.
+
 ### When a Sync Halts
 
 A sync stops until a restart, logged as `server.replica.sync_halted`, when the provider sends what the replica cannot
@@ -355,7 +370,8 @@ A provider may be restored from a copy of its database, such as a SQLite file or
 read changes the restore lost is sent a full refresh, which removes them, and the provider logs
 `ldap.sync.history_diverged`. A replica can hold a few changes past the checkpoint it saved, and those are kept if the
 copy was taken just before them. To be sure after a restore, or whenever a replica may have diverged, stop the replica
-and delete its checkpoint file: it starts over with a full refresh.
+and delete its checkpoint file: it starts over with a full refresh. A replica that changed its password since the copy
+may need [its password set](#rotating-a-replicas-password).
 
 ### Monitoring a Replica
 

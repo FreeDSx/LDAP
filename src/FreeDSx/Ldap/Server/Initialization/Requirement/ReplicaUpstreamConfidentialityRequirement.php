@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 
 /**
@@ -26,22 +27,24 @@ use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
  */
 readonly class ReplicaUpstreamConfidentialityRequirement implements RequirementInterface
 {
-    public function __construct(private ConsumerConfig $config) {}
+    public function __construct(
+        private ConsumerConfig $config,
+        private UpstreamProtection $protection,
+    ) {}
 
     public function assertMet(): void
     {
         if (!$this->config->getRequireUpstreamConfidentiality()) {
             return;
         }
-        $primary = $this->config->getPrimary();
 
-        if (!$primary->isUseSsl() && !$this->config->getUseStartTls()) {
+        if (!$this->protection->isEncrypted()) {
             throw new RuntimeException(
                 'The primary connection is not encrypted. Set useSsl on the primary options or useStartTls on the '
                 . 'consumer, or unset requireUpstreamConfidentiality.',
             );
         }
-        if (!$primary->isSslValidateCert() || $primary->isSslAllowSelfSigned()) {
+        if (!$this->protection->isPrimaryVerified()) {
             throw new RuntimeException(
                 'The primary certificate is not verified. Validate it, setting sslCaCert on the primary options for a '
                 . 'self-signed primary, or unset requireUpstreamConfidentiality.',

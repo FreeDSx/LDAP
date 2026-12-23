@@ -55,6 +55,13 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
         return PrimaryPosition::fromCookie($response->getValue());
     }
 
+    public function disconnect(): void
+    {
+        $this->client?->disconnect();
+        $this->client = null;
+        $this->accepted = false;
+    }
+
     /**
      * @throws ForwardStateRejectedException when the primary answered with a result code.
      * @throws ForwardStateException on a transport failure (the connection is dropped so the next send reconnects).
@@ -71,11 +78,12 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
                 $e,
             );
         } catch (Throwable $e) {
-            $this->reset();
+            $this->disconnect();
 
             throw new ForwardStateException(
                 'Failed to deliver the password-policy forward to the primary.',
-                $e->getCode(),
+                // A database failure carries a code that is not a number.
+                (int) $e->getCode(),
                 $e,
             );
         }
@@ -113,7 +121,7 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
         ?Throwable $previous = null,
     ): never {
         if ($resultCode === ResultCode::INSUFFICIENT_ACCESS_RIGHTS && $this->accepted) {
-            $this->reset();
+            $this->disconnect();
         }
 
         throw new ForwardStateRejectedException(
@@ -124,12 +132,5 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
             $resultCode,
             $previous,
         );
-    }
-
-    private function reset(): void
-    {
-        $this->client?->disconnect();
-        $this->client = null;
-        $this->accepted = false;
     }
 }

@@ -26,6 +26,7 @@ use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaCredentialGroupTestsTrait
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaLinkedValueTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaPasswordPolicyTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaPasswordRotationTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaPropagationTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaRefreshTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
@@ -47,6 +48,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     use ReplicaCredentialGroupTestsTrait;
     use ReplicaLinkedValueTestsTrait;
     use ReplicaPasswordPolicyTestsTrait;
+    use ReplicaPasswordRotationTestsTrait;
     use ReplicaPropagationTestsTrait;
     use ReplicaRefreshTestsTrait;
     use ReplicaSharedConfigurationTestsTrait;

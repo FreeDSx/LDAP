@@ -31,4 +31,9 @@ interface ForwardStateSenderInterface
      * @return ?PrimaryPosition where the primary's journal stood once it took the forward in, or null when it named none.
      */
     public function send(ForwardPasswordPolicyStateRequest $request): ?PrimaryPosition;
+
+    /**
+     * Drop the session to the primary, which the next request opens again.
+     */
+    public function disconnect(): void;
 }

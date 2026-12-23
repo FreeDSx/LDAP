@@ -13,17 +13,14 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
-use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Server\Config\ReplicationConfig;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Sasl\Mechanism\MechanismName;
-use Throwable;
 
 use function strtoupper;
 
@@ -37,18 +34,13 @@ use function strtoupper;
 readonly class ReplicaNodeBindRequirement implements RequirementInterface
 {
     public function __construct(
-        private ReplicationConfig $config,
-        private AttributeTypeSpelling $spelling,
+        private ConsumerConfig $config,
+        private OwnNode $ownNode,
     ) {}
 
     public function assertMet(): void
     {
-        $consumer = $this->config->getConsumer();
-
-        if ($consumer === null) {
-            return;
-        }
-        $bind = $consumer->getBind();
+        $bind = $this->config->getBind();
 
         if ($this->isAuthenticatedSasl($bind) || $this->isOwnNodeBind($bind)) {
             return;
@@ -76,21 +68,6 @@ readonly class ReplicaNodeBindRequirement implements RequirementInterface
     {
         return $bind instanceof SimpleBindRequest
             && $bind->getPassword() !== ''
-            && $this->namesOwnNode($bind->getUsername());
-    }
-
-    private function namesOwnNode(string $name): bool
-    {
-        $id = $this->config->getId();
-
-        if ($id === null) {
-            return false;
-        }
-
-        try {
-            return $this->spelling->dn(new Dn($name))->equals(NodeEntry::dnOf($id));
-        } catch (Throwable) {
-            return false;
-        }
+            && $this->ownNode->isNamedBy($bind->getUsername());
     }
 }
