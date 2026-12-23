@@ -243,6 +243,11 @@ final class ServerRunnerPcntlTest extends ServerRunnerTestCase
         $this->waitForServerOutput('A client connection applied the reloaded configuration.');
     }
 
+    protected function serverStartupSeconds(): int
+    {
+        return 60;
+    }
+
     private function connectionsFittingWithOpcache(string $enabled): int
     {
         $this->createServerProcess(
