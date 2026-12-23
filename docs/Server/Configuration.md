@@ -254,12 +254,14 @@ for each process. A reload does not change it.
 RunnerConfig::forSwoole()->setMemoryLimit(2_147_483_648);
 ```
 
-* **Swoole:** the processes share it evenly, and auto-detection runs only as many workers as fit.
+* **Swoole:** the processes share it evenly, and auto-detection runs only as many workers as fit. It limits PHP's own
+  memory, and connections hold more outside of it.
 * **PCNTL:** the server accepts only as many connections as fit, even when
   [setMaxConnections](#setmaxconnections) is higher. At the defaults, 2 GiB fits about 115, or about 170 with opcache
   turned on (`opcache.enable_cli=1`).
 
 The server refuses to start only when the limit cannot fit one connection or one request of the largest size allowed.
+See [Sizing](Sizing.md) for what to set it to and what it leaves out.
 
 **Default**: `null`
 
@@ -269,7 +271,7 @@ The server refuses to start only when the limit cannot fit one connection or one
 |-------------------------------------|----------------------------------------------------|----------------------------------------------------------------------|
 | Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                |
 | A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       |
-| Memory for each open connection     | About 2.5 MiB, a process each                      | About 0.35 MiB                                                       |
+| Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 2.4 MiB, or 0.5 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) |
 | CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         |
 | In-memory directory                 | Refused at startup                                 | Supported                                                            |
 | Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 |
@@ -281,7 +283,8 @@ Prefer PCNTL when binds are frequent and passwords are hashed with argon2id or b
 for small reads matters most. Prefer Swoole for many concurrent or mostly idle connections, clients that connect often,
 binds against cheaper password schemes, or an in-memory directory.
 
-The figures were measured on Linux over plain LDAP with SQLite storage and a simple bind.
+The figures were measured on Linux over plain LDAP with SQLite storage and a simple bind. See [Sizing](Sizing.md) for
+more on memory.
 
 **Note**: These numbers may vary slightly based on your environment and setup.
 
@@ -327,17 +330,11 @@ once. The `reason` says which of these applies.
 
 * `held_request_size`: [setMaxHeldRequestSize](#setmaxheldrequestsize) is smaller than the largest request allowed,
   or requests have no size limit. Also when it is `0` on PCNTL with [setMemoryLimit](#setmemorylimit) set.
-* `memory_below_minimum`: `memory_limit` is below the 128M a server process needs at least (see [Memory](#memory)).
+* `memory_below_minimum`: `memory_limit` is below the 128M a server process needs at least (see
+  [PHP's memory_limit](Sizing.md#phps-memory_limit)).
 * `no_memory_limit`: `memory_limit` is `-1`, leaving the held request size at a fixed 512 MiB.
 * `sqlite_heap_limit`: the [SQLite heap limit](General-Usage.md#setsqliteheaplimit) is smaller than what one
   connection needs, its page cache plus about 1.25 MiB.
-
-### Memory
-
-Each server process needs a `memory_limit` of at least 128M, and more with in-memory storage, which keeps every entry
-in the process (roughly 8 to 10 KiB each for small entries). A server refuses to start when its limit leaves too
-little, once the directory is loaded, to hold one request of the largest size allowed. SQLite maps up to 256 MiB of its
-database file into memory, which counts toward the process's resident memory but not toward `memory_limit`.
 
 ### Signals
 

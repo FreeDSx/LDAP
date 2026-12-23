@@ -41,6 +41,7 @@ various RFCs and drafts:
 * [LDAP Server](/docs/Server)
   * [Configuration](/docs/Server/Configuration.md)
   * [General Usage](/docs/Server/General-Usage.md)
+  * [Sizing](/docs/Server/Sizing.md)
   * [Proxy Server](/docs/Server/General-Usage.md#creating-a-proxy-server)
   * [LDIF Data](/docs/Server/General-Usage.md#ldif-data)
   * [Schema](/docs/Server/Schema.md)
@@ -65,6 +66,8 @@ The server also needs one runner and one storage backend, each with its own requ
 | SQLite storage         | `pdo_sqlite` and `mbstring` extensions                             |
 | MySQL storage          | `pdo_mysql` and `mbstring` extensions, MySQL 8.0+ or MariaDB 10.6+ |
 | In-memory storage      | The Swoole runner                                                  |
+
+For memory, open files and process limits, see [Sizing](/docs/Server/Sizing.md).
 
 For Unicode case folding and normalization in string matching (RFC 4518), load the `mbstring` and `intl` extensions, or
 install `symfony/polyfill-mbstring` and `symfony/polyfill-intl-normalizer`.
