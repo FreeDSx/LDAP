@@ -312,16 +312,19 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
      * Appends the runner selection to every proxy this suite starts, including the per-test ones.
      *
      * @param list<string> $extraArgs
+     * @param list<string> $phpArgs
      */
     protected function createServerProcess(
         string $transport,
         array $extraArgs = [],
         ?int $openFileLimit = null,
+        array $phpArgs = [],
     ): string {
         return parent::createServerProcess(
             $transport,
             [...$extraArgs, ...static::runnerArgs()],
             $openFileLimit,
+            $phpArgs,
         );
     }
 

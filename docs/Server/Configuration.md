@@ -245,6 +245,24 @@ them all.
 
 **Default**: `1`
 
+#### setMemoryLimit
+
+The memory, in bytes, the server's processes may use together. `null` sets no limit, leaving only PHP's `memory_limit`
+for each process. A reload does not change it.
+
+```php
+RunnerConfig::forSwoole()->setMemoryLimit(2_147_483_648);
+```
+
+* **Swoole:** the processes share it evenly, and auto-detection runs only as many workers as fit.
+* **PCNTL:** the server accepts only as many connections as fit, even when
+  [setMaxConnections](#setmaxconnections) is higher. At the defaults, 2 GiB fits about 115, or about 170 with opcache
+  turned on (`opcache.enable_cli=1`).
+
+The server refuses to start only when the limit cannot fit one connection or one request of the largest size allowed.
+
+**Default**: `null`
+
 ### Choosing a runner
 
 |                                     | PCNTL                                              | Swoole                                                               |
@@ -299,10 +317,16 @@ once. The `reason` says which of these applies.
 * `memory_limit`: it can run out of memory.
 * `storage_blocks_worker`: a SQLite lock wait blocks every client in the worker.
 
+**[setMemoryLimit](#setmemorylimit) cannot be met as configured:**
+
+* `server_memory_limit`: it fits fewer connections than [setMaxConnections](#setmaxconnections) allows, so the server
+  accepts the lower number, given as `max_connections`.
+* `memory_limit_not_applied`: PHP did not apply a process's share, such as when `ini_set` is disabled.
+
 **Memory set aside for requests and storage is too small or unset:**
 
 * `held_request_size`: [setMaxHeldRequestSize](#setmaxheldrequestsize) is smaller than the largest request allowed,
-  or requests have no size limit.
+  or requests have no size limit. Also when it is `0` on PCNTL with [setMemoryLimit](#setmemorylimit) set.
 * `memory_below_minimum`: `memory_limit` is below the 128M a server process needs at least (see [Memory](#memory)).
 * `no_memory_limit`: `memory_limit` is `-1`, leaving the held request size at a fixed 512 MiB.
 * `sqlite_heap_limit`: the [SQLite heap limit](General-Usage.md#setsqliteheaplimit) is smaller than what one
@@ -436,7 +460,7 @@ in the accept loop.
 
 The most concurrent client connections the whole server accepts, on every runner. Once reached, further connections
 are closed without being served, and `connectionsRejected` in [cn=monitor](Monitoring.md) counts them. Set `0` for no
-limit.
+limit. On PCNTL, [setMemoryLimit](#setmemorylimit) can lower it.
 
 ```php
 $options->getNetworkConfig()->setMaxConnections(4096);
@@ -525,7 +549,8 @@ finds no room while other responses are held is answered with `BUSY`.
 $options->getNetworkConfig()->setMaxHeldRequestSize(134_217_728);
 ```
 
-**Default**: half of what `memory_limit` leaves once the server is ready, or 512 MiB when there is none
+**Default**: half of what `memory_limit` leaves once the server is ready, or 512 MiB when there is none. On PCNTL,
+[setMemoryLimit](#setmemorylimit) can lower it.
 
 ### TLS
 

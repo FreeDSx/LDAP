@@ -33,6 +33,13 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
                 '',
             )
             ->addOption(
+                'server-memory-limit',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The bytes the server\'s processes may use together, or no limit beyond the PHP memory_limit for each',
+                '',
+            )
+            ->addOption(
                 'runner',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -59,13 +66,19 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
         ServerOptions|ProxyServerOptions $options,
     ): void {
         $this->limitMemory($input);
-        $options->setRunnerConfig(new RunnerConfig(
+        $runnerConfig = new RunnerConfig(
             $this->runnerMode($input),
             $this->getIntOption(
                 $input,
                 'workers',
             ),
-        ));
+        );
+        $this->applyIntWhenGiven(
+            $input,
+            'server-memory-limit',
+            $runnerConfig->setMemoryLimit(...),
+        );
+        $options->setRunnerConfig($runnerConfig);
         $options->setLogger($input->getOption('log') === true ? new StdoutLogger() : null);
     }
 

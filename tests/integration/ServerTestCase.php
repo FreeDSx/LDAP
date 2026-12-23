@@ -144,18 +144,21 @@ class ServerTestCase extends LdapTestCase
      *
      * @param list<string> $extraArgs
      * @param int|null $openFileLimit the number of files the server may hold open, or null to leave it as inherited.
+     * @param list<string> $phpArgs
      * @return string what the server wrote while starting
      */
     protected function createServerProcess(
         string $transport,
         array $extraArgs = [],
         ?int $openFileLimit = null,
+        array $phpArgs = [],
     ): string {
         $this->stopServer();
 
         $processArgs = [
             'php',
             '-dpcov.enabled=0',
+            ...$phpArgs,
             $this->serverScript(),
             '--transport=' . $transport,
             ...$extraArgs,

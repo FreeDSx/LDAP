@@ -93,6 +93,23 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         }
     }
 
+    public function testEachProcessRunsUnderAnEvenShareOfTheServerMemoryLimit(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--server-memory-limit=360000000',
+            ],
+        );
+        $this->authenticateUser();
+
+        self::assertStringContainsString(
+            "reason='memory_below_minimum' memory_limit=120000000",
+            $output,
+        );
+    }
+
     public function testAPoolRunningAPeriodicTaskStopsEveryWorkerCleanly(): void
     {
         $this->createServerProcess(

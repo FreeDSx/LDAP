@@ -13,12 +13,17 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
+use function intdiv;
+use function max;
 use function min;
 
 /**
@@ -82,6 +87,44 @@ readonly class WorkerLimit
         return min(
             $this->resources->cpuCount(),
             self::MAX_AUTO_DETECTED,
+            $this->fittingMemory(),
+        );
+    }
+
+    private function fittingMemory(): int
+    {
+        $memoryLimit = $this->options->getRunnerConfig()->getMemoryLimit();
+        if ($memoryLimit === null) {
+            return self::MAX_AUTO_DETECTED;
+        }
+        $processes = intdiv(
+            $memoryLimit,
+            $this->memoryPerProcess(),
+        );
+
+        // A pool runs its background tasks in one more process.
+        return max(
+            1,
+            $processes - 1,
+        );
+    }
+
+    /**
+     * The recommended minimum, or more when half of it is too little to admit the largest request allowed.
+     */
+    private function memoryPerProcess(): int
+    {
+        $network = $this->options->getNetworkConfig();
+
+        return max(
+            MemoryLimit::RECOMMENDED_MINIMUM,
+            intdiv(
+                MemoryLimit::RECOMMENDED_MINIMUM,
+                2,
+            ) + RequestBudget::headroomAdmitting(
+                HeldRequests::admissionCost($network->getMaxRequestSize()),
+                $network->getMaxHeldRequestSize(),
+            ),
         );
     }
 }

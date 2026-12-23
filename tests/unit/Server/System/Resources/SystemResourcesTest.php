@@ -39,6 +39,7 @@ final class SystemResourcesTest extends TestCase
     protected function tearDown(): void
     {
         @unlink($this->affinityFile);
+        ini_restore('memory_limit');
     }
 
     public function test_it_counts_the_cpus_this_process_may_run_on(): void
@@ -98,6 +99,34 @@ final class SystemResourcesTest extends TestCase
         self::assertSame(
             MemoryLimit::ofThisProcess()->getBytes(),
             (new SystemResources())->memoryLimit()->getBytes(),
+        );
+    }
+
+    public function test_limiting_the_memory_applies_the_limit_to_this_process(): void
+    {
+        $subject = new SystemResources();
+        $subject->limitMemory(2_000_000_000);
+
+        self::assertSame(
+            [
+                '2000000000',
+                2_000_000_000,
+            ],
+            [
+                ini_get('memory_limit'),
+                $subject->memoryLimit()->getBytes(),
+            ],
+        );
+    }
+
+    public function test_limiting_the_memory_gives_the_limit_in_effect_when_the_one_asked_for_is_refused(): void
+    {
+        $subject = new SystemResources(memoryLimit: new MemoryLimit(1_000_000));
+        $subject->limitMemory(1);
+
+        self::assertSame(
+            MemoryLimit::ofThisProcess()->getBytes(),
+            $subject->memoryLimit()->getBytes(),
         );
     }
 

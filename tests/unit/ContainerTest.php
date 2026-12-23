@@ -203,6 +203,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
+use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
@@ -1015,6 +1016,50 @@ class ContainerTest extends TestCase
                 ->useSubtreeScope(),
             SubentryVisibility::Hide,
         )->entries());
+    }
+
+    public function test_the_first_configuration_served_warns_when_the_server_memory_fits_fewer_connections(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $logger = new RecordingLogger();
+
+        $this->containerFor(TestServerOptions::defaults()
+            ->setLogger($logger)
+            ->setRunnerConfig(RunnerConfig::forPcntl()->setMemoryLimit(1_073_741_824)))
+            ->get(ServerRunnerInterface::class);
+
+        self::assertSame(
+            [
+                [
+                    LogLevel::WARNING,
+                    ConcurrencyLimitReason::ServerMemoryLimit->value,
+                ],
+            ],
+            $this->concurrencyLimitsRecorded($logger),
+        );
+    }
+
+    public function test_a_swoole_pool_shares_the_server_memory_between_its_workers_and_its_task_process(): void
+    {
+        self::assertSame(
+            200_000_000,
+            $this->containerFor(
+                (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
+                    ->setRunnerConfig(RunnerConfig::forSwoole(4)->setMemoryLimit(1_000_000_000)),
+            )->get(ServerMemory::class)->processShare(),
+        );
+    }
+
+    public function test_workers_clamped_to_one_process_leave_it_all_of_the_server_memory(): void
+    {
+        self::assertSame(
+            1_000_000_000,
+            $this->containerFor(TestServerOptions::defaults()
+                ->setRunnerConfig(RunnerConfig::forSwoole(4)->setMemoryLimit(1_000_000_000)))
+                ->get(ServerMemory::class)
+                ->processShare(),
+        );
     }
 
     public function test_the_first_configuration_served_warns_of_a_confidentiality_requirement_it_cannot_satisfy(): void

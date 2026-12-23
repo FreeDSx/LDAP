@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TaskMetrics;
 use FreeDSx\Ldap\Server\GeneratedEntry;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -45,6 +46,7 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
         private readonly ServerOptions $options,
         private readonly MetricsSnapshotProvider $snapshots,
         private readonly GeneratedEntryResponder $responder,
+        private readonly ConnectionCapacity $capacity,
     ) {}
 
     public function handleRequest(
@@ -85,7 +87,7 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
             'serverHost' => $this->serverHost(),
             'serverVersion' => $this->optionalString($this->options->getDseVendorVersion()),
             'serverRunner' => [$this->options->getRunnerConfig()->getMode()->value],
-            'connectionsMax' => [(string) $this->options->getNetworkConfig()->getMaxConnections()],
+            'connectionsMax' => [(string) $this->capacity->maxConnections($this->options->getNetworkConfig())],
         ];
     }
 

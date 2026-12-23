@@ -15,15 +15,18 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
+use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 use function intdiv;
+use function max;
 use function sprintf;
 
 /**
- * The memory limit must leave room, once the server is ready, for one request of the largest size allowed.
+ * The memory limits must leave room, once the server is ready, for one request of the largest size allowed.
  *
  * @internal
  *
@@ -36,42 +39,78 @@ readonly class MemoryHeadroomRequirement implements RequirementInterface
     public function __construct(
         private ServerListenerOptionsInterface $options,
         private SystemResources $resources,
+        private ServerMemory $memory,
     ) {}
 
     public function assertMet(): void
     {
-        $headroom = $this->resources->memoryHeadroom();
-        $maxRequestSize = $this->options->getNetworkConfig()->getMaxRequestSize();
+        $this->assertProcessHoldsOneRequest();
+        $this->assertServerHoldsOneConnection();
+    }
 
-        if ($headroom === null || $maxRequestSize === 0) {
+    private function assertProcessHoldsOneRequest(): void
+    {
+        $headroom = $this->resources->memoryHeadroom();
+        $cost = $this->largestRequestCost();
+
+        if ($headroom === null || $cost === 0 || $cost <= $headroom) {
             return;
         }
-        $cost = HeldRequests::admissionCost($maxRequestSize);
+        $isShared = $this->memory->isProcessLimited();
+        $needed = $this->processLimitAdmitting($cost);
 
-        if ($cost <= $headroom) {
+        throw new RuntimeException(sprintf(
+            'The memory limit leaves %d bytes once the server is ready, too little to hold a request of the largest '
+            . 'size allowed (%d bytes). Raise the %s to at least %dM, or lower the largest request size.',
+            $headroom,
+            $this->options->getNetworkConfig()->getMaxRequestSize(),
+            $isShared ? 'server memory limit' : 'memory limit',
+            self::toMebibytes($isShared ? $needed * $this->memory->processes() : $needed),
+        ));
+    }
+
+    private function assertServerHoldsOneConnection(): void
+    {
+        $left = $this->memory->leftForConnections();
+        $needed = $this->memory->connectionOverhead() + $this->largestRequestCost();
+
+        if ($left === null || $needed <= $left) {
             return;
         }
 
         throw new RuntimeException(sprintf(
-            'The memory limit leaves %d bytes once the server is ready, too little to hold a request of the largest '
-            . 'size allowed (%d bytes). Raise the memory limit to at least %dM, or lower the largest request size.',
-            $headroom,
-            $maxRequestSize,
-            $this->limitAdmitting($cost),
+            'The server memory limit leaves %d bytes once the server is ready, less than the %d bytes one connection '
+            . 'needs. Raise the server memory limit to at least %dM.',
+            max(
+                0,
+                $left,
+            ),
+            $needed,
+            self::toMebibytes($this->resources->baseline() + $needed),
         ));
     }
 
-    /**
-     * The limit in MiB that would admit the request.
-     */
-    private function limitAdmitting(int $cost): int
+    private function largestRequestCost(): int
     {
-        $needed = $this->options->getNetworkConfig()->getMaxHeldRequestSize() === null
-            ? 2 * $cost
-            : $cost;
+        $maxRequestSize = $this->options->getNetworkConfig()->getMaxRequestSize();
 
+        return $maxRequestSize === 0
+            ? 0
+            : HeldRequests::admissionCost($maxRequestSize);
+    }
+
+    private function processLimitAdmitting(int $cost): int
+    {
+        return $this->resources->baseline() + RequestBudget::headroomAdmitting(
+            $cost,
+            $this->options->getNetworkConfig()->getMaxHeldRequestSize(),
+        );
+    }
+
+    private static function toMebibytes(int $bytes): int
+    {
         return intdiv(
-            $this->resources->baseline() + $needed + self::MEBIBYTE - 1,
+            $bytes + self::MEBIBYTE - 1,
             self::MEBIBYTE,
         );
     }
