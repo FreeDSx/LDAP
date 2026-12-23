@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryMinimumAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use PHPUnit\Framework\TestCase;
 
 final class MemoryMinimumAdvisoryTest extends TestCase
@@ -33,7 +34,7 @@ final class MemoryMinimumAdvisoryTest extends TestCase
                     ],
                 ),
             ],
-            (new MemoryMinimumAdvisory(new MemoryLimit(67_108_864)))->warnings(),
+            self::advisoryFor(67_108_864)->warnings(),
         );
     }
 
@@ -41,7 +42,7 @@ final class MemoryMinimumAdvisoryTest extends TestCase
     {
         self::assertSame(
             [],
-            (new MemoryMinimumAdvisory(new MemoryLimit(134_217_728)))->warnings(),
+            self::advisoryFor(134_217_728)->warnings(),
         );
     }
 
@@ -49,7 +50,12 @@ final class MemoryMinimumAdvisoryTest extends TestCase
     {
         self::assertSame(
             [],
-            (new MemoryMinimumAdvisory(new MemoryLimit(null)))->warnings(),
+            self::advisoryFor(null)->warnings(),
         );
+    }
+
+    private static function advisoryFor(?int $memoryLimit): MemoryMinimumAdvisory
+    {
+        return new MemoryMinimumAdvisory(new SystemResources(memoryLimit: new MemoryLimit($memoryLimit)));
     }
 }

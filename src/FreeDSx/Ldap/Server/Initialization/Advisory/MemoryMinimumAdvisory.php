@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 
 /**
  * Warns when the memory limit is below the documented minimum.
@@ -27,11 +28,15 @@ use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
  */
 readonly class MemoryMinimumAdvisory implements AdvisoryInterface
 {
-    public function __construct(private MemoryLimit $memoryLimit) {}
+    /**
+     * @param SystemResources $resources read when warning, after the server's memory limit is applied.
+     */
+    public function __construct(private SystemResources $resources) {}
 
     public function warnings(): array
     {
-        if (!$this->memoryLimit->isBelowRecommendedMinimum()) {
+        $memoryLimit = $this->resources->memoryLimit();
+        if (!$memoryLimit->isBelowRecommendedMinimum()) {
             return [];
         }
 
@@ -39,7 +44,7 @@ readonly class MemoryMinimumAdvisory implements AdvisoryInterface
             InitializationWarning::concurrencyLimited(
                 ConcurrencyLimitReason::MemoryBelowMinimum,
                 [
-                    'memory_limit' => $this->memoryLimit->getBytes(),
+                    'memory_limit' => $memoryLimit->getBytes(),
                     'recommended_memory_limit' => MemoryLimit::RECOMMENDED_MINIMUM,
                 ],
             ),

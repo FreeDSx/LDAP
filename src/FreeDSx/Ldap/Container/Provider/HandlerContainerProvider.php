@@ -76,6 +76,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
@@ -243,6 +244,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     options: $container->get(ServerOptions::class),
                     snapshots: $container->get(MetricsSnapshotProvider::class),
                     responder: $this->makeGeneratedEntryResponder($container),
+                    capacity: $container->get(ConnectionCapacity::class),
                 ),
             HandlerId::Paging->value => fn(
                 HandlerContext $context,

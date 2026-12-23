@@ -13,8 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Resources;
 
+use function function_exists;
 use function gc_collect_cycles;
+use function ini_set;
 use function memory_get_usage;
+use function opcache_get_status;
 
 /**
  * The resources this process may use.
@@ -29,18 +32,22 @@ class SystemResources
 
     private readonly OpenFileLimit $openFileLimit;
 
-    private readonly MemoryLimit $memoryLimit;
+    private MemoryLimit $memoryLimit;
 
     private int $baseline = 0;
+
+    private readonly bool $isCodeShared;
 
     public function __construct(
         private readonly CpuCount $cpus = new CpuCount(),
         ?OpenFileLimit $openFileLimit = null,
         ?MemoryLimit $memoryLimit = null,
         private readonly string $osFamily = PHP_OS_FAMILY,
+        ?bool $isCodeShared = null,
     ) {
         $this->openFileLimit = $openFileLimit ?? OpenFileLimit::ofThisProcess();
         $this->memoryLimit = $memoryLimit ?? MemoryLimit::ofThisProcess();
+        $this->isCodeShared = $isCodeShared ?? self::hasOpcache();
     }
 
     /**
@@ -59,6 +66,21 @@ class SystemResources
     public function memoryLimit(): MemoryLimit
     {
         return $this->memoryLimit;
+    }
+
+    /**
+     * Sets the memory limit of this process in bytes, then reads back the one in effect.
+     */
+    public function limitMemory(int $bytes): void
+    {
+        // Undefined when disabled in the configuration.
+        if (function_exists('ini_set')) {
+            @ini_set(
+                'memory_limit',
+                (string) $bytes,
+            );
+        }
+        $this->memoryLimit = MemoryLimit::ofThisProcess();
     }
 
     /**
@@ -99,10 +121,29 @@ class SystemResources
     }
 
     /**
+     * Whether forked processes share the code they load through opcache, instead of each compiling its own copy.
+     */
+    public function isCodeShared(): bool
+    {
+        return $this->isCodeShared;
+    }
+
+    /**
      * Frees memory held only by reference cycles, returning how many cycles were collected.
      */
     public function reclaimMemory(): int
     {
         return gc_collect_cycles();
+    }
+
+    private static function hasOpcache(): bool
+    {
+        // Undefined without the extension, and warns when the configuration restricts its use.
+        $status = function_exists('opcache_get_status')
+            ? @opcache_get_status(false)
+            : false;
+
+        return $status !== false
+            && $status['opcache_enabled'];
     }
 }

@@ -41,6 +41,8 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
 
     private const EXCEPT_PREFIX = 'reloaded-except:';
 
+    private const RELOADED_SERVER_MEMORY = 1_073_741_824;
+
     private int $ownerPid;
 
     public function __construct(private string $flagFile)
@@ -89,6 +91,12 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
             )));
 
             return $reloaded;
+        }
+
+        if ($flag === 'more-server-memory') {
+            return $reloaded->setRunnerConfig(
+                (clone $current->getRunnerConfig())->setMemoryLimit(self::RELOADED_SERVER_MEMORY),
+            );
         }
 
         if ($flag === 'bind-by-mail') {

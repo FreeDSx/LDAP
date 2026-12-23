@@ -66,6 +66,16 @@ enum ConcurrencyLimitReason: string
     case MemoryBelowMinimum = 'memory_below_minimum';
 
     /**
+     * PHP did not apply the memory limit the server asked for, leaving another in effect.
+     */
+    case MemoryLimitNotApplied = 'memory_limit_not_applied';
+
+    /**
+     * The memory set for the server has room for fewer connections than are configured.
+     */
+    case ServerMemoryLimit = 'server_memory_limit';
+
+    /**
      * The SQLite heap limit is smaller than what one connection needs, leaving its queries too little memory to work in.
      */
     case SqliteHeapLimit = 'sqlite_heap_limit';

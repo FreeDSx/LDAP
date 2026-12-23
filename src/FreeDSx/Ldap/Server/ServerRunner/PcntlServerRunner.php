@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcesses;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ConnectionChild;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -78,6 +79,7 @@ class PcntlServerRunner implements ServerRunnerInterface
         private readonly SocketServerFactory $socketServerFactory,
         private readonly ChildForker $childForker,
         BackgroundTasksInterface $backgroundTasks,
+        private readonly ConnectionCapacity $capacity,
         private readonly MetricsRelay $metrics = new MetricsRelay(),
         private readonly ResettableInterface $resettable = new NonResettable(),
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
@@ -128,12 +130,15 @@ class PcntlServerRunner implements ServerRunnerInterface
 
     private function isConnectionLimitReached(): bool
     {
-        $maxConnections = $this->options()
-            ->getNetworkConfig()
-            ->getMaxConnections();
+        $maxConnections = $this->maxConnections();
 
         return $maxConnections > 0
             && count($this->childProcesses) >= $maxConnections;
+    }
+
+    private function maxConnections(): int
+    {
+        return $this->capacity->maxConnections($this->options()->getNetworkConfig());
     }
 
     /**
@@ -218,7 +223,7 @@ class PcntlServerRunner implements ServerRunnerInterface
                     ServerEvent::ClientRejected,
                     [
                         EventContext::REASON => 'connection_limit',
-                        'max_connections' => $this->options()->getNetworkConfig()->getMaxConnections(),
+                        'max_connections' => $this->maxConnections(),
                     ] + ConnectionContext::forSocket($socket)->toLogContext(),
                 );
                 $this->metrics->connectionRejected();

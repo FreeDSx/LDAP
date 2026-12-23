@@ -25,8 +25,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
-use FreeDSx\Ldap\Server\System\Resources\SystemResources;
+use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
@@ -44,7 +43,7 @@ final class ServerInitializationTest extends TestCase
 
     private RequirementInterface&MockObject $memoryHeadroom;
 
-    private SystemResources $resources;
+    private ServerMemory&MockObject $memory;
 
     private RecordingLogger $logger;
 
@@ -57,7 +56,7 @@ final class ServerInitializationTest extends TestCase
         $this->servedAdvisory = $this->createMock(AdvisoryInterface::class);
         $this->directory = $this->createMock(DirectoryPreparationInterface::class);
         $this->memoryHeadroom = $this->createMock(RequirementInterface::class);
-        $this->resources = new SystemResources(memoryLimit: new MemoryLimit(null));
+        $this->memory = $this->createMock(ServerMemory::class);
         $this->logger = new RecordingLogger();
 
         $this->subject = new ServerInitialization(
@@ -71,7 +70,7 @@ final class ServerInitializationTest extends TestCase
                 $this->logger,
                 EventLogPolicy::default(),
             ),
-            $this->resources,
+            $this->memory,
             $this->memoryHeadroom,
         );
     }
@@ -216,24 +215,59 @@ final class ServerInitializationTest extends TestCase
         $this->subject->reload();
     }
 
-    public function test_starting_records_what_the_process_holds_once_the_directory_is_prepared(): void
+    public function test_starting_limits_the_memory_before_the_directory_is_prepared_and_records_the_baseline_after(): void
     {
-        $baselineWhilePreparing = null;
+        $steps = [];
+        $this->memory
+            ->method('limitProcess')
+            ->willReturnCallback(function () use (&$steps): void {
+                $steps[] = 'limit';
+            });
         $this->directory
             ->method('prepareToServe')
-            ->willReturnCallback(function () use (&$baselineWhilePreparing): void {
-                $baselineWhilePreparing = $this->resources->baseline();
+            ->willReturnCallback(function () use (&$steps): void {
+                $steps[] = 'prepare';
+            });
+        $this->memory
+            ->method('recordBaseline')
+            ->willReturnCallback(function () use (&$steps): void {
+                $steps[] = 'baseline';
             });
 
         $this->subject->start();
 
         self::assertSame(
-            [0, true],
             [
-                $baselineWhilePreparing,
-                $this->resources->baseline() > 0,
+                'limit',
+                'prepare',
+                'baseline',
             ],
+            $steps,
         );
+    }
+
+    public function test_a_memory_limit_already_exceeded_refuses_the_start_before_the_directory_is_prepared(): void
+    {
+        $this->memory
+            ->method('limitProcess')
+            ->willThrowException(new RuntimeException('The server memory limit is refused.'));
+        $this->directory
+            ->expects(self::never())
+            ->method('prepareToServe');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The server memory limit is refused.');
+
+        $this->subject->start();
+    }
+
+    public function test_a_reload_leaves_the_memory_limit_as_it_was_at_startup(): void
+    {
+        $this->memory
+            ->expects(self::never())
+            ->method('limitProcess');
+
+        $this->subject->reload();
     }
 
     public function test_memory_headroom_not_met_refuses_the_start_once_the_directory_is_prepared(): void

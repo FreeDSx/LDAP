@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\RequestBudgetClientTrait;
@@ -97,8 +98,34 @@ trait RequestBudgetTestsTrait
         }
     }
 
-    public function testAServerWhoseMemoryLimitCannotHoldTheLargestRequestRefusesToStart(): void
+    /**
+     * @return array<string, array{list<string>, string}>
+     */
+    public static function tooLittleMemoryProvider(): array
     {
+        return [
+            'a memory limit that cannot hold the largest request' => [
+                [
+                    '--memory-limit=64M',
+                    '--max-request-size=60000000',
+                ],
+                'too little to hold a request of the largest size allowed',
+            ],
+            'a server memory limit below what the server uses' => [
+                ['--server-memory-limit=2000000'],
+                'The server memory limit leaves',
+            ],
+        ];
+    }
+
+    /**
+     * @param list<string> $args
+     */
+    #[DataProvider('tooLittleMemoryProvider')]
+    public function testAServerWithTooLittleMemoryRefusesToStart(
+        array $args,
+        string $reason,
+    ): void {
         $this->stopServer();
         $process = new Process([
             'php',
@@ -106,8 +133,7 @@ trait RequestBudgetTestsTrait
             $this->serverScript(),
             '--transport=tcp',
             '--log',
-            '--memory-limit=64M',
-            '--max-request-size=60000000',
+            ...$args,
             ...static::runnerArgs(),
         ]);
         $process->run();
@@ -123,7 +149,7 @@ trait RequestBudgetTestsTrait
                 ),
                 str_contains(
                     $output,
-                    'too little to hold a request of the largest size allowed',
+                    $reason,
                 ),
             ],
         );

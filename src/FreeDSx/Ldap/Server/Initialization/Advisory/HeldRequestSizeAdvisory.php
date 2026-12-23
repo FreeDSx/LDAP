@@ -13,12 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
+use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
-use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 
 /**
  * A held request size smaller than what the largest request allowed holds refuses that request every time.
@@ -30,23 +31,23 @@ use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 readonly class HeldRequestSizeAdvisory implements AdvisoryInterface
 {
     /**
-     * @param RequestBudget $budget read when warning, after the baseline is recorded.
+     * @param ConnectionCapacity $capacity read when warning, after the baseline is recorded.
      */
     public function __construct(
         private NetworkConfig $network,
-        private RequestBudget $budget,
+        private ConnectionCapacity $capacity,
         private HeldRequestSize $size,
     ) {}
 
     public function warnings(): array
     {
-        $heldRequestSize = $this->budget->limitFor($this->network->getMaxHeldRequestSize());
-        $largestHeld = $this->size->largestHeld(
-            $this->network->getMaxRequestSize(),
-            $this->network->getMaxRequestElements(),
-        );
+        $heldRequestSize = $this->capacity->maxHeldRequestSize($this->network);
 
-        if ($heldRequestSize === 0 || $largestHeld <= $heldRequestSize) {
+        $isLargeEnough = $heldRequestSize === 0
+            ? !$this->capacity->isHeldSizeUncounted($this->network)
+            : $this->neededSize() <= $heldRequestSize;
+
+        if ($isLargeEnough) {
             return [];
         }
 
@@ -59,5 +60,21 @@ readonly class HeldRequestSizeAdvisory implements AdvisoryInterface
                 ],
             ),
         ];
+    }
+
+    /**
+     * What the largest request holds once decoded, or only while it arrives when the server's memory is shared out.
+     */
+    private function neededSize(): int
+    {
+        $maxRequestSize = $this->network->getMaxRequestSize();
+        if ($maxRequestSize > 0 && $this->capacity->sizesHeldRequests($this->network)) {
+            return HeldRequests::admissionCost($maxRequestSize);
+        }
+
+        return $this->size->largestHeld(
+            $maxRequestSize,
+            $this->network->getMaxRequestElements(),
+        );
     }
 }

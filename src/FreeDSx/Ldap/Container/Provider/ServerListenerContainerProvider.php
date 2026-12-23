@@ -32,9 +32,11 @@ use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitNotAppliedAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryMinimumAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\OpenFileLimitAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\ServerMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\WorkerClampAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
@@ -70,6 +72,8 @@ use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
+use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
@@ -131,6 +135,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(ServerListenerOptionsInterface::class),
                 $c->get(SystemResources::class),
                 $c->get(ListenerContributorInterface::class)->supportsMultipleWorkers(),
+            ),
+            ServerMemory::class => $this->makeServerMemory(...),
+            ConnectionCapacity::class => static fn(Container $c): ConnectionCapacity => new ConnectionCapacity(
+                $c->get(ServerMemory::class),
+                $c->get(RequestBudget::class),
             ),
             ServerRunnerInterface::class => $this->makeServerRunner(...),
             ServerInitialization::class => $this->makeServerInitialization(...),
@@ -260,7 +269,24 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             metrics: $container->get(MetricsRelay::class),
             resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
             backgroundTasks: $container->get(BackgroundTasksInterface::class),
+            capacity: $container->get(ConnectionCapacity::class),
             metricsRecorder: $metricsRecorder,
+        );
+    }
+
+    /**
+     * A pool always counts a process for its background tasks, whose tasks cannot be listed before storage is prepared.
+     */
+    private function makeServerMemory(Container $container): ServerMemory
+    {
+        $options = $container->get(ServerListenerOptionsInterface::class);
+        $workers = $container->get(WorkerLimit::class)->workers();
+
+        return new ServerMemory(
+            resources: $container->get(SystemResources::class),
+            bytes: $options->getRunnerConfig()->getMemoryLimit(),
+            processes: $workers > 1 ? $workers + 1 : 1,
+            isProcessPerConnection: $options->isRunnerMode(RunnerMode::Pcntl),
         );
     }
 
@@ -334,16 +360,24 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 new SwooleClientCertificatesRequirement($options),
             ],
             $this->makeListenerAdvisories($container),
+            [
+                new ServerMemoryLimitAdvisory(
+                    $options->getNetworkConfig(),
+                    $container->get(ServerMemory::class),
+                    $container->get(ConnectionCapacity::class),
+                ),
+            ],
         );
 
         return new ServerInitialization(
             $listenerChecks->merge($contributor->checks()),
             $container->get(DirectoryPreparationInterface::class),
             $this->makeEventLogger($options),
-            $container->get(SystemResources::class),
+            $container->get(ServerMemory::class),
             new MemoryHeadroomRequirement(
                 $options,
                 $container->get(SystemResources::class),
+                $container->get(ServerMemory::class),
             ),
         );
     }
@@ -357,18 +391,22 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $network = $options->getNetworkConfig();
         $resources = $container->get(SystemResources::class);
         $contributor = $container->get(ListenerContributorInterface::class);
-        $budget = $container->get(RequestBudget::class);
+        $capacity = $container->get(ConnectionCapacity::class);
 
         return [
-            new MemoryMinimumAdvisory($resources->memoryLimit()),
+            new MemoryLimitNotAppliedAdvisory(
+                $container->get(ServerMemory::class),
+                $resources,
+            ),
+            new MemoryMinimumAdvisory($resources),
             new NoMemoryLimitAdvisory(
                 $network,
-                $resources->memoryLimit(),
-                $budget,
+                $resources,
+                $capacity,
             ),
             new HeldRequestSizeAdvisory(
                 $network,
-                $budget,
+                $capacity,
                 $container->get(HeldRequestSize::class),
             ),
             new WorkerClampAdvisory($container->get(WorkerLimit::class)),
@@ -384,7 +422,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             new MemoryLimitAdvisory(
                 $options,
                 $resources,
-                $budget,
+                $container->get(RequestBudget::class),
             ),
         ];
     }
@@ -452,6 +490,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             RequestBudget::class => $container->get(RequestBudget::class),
             // Kept so a reload sees the baseline recorded at startup.
             SystemResources::class => $container->get(SystemResources::class),
+            // Kept since the running processes were given their memory at startup.
+            ServerMemory::class => $container->get(ServerMemory::class),
             // Built once here, in the owner before it forks; a generation building its own would do so in a child.
             ReloadRequesterInterface::class => $this->makeReloadRequester($container),
         ];

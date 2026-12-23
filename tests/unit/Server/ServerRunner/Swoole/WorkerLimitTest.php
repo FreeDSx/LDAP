@@ -142,6 +142,106 @@ final class WorkerLimitTest extends TestCase
         );
     }
 
+    #[DataProvider('workersFittingMemoryProvider')]
+    public function test_auto_detection_takes_only_the_workers_that_get_the_recommended_memory_each(
+        int $memoryLimit,
+        int $workers,
+    ): void {
+        $this->options->setRunnerConfig(RunnerConfig::forSwoole()->setMemoryLimit($memoryLimit));
+        $this->resources
+            ->method('cpuCount')
+            ->willReturn(8);
+
+        self::assertSame(
+            [$workers, null],
+            $this->workersAndReason(true),
+        );
+    }
+
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function workersFittingMemoryProvider(): array
+    {
+        return [
+            'less than one process needs' => [
+                67_108_864,
+                1,
+            ],
+            'enough for one worker and the task process' => [
+                268_435_456,
+                1,
+            ],
+            'one byte short of two workers and the task process' => [
+                402_653_183,
+                1,
+            ],
+            'enough for two workers and the task process' => [
+                402_653_184,
+                2,
+            ],
+            'more than every CPU needs' => [
+                4_294_967_296,
+                8,
+            ],
+        ];
+    }
+
+    #[DataProvider('workersFittingLargeRequestsProvider')]
+    public function test_auto_detection_takes_only_the_workers_that_can_each_admit_the_largest_request(
+        int $memoryLimit,
+        ?int $maxHeldRequestSize,
+        int $workers,
+    ): void {
+        $this->options->setRunnerConfig(RunnerConfig::forSwoole()->setMemoryLimit($memoryLimit));
+        $network = $this->options->getNetworkConfig()->setMaxRequestSize(52_428_800);
+        if ($maxHeldRequestSize !== null) {
+            $network->setMaxHeldRequestSize($maxHeldRequestSize);
+        }
+        $this->resources
+            ->method('cpuCount')
+            ->willReturn(8);
+
+        self::assertSame(
+            [$workers, null],
+            $this->workersAndReason(true),
+        );
+    }
+
+    /**
+     * @return array<string, array{int, ?int, int}>
+     */
+    public static function workersFittingLargeRequestsProvider(): array
+    {
+        return [
+            'one byte short of two workers and the task process' => [
+                924_846_911,
+                null,
+                1,
+            ],
+            'enough for two workers and the task process' => [
+                924_846_912,
+                null,
+                2,
+            ],
+            'enough for four workers when the held size is configured' => [
+                938_477_920,
+                200_000_000,
+                4,
+            ],
+        ];
+    }
+
+    public function test_a_configured_count_is_kept_when_its_workers_get_less_than_the_recommended_memory(): void
+    {
+        $this->options->setRunnerConfig(RunnerConfig::forSwoole(4)->setMemoryLimit(268_435_456));
+
+        self::assertSame(
+            [4, null],
+            $this->workersAndReason(true),
+        );
+    }
+
     /**
      * @return array{int, ?ConcurrencyLimitReason}
      */

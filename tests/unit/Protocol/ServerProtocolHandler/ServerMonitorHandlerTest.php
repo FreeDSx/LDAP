@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
+use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\GeneratedEntryResponder;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerMonitorHandler;
 use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
@@ -42,6 +43,10 @@ use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
+use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -66,6 +71,7 @@ final class ServerMonitorHandlerTest extends TestCase
             options: TestServerOptions::defaults(),
             snapshots: $this->metrics,
             responder: $this->responder(),
+            capacity: self::capacity(),
         );
     }
 
@@ -105,6 +111,7 @@ final class ServerMonitorHandlerTest extends TestCase
             options: TestServerOptions::defaults(),
             snapshots: $snapshots,
             responder: $this->responder(),
+            capacity: self::capacity(),
         ));
 
         self::assertNull($entry->get('connectionsTotal'));
@@ -122,6 +129,7 @@ final class ServerMonitorHandlerTest extends TestCase
             options: TestServerOptions::defaults(),
             snapshots: $snapshots,
             responder: $this->responder(),
+            capacity: self::capacity(),
         ));
 
         self::assertSame(
@@ -293,11 +301,35 @@ final class ServerMonitorHandlerTest extends TestCase
                 ->setRunnerConfig(RunnerConfig::forSwoole(4)),
             snapshots: $this->metrics,
             responder: $this->responder(),
+            capacity: self::capacity(),
         );
 
         self::assertSame(
             ['swoole'],
             $this->handleAndCaptureEntry($subject)->get('serverRunner')?->getValues(),
+        );
+    }
+
+    public function test_it_reports_the_configured_connection_limit(): void
+    {
+        self::assertSame(
+            ['1024'],
+            $this->handleAndCaptureEntry()->get('connectionsMax')?->getValues(),
+        );
+    }
+
+    public function test_it_reports_the_connection_limit_the_servers_memory_lowers(): void
+    {
+        $subject = new ServerMonitorHandler(
+            options: TestServerOptions::defaults(),
+            snapshots: $this->metrics,
+            responder: $this->responder(),
+            capacity: self::capacity(2_147_483_648),
+        );
+
+        self::assertSame(
+            ['115'],
+            $this->handleAndCaptureEntry($subject)->get('connectionsMax')?->getValues(),
         );
     }
 
@@ -556,6 +588,7 @@ final class ServerMonitorHandlerTest extends TestCase
             options: (TestServerOptions::defaults())->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
             snapshots: $this->metrics,
             responder: $this->responder(),
+            capacity: self::capacity(),
         );
 
         $entry = $this->handleAndCaptureEntry($subject);
@@ -609,6 +642,23 @@ final class ServerMonitorHandlerTest extends TestCase
         $result = $messages[0]->getResponse();
 
         return $result->getEntry();
+    }
+
+    private static function capacity(?int $serverMemory = null): ConnectionCapacity
+    {
+        $resources = new SystemResources(
+            memoryLimit: new MemoryLimit(null),
+            isCodeShared: false,
+        );
+
+        return new ConnectionCapacity(
+            new ServerMemory(
+                resources: $resources,
+                bytes: $serverMemory,
+                isProcessPerConnection: true,
+            ),
+            new RequestBudget(resources: $resources),
+        );
     }
 
     private function responder(): GeneratedEntryResponder

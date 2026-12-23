@@ -13,12 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
-use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 
 /**
  * Without a memory limit, an unset held request size falls back to a fixed size the process may not have.
@@ -29,22 +29,28 @@ use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
  */
 readonly class NoMemoryLimitAdvisory implements AdvisoryInterface
 {
+    /**
+     * @param SystemResources $resources read when warning, after the server's memory limit is applied.
+     */
     public function __construct(
         private NetworkConfig $network,
-        private MemoryLimit $memoryLimit,
-        private RequestBudget $budget,
+        private SystemResources $resources,
+        private ConnectionCapacity $capacity,
     ) {}
 
     public function warnings(): array
     {
-        if ($this->network->getMaxHeldRequestSize() !== null || $this->memoryLimit->getBytes() !== null) {
+        $isBounded = $this->network->getMaxHeldRequestSize() !== null
+            || $this->resources->memoryLimit()->getBytes() !== null
+            || $this->capacity->sizesHeldRequests($this->network);
+        if ($isBounded) {
             return [];
         }
 
         return [
             InitializationWarning::concurrencyLimited(
                 ConcurrencyLimitReason::NoMemoryLimit,
-                ['max_held_request_size' => $this->budget->limitFor(null)],
+                ['max_held_request_size' => $this->capacity->maxHeldRequestSize($this->network)],
             ),
         ];
     }

@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class RunnerConfigTest extends TestCase
@@ -109,5 +110,34 @@ final class RunnerConfigTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->subject->setWorkers(-1);
+    }
+
+    public function test_it_has_no_memory_limit_by_default(): void
+    {
+        self::assertNull($this->subject->getMemoryLimit());
+    }
+
+    public function test_it_takes_a_memory_limit(): void
+    {
+        self::assertSame(
+            1_073_741_824,
+            $this->subject->setMemoryLimit(1_073_741_824)->getMemoryLimit(),
+        );
+    }
+
+    public function test_it_removes_a_memory_limit(): void
+    {
+        $this->subject->setMemoryLimit(1_073_741_824);
+
+        self::assertNull($this->subject->setMemoryLimit(null)->getMemoryLimit());
+    }
+
+    #[TestWith([0])]
+    #[TestWith([-1])]
+    public function test_it_rejects_a_memory_limit_below_one_byte(int $bytes): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->setMemoryLimit($bytes);
     }
 }

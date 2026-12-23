@@ -75,6 +75,18 @@ class RequestBudget
     }
 
     /**
+     * The least headroom in bytes whose limit admits a request of the cost, given the configured size.
+     */
+    public static function headroomAdmitting(
+        int $cost,
+        ?int $configured,
+    ): int {
+        return $configured === null
+            ? 2 * $cost
+            : $cost;
+    }
+
+    /**
      * Counts the bytes when they fit within the limit in bytes and the share, reclaiming memory once before giving up.
      */
     public function reserve(

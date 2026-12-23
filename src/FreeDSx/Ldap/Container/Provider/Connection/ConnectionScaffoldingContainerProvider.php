@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
 use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
+use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
@@ -152,10 +153,8 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
      */
     private function heldRequestLimit(Container $container): int
     {
-        return $container->get(RequestBudget::class)->limitFor(
-            $container->get(ServerListenerOptionsInterface::class)
-                ->getNetworkConfig()
-                ->getMaxHeldRequestSize(),
+        return $container->get(ConnectionCapacity::class)->maxHeldRequestSize(
+            $container->get(ServerListenerOptionsInterface::class)->getNetworkConfig(),
         );
     }
 

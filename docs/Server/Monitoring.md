@@ -57,7 +57,7 @@ determined is left off rather than returned empty.
 | `connectionsProtocolErrors` | Connections dropped by a malformed/undecodable request PDU (Notice of Disconnection). |
 | `connectionsUnavailable` | Connections dropped because the connection the session depended on was lost (Notice of Disconnection). On a proxy this counts sessions ended with their upstream. |
 | `journalPruneSuccesses`, `journalPruneFailures` | Change-journal retention sweeps that completed or threw. |
-| `connectionsMax` | The configured connection limit (`0` is unlimited). |
+| `connectionsMax` | The connection limit in effect (`0` is unlimited). |
 | `operationsCompleted`, `operationsFailed` | Total operations and the failed subset. |
 | `operationsByType` | Per-type counts, e.g. `search=1402, bind=210, add=8`. |
 | `operationsByResultCode` | Per-result-code counts, e.g. `0=1610, 49=3, 32=5`. |

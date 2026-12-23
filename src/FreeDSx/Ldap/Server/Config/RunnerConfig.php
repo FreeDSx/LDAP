@@ -30,6 +30,8 @@ final class RunnerConfig
 
     private int $workers;
 
+    private ?int $memoryLimit = null;
+
     public function __construct(
         private RunnerMode $mode = RunnerMode::Pcntl,
         int $workers = 1,
@@ -85,6 +87,27 @@ final class RunnerConfig
             throw new InvalidArgumentException('The worker count cannot be negative.');
         }
         $this->workers = $workers;
+
+        return $this;
+    }
+
+    /**
+     * The memory the server's processes may use together in bytes, or null for no limit beyond PHP's own for each.
+     */
+    public function getMemoryLimit(): ?int
+    {
+        return $this->memoryLimit;
+    }
+
+    /**
+     * The memory the server's processes may use together in bytes, or null for no limit beyond PHP's own for each.
+     */
+    public function setMemoryLimit(?int $bytes): self
+    {
+        if ($bytes !== null && $bytes < 1) {
+            throw new InvalidArgumentException('The memory limit must be at least one byte, or null for no limit.');
+        }
+        $this->memoryLimit = $bytes;
 
         return $this;
     }

@@ -105,6 +105,23 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
         }
     }
 
+    public function testOneProcessRunsUnderAllOfTheServerMemoryLimit(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--server-memory-limit=120000000',
+            ],
+        );
+        $this->authenticateUser();
+
+        self::assertStringContainsString(
+            "reason='memory_below_minimum' memory_limit=120000000",
+            $output,
+        );
+    }
+
     protected static function runnerArgs(): array
     {
         return ['--runner=swoole'];
