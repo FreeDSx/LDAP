@@ -17,16 +17,13 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operations;
-use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\Replication\NodeId;
-use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaNodeBindRequirement;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class ReplicaNodeBindRequirementTest extends TestCase
 {
@@ -103,11 +100,8 @@ final class ReplicaNodeBindRequirementTest extends TestCase
         }
 
         return new ReplicaNodeBindRequirement(
-            ReplicationConfig::forReplica(
-                new NodeId('edge1'),
-                $consumer,
-            ),
-            new AttributeTypeSpelling(SchemaResource::Core->load()),
+            $consumer,
+            NodeFixture::ownNode(),
         );
     }
 }

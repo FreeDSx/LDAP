@@ -38,6 +38,8 @@ enum ConfigDn: string
 
     case DataSync = 'cn=data sync,cn=config';
 
+    case NodeCredential = 'cn=node credential,cn=config';
+
     case Shared = 'cn=shared';
 
     case Limits = 'cn=limits,cn=shared';

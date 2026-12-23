@@ -24,6 +24,8 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Rotation\NodePasswordRotator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
@@ -32,6 +34,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\FixedReplicationSettings;
 final class PasswordPolicyForwardWorkerTest extends TestCase
 {
     private PasswordPolicyForwarder&MockObject $forwarder;
+
+    private NodePasswordRotator&MockObject $rotator;
 
     private StoppableSleeperInterface&MockObject $pollSleeper;
 
@@ -64,8 +68,10 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
         $this->backoffSleeper->method('sleep')
             ->willReturnCallback($recordAndStop);
 
+        $this->rotator = $this->createMock(NodePasswordRotator::class);
         $this->subject = new PasswordPolicyForwardWorker(
             $this->forwarder,
+            $this->rotator,
             $this->pollSleeper,
             new BackoffSleeper(
                 new ReconnectBackoff(),
@@ -92,6 +98,55 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
             [0.25],
             $this->slept,
         );
+    }
+
+    #[DataProvider('rotationProvider')]
+    public function test_only_a_tried_rotation_drops_the_forward_session(
+        bool $tried,
+        int $disconnects,
+    ): void {
+        $this->rotator
+            ->method('rotateIfRequested')
+            ->willReturn($tried);
+        $this->forwarder
+            ->expects(self::exactly($disconnects))
+            ->method('disconnect');
+        $this->forwarder
+            ->expects(self::once())
+            ->method('forwardOnce');
+
+        $this->subject->run();
+    }
+
+    /**
+     * @return iterable<string, array{bool, int}>
+     */
+    public static function rotationProvider(): iterable
+    {
+        yield 'tried' => [
+            true,
+            1,
+        ];
+        yield 'not tried' => [
+            false,
+            0,
+        ];
+    }
+
+    public function test_a_stop_during_a_rotation_does_not_begin_another_drain(): void
+    {
+        $this->rotator
+            ->method('rotateIfRequested')
+            ->willReturnCallback(function (): bool {
+                $this->subject->stop();
+
+                return true;
+            });
+        $this->forwarder
+            ->expects(self::never())
+            ->method('forwardOnce');
+
+        $this->subject->run();
     }
 
     public function test_run_backs_off_on_a_delivery_failure(): void
@@ -148,6 +203,7 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
             });
         $this->subject = new PasswordPolicyForwardWorker(
             $this->forwarder,
+            $this->rotator,
             $sleeper,
             new BackoffSleeper(
                 new ReconnectBackoff(),

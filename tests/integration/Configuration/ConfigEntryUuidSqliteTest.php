@@ -127,7 +127,7 @@ final class ConfigEntryUuidSqliteTest extends TestCase
      */
     private function storedUuids(): array
     {
-        // Only a replica's syncs create their checkpoint and completion entries.
+        // Only a replica creates the entries for its syncs and its own credential.
         return array_map(
             fn(ConfigDn $dn): ?string => $this->stored($dn->value)->getUuid(),
             array_values(array_filter(
@@ -137,6 +137,7 @@ final class ConfigEntryUuidSqliteTest extends TestCase
                     [
                         ConfigDn::Sync,
                         ConfigDn::DataSync,
+                        ConfigDn::NodeCredential,
                     ],
                     true,
                 ),

@@ -194,6 +194,12 @@ final class LdapReplicaCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Bind to the provider with SCRAM-SHA-256 as the replica node, which the provider then offers.',
+            )
+            ->addOption(
+                'secure-upstream',
+                null,
+                InputOption::VALUE_NONE,
+                'Reach the provider over StartTLS with its certificate verified, as a node changing its password must.',
             );
 
         foreach ($this->optionGroups() as $group) {
@@ -400,8 +406,16 @@ final class LdapReplicaCommand extends Command
             $input,
             'idle-timeout',
         ));
-        // The test primary is plaintext loopback, so the secure-by-default upstream requirement is relaxed here.
-        $consumerConfig->setRequireUpstreamConfidentiality(false);
+        // Most tests reach the primary over plaintext loopback, which the secure-by-default requirement refuses.
+        $isSecure = $input->getOption('secure-upstream') === true;
+        $consumerConfig
+            ->setUseStartTls($isSecure)
+            ->setRequireUpstreamConfidentiality($isSecure);
+
+        if ($isSecure) {
+            $consumerConfig->getPrimary()
+                ->setSslCaCert(TlsMode::SSL_CERT);
+        }
 
         $this->applyReconnectBackoff(
             $input,

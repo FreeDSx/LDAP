@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
+use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Exception\ForwardStateRejectedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
@@ -26,6 +27,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSen
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\PrimaryPosition;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Ldap\Sync\Provider\Cookie\SyncCookie;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -63,6 +65,41 @@ final class LdapClientForwardStateSenderTest extends TestCase
 
         $this->subject->send($this->request());
         $this->sendRefused();
+        $this->subject->send($this->request());
+    }
+
+    public function test_a_disconnected_session_is_bound_again_by_the_next_forward(): void
+    {
+        $this->connections
+            ->expects(self::exactly(2))
+            ->method('connectLdapClient')
+            ->willReturn($this->client);
+        $this->client
+            ->expects(self::once())
+            ->method('disconnect');
+        $this->answering(
+            ResultCode::SUCCESS,
+            ResultCode::SUCCESS,
+        );
+
+        $this->subject->send($this->request());
+        $this->subject->disconnect();
+        $this->subject->send($this->request());
+    }
+
+    public function test_a_database_failure_while_connecting_is_a_failed_forward(): void
+    {
+        $this->connections
+            ->method('connectLdapClient')
+            ->willThrowException(new class ('The disk is full.') extends PDOException {
+                /**
+                 * @var string
+                 */
+                protected $code = 'HY000';
+            });
+
+        $this->expectException(ForwardStateException::class);
+
         $this->subject->send($this->request());
     }
 

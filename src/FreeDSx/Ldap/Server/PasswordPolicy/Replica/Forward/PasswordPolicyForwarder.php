@@ -100,6 +100,14 @@ class PasswordPolicyForwarder
     }
 
     /**
+     * Forward over a new session next time, for when the primary no longer accepts the one in use.
+     */
+    public function disconnect(): void
+    {
+        $this->sender->disconnect();
+    }
+
+    /**
      * The standing refusal for this subject, or null when its state has moved on and deserves a fresh attempt.
      */
     private function refusalFor(ReplicaForwardState $pending): ?RefusedForward

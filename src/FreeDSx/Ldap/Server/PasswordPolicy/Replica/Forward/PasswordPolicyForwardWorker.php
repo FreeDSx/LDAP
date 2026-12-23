@@ -22,9 +22,10 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedRunnableInterface;
 use FreeDSx\Ldap\Server\System\Process\Signals\ShutdownSignalsInterface;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Rotation\NodePasswordRotator;
 
 /**
- * Runs the password-policy forwarder on a loop, sleeping the poll interval and backing off when the primary is down.
+ * Runs the password-policy forwarder on a loop, changing the replica's own password between drains when asked to.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -37,6 +38,7 @@ class PasswordPolicyForwardWorker implements LongLivedRunnableInterface
 
     public function __construct(
         private readonly PasswordPolicyForwarder $forwarder,
+        private readonly NodePasswordRotator $rotator,
         private readonly StoppableSleeperInterface $sleeper,
         private readonly BackoffSleeper $backoff,
         private readonly ReplicationSettingsSourceInterface $settings,
@@ -52,6 +54,12 @@ class PasswordPolicyForwardWorker implements LongLivedRunnableInterface
         $this->signals?->onShutdown($this->stop(...));
 
         while (!$this->stopping) {
+            $this->rotateIfRequested();
+
+            if ($this->stopping) {
+                break;
+            }
+
             try {
                 $this->forwarder->forwardOnce();
                 $this->backoff->reset();
@@ -75,5 +83,12 @@ class PasswordPolicyForwardWorker implements LongLivedRunnableInterface
         $this->stopping = true;
         $this->sleeper->stop();
         $this->backoff->stop();
+    }
+
+    private function rotateIfRequested(): void
+    {
+        if ($this->rotator->rotateIfRequested()) {
+            $this->forwarder->disconnect();
+        }
     }
 }

@@ -152,6 +152,7 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
+use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
@@ -207,6 +208,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Manager\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ReplicaDirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\SaslEntry;
@@ -269,6 +271,11 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\StoredReplicationCheckpoint;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\RotatableBind;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Nonce\NodeNonceStore;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Rotation\NodePasswordRotator;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Rotation\RotationRequest;
 use FreeDSx\Ldap\Sync\Consumer\LdapReplica;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use FreeDSx\Ldap\Sync\Consumer\PasswordStateSettlingCheckpoint;
@@ -356,6 +363,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReadEntryInterface::class),
                 $c->get(CredentialHashFloor::class),
                 $c->get(AccountStateEvaluator::class),
+            ),
+            OwnNode::class => static fn(Container $c): OwnNode => new OwnNode(
+                $c->get(ServerOptions::class)->getReplicationConfig()->getId(),
+                $c->get(AttributeTypeSpelling::class),
+            ),
+            NodeNonceStore::class => static fn(Container $c): NodeNonceStore => new NodeNonceStore(
+                $c->get(ReadEntryInterface::class),
+                $c->get(WriteEntryInterface::class),
+                $c->get(TransactionalWriteInterface::class),
+                $c->get(RowLockableInterface::class),
             ),
             WriteCommandFactory::class => static fn(Container $c): WriteCommandFactory => new WriteCommandFactory(
                 reservedContexts: $c->get(ReservedContextWriteGuard::class),
@@ -1388,7 +1405,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         $consumer = $options->getConsumerConfig();
         if ($consumer !== null) {
-            $requirements[] = new ReplicaUpstreamConfidentialityRequirement($consumer);
+            $requirements[] = new ReplicaUpstreamConfidentialityRequirement(
+                $consumer,
+                new UpstreamProtection($consumer),
+            );
             $requirements[] = new ReplicaCheckpointRequirement($consumer);
             $requirements[] = new ReplicaSyncBaseRequirement(
                 $consumer,
@@ -1396,8 +1416,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container->get(AttributeTypeSpelling::class),
             );
             $requirements[] = new ReplicaNodeBindRequirement(
-                $options->getReplicationConfig(),
-                $container->get(AttributeTypeSpelling::class),
+                $consumer,
+                $container->get(OwnNode::class),
             );
         }
 
@@ -1564,7 +1584,18 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         bool $hostManagedShutdown,
     ): PasswordPolicyForwardWorker {
         $options = $container->get(ServerOptions::class);
-        $primary = new PrimaryConnectionFactory($config);
+        $events = $this->makeReplicaEventLogger(
+            $options,
+            $config,
+        );
+        $primary = new PrimaryConnectionFactory(
+            $config,
+            $this->makePrimaryBinder(
+                $container,
+                $config,
+                $events,
+            ),
+        );
         $forwarder = new PasswordPolicyForwarder(
             $container->get(ReplicaPasswordStateStoreInterface::class),
             new LdapClientForwardStateSender($primary),
@@ -1576,6 +1607,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         return new PasswordPolicyForwardWorker(
             $forwarder,
+            $this->makeNodePasswordRotator(
+                $container,
+                $config,
+                $primary,
+                $events,
+            ),
             $sleeper,
             $this->makeBackoffSleeper(
                 $config,
@@ -1585,10 +1622,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             signals: $hostManagedShutdown
                 ? null
                 : new PcntlShutdownSignals(),
-            events: $this->makeReplicaEventLogger(
-                $options,
-                $primary,
-            ),
+            events: $events,
         );
     }
 
@@ -1628,10 +1662,20 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
         );
 
-        $primary = new PrimaryConnectionFactory($config);
+        $events = $this->makeReplicaEventLogger(
+            $options,
+            $config,
+        );
 
         return new LdapReplica(
-            connectionFactory: $primary,
+            connectionFactory: new PrimaryConnectionFactory(
+                $config,
+                $this->makePrimaryBinder(
+                    $container,
+                    $config,
+                    $events,
+                ),
+            ),
             consumer: new ReplicaConsumer(
                 // Pair reconciliation with forwarding: the store drops forwarded state once the primary's entry replicates back.
                 new ReconcilingChangeApplier(
@@ -1663,10 +1707,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             signals: $hostManagedShutdown
                 ? null
                 : new PcntlShutdownSignals(),
-            events: $this->makeReplicaEventLogger(
-                $options,
-                $primary,
-            ),
+            events: $events,
         );
     }
 
@@ -1685,10 +1726,20 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $options = $container->get(ServerOptions::class);
         self::boundReadsByIdleTimeout($config);
 
-        $primary = PrimaryConnectionFactory::forSharedConfiguration($config);
+        $events = $this->makeReplicaEventLogger(
+            $options,
+            $config,
+        )->withContext([EventContext::BASE_DN => ConfigDn::Shared->value]);
 
         return new LdapReplica(
-            connectionFactory: $primary,
+            connectionFactory: PrimaryConnectionFactory::forSharedConfiguration(
+                $config,
+                $this->makePrimaryBinder(
+                    $container,
+                    $config,
+                    $events,
+                ),
+            ),
             consumer: new ReplicaConsumer(
                 new SharedConfigReloadTrigger(
                     new SharedConfigApplier(
@@ -1719,10 +1770,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             signals: $hostManagedShutdown
                 ? null
                 : new PcntlShutdownSignals(),
-            events: $this->makeReplicaEventLogger(
-                $options,
-                $primary,
-            )->withContext([EventContext::BASE_DN => ConfigDn::Shared->value]),
+            events: $events,
         );
     }
 
@@ -1741,12 +1789,51 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeReplicaEventLogger(
         ServerOptions $options,
-        PrimaryConnectionFactory $primary,
+        ConsumerConfig $config,
     ): EventLogger {
         return (new EventLogger(
             $options->getLogger(),
             $options->getEventLogPolicy(),
-        ))->withContext([EventContext::PRIMARY => $primary->address()]);
+        ))->withContext([EventContext::PRIMARY => PrimaryConnectionFactory::addressOf($config->getPrimary())]);
+    }
+
+    private function makePrimaryBinder(
+        Container $container,
+        ConsumerConfig $config,
+        EventLogger $events,
+    ): PrimaryBinder {
+        return new PrimaryBinder(
+            $config->getBind(),
+            RotatableBind::from(
+                $config->getBind(),
+                $container->get(OwnNode::class),
+            ),
+            $container->get(NodeNonceStore::class),
+            $events,
+        );
+    }
+
+    private function makeNodePasswordRotator(
+        Container $container,
+        ConsumerConfig $config,
+        PrimaryConnectionFactory $primary,
+        EventLogger $events,
+    ): NodePasswordRotator {
+        return new NodePasswordRotator(
+            new RotationRequest(
+                $container->get(ReadEntryInterface::class),
+                $container->get(OwnNode::class),
+            ),
+            RotatableBind::from(
+                $config->getBind(),
+                $container->get(OwnNode::class),
+            ),
+            new UpstreamProtection($config),
+            $container->get(NodeNonceStore::class),
+            $primary->withReadTimeout(NodePasswordRotator::READ_TIMEOUT_SECONDS),
+            $container->get(ClockInterface::class),
+            $events,
+        );
     }
 
     /**

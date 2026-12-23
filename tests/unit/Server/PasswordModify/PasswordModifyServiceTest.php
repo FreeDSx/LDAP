@@ -216,6 +216,22 @@ final class PasswordModifyServiceTest extends TestCase
         self::assertNull($result->generatedPassword);
     }
 
+    public function test_a_node_is_authorized_by_its_rotation_request_instead_of_as_an_ordinary_identity(): void
+    {
+        $this->backend
+            ->expects(self::never())
+            ->method('get');
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->change(
+            new PasswordModifyRequest(newPassword: 'a-new-node-secret-long-enough-for-a-node'),
+            NodeFixture::token(NodeFixture::entry()),
+            new ControlBag(),
+        );
+    }
+
     public function test_named_identity_is_resolved_via_the_identity_resolver(): void
     {
         $this->resolver

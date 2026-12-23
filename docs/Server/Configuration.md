@@ -1402,7 +1402,7 @@ rename a node or change its role, register it again. Beyond its password and `de
 
 * `pwdAccountLockedTime` to `000001010000Z`, which disables the node until the value is removed.
 * `freeDSxNodeRotationRequested` to the current time, which lets the node change its own password once, over TLS,
-  StartTLS or a unix socket.
+  StartTLS or a unix socket. A replica [does so by itself](Replication.md#rotating-a-replicas-password).
 * A [credential policy](#credential-policy), on a `read-only` node.
 
 Removing a node, disabling it or changing its password ends its open sessions.

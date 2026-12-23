@@ -13,10 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Consumer;
 
+use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
 use FreeDSx\Ldap\Sync\SyncRepl;
 
 use function array_map;
@@ -30,22 +32,45 @@ use function implode;
  */
 readonly class PrimaryConnectionFactory
 {
+    private ClientOptions $primary;
+
     /**
      * @param ?Dn $base The base a sync reads whole, or null for the data sync the consumer configures.
+     * @param ?ClientOptions $primary The options to connect with, or null for those the consumer configures.
      */
     public function __construct(
         private ConsumerConfig $config,
+        private PrimaryBinder $binder,
         private ?Dn $base = null,
-    ) {}
+        ?ClientOptions $primary = null,
+    ) {
+        $this->primary = $primary ?? $config->getPrimary();
+    }
 
     /**
      * Syncs the whole of cn=shared, whatever filter the data sync uses, as each node holds all of it.
      */
-    public static function forSharedConfiguration(ConsumerConfig $config): self
-    {
+    public static function forSharedConfiguration(
+        ConsumerConfig $config,
+        PrimaryBinder $binder,
+    ): self {
         return new self(
             $config,
+            $binder,
             ConfigDn::Shared->dn(),
+        );
+    }
+
+    /**
+     * Connects with a read timeout of its own, leaving the options the replica's other tasks share as they are.
+     */
+    public function withReadTimeout(int $seconds): self
+    {
+        return new self(
+            $this->config,
+            $this->binder,
+            $this->base,
+            (clone $this->primary)->setTimeoutRead($seconds),
         );
     }
 
@@ -56,16 +81,13 @@ readonly class PrimaryConnectionFactory
 
     public function connectLdapClient(): LdapClient
     {
-        $client = new LdapClient($this->config->getPrimary());
+        $client = new LdapClient($this->primary);
 
         if ($this->config->getUseStartTls()) {
             $client->startTls();
         }
 
-        $bind = $this->config->getBind();
-        if ($bind !== null) {
-            $client->sendAndReceive($bind);
-        }
+        $this->binder->bind($client);
 
         return $client;
     }
@@ -89,10 +111,8 @@ readonly class PrimaryConnectionFactory
     /**
      * Names the primary for logs: each configured server with its port, or its path for a unix socket.
      */
-    public function address(): string
+    public static function addressOf(ClientOptions $primary): string
     {
-        $primary = $this->config->getPrimary();
-
         return implode(
             ', ',
             array_map(
