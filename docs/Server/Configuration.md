@@ -220,7 +220,7 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 $options = new ServerOptions(
     $databaseConfig,
     $networkConfig,
-    // One worker per available CPU. Pass a count for a fixed number, or 1 for a single process.
+    // One worker per available CPU, up to 16. Pass a count for a fixed number, or 1 for a single process.
     RunnerConfig::forSwoole(),
 );
 ```
@@ -237,7 +237,8 @@ its own coroutine and requires the Swoole extension.
 #### setWorkers
 
 Worker processes the Swoole runner accepts on. `1` runs a single process. `0` auto-detects, honouring container CPU
-limits rather than the host total. The forking runner ignores this, since it already spans cores by forking.
+limits rather than the host total, and stops at 16 workers. Set a count to run more. The forking runner ignores this,
+since it already spans cores by forking.
 
 **Note**: Only Linux spreads new connections across several workers; elsewhere, such as on macOS, one worker receives
 them all.

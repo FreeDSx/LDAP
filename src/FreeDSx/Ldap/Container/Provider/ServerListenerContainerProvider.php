@@ -129,6 +129,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             WorkerLimit::class => static fn(Container $c): WorkerLimit => new WorkerLimit(
                 $c->get(ServerListenerOptionsInterface::class),
+                $c->get(SystemResources::class),
                 $c->get(ListenerContributorInterface::class)->supportsMultipleWorkers(),
             ),
             ServerRunnerInterface::class => $this->makeServerRunner(...),

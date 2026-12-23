@@ -199,6 +199,7 @@ final class FaultOptionGroup implements OptionGroupInterface
     {
         $runnerConfig = $options->getRunnerConfig();
 
-        return $runnerConfig->getMode() === RunnerMode::Swoole && $runnerConfig->resolvedWorkers() > 1;
+        return $runnerConfig->getMode() === RunnerMode::Swoole
+            && $runnerConfig->getWorkers() !== 1;
     }
 }

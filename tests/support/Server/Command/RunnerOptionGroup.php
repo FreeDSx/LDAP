@@ -43,7 +43,7 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
                 'workers',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Swoole worker processes to accept on (0 auto-detects the CPU count); more than one uses the pooled runner',
+                'Swoole worker processes to accept on (0 for one per CPU, up to 16); more than one uses the pooled runner',
                 '1',
             )
             ->addOption(

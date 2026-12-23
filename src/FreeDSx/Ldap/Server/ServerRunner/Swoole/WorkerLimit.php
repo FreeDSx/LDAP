@@ -13,9 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
 
+use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
+
+use function min;
 
 /**
  * How many workers a Swoole server accepts on, and what limits it to one when several are configured.
@@ -26,8 +30,11 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 readonly class WorkerLimit
 {
+    private const MAX_AUTO_DETECTED = 16;
+
     public function __construct(
         private ServerListenerOptionsInterface $options,
+        private SystemResources $resources,
         private bool $backendSupportsMultipleWorkers,
     ) {}
 
@@ -67,6 +74,14 @@ readonly class WorkerLimit
      */
     public function requested(): int
     {
-        return $this->options->getRunnerConfig()->resolvedWorkers();
+        $workers = $this->options->getRunnerConfig()->getWorkers();
+        if ($workers !== RunnerConfig::AUTO_DETECT_WORKERS) {
+            return $workers;
+        }
+
+        return min(
+            $this->resources->cpuCount(),
+            self::MAX_AUTO_DETECTED,
+        );
     }
 }

@@ -16,7 +16,10 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Swoole;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
+use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -24,9 +27,12 @@ final class WorkerLimitTest extends TestCase
 {
     private ServerOptions $options;
 
+    private SystemResources&MockObject $resources;
+
     protected function setUp(): void
     {
         $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forSwoole(4));
+        $this->resources = $this->createMock(SystemResources::class);
     }
 
     public function test_the_forking_runner_accepts_on_one_process_without_a_limit(): void
@@ -91,8 +97,48 @@ final class WorkerLimitTest extends TestCase
             4,
             (new WorkerLimit(
                 $this->options,
+                $this->resources,
                 false,
             ))->requested(),
+        );
+    }
+
+    #[DataProvider('autoDetectedWorkersProvider')]
+    public function test_auto_detection_takes_a_worker_per_cpu_up_to_sixteen(
+        int $cpus,
+        int $workers,
+    ): void {
+        $this->options->setRunnerConfig(RunnerConfig::forSwoole());
+        $this->resources
+            ->method('cpuCount')
+            ->willReturn($cpus);
+
+        self::assertSame(
+            [$workers, null],
+            $this->workersAndReason(true),
+        );
+    }
+
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function autoDetectedWorkersProvider(): array
+    {
+        return [
+            'one CPU' => [1, 1],
+            'fewer CPUs than the cap' => [8, 8],
+            'as many CPUs as the cap' => [16, 16],
+            'more CPUs than the cap' => [64, 16],
+        ];
+    }
+
+    public function test_a_configured_count_may_exceed_what_auto_detection_takes(): void
+    {
+        $this->options->setRunnerConfig(RunnerConfig::forSwoole(32));
+
+        self::assertSame(
+            [32, null],
+            $this->workersAndReason(true),
         );
     }
 
@@ -103,6 +149,7 @@ final class WorkerLimitTest extends TestCase
     {
         $limit = new WorkerLimit(
             $this->options,
+            $this->resources,
             $backendSupportsMultipleWorkers,
         );
 
