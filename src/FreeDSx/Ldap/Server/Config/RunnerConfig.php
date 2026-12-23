@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
-use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 
 /**
  * The process model a server runs under.
@@ -25,13 +24,11 @@ use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 final class RunnerConfig
 {
     /**
-     * Accept on one worker per available CPU.
+     * Accept on one worker per available CPU, up to 16.
      */
     public const AUTO_DETECT_WORKERS = 0;
 
     private int $workers;
-
-    private ?int $resolvedWorkers = null;
 
     public function __construct(
         private RunnerMode $mode = RunnerMode::Pcntl,
@@ -41,7 +38,7 @@ final class RunnerConfig
     }
 
     /**
-     * Coroutine handling, accepting on $workers processes, or on one per available CPU when null.
+     * Coroutine handling, accepting on $workers processes, or on one per available CPU up to 16 when null.
      */
     public static function forSwoole(?int $workers = null): self
     {
@@ -72,9 +69,7 @@ final class RunnerConfig
     }
 
     /**
-     * Worker processes the Swoole runner accepts on.
-     *
-     * Value of 0 auto-detects the CPU count.
+     * Worker processes the Swoole runner accepts on, or 0 for one per available CPU up to 16.
      */
     public function getWorkers(): int
     {
@@ -90,18 +85,7 @@ final class RunnerConfig
             throw new InvalidArgumentException('The worker count cannot be negative.');
         }
         $this->workers = $workers;
-        $this->resolvedWorkers = null;
 
         return $this;
-    }
-
-    /**
-     * The configured count with auto-detection applied, worked out once and kept.
-     */
-    public function resolvedWorkers(): int
-    {
-        return $this->resolvedWorkers ??= $this->workers > 0
-            ? $this->workers
-            : (new SystemResources())->cpuCount();
     }
 }

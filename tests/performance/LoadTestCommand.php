@@ -78,7 +78,7 @@ final class LoadTestCommand extends Command
                 'swoole-workers',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Swoole worker processes: 0 auto-detects the CPU count, 1 pins it to a single process',
+                'Swoole worker processes: 0 runs one per CPU up to 16, 1 pins it to a single process',
                 '0',
             )
             ->addOption(

@@ -56,7 +56,7 @@ final class RunnerConfigTest extends TestCase
         );
     }
 
-    public function test_it_builds_a_coroutine_runner_that_uses_every_cpu_by_default(): void
+    public function test_it_builds_a_coroutine_runner_that_auto_detects_its_workers_by_default(): void
     {
         $subject = RunnerConfig::forSwoole();
 
