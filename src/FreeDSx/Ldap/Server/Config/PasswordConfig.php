@@ -14,12 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\DefaultPasswordQualityChecker;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\PasswordQualityCheckerInterface;
 
 /**
- * How passwords are governed and stored, which is server wide even where the policy applied is per entry.
+ * How passwords are checked and stored, which is server wide even where the policy applied is per entry.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -32,8 +31,6 @@ final class PasswordConfig
     public const DEFAULT_MAX_PASSWORD_VALUES = 1;
 
     public const DEFAULT_LAST_SUCCESS_PRECISION = 60;
-
-    private ?PasswordPolicy $policy;
 
     private PasswordStorage $storage;
 
@@ -59,27 +56,11 @@ final class PasswordConfig
     ) {
         self::assertMaxPasswordValues($maxPasswordValues);
         $this->storage = $storage ?? PasswordStorage::argon2id();
-        $this->policy = PasswordPolicy::standard();
     }
 
     public function __clone()
     {
         $this->hashLimits = clone $this->hashLimits;
-    }
-
-    /**
-     * The default policy first stored for the server, after which the directory owns it; null stores none.
-     */
-    public function getPolicy(): ?PasswordPolicy
-    {
-        return $this->policy;
-    }
-
-    public function setPolicy(?PasswordPolicy $policy): self
-    {
-        $this->policy = $policy;
-
-        return $this;
     }
 
     /**

@@ -330,7 +330,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             // A replica takes its provider's default and ignores its own option.
             $options->getReplicationConfig()->isConsumer()
                 ? null
-                : $options->getPasswordConfig()->getPolicy(),
+                : $options->getInitialSettings()->getPasswordPolicy(),
         );
     }
 }

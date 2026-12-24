@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -115,7 +116,7 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
             ->setReportAccountLock($input->getOption('report-account-lock') === true);
         $this->applyPolicy(
             $input,
-            $password,
+            $options->getInitialSettings(),
         );
         $this->applyMinBcryptCost(
             $input,
@@ -140,7 +141,7 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
      */
     private function applyPolicy(
         InputInterface $input,
-        PasswordConfig $password,
+        InitialSettings $initial,
     ): void {
         $value = $this->getStringOption(
             $input,
@@ -155,7 +156,7 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
             return;
         }
 
-        $password->setPolicy(match ($policy) {
+        $initial->setPasswordPolicy(match ($policy) {
             PasswordPolicyMode::Lockout => self::lockoutPolicy(self::RECORDING_MAX_FAILURE),
             PasswordPolicyMode::Standard => PasswordPolicy::standard(),
         });

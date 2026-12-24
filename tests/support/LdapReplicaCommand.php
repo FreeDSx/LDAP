@@ -14,6 +14,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -353,9 +354,9 @@ final class LdapReplicaCommand extends Command
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
-        ))
             // The only identity here allowed to read the replicated policy state.
-            ->setManagerPassword(AuthOptionGroup::managerPassword())
+            initialSettings: new InitialSettings(managerPassword: AuthOptionGroup::managerPassword()),
+        ))
             ->setOnServerReady(fn() => fwrite(
                 STDOUT,
                 'server starting...' . PHP_EOL,

@@ -49,8 +49,7 @@ final class ManagerCustomAuthenticatorTest extends TestCase
         $this->custom = $this->createMock(PasswordAuthenticatableInterface::class);
         $graph = $this->containerFor(
             EntryFixture::inMemoryStorage(),
-            TestServerOptions::defaults()
-                ->setManagerPassword(self::MANAGER_HASH)
+            TestServerOptions::withManagerPassword(self::MANAGER_HASH)
                 ->setPasswordAuthenticator($this->custom),
         );
         $graph->get(ConfigContextInitializer::class)->initialize();

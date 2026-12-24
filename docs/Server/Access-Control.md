@@ -130,14 +130,16 @@ The manager is the super-user, the entry `cn=manager,cn=config`. Binding with it
 access control. The password is always checked against this entry, even with a custom password authenticator. Only a
 bind as the manager gets these rights: proxied authorization or a SASL authorization identity naming it is refused.
 
-`setManagerPassword()` gives the entry its first password, stored on the first start that configures one. From then on
-the directory owns it, and the manager changes it with a modify of its own entry. The password must be an argon2id,
-bcrypt or SHA-2 crypt hash at the [minimum hash costs](Configuration.md#passwordconfigsethashlimits), or the server
-refuses to start, and later changes are held to the same minimums.
+The [initial settings](Configuration.md#initial-settings) give the entry its first password, stored on the first start
+that configures one. From then on the directory owns it, and the manager changes it with a modify of its own entry. The
+password must be an argon2id, bcrypt or SHA-2 crypt hash at the
+[minimum hash costs](Configuration.md#passwordconfigsethashlimits), or the server refuses to start, and later changes
+are held to the same minimums. The hash can be removed from the options once it is stored.
 
 ```php
 // '{ARGON2}' . password_hash('the-password', PASSWORD_ARGON2ID)
-$options->setManagerPassword('{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$...');
+$options->getInitialSettings()
+    ->setManagerPassword('{ARGON2}$argon2id$v=19$m=65536,t=4,p=1$...');
 ```
 
 The manager's password policy is `cn=manager,cn=system policies,cn=config`, seeded so that it never locks the manager

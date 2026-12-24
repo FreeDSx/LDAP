@@ -27,7 +27,7 @@ use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -363,7 +363,7 @@ final class PasswordPolicyAccountWriteEventsTest extends TestCase
                 RulePresets::accountUnlock(Subject::dn(self::ADMIN_DN)),
                 RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN)),
             ))
-            ->setPasswordConfig((new PasswordConfig())->setPolicy(new PasswordPolicy(
+            ->setInitialSettings((new InitialSettings())->setPasswordPolicy(new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: 3),
                 lockout: new PasswordLockoutRules(
                     enabled: true,

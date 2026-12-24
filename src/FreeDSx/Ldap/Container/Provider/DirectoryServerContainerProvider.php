@@ -964,7 +964,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new DefaultPolicyInitializer(
             $container->get(ConfigEntryWriter::class),
             $container->get(ReadEntryInterface::class),
-            $options->getPasswordConfig()->getPolicy(),
+            $options->getInitialSettings()->getPasswordPolicy(),
             $container->get(DefaultPolicySource::class),
             new EventLogger(
                 $options->getLogger(),
@@ -1421,7 +1421,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         $requirements = [
             new ManagerPasswordRequirement(
-                $options->getManagerPassword(),
+                $options->getInitialSettings()->getManagerPassword(),
                 $container->get(PasswordStorageService::class),
                 $container->get(CredentialHashFloor::class),
             ),

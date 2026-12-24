@@ -244,6 +244,8 @@ final class ManagerRecoverySqliteTest extends TestCase
             ? TestServerOptions::replicaOn($storage)
             : new ServerOptions(TestServerOptions::database($storage));
 
-        return $options->setManagerPassword(self::LOST_PASSWORD_HASH);
+        $options->getInitialSettings()->setManagerPassword(self::LOST_PASSWORD_HASH);
+
+        return $options;
     }
 }

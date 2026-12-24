@@ -69,6 +69,7 @@ LDAP Server Configuration
     * [SearchLimitsConfig:setMaxLinkedValues](#setmaxlinkedvalues)
     * [SearchLimitsConfig:setSearchLimitRules](#setsearchlimitrules)
 * [Directory Stored Configuration](#directory-stored-configuration)
+    * [Initial Settings](#initial-settings)
     * [Stored Search Limits](#stored-search-limits)
     * [Stored Auth Settings](#stored-auth-settings)
     * [Stored Password Settings](#stored-password-settings)
@@ -1303,6 +1304,32 @@ nothing in them can be used within a linked attribute, except to
 [assign a password policy](Password-Policy.md#in-the-directory). A
 [replica](Replication.md#shared-configuration) receives `cn=shared` from its provider, serves its settings in place of
 its own options, and refers a change to it there.
+
+### Initial Settings
+
+`InitialSettings` holds the values the directory is first stored with. Once a value is stored, a restart or a reload
+keeps it, whatever is set here:
+
+```php
+use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
+
+$initialSettings = (new InitialSettings())
+    ->setManagerPassword($hash)
+    ->setPasswordPolicy($policy);
+
+$options = new ServerOptions(
+    $databaseConfig,
+    initialSettings: $initialSettings,
+);
+```
+
+| Setter               | Value                                                                                   | Default             |
+|----------------------|-----------------------------------------------------------------------------------------|---------------------|
+| `setManagerPassword` | The hashed password of the [manager](Access-Control.md#manager)                         | none                |
+| `setPasswordPolicy`  | The [default password policy](Password-Policy.md#the-default-policy), or `null` for none | the standard policy |
+
+A replica stores its own manager password and takes the default policy from its provider.
 
 ### Stored Search Limits
 

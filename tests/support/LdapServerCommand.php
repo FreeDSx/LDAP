@@ -68,7 +68,7 @@ final class LdapServerCommand extends Command
                 new InMemoryStorageConfig(),
                 self::NAMING_CONTEXTS,
             ),
-            passwordConfig: TestServerOptions::withoutPolicy(),
+            initialSettings: TestServerOptions::withoutPolicy(),
         ))->setAdministrators(Subject::dn(self::ADMIN_DN));
     }
 

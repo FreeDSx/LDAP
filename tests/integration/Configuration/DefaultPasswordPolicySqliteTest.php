@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
@@ -100,7 +100,7 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_a_server_told_nothing_about_passwords_stores_the_standard_policy_as_its_default(): void
     {
-        $this->start(new PasswordConfig());
+        $this->start(new InitialSettings());
 
         self::assertSame(
             ['12', ConfigDn::DefaultPasswordPolicy->value],
@@ -113,10 +113,10 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_a_policy_changed_in_the_directory_is_kept_by_a_restart(): void
     {
-        $this->start(new PasswordConfig());
+        $this->start(new InitialSettings());
         $this->replay(self::SHORTER_MINIMUM);
 
-        $this->start(new PasswordConfig());
+        $this->start(new InitialSettings());
 
         self::assertSame(
             '8',
@@ -126,10 +126,10 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_a_default_removed_from_the_directory_stays_removed_after_a_restart(): void
     {
-        $this->start(new PasswordConfig());
+        $this->start(new InitialSettings());
         $this->replay(self::NO_DEFAULT);
 
-        $this->start(new PasswordConfig());
+        $this->start(new InitialSettings());
 
         self::assertSame(
             [null, null],
@@ -142,22 +142,22 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_a_server_started_without_a_policy_stays_without_one_once_the_default_is_cleared(): void
     {
-        $this->start((new PasswordConfig())->setPolicy(null));
+        $this->start((new InitialSettings())->setPasswordPolicy(null));
         $this->replay(self::CLEAR_DEFAULT);
 
-        $this->start(new PasswordConfig());
+        $this->start(new InitialSettings());
 
         self::assertNull($this->storedDefault());
     }
 
     public function test_a_server_starts_with_a_default_that_is_missing_and_an_offline_replay_clears_it(): void
     {
-        $this->start(new PasswordConfig());
-        Container::forServer($this->options(new PasswordConfig()))
+        $this->start(new InitialSettings());
+        Container::forServer($this->options(new InitialSettings()))
             ->get(WriteEntryInterface::class)
             ->remove(ConfigDn::DefaultPasswordPolicy->dn()->normalize());
 
-        $this->start((new PasswordConfig())->setPolicy(new PasswordPolicy()));
+        $this->start((new InitialSettings())->setPasswordPolicy(new PasswordPolicy()));
         $this->replay(self::CLEAR_DEFAULT);
 
         self::assertNull($this->storedDefault());
@@ -165,7 +165,7 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_an_offline_replay_hashes_under_the_configured_policy_before_any_is_stored(): void
     {
-        $server = new LdapServer($this->options((new PasswordConfig())->setPolicy(
+        $server = new LdapServer($this->options((new InitialSettings())->setPasswordPolicy(
             new PasswordPolicy(storageScheme: PasswordStorageScheme::Ssha),
         )));
 
@@ -179,16 +179,16 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
         );
     }
 
-    private function start(PasswordConfig $passwords): void
+    private function start(InitialSettings $initial): void
     {
-        Container::forServer($this->options($passwords))
+        Container::forServer($this->options($initial))
             ->get(DirectoryPreparationInterface::class)
             ->prepareToServe();
     }
 
     private function replay(string $ldif): void
     {
-        (new LdapServer($this->options(new PasswordConfig())))
+        (new LdapServer($this->options(new InitialSettings())))
             ->applyChanges(new StringLdifLoader($ldif));
     }
 
@@ -208,16 +208,16 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     private function stored(string $dn): ?Entry
     {
-        return Container::forServer($this->options(new PasswordConfig()))
+        return Container::forServer($this->options(new InitialSettings()))
             ->get(ReadEntryInterface::class)
             ->find((new Dn($dn))->normalize());
     }
 
-    private function options(PasswordConfig $passwords): ServerOptions
+    private function options(InitialSettings $initial): ServerOptions
     {
         return new ServerOptions(
             TestServerOptions::database(PdoConfig::forSqlite($this->path)),
-            passwordConfig: $passwords,
+            initialSettings: $initial,
         );
     }
 }

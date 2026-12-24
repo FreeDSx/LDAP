@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -189,11 +189,13 @@ final class PasswordPolicyForwardEventsTest extends TestCase
         $options = TestServerOptions::provider()
             ->setLogger($this->logger)
             ->setAclRules(AclRules::default())
-            ->setPasswordConfig((new PasswordConfig())->setPolicy(new PasswordPolicy(lockout: new PasswordLockoutRules(
-                enabled: true,
-                duration: 3600,
-                maxFailure: 3,
-            ))));
+            ->setInitialSettings((new InitialSettings())->setPasswordPolicy(new PasswordPolicy(
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    duration: 3600,
+                    maxFailure: 3,
+                ),
+            )));
         $node = NodeFixture::entry();
         $handlers = $this->containerFor(
             EntryFixture::inMemoryStorage(

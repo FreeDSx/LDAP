@@ -17,10 +17,8 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\DefaultPasswordQualityChecker;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\PasswordQualityCheckerInterface;
-use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use PHPUnit\Framework\TestCase;
 
 final class PasswordConfigTest extends TestCase
@@ -38,14 +36,6 @@ final class PasswordConfigTest extends TestCase
 
         // @phpstan-ignore argument.type
         $this->subject->setMaxPasswordValues(0);
-    }
-
-    public function test_the_standard_policy_is_configured_by_default(): void
-    {
-        self::assertEquals(
-            PasswordPolicy::standard(),
-            $this->subject->getPolicy(),
-        );
     }
 
     public function test_an_account_lock_is_not_reported_by_default(): void
@@ -83,25 +73,6 @@ final class PasswordConfigTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->subject->setLastSuccessPrecision(-1);
-    }
-
-    public function test_the_in_memory_policy_is_retained(): void
-    {
-        $policy = new PasswordPolicy(quality: new PasswordQualityRules(minLength: 8));
-
-        $this->subject->setPolicy($policy);
-
-        self::assertSame(
-            $policy,
-            $this->subject->getPolicy(),
-        );
-    }
-
-    public function test_a_server_can_be_given_no_policy(): void
-    {
-        $this->subject->setPolicy(null);
-
-        self::assertNull($this->subject->getPolicy());
     }
 
     public function test_new_passwords_are_hashed_with_argon2id_at_7_mib_and_five_passes_by_default(): void

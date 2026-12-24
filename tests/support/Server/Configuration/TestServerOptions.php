@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -104,7 +105,7 @@ final class TestServerOptions
             self::database(self::transientStorage()),
             schemaConfig: self::unvalidatedCoreSchema()
                 ->setSources(...$sources),
-            passwordConfig: self::withoutPolicy(),
+            initialSettings: self::withoutPolicy(),
         );
     }
 
@@ -123,8 +124,17 @@ final class TestServerOptions
     {
         return new ServerOptions(
             self::database(self::transientStorage()),
-            passwordConfig: self::withoutPolicy(),
+            initialSettings: self::withoutPolicy(),
         );
+    }
+
+    /**
+     * Stock options whose manager is first stored with the given hash.
+     */
+    public static function withManagerPassword(string $hash): ServerOptions
+    {
+        return self::defaults()
+            ->setInitialSettings(self::withoutPolicy()->setManagerPassword($hash));
     }
 
     /**
@@ -189,7 +199,7 @@ final class TestServerOptions
         return new ServerOptions(
             self::database($storageConfig),
             schemaConfig: self::unvalidatedCoreSchema(),
-            passwordConfig: self::withoutPolicy(),
+            initialSettings: self::withoutPolicy(),
         );
     }
 
@@ -201,16 +211,17 @@ final class TestServerOptions
         return new ServerOptions(
             self::database(self::transientStorage()),
             schemaConfig: self::unvalidatedCoreSchema(),
-            passwordConfig: self::withoutPolicy()->setStorage(self::cheapHashing()),
+            passwordConfig: new PasswordConfig(storage: self::cheapHashing()),
+            initialSettings: self::withoutPolicy(),
         );
     }
 
     /**
      * No default password policy, for a test whose passwords are short or whose failed binds should not wait.
      */
-    public static function withoutPolicy(): PasswordConfig
+    public static function withoutPolicy(): InitialSettings
     {
-        return (new PasswordConfig())->setPolicy(null);
+        return (new InitialSettings())->setPasswordPolicy(null);
     }
 
     /**
@@ -234,7 +245,7 @@ final class TestServerOptions
             schemaConfig: (new SchemaConfig())
                 ->setSources(...$sources)
                 ->setValidationMode($mode),
-            passwordConfig: self::withoutPolicy(),
+            initialSettings: self::withoutPolicy(),
         );
     }
 

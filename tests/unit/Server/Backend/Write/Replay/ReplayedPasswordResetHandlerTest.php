@@ -83,7 +83,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         );
         $graph = $this->containerFor(
             $this->storage,
-            TestServerOptions::defaults()->setManagerPassword('{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ='),
+            TestServerOptions::withManagerPassword('{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ='),
         );
         $graph->get(ConfigContextInitializer::class)->initialize();
         $graph->get(SeededEntryInitializer::class)->initialize();

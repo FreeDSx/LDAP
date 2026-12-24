@@ -107,7 +107,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
@@ -381,7 +381,7 @@ class ContainerTest extends TestCase
     public function test_a_replica_never_applies_the_policy_configured_in_php(): void
     {
         $options = TestServerOptions::replicaOn(PdoConfig::forSqlite(':memory:'));
-        $options->getPasswordConfig()->setPolicy(new PasswordPolicy());
+        $options->getInitialSettings()->setPasswordPolicy(new PasswordPolicy());
 
         self::assertNull(
             Container::forServer($options)
@@ -1112,7 +1112,8 @@ class ContainerTest extends TestCase
         $this->requirePcntl();
         $this->requirePosix();
         $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())->setManagerPassword('{SHA}aGFzaA=='),
+            TestServerOptions::forStorage($this->sharedStorage())
+                ->setInitialSettings(TestServerOptions::withoutPolicy()->setManagerPassword('{SHA}aGFzaA==')),
         );
 
         $this->expectException(RuntimeException::class);
@@ -1128,7 +1129,8 @@ class ContainerTest extends TestCase
         $this->requirePcntl();
         $this->requirePosix();
         $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())->setManagerPassword('a-cleartext-secret'),
+            TestServerOptions::forStorage($this->sharedStorage())
+                ->setInitialSettings(TestServerOptions::withoutPolicy()->setManagerPassword('a-cleartext-secret')),
         );
 
         $this->expectException(RuntimeException::class);
@@ -1223,9 +1225,10 @@ class ContainerTest extends TestCase
         $this->requirePcntl();
         $this->requirePosix();
         $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())->setManagerPassword(
-                AuthOptionGroup::managerPassword(),
-            ),
+            TestServerOptions::forStorage($this->sharedStorage())
+                ->setInitialSettings(
+                    TestServerOptions::withoutPolicy()->setManagerPassword(AuthOptionGroup::managerPassword()),
+                ),
         );
 
         $container->get(ServerInitialization::class)->start();
@@ -1617,11 +1620,11 @@ class ContainerTest extends TestCase
             'defaults' => [TestServerOptions::defaults()],
             'password policy' => [new ServerOptions(
                 databaseConfig: TestServerOptions::database(TestServerOptions::transientStorage()),
-                passwordConfig: (new PasswordConfig())->setPolicy(new PasswordPolicy()),
+                initialSettings: (new InitialSettings())->setPasswordPolicy(new PasswordPolicy()),
             )],
             'sasl plain' => [TestServerOptions::defaults()->setSaslMechanisms(ServerOptions::SASL_PLAIN)],
             'sasl external' => [TestServerOptions::defaults()->setSaslMechanisms(ServerOptions::SASL_EXTERNAL)],
-            'manager' => [TestServerOptions::defaults()->setManagerPassword('{SHA}aGFzaA==')],
+            'manager' => [TestServerOptions::withManagerPassword('{SHA}aGFzaA==')],
             'monitor' => [TestServerOptions::defaults()->setMonitorEnabled(true)],
             'replica' => [(new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))))
                 ->setReplicationConfig(TestServerOptions::replicaRole())],
@@ -2436,9 +2439,8 @@ class ContainerTest extends TestCase
 
     private function saslAndManagerContainer(): Container
     {
-        return $this->containerFor(TestServerOptions::defaults()
-            ->setSaslMechanisms(ServerOptions::SASL_PLAIN)
-            ->setManagerPassword('{SHA}aGFzaA=='));
+        return $this->containerFor(TestServerOptions::withManagerPassword('{SHA}aGFzaA==')
+            ->setSaslMechanisms(ServerOptions::SASL_PLAIN));
     }
 
     private function proxyContainer(): Container
