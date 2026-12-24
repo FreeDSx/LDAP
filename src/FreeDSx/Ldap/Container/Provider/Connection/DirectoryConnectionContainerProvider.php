@@ -143,7 +143,7 @@ use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\SaslOptions;
 use FreeDSx\Sasl\Sasl;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 
 use function in_array;
 
@@ -259,7 +259,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         $metricsRecorder = $container->get(MetricsRecorderInterface::class);
 
         return new ServerQueue(
-            socket: $container->get(Socket::class),
+            socket: $container->get(SocketInterface::class),
             messageDecoder: $container->get(RequestMessageDecoder::class),
             arrival: $container->get(RequestArrival::class),
             interceptors: $this->makeResponseInterceptors(

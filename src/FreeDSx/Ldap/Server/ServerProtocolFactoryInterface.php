@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server;
 
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 
 /**
  * Builds the per-connection protocol handler.
@@ -25,7 +25,7 @@ use FreeDSx\Socket\Socket;
 interface ServerProtocolFactoryInterface
 {
     public function make(
-        Socket $socket,
+        SocketInterface $socket,
         ConnectionContext $context = new ConnectionContext(),
     ): ServerProtocolHandler;
 }

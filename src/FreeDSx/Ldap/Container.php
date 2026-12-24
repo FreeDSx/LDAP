@@ -31,7 +31,7 @@ use FreeDSx\Ldap\Container\Provider\StorageContainerProvider;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\RootDseLoader;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 
 class Container
 {
@@ -117,7 +117,7 @@ class Container
      * Opens a scope holding one instance of each connection service and resolving everything else from this container.
      */
     public function forConnection(
-        Socket $socket,
+        SocketInterface $socket,
         ConnectionContext $context,
     ): self {
         if ($this->connectionFactory === []) {
@@ -126,7 +126,7 @@ class Container
 
         return new self(
             instances: [
-                Socket::class => $socket,
+                SocketInterface::class => $socket,
                 ConnectionContext::class => $context,
             ],
             instanceFactory: $this->connectionFactory,

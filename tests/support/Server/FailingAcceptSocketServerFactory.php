@@ -45,12 +45,13 @@ final readonly class FailingAcceptSocketServerFactory extends SocketServerFactor
         ?int $port,
         SocketServerOptions $options,
     ): SocketServer {
-        return (new FailingAcceptSocketServer(
-            $options,
-            $this->failingAccepts,
-        ))->listen(
+        return parent::bind(
             $resource,
             $port,
+            $options->setIo(new FailingAcceptIo(
+                $options->getIo(),
+                $this->failingAccepts,
+            )),
         );
     }
 }

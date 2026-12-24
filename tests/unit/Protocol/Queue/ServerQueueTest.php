@@ -1831,7 +1831,7 @@ final class ServerQueueTest extends TestCase
     ): Socket&MockObject {
         $socket = $this->createMock(Socket::class);
         $socket->method('read')
-            ->willReturnCallback(function (bool $block, ?float $timeout) use (&$chunks, &$timeouts): string|false {
+            ->willReturnCallback(function (?float $timeout) use (&$chunks, &$timeouts): string|false {
                 $timeouts[] = $timeout;
                 $chunk = array_shift($chunks) ?? false;
                 if ($chunk instanceof Throwable) {
@@ -1840,6 +1840,8 @@ final class ServerQueueTest extends TestCase
 
                 return $chunk;
             });
+        $socket->method('readAvailable')
+            ->willReturnCallback(static fn(): string => (string) $socket->read());
 
         return $socket;
     }

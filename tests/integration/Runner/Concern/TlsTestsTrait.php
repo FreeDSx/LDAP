@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
@@ -35,6 +36,36 @@ trait TlsTestsTrait
         $result = $this->ldapClient()->read();
 
         $this->assertNotNull($result);
+    }
+
+    public function testALargeRequestSentRightAfterStartTlsArrivesWhole(): void
+    {
+        $this->ldapClient()->bind(
+            'cn=user,dc=foo,dc=bar',
+            '12345',
+        );
+        $this->ldapClient()->startTls();
+
+        $response = $this->ldapClient()->sendAndReceive(
+            Operations::whoami(),
+            new Control(
+                '1.3.6.1.4.1.99999.1',
+                false,
+                str_repeat(
+                    'a',
+                    2_000_000,
+                ),
+            ),
+        )->getResponse();
+
+        $this->assertInstanceOf(
+            ExtendedResponse::class,
+            $response,
+        );
+        $this->assertSame(
+            ResultCode::SUCCESS,
+            $response->getResultCode(),
+        );
     }
 
     public function testItDiscardsPlaintextPipelinedBehindStartTls(): void

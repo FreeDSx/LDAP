@@ -15,16 +15,16 @@ namespace Tests\Support\FreeDSx\Ldap\Server;
 
 use Closure;
 use FreeDSx\Socket\Exception\AcceptException;
-use FreeDSx\Socket\Socket;
-use FreeDSx\Socket\SocketServer;
+use FreeDSx\Socket\SocketInterface;
+use FreeDSx\Socket\SocketServerInterface;
 
 /**
  * A listening server that hands out the given connections in order, throwing any accept failure among them.
  */
-final class ScriptedSocketServer extends SocketServer
+final class ScriptedSocketServer implements SocketServerInterface
 {
     /**
-     * @param list<Socket|AcceptException> $arrivals
+     * @param list<SocketInterface|AcceptException> $arrivals
      * @param ?Closure(): void $onArrival Runs as each connection is accepted.
      * @param ?Closure(): void $onDrained Runs when an accept finds no connection left.
      */
@@ -32,11 +32,9 @@ final class ScriptedSocketServer extends SocketServer
         private array $arrivals,
         private readonly ?Closure $onArrival = null,
         private readonly ?Closure $onDrained = null,
-    ) {
-        parent::__construct();
-    }
+    ) {}
 
-    public function accept(float $timeout = -1.0): ?Socket
+    public function accept(float $timeout = -1.0): ?SocketInterface
     {
         $socket = array_shift($this->arrivals);
 
@@ -49,8 +47,12 @@ final class ScriptedSocketServer extends SocketServer
             throw $socket;
         }
         $this->onArrival?->__invoke();
-        $this->clients[] = $socket;
 
         return $socket;
+    }
+
+    public function close(bool $shutdown = true): static
+    {
+        return $this;
     }
 }
