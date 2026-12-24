@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PolicyPasswordStorageSelect
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredScramMockSecret;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
@@ -92,6 +93,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
             PasswordStorageSelector::class => $this->makePasswordStorageSelector(...),
             PasswordGenerator::class => $this->makePasswordGenerator(...),
             PasswordPolicyResolver::class => $this->makePasswordPolicyResolver(...),
+            DefaultPolicySource::class => $this->makeDefaultPolicySource(...),
             CredentialHashFloor::class => $this->makeCredentialHashFloor(...),
             ScramMockSecretInterface::class => static fn(Container $c): ScramMockSecretInterface
                 => new StoredScramMockSecret($c->get(ReadEntryInterface::class)),
@@ -306,21 +308,29 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
 
     private function makePasswordPolicyResolver(Container $container): PasswordPolicyResolver
     {
-        $options = $container->get(ServerOptions::class);
         $backend = $container->get(ReadBackendInterface::class);
-        $defaultPolicyDn = $options->getPasswordConfig()->getDefaultPolicyDn();
 
         return new PasswordPolicyResolver(
             $backend,
-            $defaultPolicyDn === null
-                ? null
-                : $container->get(AttributeTypeSpelling::class)->dn($defaultPolicyDn),
-            $options->getPasswordConfig()->getPolicy(),
+            $container->get(DefaultPolicySource::class),
             new GoverningSubentryResolver(
                 $backend,
                 new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),
                 $container->get(AttributeTypeSpelling::class),
             ),
+        );
+    }
+
+    private function makeDefaultPolicySource(Container $container): DefaultPolicySource
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new DefaultPolicySource(
+            $container->get(ReadBackendInterface::class),
+            // A replica takes its provider's default and ignores its own option.
+            $options->getReplicationConfig()->isConsumer()
+                ? null
+                : $options->getPasswordConfig()->getPolicy(),
         );
     }
 }

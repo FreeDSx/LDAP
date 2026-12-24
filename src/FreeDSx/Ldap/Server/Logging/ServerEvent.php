@@ -227,7 +227,7 @@ enum ServerEvent: string
             self::PasswordPolicyGraceLogin => 'A bind used one of an expired password\'s grace logins.',
             self::PasswordPolicyChangeRejected => 'A password change was rejected by the password policy.',
             self::PasswordPolicyStateNotRecorded => 'A bind\'s password policy state was not written to its entry.',
-            self::PasswordPolicyUnreadable => 'A bind was refused because the password policy governing its entry could not be read.',
+            self::PasswordPolicyUnreadable => 'A password policy could not be read, which refuses each bind it governs.',
             self::PasswordPolicyHistoryUnreadable => 'A password change dropped a password history value that could not be read.',
             self::EntrySkipped => 'Seeding left an entry that already exists untouched.',
             self::BulkImportCompleted => 'Seeding committed.',

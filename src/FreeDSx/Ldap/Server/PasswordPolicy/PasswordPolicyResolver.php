@@ -16,18 +16,16 @@ namespace FreeDSx\Ldap\Server\PasswordPolicy;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Exception\UnreadableSubentryException;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 
 use function array_map;
-use function sprintf;
 use function strlen;
 
 /**
@@ -42,8 +40,7 @@ final readonly class PasswordPolicyResolver
      */
     public function __construct(
         private ReadBackendInterface $backend,
-        private ?Dn $defaultPolicyDn,
-        private ?PasswordPolicy $inMemoryFallback,
+        private DefaultPolicySource $default,
         private ?GoverningSubentryResolver $subentries = null,
     ) {}
 
@@ -55,8 +52,7 @@ final readonly class PasswordPolicyResolver
      */
     public function resolveFor(Entry $user): ?PasswordPolicy
     {
-        return $this->governing($user)->policy
-            ?? $this->inMemoryFallback;
+        return $this->governing($user)?->policy;
     }
 
     /**
@@ -82,10 +78,9 @@ final readonly class PasswordPolicyResolver
     {
         try {
             $governing = $this->fromPosition($name)
-                ?? $this->fromDefaultDn();
+                ?? $this->default->current();
 
-            return $governing->policy
-                ?? $this->inMemoryFallback;
+            return $governing?->policy;
         } catch (UnreadablePasswordPolicyException) {
             // An unusable policy waits what an account under one waits.
             return $this->resolveDefault();
@@ -100,25 +95,11 @@ final readonly class PasswordPolicyResolver
     public function resolveDefault(): ?PasswordPolicy
     {
         try {
-            return $this->fromDefaultDn()->policy
-                ?? $this->inMemoryFallback;
+            return $this->default->current()?->policy;
         } catch (UnreadablePasswordPolicyException) {
             // An unknown name waits nothing, as an account under an unusable default is refused without a delay.
             return null;
         }
-    }
-
-    /**
-     * Whether the entry is one a bind is held to as a policy, whatever its policy values.
-     */
-    public static function isPolicy(Entry $entry): bool
-    {
-        return $entry
-            ->get(AttributeTypeOid::NAME_OBJECT_CLASS)
-            ?->has(
-                PasswordPolicyOid::NAME_PWD_POLICY,
-                caseSensitive: false,
-            ) === true;
     }
 
     /**
@@ -132,7 +113,7 @@ final readonly class PasswordPolicyResolver
         return $this->fromSystemPolicy($user->getDn())
             ?? $this->fromAssignment($user)
             ?? $this->fromSubtreePolicy($user)
-            ?? $this->fromDefaultDn();
+            ?? $this->default->current();
     }
 
     /**
@@ -244,7 +225,7 @@ final readonly class PasswordPolicyResolver
     private static function nearestPolicy(array $covering): ?GoverningPolicy
     {
         $policies = array_map(
-            self::decode(...),
+            GoverningPolicy::fromEntry(...),
             $covering,
         );
 
@@ -268,56 +249,12 @@ final readonly class PasswordPolicyResolver
      * @throws UnreadablePasswordPolicyException
      * @throws OperationException
      */
-    private function fromDefaultDn(): ?GoverningPolicy
-    {
-        if ($this->defaultPolicyDn === null) {
-            return null;
-        }
-
-        return $this->loadFromDit($this->defaultPolicyDn);
-    }
-
-    /**
-     * A named entry that is not a policy fails closed rather than leaving the entry ungoverned.
-     *
-     * @throws UnreadablePasswordPolicyException
-     * @throws OperationException
-     */
     private function loadFromDit(Dn $dn): ?GoverningPolicy
     {
         $entry = $this->backend->get($dn);
-        if ($entry === null) {
-            return null;
-        }
 
-        if (!self::isPolicy($entry)) {
-            throw new UnreadablePasswordPolicyException(
-                $entry->getDn(),
-                new PasswordPolicyException(sprintf(
-                    'The entry "%s" is not a pwdPolicy entry.',
-                    $entry->getDn()->toString(),
-                )),
-            );
-        }
-
-        return self::decode($entry);
-    }
-
-    /**
-     * @throws UnreadablePasswordPolicyException
-     */
-    private static function decode(Entry $entry): GoverningPolicy
-    {
-        try {
-            return new GoverningPolicy(
-                $entry->getDn(),
-                PasswordPolicy::fromEntry($entry),
-            );
-        } catch (PasswordPolicyException $e) {
-            throw new UnreadablePasswordPolicyException(
-                $entry->getDn(),
-                $e,
-            );
-        }
+        return $entry === null
+            ? null
+            : GoverningPolicy::fromEntry($entry);
     }
 }

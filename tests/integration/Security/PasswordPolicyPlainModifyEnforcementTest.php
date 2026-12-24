@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Write\ReadEntryControlHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Write\ServerDispatchHandler;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
@@ -421,8 +422,10 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
             ),
             new PasswordPolicyResolver(
                 $this->backend,
-                null,
-                $policy,
+                new DefaultPolicySource(
+                    $this->backend,
+                    $policy,
+                ),
             ),
             $this->context,
             new EventLogger(null),

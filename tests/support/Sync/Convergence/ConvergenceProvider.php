@@ -60,6 +60,7 @@ use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
@@ -283,10 +284,13 @@ final class ConvergenceProvider
 
     private static function options(StorageConfigInterface $storage): ServerOptions
     {
-        $options = (new ServerOptions(new DatabaseConfig(
-            $storage,
-            [self::BASE],
-        )))
+        $options = (new ServerOptions(
+            new DatabaseConfig(
+                $storage,
+                [self::BASE],
+            ),
+            passwordConfig: TestServerOptions::withoutPolicy(),
+        ))
             ->setReplicationConfig(ReplicationConfig::forProvider(new NodeId('provider')));
 
         return $options->setAclRules($options->getAclRules()->prepend(OperationRule::deny(

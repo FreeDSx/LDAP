@@ -31,6 +31,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 class LdapAclCommand extends Command
 {
@@ -194,6 +195,7 @@ class LdapAclCommand extends Command
             schemaConfig: (new SchemaConfig())->addSource(
                 new LdifSchemaSource(self::SECRET_CODE_SCHEMA),
             ),
+            passwordConfig: TestServerOptions::withoutPolicy(),
         ))
                 ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL))
                 ->setManagerPassword(self::MANAGER_PASSWORD_HASH)

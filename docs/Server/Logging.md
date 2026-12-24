@@ -90,7 +90,7 @@ Every event is on by default unless marked *off by default*. Events marked PCNTL
 | `ldap.password_policy.grace_login`        | info    | A bind used one of an expired password's grace logins     |
 | `ldap.password_policy.change_rejected`    | notice  | A password change violated the password policy            |
 | `ldap.password_policy.state_not_recorded` | warning | A bind's password policy state could not be written to its entry, naming the entry and the refusal |
-| `ldap.password_policy.unreadable`         | warning | A bind was refused because the entry's password policy is not a usable `pwdPolicy` entry, naming the entry, the policy and why |
+| `ldap.password_policy.unreadable`         | warning | A password policy is not a usable `pwdPolicy` entry, naming the policy and why. Logged for each bind refused under it, naming the entry too, and at startup for the default policy |
 | `ldap.password_policy.history_unreadable` | warning | A password change or removal dropped `pwdHistory` values that could not be decoded, once the change was stored, naming the entry and the attribute |
 
 | Event                                   | Key         | Notes                                                     |

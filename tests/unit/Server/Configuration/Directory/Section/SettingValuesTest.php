@@ -25,8 +25,9 @@ final class SettingValuesTest extends TestCase
         $values = $this->valuesOf([]);
 
         self::assertSame(
-            [null, null, null, null],
+            [null, null, null, null, null],
             [
+                $values->dn('freeDSxName'),
                 $values->boolean('freeDSxFlag'),
                 $values->nonNegativeInteger('freeDSxCount'),
                 $values->positiveInteger('freeDSxCount'),
@@ -103,6 +104,24 @@ final class SettingValuesTest extends TestCase
             'freeDSxMode',
             ['none', 'credentialBind', 'allOperations'],
         );
+    }
+
+    public function test_a_dn_is_read_as_it_is_stored(): void
+    {
+        self::assertSame(
+            'cn=Staff,cn=shared',
+            $this->valuesOf(['freeDSxName' => ['cn=Staff,cn=shared']])
+                ->dn('freeDSxName')
+                ?->toString(),
+        );
+    }
+
+    public function test_a_value_that_is_not_a_dn_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('freeDSxName');
+
+        $this->valuesOf(['freeDSxName' => ['staff']])->dn('freeDSxName');
     }
 
     public function test_a_value_that_is_not_a_boolean_is_refused(): void

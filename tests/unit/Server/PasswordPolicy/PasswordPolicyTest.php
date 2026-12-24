@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -64,6 +66,90 @@ final class PasswordPolicyTest extends TestCase
             300,
             $policy->lockout->duration,
         );
+    }
+
+    public function test_the_standard_policy_keeps_its_own_value_for_each_one_not_given(): void
+    {
+        self::assertEquals(
+            new PasswordPolicy(
+                quality: new PasswordQualityRules(
+                    minLength: 12,
+                    inHistory: 5,
+                    checkQuality: 1,
+                ),
+                change: new PasswordChangeRules(mustChange: true),
+                expiration: new PasswordExpirationRules(maxAge: 7776000),
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    duration: 300,
+                    maxFailure: 20,
+                    minDelay: 2,
+                    maxDelay: 2,
+                ),
+                storageScheme: PasswordStorageScheme::ScramSha256,
+            ),
+            PasswordPolicy::standard(
+                quality: new PasswordQualityRules(inHistory: 5),
+                change: new PasswordChangeRules(mustChange: true),
+                expiration: new PasswordExpirationRules(maxAge: 7776000),
+                lockout: new PasswordLockoutRules(
+                    enabled: true,
+                    duration: 300,
+                    maxFailure: 20,
+                ),
+                storageScheme: PasswordStorageScheme::ScramSha256,
+            ),
+        );
+    }
+
+    public function test_every_value_given_to_the_standard_policy_replaces_its_own(): void
+    {
+        $quality = new PasswordQualityRules(
+            minLength: 8,
+            maxLength: 128,
+            inHistory: 5,
+            checkQuality: 2,
+        );
+        $lockout = new PasswordLockoutRules(
+            enabled: true,
+            duration: 300,
+            maxFailure: 20,
+            failureCountInterval: 900,
+            maxRecordedFailure: 50,
+            minDelay: 1,
+            maxDelay: 8,
+        );
+
+        self::assertEquals(
+            new PasswordPolicy(
+                quality: $quality,
+                lockout: $lockout,
+            ),
+            PasswordPolicy::standard(
+                quality: $quality,
+                lockout: $lockout,
+            ),
+        );
+    }
+
+    #[DataProvider('minDelayProvider')]
+    public function test_the_standard_delay_never_grows_when_only_its_minimum_is_given(PasswordLockoutRules $given): void
+    {
+        $lockout = PasswordPolicy::standard(lockout: $given)->lockout;
+
+        self::assertSame(
+            [$given->minDelay, $given->minDelay],
+            [$lockout->minDelay, $lockout->maxDelay],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{PasswordLockoutRules}>
+     */
+    public static function minDelayProvider(): iterable
+    {
+        yield 'longer than the standard one' => [new PasswordLockoutRules(minDelay: 5)];
+        yield 'none' => [new PasswordLockoutRules(minDelay: 0)];
     }
 
     public function test_from_entry_decodes_full_policy(): void

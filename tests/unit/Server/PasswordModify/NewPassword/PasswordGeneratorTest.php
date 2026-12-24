@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -112,11 +113,15 @@ final class PasswordGeneratorTest extends TestCase
             maxLength: $maxLength,
         ));
 
+        $backend = $this->createStub(ReadBackendInterface::class);
+
         return new PasswordGenerator(
             new PasswordPolicyResolver(
-                $this->createStub(ReadBackendInterface::class),
-                null,
-                $policy,
+                $backend,
+                new DefaultPolicySource(
+                    $backend,
+                    $policy,
+                ),
             ),
             512,
         );

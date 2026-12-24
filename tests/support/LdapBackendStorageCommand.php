@@ -28,6 +28,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\SeedPasswordOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Command\StorageOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class LdapBackendStorageCommand extends Command
 {
@@ -57,10 +58,13 @@ final class LdapBackendStorageCommand extends Command
 
     private function makeServerOptions(): ServerOptions
     {
-        $options = (new ServerOptions(new DatabaseConfig(
-            new InMemoryStorageConfig(),
-            [BackendSeedGrants::NAMING_CONTEXT],
-        )))->setAdministrators(Subject::group(self::ADMINISTRATORS_DN));
+        $options = (new ServerOptions(
+            new DatabaseConfig(
+                new InMemoryStorageConfig(),
+                [BackendSeedGrants::NAMING_CONTEXT],
+            ),
+            passwordConfig: TestServerOptions::withoutPolicy(),
+        ))->setAdministrators(Subject::group(self::ADMINISTRATORS_DN));
 
         return $options->setAclRules(BackendSeedGrants::grant($options->getAclRules()));
     }

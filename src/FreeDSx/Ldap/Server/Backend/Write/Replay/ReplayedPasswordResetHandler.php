@@ -22,8 +22,8 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -34,7 +34,7 @@ use function in_array;
 use function strcasecmp;
 
 /**
- * Records a replayed password change to a server-owned entry as an administrative reset, lifting any lockout.
+ * Records a replayed password change to the manager or a node as an administrative reset, lifting any lockout.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -44,7 +44,6 @@ readonly class ReplayedPasswordResetHandler implements WriteHandlerInterface
     public function __construct(
         private ReadBackendInterface $backend,
         private WriteHandlerInterface $writes,
-        private SeededEntries $seeded,
         private PasswordPolicyResolver $resolver,
         private PasswordChangeRecorder $recorder,
     ) {}
@@ -101,7 +100,7 @@ readonly class ReplayedPasswordResetHandler implements WriteHandlerInterface
      */
     private function withRecordedReset(UpdateCommand $request): UpdateCommand
     {
-        if (!$this->seeded->isSeededEntry($request->dn) && !NodeEntry::isNode($request->dn)) {
+        if (!ConfigDn::Manager->dn()->equals($request->dn) && !NodeEntry::isNode($request->dn)) {
             return $request;
         }
         $entry = $this->backend->get($request->dn);

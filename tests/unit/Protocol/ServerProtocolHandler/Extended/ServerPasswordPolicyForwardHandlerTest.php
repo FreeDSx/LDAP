@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -877,8 +878,10 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
     {
         return new PasswordPolicyResolver(
             $this->backend,
-            null,
-            $policy,
+            new DefaultPolicySource(
+                $this->createStub(ReadBackendInterface::class),
+                $policy,
+            ),
         );
     }
 

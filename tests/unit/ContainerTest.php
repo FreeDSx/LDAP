@@ -61,7 +61,6 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
-use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\ClientProtocolHandler;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
@@ -379,37 +378,15 @@ class ContainerTest extends TestCase
         );
     }
 
-    #[DataProvider('otherPolicySpellingProvider')]
-    public function test_a_default_policy_dn_naming_a_type_another_way_resolves_the_policy(string $dn): void
+    public function test_a_replica_never_applies_the_policy_configured_in_php(): void
     {
-        $options = (new ServerOptions(TestServerOptions::database(new InMemoryStorageConfig())))
-            ->setPasswordConfig((new PasswordConfig())->setDefaultPolicyDn(new Dn($dn)));
-        $container = Container::forServer($options);
-        (new LdapServer(
-            $options,
-            $container,
-        ))->seedEntries([
-            Entry::fromArray(
-                'dc=foo,dc=bar',
-                [
-                    'objectClass' => 'domain',
-                    'dc' => 'foo',
-                ],
-            ),
-            Entry::fromArray(
-                'cn=default,dc=foo,dc=bar',
-                [
-                    'objectClass' => ['organizationalRole', 'pwdPolicy'],
-                    'cn' => 'default',
-                    'pwdAttribute' => 'userPassword',
-                    'pwdMinLength' => '10',
-                ],
-            ),
-        ]);
+        $options = TestServerOptions::replicaOn(PdoConfig::forSqlite(':memory:'));
+        $options->getPasswordConfig()->setPolicy(new PasswordPolicy());
 
-        self::assertSame(
-            10,
-            $container->get(PasswordPolicyResolver::class)->resolveDefault()?->quality->minLength,
+        self::assertNull(
+            Container::forServer($options)
+                ->get(PasswordPolicyResolver::class)
+                ->resolveDefault(),
         );
     }
 
@@ -457,15 +434,6 @@ class ContainerTest extends TestCase
                 ->resolve(BindToken::fromDn('cn=user,dc=foo,dc=bar'))
                 ->maxSearchSize(),
         );
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function otherPolicySpellingProvider(): iterable
-    {
-        yield 'an alias' => ['commonName=default,dc=foo,dc=bar'];
-        yield 'an OID' => ['2.5.4.3=default,dc=foo,dc=bar'];
     }
 
     /**

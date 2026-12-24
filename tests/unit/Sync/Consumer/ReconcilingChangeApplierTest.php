@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Result\EntryResult;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
@@ -66,8 +67,10 @@ final class ReconcilingChangeApplierTest extends TestCase
             $this->passwordStateStore,
             new PasswordPolicyResolver(
                 $this->backend,
-                null,
-                new PasswordPolicy(lockout: new PasswordLockoutRules(duration: 60)),
+                new DefaultPolicySource(
+                    $this->createStub(ReadBackendInterface::class),
+                    new PasswordPolicy(lockout: new PasswordLockoutRules(duration: 60)),
+                ),
             ),
             $this->logger,
         );

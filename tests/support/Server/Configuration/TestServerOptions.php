@@ -104,6 +104,7 @@ final class TestServerOptions
             self::database(self::transientStorage()),
             schemaConfig: self::unvalidatedCoreSchema()
                 ->setSources(...$sources),
+            passwordConfig: self::withoutPolicy(),
         );
     }
 
@@ -116,11 +117,14 @@ final class TestServerOptions
     }
 
     /**
-     * Stock options on transient storage, for a test that cares about neither.
+     * Stock options without a password policy on transient storage, for a test that cares about none of them.
      */
     public static function defaults(): ServerOptions
     {
-        return new ServerOptions(self::database(self::transientStorage()));
+        return new ServerOptions(
+            self::database(self::transientStorage()),
+            passwordConfig: self::withoutPolicy(),
+        );
     }
 
     /**
@@ -185,6 +189,7 @@ final class TestServerOptions
         return new ServerOptions(
             self::database($storageConfig),
             schemaConfig: self::unvalidatedCoreSchema(),
+            passwordConfig: self::withoutPolicy(),
         );
     }
 
@@ -196,8 +201,16 @@ final class TestServerOptions
         return new ServerOptions(
             self::database(self::transientStorage()),
             schemaConfig: self::unvalidatedCoreSchema(),
-            passwordConfig: (new PasswordConfig())->setStorage(self::cheapHashing()),
+            passwordConfig: self::withoutPolicy()->setStorage(self::cheapHashing()),
         );
+    }
+
+    /**
+     * No default password policy, for a test whose passwords are short or whose failed binds should not wait.
+     */
+    public static function withoutPolicy(): PasswordConfig
+    {
+        return (new PasswordConfig())->setPolicy(null);
     }
 
     /**
@@ -221,6 +234,7 @@ final class TestServerOptions
             schemaConfig: (new SchemaConfig())
                 ->setSources(...$sources)
                 ->setValidationMode($mode),
+            passwordConfig: self::withoutPolicy(),
         );
     }
 
