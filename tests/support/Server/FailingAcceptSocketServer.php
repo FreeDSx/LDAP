@@ -18,10 +18,10 @@ use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketServer;
 use FreeDSx\Socket\SocketServerOptions;
 
-use function stream_select;
-
 /**
  * A listening server that fails its first accepts of a waiting client, leaving the client queued as a real failure does.
+ *
+ * Functions that wait are left unimported, since the JIT can bind an imported one before something else may hook it (such as Swoole).
  */
 final class FailingAcceptSocketServer extends SocketServer
 {

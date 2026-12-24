@@ -20,12 +20,13 @@ use function file_exists;
 use function getmypid;
 use function posix_kill;
 use function unlink;
-use function usleep;
 
 use const SIGKILL;
 
 /**
  * A long-lived task that throws, or kills its own process, while a fault file exists and otherwise runs until stopped.
+ *
+ * Functions that wait are left unimported, since the JIT can bind an imported one before something else may hook it (such as Swoole).
  */
 final class FaultFileTask implements LongLivedRunnableInterface
 {

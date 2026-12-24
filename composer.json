@@ -17,7 +17,7 @@
   "require": {
     "php": ">=8.2",
     "freedsx/asn1": "dev-main#ad76fca",
-    "freedsx/socket": "dev-main#f9719b1",
+    "freedsx/socket": "dev-main#be17893",
     "freedsx/sasl": "dev-main#cc5f5f1",
     "psr/log": "^3"
   },
