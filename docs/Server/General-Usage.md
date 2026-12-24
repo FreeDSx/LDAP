@@ -45,12 +45,14 @@ General LDAP Server Usage
 The LdapServer class runs an LDAP server process that accepts client requests and sends back responses. It defaults to
 using a forking method (PCNTL) for handling client connections, which is not available on Windows.
 
-> **⚠️ PCNTL runner and the JIT**
+> **⚠️ Runners and the JIT**
 >
 > Under the PCNTL runner with high server load, PHP's JIT has been observed to cause instability in forked workers
 > (tracing JIT crashing, function JIT failing to serve). This appears related to current upstream JIT instability rather
-> than a FreeDSx issue. If you hit it, try running with `opcache.jit=off`. The single-process Swoole runner has not shown
-> this.
+> than a FreeDSx issue. If you hit it, try running with `opcache.jit=off`.
+>
+> Under the Swoole runner, `opcache.jit=function` can make a wait in your own code (such as `usleep()`) block every client
+> of that process. Running with `opcache.jit=off` avoids it.
 
 Entries are persisted by the storage config on the `DatabaseConfig` you pass to `ServerOptions`, chosen from the
 built-in SQLite, MySQL, and in-memory implementations. Authentication is a separate, independently configurable concern.
