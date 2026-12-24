@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CredentialHashFloorAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -27,7 +28,7 @@ final class CredentialHashFloorAdvisoryTest extends TestCase
     public function test_it_warns_for_a_scheme_hashing_below_the_minimum_cost(PasswordStorage $storage): void
     {
         self::assertEquals(
-            [InitializationWarning::credentialHashBelowFloor()],
+            [InitializationWarning::refusesCredentials(ConfigRefusesCredentialsReason::HashBelowFloor)],
             self::advisoryFor($storage)->warnings(),
         );
     }

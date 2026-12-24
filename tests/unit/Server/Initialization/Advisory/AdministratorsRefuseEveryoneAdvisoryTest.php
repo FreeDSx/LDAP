@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Initialization\Advisory\AdministratorsRefuseEveryoneAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -37,7 +38,7 @@ final class AdministratorsRefuseEveryoneAdvisoryTest extends TestCase
         string $base,
     ): void {
         self::assertEquals(
-            [InitializationWarning::credentialPolicyRefusesEveryone()],
+            [InitializationWarning::refusesCredentials(ConfigRefusesCredentialsReason::AdministratorsMatchEveryone)],
             self::advisory(
                 $administrators,
                 $base,

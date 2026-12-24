@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Logging\ClientTimedOutReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\DripsRequestsTrait;
@@ -215,7 +216,7 @@ trait ConnectionTestsTrait
         ));
 
         try {
-            $this->waitForServerOutput('The connection was closed because the client stopped reading.');
+            $this->waitForServerOutput("reason='" . ClientTimedOutReason::Write->value . "'");
         } finally {
             $stalled->close();
         }
@@ -264,7 +265,7 @@ trait ConnectionTestsTrait
             2 * self::REQUEST_READ_TIMEOUT,
             $closedAfter,
         );
-        $this->waitForServerOutput('The connection was closed because a request took too long to arrive.');
+        $this->waitForServerOutput("reason='" . ClientTimedOutReason::Read->value . "'");
         $this->authenticateUser();
         self::assertSame(
             'dn:cn=user,dc=foo,dc=bar',
@@ -287,7 +288,7 @@ trait ConnectionTestsTrait
             false,
             4 * self::REQUEST_READ_TIMEOUT,
         );
-        $this->waitForServerOutput('The connection was closed because a request took too long to arrive.');
+        $this->waitForServerOutput("reason='" . ClientTimedOutReason::Read->value . "'");
         $this->authenticateAdmin();
 
         self::assertSame(

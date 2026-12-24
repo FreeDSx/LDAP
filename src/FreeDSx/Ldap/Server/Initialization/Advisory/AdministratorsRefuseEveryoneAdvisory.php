@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\TokenDecidedSubjectInterface;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use FreeDSx\Ldap\Server\Token\BindToken;
 
 /**
@@ -64,7 +65,11 @@ readonly class AdministratorsRefuseEveryoneAdvisory implements AdvisoryInterface
             );
 
             if ($matches) {
-                return [InitializationWarning::credentialPolicyRefusesEveryone()];
+                return [
+                    InitializationWarning::refusesCredentials(
+                        ConfigRefusesCredentialsReason::AdministratorsMatchEveryone,
+                    ),
+                ];
             }
         }
 

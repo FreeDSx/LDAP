@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
 use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Logging\ClientTimedOutReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -58,19 +59,19 @@ readonly class SessionEndPolicy
             $exception instanceof RequestValidationException => $this->disconnect($exception->getMessage()),
             // The client stopped reading mid-response, so nothing further can be sent.
             $exception instanceof WriteTimeoutException => $this->timedOut(
-                ServerEvent::WriteTimeout,
+                ClientTimedOutReason::Write,
                 $exception,
                 ConnectionObservation::WriteTimeout,
             ),
             // The client sent nothing within the read timeout, and there is nothing to send back.
             $exception instanceof IdleTimeoutException => $this->timedOut(
-                ServerEvent::IdleTimeout,
+                ClientTimedOutReason::Idle,
                 $exception,
                 ConnectionObservation::IdleTimeout,
             ),
             // A request began to arrive but did not finish in time, and there is no request to answer.
             $exception instanceof ReadTimeoutException => $this->timedOut(
-                ServerEvent::ReadTimeout,
+                ClientTimedOutReason::Read,
                 $exception,
                 ConnectionObservation::ReadTimeout,
             ),
@@ -156,13 +157,16 @@ readonly class SessionEndPolicy
      * A timeout has no answer to send.
      */
     private function timedOut(
-        ServerEvent $event,
+        ClientTimedOutReason $reason,
         Throwable $exception,
         ConnectionObservation $closeReason,
     ): ConnectionObservation {
         $this->eventLogger->record(
-            $event,
-            [EventContext::REASON_MESSAGE => $exception->getMessage()],
+            ServerEvent::ClientTimedOut,
+            [
+                EventContext::REASON => $reason->value,
+                EventContext::REASON_MESSAGE => $exception->getMessage(),
+            ],
         );
 
         return $closeReason;

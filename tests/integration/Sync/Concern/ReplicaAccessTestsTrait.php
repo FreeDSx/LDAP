@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Sasl\Mechanism\MechanismName;
@@ -121,7 +122,7 @@ trait ReplicaAccessTestsTrait
         );
 
         self::assertStringContainsString(
-            ServerEvent::CredentialPolicyRefusesEveryone->messageTemplate(),
+            "reason='" . ConfigRefusesCredentialsReason::AdministratorsMatchEveryone->value . "'",
             $output,
         );
     }

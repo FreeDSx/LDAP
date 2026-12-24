@@ -222,6 +222,7 @@ use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -1074,10 +1075,10 @@ class ContainerTest extends TestCase
             ->get(ServerRunnerInterface::class);
 
         self::assertContains(
-            ServerEvent::ConfidentialityUnsatisfiable->value,
-            array_map(
-                static fn(array $record): mixed => $record['context'][EventContext::EVENT] ?? null,
-                $logger->records,
+            ConfigRefusesCredentialsReason::ConfidentialityUnsatisfiable->value,
+            $logger->valuesOf(
+                ServerEvent::ConfigRefusesCredentials,
+                EventContext::REASON,
             ),
         );
     }
@@ -1241,8 +1242,11 @@ class ContainerTest extends TestCase
         $this->containerFor($options)->get(ServerInitialization::class)->start();
 
         self::assertContains(
-            ServerEvent::CredentialHashBelowFloor->value,
-            $logger->events(),
+            ConfigRefusesCredentialsReason::HashBelowFloor->value,
+            $logger->valuesOf(
+                ServerEvent::ConfigRefusesCredentials,
+                EventContext::REASON,
+            ),
         );
     }
 

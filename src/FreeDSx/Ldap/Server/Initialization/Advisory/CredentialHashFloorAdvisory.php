@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 
 /**
  * Warns that a scheme hashing below the minimum cost has a manager or node password given in the clear refused.
@@ -38,6 +39,6 @@ readonly class CredentialHashFloorAdvisory implements AdvisoryInterface
             return [];
         }
 
-        return [InitializationWarning::credentialHashBelowFloor()];
+        return [InitializationWarning::refusesCredentials(ConfigRefusesCredentialsReason::HashBelowFloor)];
     }
 }

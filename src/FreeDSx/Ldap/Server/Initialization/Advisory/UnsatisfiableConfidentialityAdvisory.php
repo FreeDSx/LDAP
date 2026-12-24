@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 
 /**
  * A confidentiality requirement no connection can satisfy refuses every credential bind, the manager's included.
@@ -38,6 +39,8 @@ readonly class UnsatisfiableConfidentialityAdvisory implements AdvisoryInterface
             return [];
         }
 
-        return [InitializationWarning::confidentialityUnsatisfiable()];
+        return [
+            InitializationWarning::refusesCredentials(ConfigRefusesCredentialsReason::ConfidentialityUnsatisfiable),
+        ];
     }
 }

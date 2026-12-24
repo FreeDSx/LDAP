@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -324,6 +325,7 @@ final class ServerInitializationTest extends TestCase
                 [
                     LogLevel::ERROR,
                     ServerEvent::StartRefused->value,
+                    StartRefusedReason::Configuration->value,
                     'The configuration is refused.',
                 ],
             ],
@@ -331,6 +333,7 @@ final class ServerInitializationTest extends TestCase
                 static fn(array $record): array => [
                     $record['level'],
                     $record['context'][EventContext::EVENT] ?? null,
+                    $record['context'][EventContext::REASON] ?? null,
                     $record['context'][EventContext::EXCEPTION_MESSAGE] ?? null,
                 ],
                 $this->logger->records,

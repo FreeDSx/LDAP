@@ -48,14 +48,11 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `ldap.bind.anonymous`                 | on      | info    | An anonymous bind is performed                            |
 | `ldap.starttls.succeeded`             | on      | info    | TLS is negotiated on the connection                       |
 | `ldap.starttls.failed`                | on      | notice  | StartTLS rejected (no cert / already encrypted)           |
-| `ldap.network.confidentiality_unsatisfiable` | on | warning | No connection can satisfy the required confidentiality |
-| `ldap.network.replication_confidentiality_unsatisfiable` | on | warning | A provider requires TLS for replication but no listener offers it |
 | `ldap.starttls.buffer_discarded`      | on      | warning | Plaintext was pipelined behind a StartTLS request and dropped unread |
 | `ldap.password_modify.success`        | on      | info    | Password modify completes                                 |
 | `ldap.password_modify.failed`         | on      | notice  | Password modify rejected by ACL or constraint             |
 | `ldap.password.hash_over_limits`      | on      | warning | A stored hash over the hash limits was not verified       |
 | `ldap.password.cleartext_storage`     | on      | warning | At startup, the configured scheme stores passwords as cleartext |
-| `ldap.password.credential_hash_below_floor` | on | warning | At startup, the configured scheme hashes below the manager and node minimum |
 | `ldap.network.cleartext_binds`        | on      | warning | At startup and on each reload, credential binds are accepted in the clear |
 | `ldap.authz.denied.write`             | on      | notice  | ACL denies an Add / Modify / Delete / ModifyDn / Compare  |
 | `ldap.authz.denied.read`              | on      | notice  | ACL denies a Search or Paging request                     |
@@ -70,12 +67,11 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `ldap.sync.entry_skipped`             | on      | warning | An entry was left out of a content synchronization: by a provider for an unusable entryUUID, or by a replica for a DN not encoded as UTF-8 |
 | `ldap.sync.history_diverged`          | on      | warning | A provider sent a sync consumer a full refresh because the consumer had read changes the provider no longer has, such as after a restore from a copy of its database |
 | `ldap.subtree.deleted`                | on      | info    | A subtree delete removed entries, carrying how many and whether it completed |
-| `ldap.password_policy.bind_refused`   | on      | notice  | A bind was refused by its account's state, whatever its password, with that state in `reason` |
+| `ldap.password_policy.bind_refused`   | on      | notice  | A bind was refused by the state of its account or password, with that state in `reason` |
 | `ldap.password_policy.account_locked` | on      | warning | Failed binds, on this server or forwarded by a replica, locked an account out, once the lockout was stored, with the cause in `reason` |
 | `ldap.password_policy.account_unlocked` | on    | info    | A bind, the state a replica forwarded, or a client's write removed an account's lockout, once that was stored, with the cause in `reason` |
 | `ldap.password_policy.account_disabled` | on    | notice  | A client's Modify disabled an account, once that was stored |
 | `ldap.password_policy.account_enabled` | on     | info    | A client's Modify enabled an account, once that was stored |
-| `ldap.password_policy.expired`        | on      | notice  | A bind was refused because the password expired           |
 | `ldap.password_policy.must_change`    | on      | info    | A bind succeeded with a reset password that must be changed first |
 | `ldap.password_policy.grace_login`    | on      | info    | A bind used one of an expired password's grace logins     |
 | `ldap.password_policy.change_rejected` | on     | notice  | A password change violated the password policy            |
@@ -107,7 +103,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | Event                                | Default | Level   | Fires when                                                |
 |--------------------------------------|---------|---------|-----------------------------------------------------------|
 | `server.started`                     | on      | info    | The server is listening and accepting clients             |
-| `server.start_refused`               | on      | error   | The configuration was refused; the cause names why        |
+| `server.start_refused`               | on      | error   | The server did not start, with the cause in `reason` and the exception |
 | `server.accept_failed`               | on      | error   | Accepting failed; retried unless the error was unexpected |
 | `server.accept_recovered`            | on      | info    | Accepting connections works again                         |
 | `server.shutdown.started`            | on      | info    | A shutdown signal was received, or a pool worker started after the pool began stopping |
@@ -122,9 +118,7 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.client.notify_failed`        | on      | warning | Telling a client that the server is going away failed     |
 | `server.client.closed`               | on      | info    | A client connection closed                                |
 | `server.client.reload_followed`      | on      | info    | An open client connection applied a reloaded configuration (PCNTL; under Swoole, open connections follow their worker's reload) |
-| `server.client.write_timeout`        | on      | notice  | A client stopped reading and its connection was closed    |
-| `server.client.idle_timeout`         | on      | notice  | A client was idle past the idle timeout and its connection was closed |
-| `server.client.read_timeout`         | on      | notice  | A request took too long to arrive and its connection was closed |
+| `server.client.timed_out`            | on      | notice  | A client took too long and its connection was closed, with what timed out in `reason` |
 | `server.reload.applied`              | on      | info    | A reload signal replaced the configuration                |
 | `server.reload.failed`               | on      | error   | A reload failed and the current configuration was kept    |
 | `server.reload.ignored`              | on      | info    | A reload signal arrived with nothing configured to reload |
@@ -136,8 +130,6 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.task.started`                | on      | info    | A long-lived background task, such as the replica sync daemon, started |
 | `server.task.restarted`              | on      | warning | A long-lived background task restarted after a failure |
 | `server.task.stopped`                | on      | info    | A long-lived background task stopped at shutdown |
-| `server.replica.sync_started`        | on      | info    | A replica's sync daemon started                           |
-| `server.replica.sync_stopped`        | on      | info    | A replica's sync daemon stopped                           |
 | `server.replica.sync_failed`         | on      | warning | A replica's sync attempt failed; it is retried, after a backoff unless it is reloading the content |
 | `server.replica.sync_halted`         | on      | error   | A replica stopped syncing until a restart: its primary sent an entry it cannot hold |
 | `server.replica.idle_reconnect`      | on      | info    | A persisting replica heard nothing from its primary for the idle timeout and is reconnecting; not counted as a failure |
@@ -145,14 +137,13 @@ Each event's log message is defined next to its case in `ServerEvent`; the table
 | `server.replica.credentials_refused` | on      | warning | The primary refused every password a replica has; its node may be disabled or need [its password set](Replication.md#rotating-a-replicas-password) |
 | `server.replica.password_rotated`    | on      | info    | A replica changed its own password on its primary         |
 | `server.replica.rotation_failed`     | on      | warning | A replica asked to change its own password could not, or got no answer; it is tried again after five minutes while still asked |
-| `server.socket.unusable`             | on      | error   | A file already at the unix socket path could not be removed, so the server did not start |
 | `server.concurrency_limited`         | on      | warning | At startup, the configuration limits how many clients the server can serve at once, with the cause in `reason` |
+| `server.config.refuses_credentials`  | on      | warning | At startup, and for some causes on each reload, the configuration causes credentials to be refused, with the cause in `reason` |
 | `server.config.overridden`           | on      | warning | At startup, settings stored in the directory differ from the configured options and are served instead; the entry is in `dn` |
 | `server.config.not_adopted`          | on      | warning | A replica could not adopt a section of the shared configuration, the section in `dn` and why in `reason` |
 | `server.config.node_taken_over`      | on      | warning | At startup, a provider took over a read-only node registered under its id and dropped that node's password; the entry is in `dn` |
 | `server.config.node_refused`         | on      | notice  | A node's bind was refused or its session ended, the entry in `dn` and why in `reason` |
 | `server.config.credential_policy_refused` | on      | notice  | A read-only node's [credential policy](Replication.md#credential-policy) refused an account, the account in `dn` and why in `reason` |
-| `server.config.credential_policy_refuses_everyone` | on      | warning | At startup and on each reload, a read-only node's administrators include every account and its [credential policy](Replication.md#credential-policy) refuses them all |
 
 Events marked PCNTL or Swoole only come from that runner.
 
@@ -173,10 +164,13 @@ Every event carries a structured `context` array with a stable shape:
 | `operation`                                                | write / compare events                                             | One of `add`, `modify`, `delete`, `modify_dn`, `compare`.                                          |
 | `result_code`                                              | failure events                                                     | LDAP result code from the caught `OperationException`.                                             |
 | `reason`                                                   | failure events, `ldap.starttls.buffer_discarded`                   | Human-readable diagnostic. Taken from the exception on failure events.                             |
-| `reason`                                                   | `server.client.rejected`, `server.reload.ignored`, `server.reload.not_adopted`, `server.socket.unusable`, `server.task.failed` | `connection_limit`, `shutting_down` or `not_started` for a rejection; `no_reloader` or `unsupported` for an ignored reload; `restarted` or `applied_elsewhere` for a reload not adopted; `not_writeable` or `not_removable` for a socket; `error`, `not_started`, `killed` or `exited` for a task. |
+| `reason`                                                   | `server.client.rejected`, `server.reload.ignored`, `server.reload.not_adopted`, `server.task.failed` | `connection_limit`, `shutting_down` or `not_started` for a rejection; `no_reloader` or `unsupported` for an ignored reload; `restarted` or `applied_elsewhere` for a reload not adopted; `error`, `not_started`, `killed` or `exited` for a task. |
+| `reason`                                                   | `server.start_refused`                                             | `configuration` when the server cannot run with its configuration, or `socket_not_writeable` or `socket_not_removable` for a file already at the unix socket path. |
+| `reason`                                                   | `server.client.timed_out`                                          | `idle` when the client sent nothing, `read` when a request took too long to arrive, or `write` when the client stopped reading. |
+| `reason`                                                   | `server.config.refuses_credentials`                                | `confidentiality_unsatisfiable` or `replication_confidentiality_unsatisfiable` when binds or replication require TLS that no listener offers, `hash_below_floor` when the password scheme hashes below the manager and node minimum, or `administrators_match_everyone` when a node's administrators include every account, which its [credential policy](Replication.md#credential-policy) then refuses. |
 | `reason`                                                   | `server.concurrency_limited`                                       | What limits concurrency; see [Concurrency Limits](Configuration.md#concurrency-limits).            |
 | `reason`                                                   | `server.shutdown.started`                                          | `pool_stopping` for a pool worker that started after the pool began stopping, in place of a `signal`. |
-| `reason`                                                   | `ldap.password_policy.bind_refused`                                | `disabled`, `locked_out`, `not_yet_valid`, `no_longer_valid` or `idle`. When several apply, the first in that order. |
+| `reason`                                                   | `ldap.password_policy.bind_refused`                                | `disabled`, `locked_out`, `not_yet_valid`, `no_longer_valid` or `idle` for the account, whatever its password. When several apply, the first in that order. `expired` for a correct password that has expired. |
 | `reason`                                                   | `ldap.authz.denied.control`                                        | `ignored` when the control was not critical and the request went ahead without it, or `refused` when it was critical and the request was answered `unavailableCriticalExtension`. |
 | `reason`                                                   | `ldap.password_policy.account_locked`, `ldap.password_policy.account_unlocked` | `failures` for a lockout. For an unlock, `expired` when the lockout had lapsed, `success` when a successful bind, here or on a replica, ended one still in force, `administrative` when a client's Modify removed it, or `password_change` when a password change did. |
 | `task`                                                     | `server.task.*` events                                             | The background task's name.                                                                        |
@@ -198,7 +192,7 @@ Every event carries a structured `context` array with a stable shape:
 | `dn`, `reason`                                             | `ldap.session.ended`                                               | The DN the session was bound as, and why: `deleted` when no entry holds the entryUUID it bound as, `replaced` when an entry was stored at a DN that held none at the bind, `disabled`, `not_yet_valid` or `no_longer_valid` for the account's own state, `moved` when the manager's entry moved away from its DN, `unverified` when the entry could not be read at the bind, or `not_authorized` when the grant to act as another identity no longer covers it. A session acting as another identity ends for the account it authenticated as as well. |
 | `dn`, `target`                                             | `ldap.session.identity_moved`                                      | The DN the session was bound as, and the DN it now acts as.                                         |
 | `dn`, `reason`, `attribute`                                | `server.config.credential_policy_refused`                          | The refused account, and why: `denied_group`, `denied_subtree` or `not_allowed` by the policy; `administrator` for an administrator; `reserved_context` for an entry under `cn=config` or `cn=shared`; `account_not_local` when the node holds no entry for it; `unresolved_deny` or `unusable_policy` when a policy value cannot be used; `own_node_missing` or `policy_unreadable` when the node cannot read its own entry; `administrators_undecided` or `undecided` when a check failed. `attribute` names the policy attribute, when one applies. |
-| `socket`, `requested_workers`                              | `server.socket.unusable`, `server.concurrency_limited`             | The unix socket path, and the worker count that was configured.                                    |
+| `socket`, `requested_workers`                              | `server.start_refused`, `server.concurrency_limited`               | The unix socket path, and the worker count that was configured.                                    |
 | `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Swoole worker, the PCNTL client process, and the signal that caused the event.                 |
 | `max_connections`, `active_connections`                    | `server.client.rejected`, `server.shutdown.forced`                 | The connection limit reached, and the connections force closed.                                    |
 | `open_file_limit`, `descriptors_per_client`                | `server.concurrency_limited`                                       | The open-file limit, and the open files each client holds.                                         |

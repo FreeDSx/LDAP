@@ -88,7 +88,6 @@ final class LdapReplica implements LongLivedRunnableInterface
     public function run(): void
     {
         $this->signals?->onShutdown($this->stop(...));
-        $this->events->record(ServerEvent::ReplicaSyncStarted);
 
         try {
             while (!$this->stopping) {
@@ -96,7 +95,6 @@ final class LdapReplica implements LongLivedRunnableInterface
             }
         } finally {
             $this->status->stopped();
-            $this->events->record(ServerEvent::ReplicaSyncStopped);
         }
     }
 
