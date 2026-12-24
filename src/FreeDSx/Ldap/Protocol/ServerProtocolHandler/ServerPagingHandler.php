@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\Cancellation;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
-use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
+use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Paging\CollectedPage;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingRequest;

@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
-use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\TokenDecidedSubjectInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;

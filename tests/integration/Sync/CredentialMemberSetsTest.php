@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;

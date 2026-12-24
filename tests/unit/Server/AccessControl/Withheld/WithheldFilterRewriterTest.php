@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl;
+namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Withheld;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -22,11 +22,11 @@ use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
-use FreeDSx\Ldap\Server\AccessControl\WithheldFilterRewriter;
+use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
+use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldFilterRewriter;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
-use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\AnySubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -39,7 +39,7 @@ final class WithheldFilterRewriterTest extends TestCase
     /**
      * Defines handle, its subtype screenName, and the confidential secretHandle below that.
      */
-    private const CONFIDENTIAL_DESCENDANT_SCHEMA = __DIR__ . '/../../../resources/schema/acl-secret-code.ldif';
+    private const CONFIDENTIAL_DESCENDANT_SCHEMA = __DIR__ . '/../../../../resources/schema/acl-secret-code.ldif';
 
     private WithheldFilterRewriter $subject;
 

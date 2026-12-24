@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\AccessControl\Target;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\AccessControl\DnSpellableInterface;
-use FreeDSx\Ldap\Server\AccessControl\DnSpellableTrait;
+use FreeDSx\Ldap\Server\AccessControl\Spelling\DnSpellableInterface;
+use FreeDSx\Ldap\Server\AccessControl\Spelling\DnSpellableTrait;
 
 /**
  * Matches any target DN within a given subtree (case-insensitive).

@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Rdn;
-use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SelfSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\TokenDecidedSubjectInterface;
