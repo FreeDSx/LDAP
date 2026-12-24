@@ -271,7 +271,7 @@ See [Sizing](Sizing.md) for what to set it to and what it leaves out.
 |-------------------------------------|----------------------------------------------------|----------------------------------------------------------------------|
 | Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                |
 | A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       |
-| Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 2.4 MiB, or 0.5 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) |
+| Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 0.65 MiB, or 0.4 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) |
 | CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         |
 | In-memory directory                 | Refused at startup                                 | Supported                                                            |
 | Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 |

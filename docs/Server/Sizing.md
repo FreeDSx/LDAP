@@ -18,8 +18,8 @@ How much memory, and how many open files and processes, the server needs for the
 |--------------------------------------------------------------------------|-----------------|---------------------|
 | PCNTL                                                                    | About 9.5 MiB   | 9.6 GiB (estimated) |
 | PCNTL with opcache (`opcache.enable_cli=1`)                              | About 3.5 MiB   | 3.6 GiB             |
-| Swoole                                                                   | About 2.4 MiB   | 2.4 GiB             |
-| Swoole with the [allocator setting](#the-memory-allocator-on-linux) below | About 0.5 MiB   | 0.5 GiB             |
+| Swoole                                                                   | About 0.65 MiB  | 0.65 GiB            |
+| Swoole with the [allocator setting](#the-memory-allocator-on-linux) below | About 0.4 MiB   | 0.4 GiB             |
 
 Opcache is off by default on the command line. Turning it on lets PCNTL processes share the code they load.
 
@@ -63,7 +63,7 @@ ENV MALLOC_MMAP_THRESHOLD_=131072
 
 Without it, glibc keeps memory freed by an argon2id bind instead of returning it to the system:
 
-* Each Swoole connection holds about 2.4 MiB rather than 0.5 MiB.
+* Each Swoole connection holds about 0.65 MiB rather than 0.4 MiB.
 * A PCNTL connection that binds more than once holds about 7 MiB more.
 
 ## Limiting the Server's Memory
@@ -90,6 +90,14 @@ starts only as many workers as can have 128M each, or more when
 
 The limit does not count what connections hold outside of PHP's own memory. Leave room for the full amount in the
 [table above](#memory-for-each-connection).
+
+Each connection runs on a 256 KiB stack. Your own code, such as an access rule, can run out if it nests hundreds of
+calls through functions like `array_map`, which crashes the worker on PHP 8.2. If it does, set a larger size before
+starting the server:
+
+```php
+Swoole\Coroutine::set(['c_stack_size' => 1_048_576]);
+```
 
 ## PHP's memory_limit
 
