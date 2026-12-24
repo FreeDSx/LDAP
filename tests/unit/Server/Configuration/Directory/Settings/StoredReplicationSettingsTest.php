@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredReplicationSettings;
@@ -55,7 +55,7 @@ final class StoredReplicationSettingsTest extends TestCase
 
         self::assertSame(
             0.5,
-            $subject->current()->forwardInterval,
+            $subject->current()->getForwardInterval(),
         );
     }
 
@@ -63,14 +63,14 @@ final class StoredReplicationSettingsTest extends TestCase
     {
         self::assertSame(
             0.5,
-            $this->subject->current()->forwardInterval,
+            $this->subject->current()->getForwardInterval(),
         );
     }
 
     public function test_the_stored_settings_are_read_on_every_call(): void
     {
         $this->store('2000');
-        $first = $this->subject->current()->forwardInterval;
+        $first = $this->subject->current()->getForwardInterval();
         $this->store('3000');
 
         self::assertSame(
@@ -80,7 +80,7 @@ final class StoredReplicationSettingsTest extends TestCase
             ],
             [
                 $first,
-                $this->subject->current()->forwardInterval,
+                $this->subject->current()->getForwardInterval(),
             ],
         );
     }
@@ -93,7 +93,7 @@ final class StoredReplicationSettingsTest extends TestCase
 
         self::assertSame(
             2.0,
-            $this->subject->current()->forwardInterval,
+            $this->subject->current()->getForwardInterval(),
         );
     }
 

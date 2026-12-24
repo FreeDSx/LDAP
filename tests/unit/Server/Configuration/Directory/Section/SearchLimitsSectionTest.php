@@ -15,13 +15,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
-use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -132,58 +130,54 @@ final class SearchLimitsSectionTest extends TestCase
         );
     }
 
-    public function test_applying_an_entry_serves_its_caps(): void
+    public function test_the_caps_are_read_back_from_the_entry_that_stores_them(): void
     {
-        $options = $this->optionsWith(new SearchLimitsConfig());
+        $settings = new ServedSettings(searchLimits: new SearchLimitSettings(
+            maxSearchSize: 1,
+            maxSearchTimeLimit: 2,
+            maxSearchPageSize: 3,
+            maxSearchLookthrough: 4,
+            maxSearchPagedLookthrough: 5,
+            maxSearchVlvLookthrough: 6,
+            maxPagingSessions: 7,
+            maxLinkedValues: 8,
+        ));
 
-        $this->subject->applyTo(
-            $options,
-            $this->limitsEntry([
-                'freeDSxLimitSize' => ['25'],
-                'freeDSxLimitLinkedValues' => ['0'],
-            ]),
+        self::assertEquals(
+            $settings,
+            $this->subject->storedOver(
+                new ServedSettings(),
+                $this->subject->entryOf($settings),
+            ),
         );
+    }
+
+    public function test_a_cap_the_entry_does_not_hold_keeps_its_default(): void
+    {
+        $defaults = new SearchLimitSettings();
+        $limits = $this->subject->settingsOf($this->limitsEntry(['freeDSxLimitSize' => ['25']]));
 
         self::assertSame(
-            [25, 0],
             [
-                $options->getSearchLimitsConfig()->getMaxSearchSize(),
-                $options->getSearchLimitsConfig()->getMaxLinkedValues(),
+                25,
+                $defaults->getMaxSearchLookthrough(),
+                null,
+            ],
+            [
+                $limits->getMaxSearchSize(),
+                $limits->getMaxSearchLookthrough(),
+                $limits->getMaxLinkedValues(),
             ],
         );
     }
 
-    public function test_applying_an_entry_keeps_the_configured_per_identity_rules(): void
+    public function test_a_link_cap_of_zero_is_read_as_no_limit_rather_than_the_default_bound(): void
     {
-        $rules = new SearchLimitRules([SearchLimitRule::for(
-            Subject::anonymous(),
-            new SearchLimits(maxSearchSize: 5),
-        )]);
-        $options = $this->optionsWith(new SearchLimitsConfig(searchLimitRules: $rules));
-
-        $this->subject->applyTo(
-            $options,
-            $this->limitsEntry(['freeDSxLimitSize' => ['25']]),
-        );
-
         self::assertSame(
-            $rules,
-            $options->getSearchLimitsConfig()->getSearchLimitRules(),
-        );
-    }
-
-    public function test_a_cap_the_entry_does_not_hold_takes_its_default_rather_than_the_configured_value(): void
-    {
-        $options = $this->optionsWith(new SearchLimitsConfig(maxSearchLookthrough: 9));
-
-        $this->subject->applyTo(
-            $options,
-            $this->limitsEntry(['freeDSxLimitSize' => ['25']]),
-        );
-
-        self::assertSame(
-            (new SearchLimitsConfig())->getMaxSearchLookthrough(),
-            $options->getSearchLimitsConfig()->getMaxSearchLookthrough(),
+            0,
+            $this->subject
+                ->settingsOf($this->limitsEntry(['freeDSxLimitLinkedValues' => ['0']]))
+                ->getMaxLinkedValues(),
         );
     }
 

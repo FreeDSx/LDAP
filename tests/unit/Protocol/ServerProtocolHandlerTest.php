@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -61,7 +62,6 @@ use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallbackMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use WeakReference;
 
 final class ServerProtocolHandlerTest extends TestCase
@@ -859,7 +859,7 @@ final class ServerProtocolHandlerTest extends TestCase
             ),
             new DecodeFailureResponder(
                 $this->mockQueue,
-                new ServerAuthorization(TestServerOptions::defaults()),
+                new ServerAuthorization(new AuthSettings()),
                 $eventLogger,
             ),
             teardown: $teardown,

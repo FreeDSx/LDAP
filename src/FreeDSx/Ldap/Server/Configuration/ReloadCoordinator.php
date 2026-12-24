@@ -148,7 +148,7 @@ final class ReloadCoordinator
     }
 
     /**
-     * The options new connections are served under, where the settings the directory owns take the reloader's place.
+     * The options for new connections, which stay as they are when only the settings the directory owns reload.
      *
      * @param array<string, mixed> $context
      */
@@ -156,37 +156,16 @@ final class ReloadCoordinator
         ServerListenerOptionsInterface $current,
         array $context,
     ): ?ServerOptions {
-        if (!$current instanceof ServerOptions || !$this->directorySettings->ownsAny()) {
-            return $this->reloadOptions(
-                $current,
-                $context,
-            );
-        }
+        $onlyDirectoryReloads = $current instanceof ServerOptions
+            && $current->getConfigReloader() === null
+            && $this->directorySettings->ownsAny();
 
-        $reloaded = $current->getConfigReloader() === null
-            ? clone $current
+        return $onlyDirectoryReloads
+            ? $current
             : $this->reloadOptions(
                 $current,
                 $context,
             );
-
-        if ($reloaded === null) {
-            return null;
-        }
-
-        try {
-            $this->directorySettings->applyTo($reloaded);
-        } catch (Throwable $e) {
-            self::events($current)->record(
-                ServerEvent::ReloadFailed,
-                $context,
-                cause: $e,
-            );
-
-            return null;
-        }
-
-        return $reloaded;
     }
 
     /**

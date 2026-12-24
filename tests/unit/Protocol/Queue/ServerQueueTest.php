@@ -57,6 +57,7 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
@@ -77,7 +78,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Protocol\Queue\Response\RecordingInterceptor;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Metrics\CountingMetricsFlush;
 use Tests\Support\FreeDSx\Ldap\Server\System\Resources\ScriptedProcessHeap;
 use Tests\Support\FreeDSx\Ldap\Server\System\Resources\UnchangingProcessHeap;
@@ -112,7 +112,7 @@ final class ServerQueueTest extends TestCase
         $this->mockSocket = $this->createMock(Socket::class);
         $this->mockEncoder = $this->createMock(LdapEncoder::class);
         $this->messageDecoder = $this->fromContainer(RequestMessageDecoder::class);
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
         $this->limits = new RequestLimits($this->authorization);
         $this->resources = $this->createMock(SystemResources::class);
         $this->budget = new RequestBudget(

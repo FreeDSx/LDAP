@@ -16,10 +16,11 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * A section's entry as one the server seeds, overridden when the options it serves differ from the configured ones.
+ * A section's entry as one the server seeds, overridden when the settings it serves differ from the configured ones.
  *
  * @internal
  *
@@ -48,14 +49,14 @@ readonly class SectionSeededEntry implements SeededEntryInterface
         Entry $stored,
         ServerOptions $options,
     ): bool {
-        $served = clone $options;
-        $this->section->applyTo(
-            $served,
+        $configured = ServedSettings::ofOptions($options);
+        $served = $this->section->storedOver(
+            $configured,
             $stored,
         );
 
         // Comparing what is served ignores a value spelled another way or a setting left to its default.
-        return $this->section->seed($served)->toArray() !== $this->section->seed($options)->toArray();
+        return $this->section->entryOf($served)->toArray() !== $this->section->entryOf($configured)->toArray();
     }
 
     public function assertValid(Entry $entry): void

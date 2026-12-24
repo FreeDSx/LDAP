@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
 use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
@@ -115,7 +115,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
             SleeperInterface::class => $this->makeSleeper(...),
             StartupTaskRunnerInterface::class => $this->makeStartupTaskRunner(...),
-            ServedOptions::class => static fn(Container $c): ServedOptions => new ServedOptions(
+            ServedSettingsReader::class => static fn(Container $c): ServedSettingsReader => new ServedSettingsReader(
                 $c->get(ListenerContributorInterface::class)->directorySettings(),
                 $c->get(StartupTaskRunnerInterface::class),
             ),
@@ -331,7 +331,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeRunnerConfiguration(Container $container): RunnerConfiguration
     {
         $contributor = $container->get(ListenerContributorInterface::class);
-        $options = $container->get(ServedOptions::class)->of($container->get(ServerListenerOptionsInterface::class));
+        // A reloader may change the options it is handed in place.
+        $options = clone $container->get(ServerListenerOptionsInterface::class);
         $buildGeneration = $this->makeGenerationBuilder($container);
         $generation = $buildGeneration($options);
         $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
@@ -436,18 +437,19 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     }
 
     /**
-     * Assembles a fresh container from (possibly reloaded) options, carrying over the services whose state survives.
+     * Assembles a fresh container from (possibly reloaded) options and the settings the directory stores at the time.
      *
      * @return Closure(ServerListenerOptionsInterface): Container
      */
     private function makeGenerationBuilder(Container $container): Closure
     {
         $rebuild = $container->get(ContainerReloadFactory::class);
+        $settings = $container->get(ServedSettingsReader::class);
         $shared = $this->reloadSharedInstances($container);
 
         return static fn(ServerListenerOptionsInterface $options): Container => $rebuild->rebuild(
             $options,
-            $shared,
+            $settings->instancesFor($options) + $shared,
         );
     }
 

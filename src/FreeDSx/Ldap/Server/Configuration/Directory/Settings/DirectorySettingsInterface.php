@@ -26,9 +26,11 @@ use FreeDSx\Ldap\ServerOptions;
 interface DirectorySettingsInterface
 {
     /**
+     * The stored settings, over the configured ones where none are stored.
+     *
      * @throws InvalidArgumentException when a stored setting holds a value its section does not accept
      */
-    public function applyTo(ServerOptions $options): void;
+    public function servedOver(ServerOptions $options): ServedSettings;
 
     /**
      * Whether the directory owns any settings a reload can read without a config reloader.

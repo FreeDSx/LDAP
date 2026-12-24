@@ -81,7 +81,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
@@ -249,8 +249,8 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return new ReplicationConfidentiality(
             $container->get(ConnectionProtection::class),
-            $container->get(ServerOptions::class)->getReplicationConfig()->getProvider()?->isRequireConfidentiality()
-                === true,
+            $container->get(ServerOptions::class)->getReplicationConfig()->isProvider()
+                && $container->get(ServedSettings::class)->replication->isRequireConfidentiality(),
         );
     }
 
@@ -318,7 +318,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(PasswordPolicyContext::class),
             $container->get(EventLogger::class),
             $container->get(AccountChangeReporter::class),
-            $container->get(ServerOptions::class)->getPasswordConfig()->isReportAccountLock(),
+            $container->get(ServedSettings::class)->passwords->isReportAccountLock(),
         );
     }
 
@@ -707,7 +707,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeSharedConfigGateMiddleware(Container $container): SharedConfigGateMiddleware
     {
         return new SharedConfigGateMiddleware(
-            $container->get(SharedConfigAdoptions::class)->of($container->get(ServerOptions::class)),
+            $container->get(ServedSettings::class)->adoption,
             $container->get(ManagerElevation::class),
         );
     }

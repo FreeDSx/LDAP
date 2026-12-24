@@ -17,10 +17,11 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 use function sprintf;
@@ -74,7 +75,22 @@ readonly class PasswordSection implements ConfigSectionInterface
 
     public function seed(ServerOptions $options): Entry
     {
-        $config = $options->getPasswordConfig();
+        $entry = $this->entryOf(ServedSettings::ofOptions($options));
+
+        return $options->getInitialSettings()->getPasswordPolicy() === null
+            ? $entry
+            : $entry->set(
+                self::DEFAULT_POLICY,
+                ConfigDn::DefaultPasswordPolicy->value,
+            );
+    }
+
+    /**
+     * Leaves out the default policy, which the entry names but the settings never carry.
+     */
+    public function entryOf(ServedSettings $settings): Entry
+    {
+        $passwords = $settings->passwords;
 
         return Entry::fromArray(
             ConfigDn::Password->value,
@@ -85,19 +101,16 @@ readonly class PasswordSection implements ConfigSectionInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['password'],
-                self::ALLOW_PRE_HASHED => [SettingValues::fromBoolean($config->isAllowPreHashedPasswords())],
-                self::REPORT_ACCOUNT_LOCK => [SettingValues::fromBoolean($config->isReportAccountLock())],
-                self::MAX_VALUES => [(string) $config->getMaxPasswordValues()],
-                self::LAST_SUCCESS_PRECISION => [(string) $config->getLastSuccessPrecision()],
-                ...($options->getInitialSettings()->getPasswordPolicy() === null
-                    ? []
-                    : [self::DEFAULT_POLICY => [ConfigDn::DefaultPasswordPolicy->value]]),
+                self::ALLOW_PRE_HASHED => [SettingValues::fromBoolean($passwords->isAllowPreHashedPasswords())],
+                self::REPORT_ACCOUNT_LOCK => [SettingValues::fromBoolean($passwords->isReportAccountLock())],
+                self::MAX_VALUES => [(string) $passwords->getMaxPasswordValues()],
+                self::LAST_SUCCESS_PRECISION => [(string) $passwords->getLastSuccessPrecision()],
             ],
         );
     }
 
     /**
-     * The policy the entry names as the default, which is read as it is needed and never carried in the options.
+     * The policy the entry names as the default, which is read as it is needed and never carried in the settings.
      *
      * @throws InvalidArgumentException when it names anything but a shared policy
      */
@@ -116,26 +129,29 @@ readonly class PasswordSection implements ConfigSectionInterface
         ));
     }
 
-    public function applyTo(
-        ServerOptions $options,
+    public function storedOver(
+        ServedSettings $settings,
         Entry $entry,
-    ): void {
-        $values = new SettingValues($entry);
+    ): ServedSettings {
+        return $settings->with(passwords: $this->settingsOf($entry));
+    }
 
-        $options->getPasswordConfig()
-            ->setAllowPreHashedPasswords(
-                $values->boolean(self::ALLOW_PRE_HASHED) ?? PasswordConfig::DEFAULT_ALLOW_PRE_HASHED_PASSWORDS,
-            )
-            ->setReportAccountLock(
-                $values->boolean(self::REPORT_ACCOUNT_LOCK) ?? PasswordConfig::DEFAULT_REPORT_ACCOUNT_LOCK,
-            )
-            ->setMaxPasswordValues(
-                $values->positiveInteger(self::MAX_VALUES) ?? PasswordConfig::DEFAULT_MAX_PASSWORD_VALUES,
-            )
-            ->setLastSuccessPrecision(
-                $values->nonNegativeInteger(self::LAST_SUCCESS_PRECISION)
-                    ?? PasswordConfig::DEFAULT_LAST_SUCCESS_PRECISION,
-            );
+    /**
+     * @throws InvalidArgumentException when the entry holds a value the section does not accept
+     */
+    public function settingsOf(Entry $entry): PasswordSettings
+    {
+        $values = new SettingValues($entry);
+        $defaults = new PasswordSettings();
+
+        return new PasswordSettings(
+            allowPreHashedPasswords: $values->boolean(self::ALLOW_PRE_HASHED)
+                ?? $defaults->isAllowPreHashedPasswords(),
+            reportAccountLock: $values->boolean(self::REPORT_ACCOUNT_LOCK) ?? $defaults->isReportAccountLock(),
+            maxPasswordValues: $values->positiveInteger(self::MAX_VALUES) ?? $defaults->getMaxPasswordValues(),
+            lastSuccessPrecision: $values->nonNegativeInteger(self::LAST_SUCCESS_PRECISION)
+                ?? $defaults->getLastSuccessPrecision(),
+        );
     }
 
     /**
@@ -143,11 +159,7 @@ readonly class PasswordSection implements ConfigSectionInterface
      */
     public function assertValid(Entry $entry): void
     {
-        $values = new SettingValues($entry);
-        $values->boolean(self::ALLOW_PRE_HASHED);
-        $values->boolean(self::REPORT_ACCOUNT_LOCK);
-        $values->positiveInteger(self::MAX_VALUES);
-        $values->nonNegativeInteger(self::LAST_SUCCESS_PRECISION);
+        $this->settingsOf($entry);
         self::defaultPolicyOf($entry);
     }
 }

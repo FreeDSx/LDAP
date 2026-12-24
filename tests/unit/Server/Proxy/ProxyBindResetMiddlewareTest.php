@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Proxy\ProxyBindResetMiddleware;
@@ -33,7 +34,6 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallbackMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class ProxyBindResetMiddlewareTest extends TestCase
 {
@@ -51,7 +51,7 @@ final class ProxyBindResetMiddlewareTest extends TestCase
         $this->client
             ->method('isConnected')
             ->willReturn(true);
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
         $this->session = new ProxyUpstreamSession($this->client);
         $this->subject = new ProxyBindResetMiddleware(
             $this->authorization,
@@ -95,7 +95,7 @@ final class ProxyBindResetMiddlewareTest extends TestCase
 
     public function test_a_failed_bind_ends_the_upstream_session_when_authentication_is_not_required(): void
     {
-        $authorization = new ServerAuthorization(TestServerOptions::defaults()->setRequireAuthentication(false));
+        $authorization = new ServerAuthorization(new AuthSettings(requireAuthentication: false));
         $authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
         $subject = new ProxyBindResetMiddleware(
             $authorization,
@@ -125,7 +125,7 @@ final class ProxyBindResetMiddlewareTest extends TestCase
 
     public function test_an_anonymous_rebind_ends_the_upstream_session_when_authentication_is_not_required(): void
     {
-        $authorization = new ServerAuthorization(TestServerOptions::defaults()->setRequireAuthentication(false));
+        $authorization = new ServerAuthorization(new AuthSettings(requireAuthentication: false));
         $authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
         $subject = new ProxyBindResetMiddleware(
             $authorization,

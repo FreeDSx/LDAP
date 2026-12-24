@@ -18,12 +18,12 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class RequestLimitsTest extends TestCase
 {
@@ -33,7 +33,7 @@ final class RequestLimitsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
         $this->subject = new RequestLimits(
             authorization: $this->authorization,
             maxSize: 1_024,
@@ -53,7 +53,7 @@ final class RequestLimitsTest extends TestCase
     public function testItHoldsASessionWithoutABindToTheAnonymousSizeWhenAuthenticationIsNotRequired(): void
     {
         $limits = new RequestLimits(
-            authorization: new ServerAuthorization(TestServerOptions::defaults()->setRequireAuthentication(false)),
+            authorization: new ServerAuthorization(new AuthSettings(requireAuthentication: false)),
             maxSize: 1_024,
             maxAnonymousSize: 256,
         );

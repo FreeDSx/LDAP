@@ -17,9 +17,10 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 use function array_keys;
@@ -71,6 +72,11 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
 
     public function seed(ServerOptions $options): Entry
     {
+        return $this->entryOf(ServedSettings::ofOptions($options));
+    }
+
+    public function entryOf(ServedSettings $settings): Entry
+    {
         $attributes = [
             'objectClass' => [
                 ObjectClassOid::NAME_TOP,
@@ -79,7 +85,7 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
             ],
             'cn' => ['limits'],
         ];
-        $caps = self::capsOf($options->getSearchLimitsConfig());
+        $caps = self::capsOf($settings->searchLimits);
 
         foreach (self::CAPS as $attribute => $setting) {
             if ($caps[$setting] !== null) {
@@ -93,31 +99,18 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
         );
     }
 
-    public function applyTo(
-        ServerOptions $options,
+    public function storedOver(
+        ServedSettings $settings,
         Entry $entry,
-    ): void {
-        $options->setSearchLimitsConfig(self::configFrom(
-            $entry,
-            $options->getSearchLimitsConfig(),
-        ));
-    }
-
-    public function assertValid(Entry $entry): void
-    {
-        self::configFrom(
-            $entry,
-            new SearchLimitsConfig(),
-        );
+    ): ServedSettings {
+        return $settings->with(searchLimits: $this->settingsOf($entry));
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws InvalidArgumentException when the entry holds a value the section does not accept
      */
-    private static function configFrom(
-        Entry $entry,
-        SearchLimitsConfig $configured,
-    ): SearchLimitsConfig {
+    public function settingsOf(Entry $entry): SearchLimitSettings
+    {
         $caps = [];
         $values = new SettingValues($entry);
 
@@ -129,27 +122,29 @@ readonly class SearchLimitsSection implements ConfigSectionInterface
             }
         }
 
-        // A cap the entry does not hold is left out, and takes the default the section starts with.
-        return new SearchLimitsConfig(
-            ...$caps,
-            searchLimitRules: $configured->getSearchLimitRules(),
-        );
+        // A cap the entry does not hold is left out, and takes its default.
+        return new SearchLimitSettings(...$caps);
+    }
+
+    public function assertValid(Entry $entry): void
+    {
+        $this->settingsOf($entry);
     }
 
     /**
      * @return array<value-of<self::CAPS>, int|null>
      */
-    private static function capsOf(SearchLimitsConfig $config): array
+    private static function capsOf(SearchLimitSettings $limits): array
     {
         return [
-            'maxSearchSize' => $config->getMaxSearchSize(),
-            'maxSearchTimeLimit' => $config->getMaxSearchTimeLimit(),
-            'maxSearchPageSize' => $config->getMaxSearchPageSize(),
-            'maxSearchLookthrough' => $config->getMaxSearchLookthrough(),
-            'maxSearchPagedLookthrough' => $config->getMaxSearchPagedLookthrough(),
-            'maxSearchVlvLookthrough' => $config->getMaxSearchVlvLookthrough(),
-            'maxPagingSessions' => $config->getMaxPagingSessions(),
-            'maxLinkedValues' => $config->getMaxLinkedValues(),
+            'maxSearchSize' => $limits->getMaxSearchSize(),
+            'maxSearchTimeLimit' => $limits->getMaxSearchTimeLimit(),
+            'maxSearchPageSize' => $limits->getMaxSearchPageSize(),
+            'maxSearchLookthrough' => $limits->getMaxSearchLookthrough(),
+            'maxSearchPagedLookthrough' => $limits->getMaxSearchPagedLookthrough(),
+            'maxSearchVlvLookthrough' => $limits->getMaxSearchVlvLookthrough(),
+            'maxPagingSessions' => $limits->getMaxPagingSessions(),
+            'maxLinkedValues' => $limits->getMaxLinkedValues(),
         ];
     }
 }

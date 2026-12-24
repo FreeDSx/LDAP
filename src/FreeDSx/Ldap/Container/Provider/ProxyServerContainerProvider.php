@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Container\Contributor\ProxyListenerContributor;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
@@ -53,7 +54,19 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
                 => new NoDirectoryPreparation(),
             CriticalControlValidator::class => static fn(): CriticalControlValidator => new CriticalControlValidator(),
             HeldRequestSize::class => static fn(): HeldRequestSize => new HeldRequestSize(preparesValues: false),
+            AuthSettings::class => $this->makeAuthSettings(...),
         ];
+    }
+
+    private function makeAuthSettings(Container $container): AuthSettings
+    {
+        $options = $container->get(ProxyServerOptions::class);
+
+        return new AuthSettings(
+            $options->isRequireAuthentication(),
+            $options->isAllowAnonymous(),
+            $options->getRequireConfidentiality(),
+        );
     }
 
     private function makeListenerContributor(Container $container): ListenerContributorInterface

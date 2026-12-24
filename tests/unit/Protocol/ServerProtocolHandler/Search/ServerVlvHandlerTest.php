@@ -60,6 +60,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -1514,7 +1515,7 @@ final class ServerVlvHandlerTest extends TestCase
             ->willReturn(true);
         $limit = $shareLimit > 0 ? 100_000 : 0;
         $share = new IdentityShare(
-            new ServerAuthorization(TestServerOptions::defaults()),
+            new ServerAuthorization(new AuthSettings()),
             $shareLimit,
         );
         $this->heldRequests = new HeldRequests(
@@ -1577,7 +1578,7 @@ final class ServerVlvHandlerTest extends TestCase
     private function handlerContext(): HandlerContext
     {
         $share = new IdentityShare(
-            new ServerAuthorization(TestServerOptions::defaults()),
+            new ServerAuthorization(new AuthSettings()),
             0,
         );
 

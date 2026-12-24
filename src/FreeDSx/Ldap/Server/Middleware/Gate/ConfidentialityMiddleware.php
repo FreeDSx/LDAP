@@ -25,10 +25,10 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -43,7 +43,7 @@ use FreeDSx\Ldap\ServerOptions;
 final readonly class ConfidentialityMiddleware implements MiddlewareInterface
 {
     public function __construct(
-        private ServerListenerOptionsInterface $options,
+        private AuthSettings $settings,
         private ConnectionProtection $protection,
     ) {}
 
@@ -72,7 +72,7 @@ final readonly class ConfidentialityMiddleware implements MiddlewareInterface
 
         $request = $message->getRequest();
 
-        return match ($this->options->getRequireConfidentiality()) {
+        return match ($this->settings->getRequireConfidentiality()) {
             ConfidentialityRequirement::None => true,
             ConfidentialityRequirement::CredentialBind => !$this->carriesCredential($request),
             ConfidentialityRequirement::AllOperations => $this->reachesConfidentiality($request),

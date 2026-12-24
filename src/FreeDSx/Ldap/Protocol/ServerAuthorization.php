@@ -22,10 +22,10 @@ use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
  * Abstracts out some of the server authorization logic.
@@ -34,8 +34,12 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 class ServerAuthorization
 {
+    /**
+     * @param array<string> $saslMechanisms The SASL mechanisms a bind may use, none by default.
+     */
     public function __construct(
-        private readonly ServerListenerOptionsInterface $options,
+        private readonly AuthSettings $settings,
+        private readonly array $saslMechanisms = [],
         private TokenInterface $token = new AnonToken(),
     ) {}
 
@@ -44,7 +48,7 @@ class ServerAuthorization
      */
     public function isAuthenticationRequired(RequestInterface $request): bool
     {
-        if ($this->options->isRequireAuthentication() === false) {
+        if ($this->settings->isRequireAuthentication() === false) {
             return  false;
         }
 
@@ -80,12 +84,15 @@ class ServerAuthorization
     public function isAuthenticationTypeSupported(RequestInterface $request): bool
     {
         if ($request instanceof AnonBindRequest) {
-            return $this->options->isAllowAnonymous();
+            return $this->settings->isAllowAnonymous();
         }
 
         if ($request instanceof SaslBindRequest) {
-            return !empty($this->options->getSaslMechanisms())
-                && in_array($request->getMechanism(), $this->options->getSaslMechanisms(), true);
+            return in_array(
+                $request->getMechanism(),
+                $this->saslMechanisms,
+                true,
+            );
         }
 
         return $request instanceof SimpleBindRequest;
@@ -105,7 +112,7 @@ class ServerAuthorization
      */
     public function isAuthenticated(): bool
     {
-        if ($this->options->isRequireAuthentication() === false) {
+        if ($this->settings->isRequireAuthentication() === false) {
             return true;
         }
 

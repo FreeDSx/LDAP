@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Dn;
 
 /**
- * Which sections of the shared configuration a replica could not adopt into the options it serves.
+ * Which sections of the shared configuration a replica could not adopt into the settings it serves.
  *
  * @internal
  *

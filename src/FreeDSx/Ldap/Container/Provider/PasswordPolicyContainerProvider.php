@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredScramMockSecret;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
@@ -159,11 +160,7 @@ final class PasswordPolicyContainerProvider implements ContainerProviderInterfac
 
     private function makeLastSuccessPrecision(Container $container): LastSuccessPrecision
     {
-        return new LastSuccessPrecision(
-            $container->get(ServerOptions::class)
-                ->getPasswordConfig()
-                ->getLastSuccessPrecision(),
-        );
+        return new LastSuccessPrecision($container->get(ServedSettings::class)->passwords->getLastSuccessPrecision());
     }
 
     private function makeUniquePolicyTimeFactory(Container $container): UniquePolicyTimeFactory

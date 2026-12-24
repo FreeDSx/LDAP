@@ -45,6 +45,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Middleware\Outcome\ResponseWriterMiddleware;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
@@ -58,7 +59,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\StreamMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class ResponseWriterMiddlewareTest extends TestCase
 {
@@ -102,11 +102,11 @@ final class ResponseWriterMiddlewareTest extends TestCase
                 new SignalPoller(
                     new DecodeFailureResponder(
                         $this->mockQueue,
-                        new ServerAuthorization(TestServerOptions::defaults()),
+                        new ServerAuthorization(new AuthSettings()),
                     ),
                     new OutOfSequenceResponder(
                         $this->mockQueue,
-                        new ServerAuthorization(TestServerOptions::defaults()),
+                        new ServerAuthorization(new AuthSettings()),
                     ),
                 ),
             ),

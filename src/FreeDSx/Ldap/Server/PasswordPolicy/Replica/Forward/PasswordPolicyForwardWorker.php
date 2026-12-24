@@ -63,7 +63,7 @@ class PasswordPolicyForwardWorker implements LongLivedRunnableInterface
             try {
                 $this->forwarder->forwardOnce();
                 $this->backoff->reset();
-                $this->sleeper->sleep($this->settings->current()->forwardInterval);
+                $this->sleeper->sleep($this->settings->current()->getForwardInterval());
             } catch (ForwardStateException $e) {
                 $this->events->record(
                     ServerEvent::ReplicaForwardFailed,

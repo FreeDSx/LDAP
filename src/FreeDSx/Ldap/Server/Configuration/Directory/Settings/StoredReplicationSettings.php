@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
 use Throwable;
 

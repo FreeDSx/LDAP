@@ -75,6 +75,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\StorageListOptionsFactory;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
@@ -313,11 +314,9 @@ final class StorageContainerProvider implements ContainerProviderInterface
 
     private function makeStorageListOptionsFactory(Container $container): StorageListOptionsFactory
     {
-        $options = $container->get(ServerOptions::class);
-
         return new StorageListOptionsFactory(
-            $options->getSchema(),
-            $options->getSearchLimitsConfig()->toSearchLimits(),
+            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
             $container->get(LinkedAttributes::class),
             $container->get(NamingContextRegistry::class),
         );

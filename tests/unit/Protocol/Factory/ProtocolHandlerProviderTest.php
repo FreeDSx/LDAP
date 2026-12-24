@@ -53,6 +53,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
@@ -364,7 +365,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         $budget = new RequestBudget();
         $share = new IdentityShare(
-            new ServerAuthorization(TestServerOptions::defaults()),
+            new ServerAuthorization(new AuthSettings()),
             0,
         );
 

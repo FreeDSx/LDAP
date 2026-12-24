@@ -38,6 +38,7 @@ use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -86,7 +87,10 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
 
     private function makeServerAuthorization(Container $container): ServerAuthorization
     {
-        return new ServerAuthorization($container->get(ServerListenerOptionsInterface::class));
+        return new ServerAuthorization(
+            $container->get(AuthSettings::class),
+            $container->get(ServerListenerOptionsInterface::class)->getSaslMechanisms(),
+        );
     }
 
     private function makeRequestLimits(Container $container): RequestLimits
@@ -232,7 +236,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     private function makeConfidentialityMiddleware(Container $container): ConfidentialityMiddleware
     {
         return new ConfidentialityMiddleware(
-            $container->get(ServerListenerOptionsInterface::class),
+            $container->get(AuthSettings::class),
             $container->get(ConnectionProtection::class),
         );
     }

@@ -22,8 +22,8 @@ use Closure;
  */
 final class BlockingStartupTaskRunner implements StartupTaskRunnerInterface
 {
-    public function run(Closure $task): void
+    public function run(Closure $task): mixed
     {
-        $task();
+        return $task();
     }
 }

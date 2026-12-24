@@ -17,11 +17,11 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Builds the offline writers from the served options, as a running server builds each generation it serves.
+ * Builds the offline writers under the served settings, as a running server builds each generation it serves.
  *
  * @internal
  *
@@ -34,7 +34,7 @@ readonly class OfflineWrites
      */
     public function __construct(
         private ServerOptions $options,
-        private ServedOptions $servedOptions,
+        private ServedSettingsReader $settings,
         private ContainerReloadFactory $containers,
         private array $carried,
     ) {}
@@ -64,10 +64,10 @@ readonly class OfflineWrites
     private function generation(bool $ignoreStoredSettings): Container
     {
         return $this->containers->rebuild(
+            $this->options,
             $ignoreStoredSettings
-                ? $this->options
-                : $this->servedOptions->of($this->options),
-            $this->carried,
+                ? $this->carried
+                : $this->settings->instancesFor($this->options) + $this->carried,
         );
     }
 }

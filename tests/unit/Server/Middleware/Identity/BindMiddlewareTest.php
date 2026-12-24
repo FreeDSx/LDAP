@@ -24,13 +24,13 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Identity\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -47,7 +47,7 @@ final class BindMiddlewareTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
         $this->authenticator = $this->createMock(Authenticator::class);
         $this->next = new RecordingMiddlewareHandler(new CallLog());
     }
@@ -239,7 +239,7 @@ final class BindMiddlewareTest extends TestCase
 
     public function test_an_anonymous_bind_is_authenticated_when_anonymous_access_is_on(): void
     {
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults()->setAllowAnonymous(true));
+        $this->authorization = new ServerAuthorization(new AuthSettings(allowAnonymous: true));
 
         $this->authenticator
             ->expects(self::once())

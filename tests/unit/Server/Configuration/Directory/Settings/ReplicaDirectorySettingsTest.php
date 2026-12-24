@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
@@ -21,7 +22,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ReplicaDirectorySettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
@@ -35,8 +36,6 @@ final class ReplicaDirectorySettingsTest extends TestCase
 {
     private InMemoryStorage $storage;
 
-    private SharedConfigAdoptions $adoptions;
-
     private RecordingLogger $logger;
 
     private ReplicaDirectorySettings $subject;
@@ -44,7 +43,6 @@ final class ReplicaDirectorySettingsTest extends TestCase
     protected function setUp(): void
     {
         $this->storage = EntryFixture::inMemoryStorage();
-        $this->adoptions = new SharedConfigAdoptions();
         $this->logger = new RecordingLogger();
         $this->subject = new ReplicaDirectorySettings(
             $this->storage,
@@ -52,7 +50,6 @@ final class ReplicaDirectorySettingsTest extends TestCase
                 new SearchLimitsSection(),
                 new PasswordSection(),
             ]),
-            $this->adoptions,
         );
     }
 
@@ -60,9 +57,8 @@ final class ReplicaDirectorySettingsTest extends TestCase
     {
         $this->storeLimits('4');
         $this->storePassword();
-        $options = $this->options();
 
-        $this->subject->applyTo($options);
+        $served = $this->subject->servedOver($this->options());
 
         self::assertSame(
             [
@@ -71,8 +67,8 @@ final class ReplicaDirectorySettingsTest extends TestCase
                 [],
             ],
             [
-                $options->getSearchLimitsConfig()->getMaxSearchSize(),
-                $this->adoptions->of($options)?->isComplete(),
+                $served->searchLimits->getMaxSearchSize(),
+                $served->adoption?->isComplete(),
                 $this->logger->events(),
             ],
         );
@@ -81,9 +77,8 @@ final class ReplicaDirectorySettingsTest extends TestCase
     public function test_a_section_the_replica_holds_no_copy_of_is_not_adopted_and_logged_as_missing(): void
     {
         $this->storeLimits('4');
-        $options = $this->options();
 
-        $this->subject->applyTo($options);
+        $served = $this->subject->servedOver($this->options());
 
         self::assertSame(
             [
@@ -92,8 +87,8 @@ final class ReplicaDirectorySettingsTest extends TestCase
                 [SharedConfigNotAdoptedReason::Missing->value],
             ],
             [
-                $options->getSearchLimitsConfig()->getMaxSearchSize(),
-                $this->unadoptedOf($options),
+                $served->searchLimits->getMaxSearchSize(),
+                self::unadoptedOf($served),
                 $this->logger->valuesOf(
                     ServerEvent::SharedConfigNotAdopted,
                     EventContext::REASON,
@@ -106,46 +101,24 @@ final class ReplicaDirectorySettingsTest extends TestCase
     {
         $this->storeLimits('not-a-number');
         $this->storePassword();
-        $limits = new SearchLimitsConfig(maxSearchSize: 9);
-        $options = $this->options()->setSearchLimitsConfig($limits);
 
-        $this->subject->applyTo($options);
+        $served = $this->subject->servedOver(
+            $this->options()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchSize: 9)),
+        );
 
         self::assertSame(
             [
-                $limits,
+                9,
                 [ConfigDn::Limits->value],
                 [SharedConfigNotAdoptedReason::Invalid->value],
             ],
             [
-                $options->getSearchLimitsConfig(),
-                $this->unadoptedOf($options),
+                $served->searchLimits->getMaxSearchSize(),
+                self::unadoptedOf($served),
                 $this->logger->valuesOf(
                     ServerEvent::SharedConfigNotAdopted,
                     EventContext::REASON,
                 ),
-            ],
-        );
-    }
-
-    public function test_each_options_object_keeps_the_adoption_it_was_served_with(): void
-    {
-        $before = $this->options();
-        $this->subject->applyTo($before);
-        $this->storeLimits('4');
-        $this->storePassword();
-        $after = $this->options();
-
-        $this->subject->applyTo($after);
-
-        self::assertSame(
-            [
-                false,
-                true,
-            ],
-            [
-                $this->adoptions->of($before)?->isComplete(),
-                $this->adoptions->of($after)?->isComplete(),
             ],
         );
     }
@@ -158,15 +131,12 @@ final class ReplicaDirectorySettingsTest extends TestCase
     /**
      * @return list<string>
      */
-    private function unadoptedOf(ServerOptions $options): array
+    private static function unadoptedOf(ServedSettings $served): array
     {
-        $unadopted = [];
-
-        foreach ($this->adoptions->of($options)->unadopted ?? [] as $dn) {
-            $unadopted[] = $dn->toString();
-        }
-
-        return $unadopted;
+        return array_map(
+            static fn(Dn $dn): string => $dn->toString(),
+            $served->adoption->unadopted ?? [],
+        );
     }
 
     private function storeLimits(string $size): void

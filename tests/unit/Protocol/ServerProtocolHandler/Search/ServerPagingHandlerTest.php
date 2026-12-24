@@ -70,6 +70,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingRequest;
 use FreeDSx\Ldap\Server\Paging\PagingRequestFingerprint;
@@ -91,7 +92,6 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use WeakReference;
@@ -138,7 +138,7 @@ class ServerPagingHandlerTest extends TestCase
             new CallbackSleeper(),
             $this->createMock(SystemResources::class),
         );
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
         $this->sentMessages = [];
 
         $this->mockFilterEvaluator
@@ -2067,11 +2067,11 @@ class ServerPagingHandlerTest extends TestCase
             new SignalPoller(
                 new DecodeFailureResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                    new ServerAuthorization(new AuthSettings()),
                 ),
                 new OutOfSequenceResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                    new ServerAuthorization(new AuthSettings()),
                 ),
             ),
         ))->write(

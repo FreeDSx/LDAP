@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config\Replication;
 
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
+
 /**
  * Answers the replication settings in force now, for a task that outlives a reload.
  *
