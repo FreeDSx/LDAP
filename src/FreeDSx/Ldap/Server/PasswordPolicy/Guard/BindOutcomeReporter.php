@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
+use FreeDSx\Ldap\Server\Logging\BindRefusedReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -186,7 +187,8 @@ readonly class BindOutcomeReporter
         $this->context->setOutcome($outcome);
         $this->recordFor(
             $attempt,
-            ServerEvent::PasswordPolicyExpired,
+            ServerEvent::PasswordPolicyBindRefused,
+            [EventContext::REASON => BindRefusedReason::Expired->value],
         );
     }
 
@@ -254,7 +256,7 @@ readonly class BindOutcomeReporter
             $event,
             [
                 EventContext::TARGET => [EventContext::DN => $dn->toString()],
-                EventContext::REASON => $state->value,
+                EventContext::REASON => BindRefusedReason::forState($state)?->value,
             ],
             subject: $subject,
         );

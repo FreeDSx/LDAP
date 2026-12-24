@@ -1195,24 +1195,6 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
-    public function test_a_sync_records_that_it_started_and_stopped(): void
-    {
-        $this->syncRepl->method('listen')
-            ->willReturnCallback(function (): void {
-                ($this->shutdown)();
-            });
-
-        $this->subject->run();
-
-        self::assertSame(
-            [
-                ServerEvent::ReplicaSyncStarted->value,
-                ServerEvent::ReplicaSyncStopped->value,
-            ],
-            $this->eventLog->events(),
-        );
-    }
-
     #[DataProvider('haltProvider')]
     public function test_an_entry_the_replica_cannot_hold_halts_the_sync_until_shutdown(
         Throwable $refusal,
@@ -1253,11 +1235,7 @@ final class LdapReplicaTest extends TestCase
                     1.0,
                 ],
                 ReplicaState::Stopped,
-                [
-                    ServerEvent::ReplicaSyncStarted->value,
-                    ServerEvent::ReplicaSyncHalted->value,
-                    ServerEvent::ReplicaSyncStopped->value,
-                ],
+                [ServerEvent::ReplicaSyncHalted->value],
                 [$dn],
                 [$reason],
                 [ReplicaState::Refreshing->value],
@@ -1301,11 +1279,7 @@ final class LdapReplicaTest extends TestCase
 
         self::assertSame(
             [
-                [
-                    ServerEvent::ReplicaSyncStarted->value,
-                    ServerEvent::ReplicaSyncHalted->value,
-                    ServerEvent::ReplicaSyncStopped->value,
-                ],
+                [ServerEvent::ReplicaSyncHalted->value],
                 ['not_a_node'],
                 ['cn=shared'],
             ],
@@ -1343,11 +1317,7 @@ final class LdapReplicaTest extends TestCase
         $this->subject->run();
 
         self::assertSame(
-            [
-                ServerEvent::ReplicaSyncStarted->value,
-                ServerEvent::ReplicaSyncFailed->value,
-                ServerEvent::ReplicaSyncStopped->value,
-            ],
+            [ServerEvent::ReplicaSyncFailed->value],
             $this->eventLog->events(),
         );
     }
@@ -1445,11 +1415,7 @@ final class LdapReplicaTest extends TestCase
         $this->subject->run();
 
         self::assertSame(
-            [
-                ServerEvent::ReplicaSyncStarted->value,
-                ServerEvent::ReplicaIdleReconnect->value,
-                ServerEvent::ReplicaSyncStopped->value,
-            ],
+            [ServerEvent::ReplicaIdleReconnect->value],
             $this->eventLog->events(),
         );
         self::assertSame(
@@ -1570,10 +1536,7 @@ final class LdapReplicaTest extends TestCase
         $this->subject->run();
 
         self::assertSame(
-            [
-                ServerEvent::ReplicaSyncStarted->value,
-                ServerEvent::ReplicaSyncStopped->value,
-            ],
+            [],
             $this->eventLog->events(),
         );
     }

@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\TlsVersion;
@@ -223,9 +224,10 @@ final class SocketServerFactoryTest extends TestCase
             ->with(
                 LogLevel::ERROR,
                 self::anything(),
-                self::callback(fn(array $context): bool => $context[EventContext::EVENT] === ServerEvent::SocketUnusable->value
+                self::callback(fn(array $context): bool => $context[EventContext::EVENT] === ServerEvent::StartRefused->value
                     && $context['socket'] === $this->tmpUnixSocketFilePath
-                    && $context[EventContext::REASON] === 'not_writeable'),
+                    && $context[EventContext::REASON] === StartRefusedReason::SocketNotWriteable->value
+                    && $context[EventContext::EXCEPTION_CLASS] === LdapRuntimeException::class),
             );
         $subject = new SocketServerFactory(
             (new NetworkConfig())

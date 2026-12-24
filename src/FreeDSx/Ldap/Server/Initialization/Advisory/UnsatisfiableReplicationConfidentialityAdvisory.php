@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 
 /**
  * A provider requiring a confidential connection for replication that no listener can give refuses every node secret.
@@ -37,6 +38,10 @@ readonly class UnsatisfiableReplicationConfidentialityAdvisory implements Adviso
             return [];
         }
 
-        return [InitializationWarning::replicationConfidentialityUnsatisfiable()];
+        return [
+            InitializationWarning::refusesCredentials(
+                ConfigRefusesCredentialsReason::ReplicationConfidentialityUnsatisfiable,
+            ),
+        ];
     }
 }

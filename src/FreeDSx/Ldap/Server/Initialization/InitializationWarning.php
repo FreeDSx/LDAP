@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization;
 
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 
@@ -47,33 +48,21 @@ readonly class InitializationWarning
         );
     }
 
+    public static function refusesCredentials(ConfigRefusesCredentialsReason $reason): self
+    {
+        return new self(
+            ServerEvent::ConfigRefusesCredentials,
+            [EventContext::REASON => $reason->value],
+        );
+    }
+
     public static function cleartextPasswordStorage(): self
     {
         return new self(ServerEvent::CleartextPasswordStorage);
     }
 
-    public static function credentialHashBelowFloor(): self
-    {
-        return new self(ServerEvent::CredentialHashBelowFloor);
-    }
-
     public static function cleartextBindsAllowed(): self
     {
         return new self(ServerEvent::CleartextBindsAllowed);
-    }
-
-    public static function confidentialityUnsatisfiable(): self
-    {
-        return new self(ServerEvent::ConfidentialityUnsatisfiable);
-    }
-
-    public static function replicationConfidentialityUnsatisfiable(): self
-    {
-        return new self(ServerEvent::ReplicationConfidentialityUnsatisfiable);
-    }
-
-    public static function credentialPolicyRefusesEveryone(): self
-    {
-        return new self(ServerEvent::CredentialPolicyRefusesEveryone);
     }
 }

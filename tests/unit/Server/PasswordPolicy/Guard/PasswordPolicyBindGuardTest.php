@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\Logging\BindRefusedReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -575,7 +576,13 @@ final class PasswordPolicyBindGuardTest extends TestCase
             $this->context->getOutcome()?->errorCode,
         );
         self::assertTrue($this->strategy->recordedChanges->isEmpty());
-        $this->assertEventRecorded(ServerEvent::PasswordPolicyExpired);
+        self::assertSame(
+            [BindRefusedReason::Expired->value],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyBindRefused,
+                EventContext::REASON,
+            ),
+        );
     }
 
     public function test_recordSuccess_expired_within_grace_warns_and_records(): void

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableReplicationConfidentialityAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use PHPUnit\Framework\TestCase;
 
 final class UnsatisfiableReplicationConfidentialityAdvisoryTest extends TestCase
@@ -24,7 +25,11 @@ final class UnsatisfiableReplicationConfidentialityAdvisoryTest extends TestCase
     public function test_it_warns_when_replication_needs_a_protection_no_listener_offers(): void
     {
         self::assertEquals(
-            [InitializationWarning::replicationConfidentialityUnsatisfiable()],
+            [
+                InitializationWarning::refusesCredentials(
+                    ConfigRefusesCredentialsReason::ReplicationConfidentialityUnsatisfiable,
+                ),
+            ],
             self::advisory(
                 true,
                 (new NetworkConfig())->setTransport('tcp'),

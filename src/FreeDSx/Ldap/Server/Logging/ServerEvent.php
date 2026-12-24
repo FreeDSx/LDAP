@@ -42,10 +42,7 @@ enum ServerEvent: string
     case PasswordModifyFailed           = 'ldap.password_modify.failed';
     case PasswordHashOverLimits         = 'ldap.password.hash_over_limits';
     case CleartextPasswordStorage       = 'ldap.password.cleartext_storage';
-    case CredentialHashBelowFloor       = 'ldap.password.credential_hash_below_floor';
     case CleartextBindsAllowed          = 'ldap.network.cleartext_binds';
-    case ConfidentialityUnsatisfiable   = 'ldap.network.confidentiality_unsatisfiable';
-    case ReplicationConfidentialityUnsatisfiable = 'ldap.network.replication_confidentiality_unsatisfiable';
     case AuthorizationDeniedWrite       = 'ldap.authz.denied.write';
     case AuthorizationDeniedRead        = 'ldap.authz.denied.read';
     case ProxyAuthorizationDenied       = 'ldap.authz.denied.proxy';
@@ -65,7 +62,6 @@ enum ServerEvent: string
     case PasswordPolicyAccountUnlocked  = 'ldap.password_policy.account_unlocked';
     case PasswordPolicyAccountDisabled  = 'ldap.password_policy.account_disabled';
     case PasswordPolicyAccountEnabled   = 'ldap.password_policy.account_enabled';
-    case PasswordPolicyExpired          = 'ldap.password_policy.expired';
     case PasswordPolicyMustChange       = 'ldap.password_policy.must_change';
     case PasswordPolicyGraceLogin       = 'ldap.password_policy.grace_login';
     case PasswordPolicyChangeRejected   = 'ldap.password_policy.change_rejected';
@@ -78,9 +74,6 @@ enum ServerEvent: string
     case JournalPruned                  = 'storage.journal.pruned';
     case JournalPruneFailed             = 'storage.journal.prune_failed';
     case AuditWriteFailed               = 'storage.journal.audit_failed';
-    case WriteTimeout                   = 'server.client.write_timeout';
-    case IdleTimeout                    = 'server.client.idle_timeout';
-    case ReadTimeout                    = 'server.client.read_timeout';
     case ServerStarted                  = 'server.started';
     case StartRefused                   = 'server.start_refused';
     case ServerAcceptFailed             = 'server.accept_failed';
@@ -93,6 +86,7 @@ enum ServerEvent: string
     case ClientConnected                = 'server.client.connected';
     case ClientRejected                 = 'server.client.rejected';
     case ClientTlsFailed                = 'server.client.tls_failed';
+    case ClientTimedOut                 = 'server.client.timed_out';
     case ClientError                    = 'server.client.error';
     case ClientNotifyFailed             = 'server.client.notify_failed';
     case ClientClosed                   = 'server.client.closed';
@@ -108,8 +102,6 @@ enum ServerEvent: string
     case TaskStarted                    = 'server.task.started';
     case TaskRestarted                  = 'server.task.restarted';
     case TaskStopped                    = 'server.task.stopped';
-    case ReplicaSyncStarted             = 'server.replica.sync_started';
-    case ReplicaSyncStopped             = 'server.replica.sync_stopped';
     case ReplicaSyncFailed              = 'server.replica.sync_failed';
     case ReplicaSyncHalted              = 'server.replica.sync_halted';
     case ReplicaIdleReconnect           = 'server.replica.idle_reconnect';
@@ -117,14 +109,13 @@ enum ServerEvent: string
     case ReplicaCredentialsRefused      = 'server.replica.credentials_refused';
     case ReplicaPasswordRotated         = 'server.replica.password_rotated';
     case ReplicaRotationFailed          = 'server.replica.rotation_failed';
-    case SocketUnusable                 = 'server.socket.unusable';
     case ConcurrencyLimited             = 'server.concurrency_limited';
+    case ConfigRefusesCredentials       = 'server.config.refuses_credentials';
     case ConfigOverridden               = 'server.config.overridden';
     case SharedConfigNotAdopted         = 'server.config.not_adopted';
     case NodeTakenOver                  = 'server.config.node_taken_over';
     case NodeRefused                    = 'server.config.node_refused';
     case CredentialPolicyRefused        = 'server.config.credential_policy_refused';
-    case CredentialPolicyRefusesEveryone = 'server.config.credential_policy_refuses_everyone';
 
     public function level(): string
     {
@@ -136,8 +127,7 @@ enum ServerEvent: string
             self::ReloadNotAdopted,
             self::TaskFailed,
             self::ReplicaSyncHalted,
-            self::AuditWriteFailed,
-            self::SocketUnusable => LogLevel::ERROR,
+            self::AuditWriteFailed => LogLevel::ERROR,
             self::PasswordPolicyAccountLocked,
             self::StartTlsBufferDiscarded,
             self::SyncEntrySkipped,
@@ -157,18 +147,15 @@ enum ServerEvent: string
             self::ReplicaRotationFailed,
             self::PasswordHashOverLimits,
             self::CleartextPasswordStorage,
-            self::CredentialHashBelowFloor,
             self::CleartextBindsAllowed,
-            self::ConfidentialityUnsatisfiable,
-            self::ReplicationConfidentialityUnsatisfiable,
             self::PasswordPolicyStateNotRecorded,
             self::PasswordPolicyUnreadable,
             self::PasswordPolicyHistoryUnreadable,
             self::ConcurrencyLimited,
+            self::ConfigRefusesCredentials,
             self::ConfigOverridden,
             self::SharedConfigNotAdopted,
-            self::NodeTakenOver,
-            self::CredentialPolicyRefusesEveryone => LogLevel::WARNING,
+            self::NodeTakenOver => LogLevel::WARNING,
             self::BindFailure,
             self::StartTlsFailed,
             self::PasswordModifyFailed,
@@ -182,13 +169,10 @@ enum ServerEvent: string
             self::MessageDecodeFailed,
             self::NoticeOfDisconnectSent,
             self::SessionEnded,
-            self::WriteTimeout,
-            self::IdleTimeout,
-            self::ReadTimeout,
+            self::ClientTimedOut,
             self::PagingSessionEvicted,
             self::PasswordPolicyBindRefused,
             self::PasswordPolicyAccountDisabled,
-            self::PasswordPolicyExpired,
             self::PasswordPolicyChangeRejected,
             self::NodeRefused,
             self::CredentialPolicyRefused => LogLevel::NOTICE,
@@ -219,11 +203,7 @@ enum ServerEvent: string
             self::PasswordModifyFailed => 'A password modify was rejected.',
             self::PasswordHashOverLimits => 'A stored password hash was over the hash limits and was not verified.',
             self::CleartextPasswordStorage => 'Passwords are stored as cleartext under the configured scheme.',
-            self::CredentialHashBelowFloor => 'The configured scheme hashes below the manager and node minimum cost.',
             self::CleartextBindsAllowed => 'The listener accepts credential binds over an unprotected connection.',
-            self::ConfidentialityUnsatisfiable => 'The listener requires a protected connection it can never provide.',
-            self::ReplicationConfidentialityUnsatisfiable
-                => 'Replication requires a protected connection no listener offers.',
             self::AuthorizationDeniedWrite => 'Access control denied a write.',
             self::AuthorizationDeniedRead => 'Access control denied a read.',
             self::ProxyAuthorizationDenied => 'Proxied authorization was denied.',
@@ -238,12 +218,11 @@ enum ServerEvent: string
             self::NoticeOfDisconnectSent => 'A notice of disconnection was sent to the client.',
             self::SessionEnded => 'A session was ended because the account it bound as can no longer be used.',
             self::SessionIdentityMoved => 'A session followed the account it bound as to the entry\'s new DN.',
-            self::PasswordPolicyBindRefused => 'A bind was refused by the state of its account.',
+            self::PasswordPolicyBindRefused => 'A bind was refused by the state of its account or password.',
             self::PasswordPolicyAccountLocked => 'An account was locked by the password policy.',
             self::PasswordPolicyAccountUnlocked => 'A locked out account was unlocked.',
             self::PasswordPolicyAccountDisabled => 'An account was disabled.',
             self::PasswordPolicyAccountEnabled => 'An account was enabled.',
-            self::PasswordPolicyExpired => 'A bind was refused because the password has expired.',
             self::PasswordPolicyMustChange => 'The password was reset and must be changed before anything else.',
             self::PasswordPolicyGraceLogin => 'A bind used one of an expired password\'s grace logins.',
             self::PasswordPolicyChangeRejected => 'A password change was rejected by the password policy.',
@@ -256,11 +235,8 @@ enum ServerEvent: string
             self::JournalPruned => 'The change journal was pruned.',
             self::JournalPruneFailed => 'Pruning the change journal failed.',
             self::AuditWriteFailed => 'A committed change record could not be written to the audit sink.',
-            self::WriteTimeout => 'The connection was closed because the client stopped reading.',
-            self::IdleTimeout => 'The connection was closed after being idle too long.',
-            self::ReadTimeout => 'The connection was closed because a request took too long to arrive.',
             self::ServerStarted => 'The server process has started and is now accepting clients.',
-            self::StartRefused => 'The server refused to start with its configuration.',
+            self::StartRefused => 'The server refused to start.',
             self::ServerAcceptFailed => 'Failed to accept incoming connection.',
             self::ServerAcceptRecovered => 'Accepting incoming connections recovered.',
             self::ShutdownStarted => 'The server shutdown process has started.',
@@ -271,6 +247,7 @@ enum ServerEvent: string
             self::ClientConnected => 'A new client has connected.',
             self::ClientRejected => 'A client connection was rejected.',
             self::ClientTlsFailed => 'Unable to negotiate TLS with the client. Closing connection.',
+            self::ClientTimedOut => 'The connection was closed because the client took too long.',
             self::ClientError => 'Unhandled error while handling client connection.',
             self::ClientNotifyFailed => 'Unexpected error while notifying client of shutdown.',
             self::ClientClosed => 'The client connection has closed.',
@@ -286,8 +263,6 @@ enum ServerEvent: string
             self::TaskStarted => 'A background task started.',
             self::TaskRestarted => 'A background task that ended was started again.',
             self::TaskStopped => 'A background task stopped.',
-            self::ReplicaSyncStarted => 'The replica started syncing with its primary.',
-            self::ReplicaSyncStopped => 'The replica stopped syncing with its primary.',
             self::ReplicaSyncFailed => 'The replica\'s sync with its primary failed and will be retried.',
             self::ReplicaSyncHalted => 'The replica stopped syncing with its primary until it is restarted.',
             self::ReplicaIdleReconnect => 'The replica is reconnecting to a primary silent for the idle timeout.',
@@ -296,15 +271,13 @@ enum ServerEvent: string
                 => 'The primary refused every password of the replica, which may be disabled or need registering again.',
             self::ReplicaPasswordRotated => 'The replica changed its own password on its primary.',
             self::ReplicaRotationFailed => 'The replica could not change its own password and will try again while asked to.',
-            self::SocketUnusable => 'The existing socket cannot be used. To run the LDAP server, you must remove the existing socket.',
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
+            self::ConfigRefusesCredentials => 'The configuration causes credentials to be refused.',
             self::ConfigOverridden => 'Settings stored in the directory replace configured options that differ.',
             self::SharedConfigNotAdopted => 'A replica could not adopt a section of the shared configuration.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
             self::NodeRefused => 'A node\'s bind was refused or its session ended.',
             self::CredentialPolicyRefused => 'A read-only node\'s credential policy refused an account.',
-            self::CredentialPolicyRefusesEveryone
-                => 'A read-only node\'s credential policy refuses every account as an administrator.',
         };
     }
 

@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Logging\ClientTimedOutReason;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\SyncRepl;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -111,7 +112,7 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
         ));
 
         try {
-            $this->waitForServerOutput('The connection was closed because the client stopped reading.');
+            $this->waitForServerOutput("reason='" . ClientTimedOutReason::Write->value . "'");
         } finally {
             $stalled->close();
         }
@@ -140,7 +141,7 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
             4.0,
             $closedAfter,
         );
-        $this->waitForServerOutput('The connection was closed because a request took too long to arrive.');
+        $this->waitForServerOutput("reason='" . ClientTimedOutReason::Read->value . "'");
         $this->authenticateUser();
         self::assertNotNull($this->ldapClient()->read('dc=foo,dc=bar'));
     }

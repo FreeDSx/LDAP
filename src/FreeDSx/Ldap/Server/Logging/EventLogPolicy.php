@@ -37,6 +37,15 @@ final readonly class EventLogPolicy
     ];
 
     /**
+     * @var ServerEvent[]
+     */
+    private const OPT_IN_EVENTS = [
+        ...self::AUDIT_TRAIL_EVENTS,
+        ServerEvent::OperationRefused,
+        ServerEvent::MessageDecodeFailed,
+    ];
+
+    /**
      * @param array<string, true> $enabled Keyed by ServerEvent->value quick lookup.
      */
     public function __construct(
@@ -46,100 +55,7 @@ final readonly class EventLogPolicy
 
     public static function default(): self
     {
-        return self::none()->enable(
-            ServerEvent::BindSuccess,
-            ServerEvent::BindFailure,
-            ServerEvent::BindAnonymous,
-            ServerEvent::StartTlsSucceeded,
-            ServerEvent::StartTlsFailed,
-            ServerEvent::StartTlsBufferDiscarded,
-            ServerEvent::PasswordModifySuccess,
-            ServerEvent::PasswordModifyFailed,
-            ServerEvent::PasswordHashOverLimits,
-            ServerEvent::CleartextPasswordStorage,
-            ServerEvent::CredentialHashBelowFloor,
-            ServerEvent::CleartextBindsAllowed,
-            ServerEvent::AuthorizationDeniedWrite,
-            ServerEvent::AuthorizationDeniedRead,
-            ServerEvent::ProxyAuthorizationDenied,
-            ServerEvent::ControlAuthorizationDenied,
-            ServerEvent::CriticalControlRejected,
-            ServerEvent::SchemaViolation,
-            ServerEvent::SyncEntrySkipped,
-            ServerEvent::SyncHistoryDiverged,
-            ServerEvent::PagingSessionEvicted,
-            ServerEvent::SubtreeDeleted,
-            ServerEvent::JournalPruned,
-            ServerEvent::JournalPruneFailed,
-            ServerEvent::AuditWriteFailed,
-            ServerEvent::NoticeOfDisconnectSent,
-            ServerEvent::SessionEnded,
-            ServerEvent::SessionIdentityMoved,
-            ServerEvent::WriteTimeout,
-            ServerEvent::IdleTimeout,
-            ServerEvent::ReadTimeout,
-            ServerEvent::PasswordPolicyBindRefused,
-            ServerEvent::PasswordPolicyAccountLocked,
-            ServerEvent::PasswordPolicyAccountUnlocked,
-            ServerEvent::PasswordPolicyAccountDisabled,
-            ServerEvent::PasswordPolicyAccountEnabled,
-            ServerEvent::PasswordPolicyExpired,
-            ServerEvent::PasswordPolicyMustChange,
-            ServerEvent::PasswordPolicyGraceLogin,
-            ServerEvent::PasswordPolicyChangeRejected,
-            ServerEvent::PasswordPolicyStateNotRecorded,
-            ServerEvent::PasswordPolicyUnreadable,
-            ServerEvent::PasswordPolicyHistoryUnreadable,
-            ServerEvent::EntrySkipped,
-            ServerEvent::BulkImportCompleted,
-            ServerEvent::BulkImportFailed,
-            ServerEvent::ServerStarted,
-            ServerEvent::StartRefused,
-            ServerEvent::ServerAcceptFailed,
-            ServerEvent::ServerAcceptRecovered,
-            ServerEvent::ShutdownStarted,
-            ServerEvent::ShutdownDraining,
-            ServerEvent::ShutdownForced,
-            ServerEvent::ShutdownCompleted,
-            ServerEvent::ProcessRestartDelayed,
-            ServerEvent::ClientConnected,
-            ServerEvent::ClientRejected,
-            ServerEvent::ClientTlsFailed,
-            ServerEvent::ClientError,
-            ServerEvent::ClientNotifyFailed,
-            ServerEvent::ClientClosed,
-            ServerEvent::ClientReloadFollowed,
-            ServerEvent::ReloadApplied,
-            ServerEvent::ReloadFailed,
-            ServerEvent::ReloadIgnored,
-            ServerEvent::ReloadNotAdopted,
-            ServerEvent::MetricsSnapshotFailed,
-            ServerEvent::MetricsSnapshotRecovered,
-            ServerEvent::MetricsChannelUnavailable,
-            ServerEvent::ReplicaSyncStarted,
-            ServerEvent::ReplicaSyncStopped,
-            ServerEvent::ReplicaSyncFailed,
-            ServerEvent::ReplicaSyncHalted,
-            ServerEvent::ReplicaIdleReconnect,
-            ServerEvent::ReplicaForwardFailed,
-            ServerEvent::ReplicaCredentialsRefused,
-            ServerEvent::ReplicaPasswordRotated,
-            ServerEvent::ReplicaRotationFailed,
-            ServerEvent::TaskFailed,
-            ServerEvent::TaskStarted,
-            ServerEvent::TaskRestarted,
-            ServerEvent::TaskStopped,
-            ServerEvent::SocketUnusable,
-            ServerEvent::ConcurrencyLimited,
-            ServerEvent::ConfigOverridden,
-            ServerEvent::SharedConfigNotAdopted,
-            ServerEvent::NodeTakenOver,
-            ServerEvent::NodeRefused,
-            ServerEvent::CredentialPolicyRefused,
-            ServerEvent::CredentialPolicyRefusesEveryone,
-            ServerEvent::ConfidentialityUnsatisfiable,
-            ServerEvent::ReplicationConfidentialityUnsatisfiable,
-        );
+        return self::all()->disable(...self::OPT_IN_EVENTS);
     }
 
     public static function all(): self

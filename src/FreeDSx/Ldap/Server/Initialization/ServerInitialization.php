@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 
 /**
@@ -51,6 +53,7 @@ readonly class ServerInitialization
         } catch (RuntimeException $e) {
             $this->events->record(
                 ServerEvent::StartRefused,
+                [EventContext::REASON => StartRefusedReason::Configuration->value],
                 cause: $e,
             );
 

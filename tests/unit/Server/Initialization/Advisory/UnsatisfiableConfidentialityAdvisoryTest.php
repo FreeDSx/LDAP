@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableConfidentialityAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
+use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -28,7 +29,7 @@ final class UnsatisfiableConfidentialityAdvisoryTest extends TestCase
         ConfidentialityRequirement $requirement,
     ): void {
         self::assertEquals(
-            [InitializationWarning::confidentialityUnsatisfiable()],
+            [InitializationWarning::refusesCredentials(ConfigRefusesCredentialsReason::ConfidentialityUnsatisfiable)],
             self::advisory(
                 $requirement,
                 (new NetworkConfig())->setTransport('tcp'),

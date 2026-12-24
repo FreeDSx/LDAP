@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
+use FreeDSx\Ldap\Server\Logging\BindRefusedReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -257,8 +258,11 @@ final class BindOutcomeReporterTest extends TestCase
             $this->context->getOutcome(),
         );
         self::assertSame(
-            [ServerEvent::PasswordPolicyExpired->value],
-            $this->logger->events(),
+            [BindRefusedReason::Expired->value],
+            $this->logger->valuesOf(
+                ServerEvent::PasswordPolicyBindRefused,
+                EventContext::REASON,
+            ),
         );
     }
 

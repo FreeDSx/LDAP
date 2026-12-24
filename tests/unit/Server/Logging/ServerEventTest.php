@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Logging;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -71,22 +70,6 @@ final class ServerEventTest extends TestCase
         }
     }
 
-    public function test_every_server_case_is_enabled_by_default(): void
-    {
-        $policy = EventLogPolicy::default();
-
-        foreach (ServerEvent::cases() as $event) {
-            if (!str_starts_with($event->value, 'server.')) {
-                continue;
-            }
-
-            self::assertTrue(
-                $policy->isEnabled($event),
-                $event->value,
-            );
-        }
-    }
-
     /**
      * @return array<string, array{0: ServerEvent, 1: string}>
      */
@@ -108,7 +91,6 @@ final class ServerEventTest extends TestCase
                 ServerEvent::PasswordPolicyAccountEnabled,
                 LogLevel::INFO,
             ],
-            'expired is a notice' => [ServerEvent::PasswordPolicyExpired, LogLevel::NOTICE],
             'change_rejected is a notice' => [ServerEvent::PasswordPolicyChangeRejected, LogLevel::NOTICE],
             'account_unlocked is informational' => [ServerEvent::PasswordPolicyAccountUnlocked, LogLevel::INFO],
             'must_change is informational' => [ServerEvent::PasswordPolicyMustChange, LogLevel::INFO],
@@ -127,12 +109,10 @@ final class ServerEventTest extends TestCase
         );
     }
 
-    public function test_a_replica_failure_is_a_warning_a_halt_an_error_and_its_start_and_stop_are_informational(): void
+    public function test_a_replica_failure_is_a_warning_and_a_halt_an_error(): void
     {
         self::assertSame(
             [
-                LogLevel::INFO,
-                LogLevel::INFO,
                 LogLevel::WARNING,
                 LogLevel::WARNING,
                 LogLevel::WARNING,
@@ -140,8 +120,6 @@ final class ServerEventTest extends TestCase
                 LogLevel::ERROR,
             ],
             [
-                ServerEvent::ReplicaSyncStarted->level(),
-                ServerEvent::ReplicaSyncStopped->level(),
                 ServerEvent::ReplicaSyncFailed->level(),
                 ServerEvent::ReplicaForwardFailed->level(),
                 ServerEvent::ReplicaCredentialsRefused->level(),

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -22,8 +23,8 @@ use function escapeshellarg;
 use function exec;
 use function file_put_contents;
 use function posix_kill;
+use function preg_quote;
 use function sprintf;
-use function str_contains;
 use function sys_get_temp_dir;
 use function uniqid;
 use function unlink;
@@ -66,7 +67,7 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
         parent::setUp();
     }
 
-    public function test_a_replica_task_process_respawned_while_the_workers_wait_for_a_reload_still_syncs(): void
+    public function test_a_replica_task_process_respawned_while_the_workers_wait_for_a_reload_restarts_its_tasks(): void
     {
         $flagFile = sys_get_temp_dir() . '/freedsx_replica_reload_' . uniqid(
             '',
@@ -113,20 +114,17 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
                     SIGKILL,
                 );
             }
-            $output = $this->waitForServerOutput(ServerEvent::ReplicaSyncStarted->messageTemplate());
+            $output = $this->waitForServerOutput(ServerEvent::TaskRestarted->messageTemplate());
+            $this->sendServerSignal(SIGTERM);
+            $output .= $this->waitForServerExit(10.0);
 
-            self::assertSame(
-                [true, true],
-                [
-                    str_contains(
-                        $output,
-                        ServerEvent::TaskFailed->messageTemplate(),
-                    ),
-                    str_contains(
-                        $output,
-                        ServerEvent::TaskRestarted->messageTemplate(),
-                    ),
-                ],
+            self::assertMatchesRegularExpression(
+                $this->taskFailurePattern(TaskFailedReason::Exited),
+                $output,
+            );
+            self::assertDoesNotMatchRegularExpression(
+                $this->taskFailurePattern(TaskFailedReason::Error),
+                $output,
             );
         } finally {
             @unlink($flagFile);
@@ -155,6 +153,18 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
     protected static function runnerArgs(): array
     {
         return ['--runner=swoole', '--workers=2'];
+    }
+
+    private function taskFailurePattern(TaskFailedReason $reason): string
+    {
+        return sprintf(
+            "/%s.* reason='%s'/",
+            preg_quote(
+                ServerEvent::TaskFailed->messageTemplate(),
+                '/',
+            ),
+            $reason->value,
+        );
     }
 
     /**

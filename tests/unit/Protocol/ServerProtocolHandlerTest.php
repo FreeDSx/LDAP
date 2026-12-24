@@ -435,7 +435,10 @@ final class ServerProtocolHandlerTest extends TestCase
             ConnectionObservation::WriteTimeout,
             $closeReason,
         );
-        $record = $this->findRecord($recordingLogger, ServerEvent::WriteTimeout);
+        $record = $this->findRecord(
+            $recordingLogger,
+            ServerEvent::ClientTimedOut,
+        );
         self::assertSame(
             'The write operation timed out after 600 seconds.',
             $record['context']['reason_message'],
@@ -464,7 +467,10 @@ final class ServerProtocolHandlerTest extends TestCase
             ConnectionObservation::IdleTimeout,
             $closeReason,
         );
-        $record = $this->findRecord($recordingLogger, ServerEvent::IdleTimeout);
+        $record = $this->findRecord(
+            $recordingLogger,
+            ServerEvent::ClientTimedOut,
+        );
         self::assertSame(
             'The connection was idle for longer than the read timeout of 600 seconds.',
             $record['context'][EventContext::REASON_MESSAGE],
@@ -649,7 +655,10 @@ final class ServerProtocolHandlerTest extends TestCase
             new EventLogger($recordingLogger, EventLogPolicy::default()),
         )->handle();
 
-        $record = $this->findRecord($recordingLogger, ServerEvent::WriteTimeout);
+        $record = $this->findRecord(
+            $recordingLogger,
+            ServerEvent::ClientTimedOut,
+        );
         self::assertSame(
             'The write operation timed out after 600 seconds.',
             $record['context'][EventContext::REASON_MESSAGE],

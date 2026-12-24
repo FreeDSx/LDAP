@@ -19,80 +19,32 @@ use PHPUnit\Framework\TestCase;
 
 final class EventLogPolicyTest extends TestCase
 {
-    private const DEFAULT_ENABLED = [
-        ServerEvent::BindSuccess,
-        ServerEvent::BindFailure,
-        ServerEvent::BindAnonymous,
-        ServerEvent::StartTlsSucceeded,
-        ServerEvent::StartTlsFailed,
-        ServerEvent::CleartextBindsAllowed,
-        ServerEvent::CredentialHashBelowFloor,
-        ServerEvent::PasswordModifySuccess,
-        ServerEvent::PasswordModifyFailed,
-        ServerEvent::AuthorizationDeniedWrite,
-        ServerEvent::AuthorizationDeniedRead,
-        ServerEvent::CriticalControlRejected,
-        ServerEvent::SchemaViolation,
-        ServerEvent::NoticeOfDisconnectSent,
-        ServerEvent::PasswordPolicyBindRefused,
-        ServerEvent::PasswordPolicyAccountLocked,
-        ServerEvent::PasswordPolicyAccountUnlocked,
-        ServerEvent::PasswordPolicyAccountDisabled,
-        ServerEvent::PasswordPolicyAccountEnabled,
-        ServerEvent::PasswordPolicyExpired,
-        ServerEvent::PasswordPolicyMustChange,
-        ServerEvent::PasswordPolicyGraceLogin,
-        ServerEvent::PasswordPolicyChangeRejected,
-        ServerEvent::PasswordPolicyUnreadable,
-        ServerEvent::PasswordPolicyHistoryUnreadable,
-        ServerEvent::ConfidentialityUnsatisfiable,
-        ServerEvent::ReplicationConfidentialityUnsatisfiable,
-        ServerEvent::CredentialPolicyRefusesEveryone,
-    ];
-
-    private const AUDIT_TRAIL_ENABLED = [
-        ServerEvent::EntryAdded,
-        ServerEvent::EntryModified,
-        ServerEvent::EntryDeleted,
-        ServerEvent::EntryRenamed,
-        ServerEvent::SearchAuthorized,
-        ServerEvent::CompareCompleted,
-    ];
-
-    public function test_default_enables_security_relevant_events(): void
+    public function test_default_enables_everything_but_the_opt_in_events(): void
     {
-        $policy = EventLogPolicy::default();
-
-        foreach (self::DEFAULT_ENABLED as $event) {
-            self::assertTrue(
-                $policy->isEnabled($event),
-                $event->value,
-            );
-        }
-        foreach (self::AUDIT_TRAIL_ENABLED as $event) {
-            self::assertFalse(
-                $policy->isEnabled($event),
-                $event->value,
-            );
-        }
+        self::assertSame(
+            [
+                ServerEvent::EntryAdded,
+                ServerEvent::EntryModified,
+                ServerEvent::EntryDeleted,
+                ServerEvent::EntryRenamed,
+                ServerEvent::SearchAuthorized,
+                ServerEvent::CompareCompleted,
+                ServerEvent::OperationRefused,
+                ServerEvent::MessageDecodeFailed,
+            ],
+            $this->disabledBy(EventLogPolicy::default()),
+        );
     }
 
     public function test_with_audit_trail_enables_per_operation_success_events_on_top_of_default(): void
     {
-        $policy = EventLogPolicy::default()->withAuditTrail();
-
-        foreach (self::DEFAULT_ENABLED as $event) {
-            self::assertTrue(
-                $policy->isEnabled($event),
-                $event->value,
-            );
-        }
-        foreach (self::AUDIT_TRAIL_ENABLED as $event) {
-            self::assertTrue(
-                $policy->isEnabled($event),
-                $event->value,
-            );
-        }
+        self::assertSame(
+            [
+                ServerEvent::OperationRefused,
+                ServerEvent::MessageDecodeFailed,
+            ],
+            $this->disabledBy(EventLogPolicy::default()->withAuditTrail()),
+        );
     }
 
     public function test_all_enables_every_case(): void
@@ -191,5 +143,16 @@ final class EventLogPolicyTest extends TestCase
             ->disable(ServerEvent::BindSuccess);
 
         self::assertTrue($policy->includesExceptionTraces());
+    }
+
+    /**
+     * @return list<ServerEvent>
+     */
+    private function disabledBy(EventLogPolicy $policy): array
+    {
+        return array_values(array_filter(
+            ServerEvent::cases(),
+            static fn(ServerEvent $event): bool => !$policy->isEnabled($event),
+        ));
     }
 }

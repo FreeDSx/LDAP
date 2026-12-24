@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Socket\SocketServer;
 use FreeDSx\Socket\SocketServerOptions;
@@ -108,7 +109,7 @@ readonly class SocketServerFactory
         if (!is_writeable($socket)) {
             $this->refuseExistingSocket(
                 $socket,
-                'not_writeable',
+                StartRefusedReason::SocketNotWriteable,
                 sprintf(
                     'The socket "%s" already exists and is not writeable. To run the LDAP server, you must remove the existing socket.',
                     $socket,
@@ -119,7 +120,7 @@ readonly class SocketServerFactory
         if (!unlink($socket)) {
             $this->refuseExistingSocket(
                 $socket,
-                'not_removable',
+                StartRefusedReason::SocketNotRemovable,
                 sprintf(
                     'The existing socket "%s" could not be removed. To run the LDAP server, you must remove the existing socket.',
                     $socket,
@@ -130,17 +131,19 @@ readonly class SocketServerFactory
 
     private function refuseExistingSocket(
         string $socket,
-        string $reason,
+        StartRefusedReason $reason,
         string $message,
     ): never {
+        $refusal = new RuntimeException($message);
         $this->eventLogger->record(
-            ServerEvent::SocketUnusable,
+            ServerEvent::StartRefused,
             [
                 'socket' => $socket,
-                EventContext::REASON => $reason,
+                EventContext::REASON => $reason->value,
             ],
+            cause: $refusal,
         );
 
-        throw new RuntimeException($message);
+        throw $refusal;
     }
 }

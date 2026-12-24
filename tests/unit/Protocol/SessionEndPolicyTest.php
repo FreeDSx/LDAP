@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Protocol\DisconnectSender;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
+use FreeDSx\Ldap\Server\Logging\ClientTimedOutReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -233,8 +234,32 @@ final class SessionEndPolicyTest extends TestCase
         );
     }
 
-    public function test_it_records_a_request_that_took_too_long_to_arrive(): void
+    /**
+     * @return iterable<string, array{Throwable, ClientTimedOutReason}>
+     */
+    public static function timeoutProvider(): iterable
     {
+        yield 'the client stopped reading' => [
+            new WriteTimeoutException('too slow'),
+            ClientTimedOutReason::Write,
+        ];
+
+        yield 'the client went quiet' => [
+            new IdleTimeoutException('too slow'),
+            ClientTimedOutReason::Idle,
+        ];
+
+        yield 'a request took too long to arrive' => [
+            new ReadTimeoutException('too slow'),
+            ClientTimedOutReason::Read,
+        ];
+    }
+
+    #[DataProvider('timeoutProvider')]
+    public function test_it_records_why_a_client_timed_out(
+        Throwable $exception,
+        ClientTimedOutReason $reason,
+    ): void {
         $this->logger
             ->expects(self::once())
             ->method('log')
@@ -242,12 +267,13 @@ final class SessionEndPolicyTest extends TestCase
                 self::anything(),
                 self::anything(),
                 self::callback(
-                    static fn(array $context): bool => $context[EventContext::EVENT] === ServerEvent::ReadTimeout->value
-                        && $context[EventContext::REASON_MESSAGE] === 'read too slow',
+                    static fn(array $context): bool => $context[EventContext::EVENT] === ServerEvent::ClientTimedOut->value
+                        && $context[EventContext::REASON] === $reason->value
+                        && $context[EventContext::REASON_MESSAGE] === 'too slow',
                 ),
             );
 
-        $this->subject->end(new ReadTimeoutException('read too slow'));
+        $this->subject->end($exception);
     }
 
     public function test_it_keeps_quiet_about_an_unexpected_failure_once_the_connection_is_gone(): void
