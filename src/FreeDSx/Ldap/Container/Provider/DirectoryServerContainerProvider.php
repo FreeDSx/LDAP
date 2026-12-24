@@ -210,9 +210,9 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ReplicaDirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
@@ -364,15 +364,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             SharedEntryRules::class => static fn(Container $c): SharedEntryRules => new SharedEntryRules(
                 new NodeRegistrations($c->get(ServerOptions::class)->getReplicationConfig()->getId()),
             ),
-            DefaultPolicyGuard::class => static fn(Container $c): DefaultPolicyGuard => new DefaultPolicyGuard(
+            SharedPolicyGuard::class => static fn(Container $c): SharedPolicyGuard => new SharedPolicyGuard(
                 $c->get(ReadEntryInterface::class),
+                $c->get(ListEntryInterface::class),
                 $c->get(RowLockableInterface::class),
             ),
             ServerOwnedEntryRules::class => static fn(Container $c): ServerOwnedEntryRules
                 => new ServerOwnedEntryRules(
                     $c->get(SeededEntries::class),
                     $c->get(SharedEntryRules::class),
-                    $c->get(DefaultPolicyGuard::class),
+                    $c->get(SharedPolicyGuard::class),
                 ),
             NodeIdentities::class => static fn(Container $c): NodeIdentities => new NodeIdentities(
                 $c->get(ReadEntryInterface::class),
@@ -861,7 +862,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new DeleteEntryHandler(
             writes: $container->get(TransactionalEntryWrite::class),
             placement: $container->get(EntryPlacementGuard::class),
-            defaultPolicy: $container->get(DefaultPolicyGuard::class),
+            policies: $container->get(SharedPolicyGuard::class),
         );
     }
 
@@ -886,7 +887,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             locked: $container->get(LockedEntryAccess::class),
             subtree: $container->get(SubtreeEnumerator::class),
             storage: $container->get(WriteEntryInterface::class),
-            defaultPolicy: $container->get(DefaultPolicyGuard::class),
+            policies: $container->get(SharedPolicyGuard::class),
             changeRecorder: $this->changeRecorderFor($container),
         );
     }
@@ -1783,6 +1784,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                         $container->get(WriteEntryInterface::class),
                         $container->get(ReadEntryInterface::class),
                         $container->get(TransactionalWriteInterface::class),
+                        $container->get(DeferredLinksInterface::class),
                     ),
                     $container->get(ConfigSections::class),
                     $reloads,

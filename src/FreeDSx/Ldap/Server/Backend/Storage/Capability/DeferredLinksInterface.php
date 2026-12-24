@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Capability;
 
 use Closure;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 
@@ -28,6 +29,11 @@ interface DeferredLinksInterface
      * Keeps values parked for an entry not yet stored from linking until the hold is released.
      */
     public function holdParkedValues(): void;
+
+    /**
+     * Parks each value naming the entry, to link again once an entry is stored there after this one is removed.
+     */
+    public function parkLinksTo(Dn $target): void;
 
     /**
      * Writes the entry through the callback with its linked values held back and its current links left in place.

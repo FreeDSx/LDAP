@@ -1299,7 +1299,8 @@ The server owns two trees. `cn=shared` holds these settings, the [registered nod
 [sync it](Replication.md#access-control). `cn=config` holds the manager and the system password policies, and stays with
 each server. Only the manager can read or change either tree, and only nodes and password policies can be added to or
 deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-the-directory) without a base DN, and
-nothing in them can currently be used within a linked attribute. A
+nothing in them can be used within a linked attribute, except to
+[assign a password policy](Password-Policy.md#in-the-directory). A
 [replica](Replication.md#shared-configuration) receives `cn=shared` from its provider, serves its settings in place of
 its own options, and refers a change to it there.
 

@@ -152,6 +152,17 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
     }
 
     /**
+     * Parks a copy of every link to the entry, as removing the entry takes the links themselves along.
+     */
+    public function parkLinksTo(Dn $target): void
+    {
+        $this->connection->execute(
+            $this->dialect->queryParkLinksTo(),
+            [$target->normalizedString()],
+        );
+    }
+
+    /**
      * Links whatever was parked for a DN that now exists, or for every DN when none is named, unless held.
      */
     public function promote(?Dn $landed = null): void

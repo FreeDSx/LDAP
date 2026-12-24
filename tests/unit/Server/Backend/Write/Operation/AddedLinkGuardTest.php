@@ -56,7 +56,7 @@ final class AddedLinkGuardTest extends TestCase
 
     protected function setUp(): void
     {
-        $schema = SchemaResource::Core->load();
+        $schema = SchemaResource::Core->load()->merge(SchemaResource::PasswordPolicy->load());
         $registry = NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]);
         $linked = new LinkedAttributes($schema);
         $spelling = new AttributeTypeSpelling($schema);
@@ -70,6 +70,11 @@ final class AddedLinkGuardTest extends TestCase
                 OperationRule::deny(
                     new AnySubjectMatcher(),
                     new SubtreeTargetMatcher('cn=config'),
+                    OperationType::Search,
+                ),
+                OperationRule::deny(
+                    new AnySubjectMatcher(),
+                    new SubtreeTargetMatcher(ConfigDn::Shared->value),
                     OperationType::Search,
                 ),
                 OperationRule::allow(
@@ -119,6 +124,14 @@ final class AddedLinkGuardTest extends TestCase
         yield 'a unique member carrying a uid' => [
             'uniqueMember',
             "cn=manager,cn=config#'0101'B",
+        ];
+        yield 'an assignment of a system policy' => [
+            'freeDSxPasswordPolicy',
+            ConfigDn::ManagerPolicy->value,
+        ];
+        yield 'a tagged assignment of a shared policy' => [
+            'freeDSxPasswordPolicy;x-tag',
+            ConfigDn::DefaultPasswordPolicy->value,
         ];
     }
 
@@ -326,6 +339,27 @@ final class AddedLinkGuardTest extends TestCase
 
         $this->subject->assertAddable(
             $this->group(['member' => [ConfigDn::Manager->value]]),
+            $this->writer,
+        );
+    }
+
+    public function test_a_shared_policy_the_writer_may_not_see_can_be_assigned(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertAddable(
+            $this->group(['freeDSxPasswordPolicy' => [ConfigDn::DefaultPasswordPolicy->value]]),
+            $this->writer,
+        );
+    }
+
+    public function test_a_policy_elsewhere_the_writer_may_not_see_cannot_be_assigned(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->assertAddable(
+            $this->group(['freeDSxPasswordPolicy' => [self::HIDDEN]]),
             $this->writer,
         );
     }

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Capability;
 
 use Closure;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 
@@ -25,6 +26,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 final readonly class NoDeferredLinks implements DeferredLinksInterface
 {
     public function holdParkedValues(): void {}
+
+    public function parkLinksTo(Dn $target): void {}
 
     public function deferLinks(
         string $uuid,

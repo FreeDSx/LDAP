@@ -15,13 +15,16 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Link;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 use function array_map;
 use function count;
 use function preg_match;
 use function str_contains;
+use function strcasecmp;
 use function strtolower;
 
 /**
@@ -54,6 +57,9 @@ readonly class ServerOwnedLinkTargets
         );
     }
 
+    /**
+     * Whether the value names an entry there that nothing outside may link to.
+     */
     public function isServerOwned(
         string $name,
         string $value,
@@ -75,7 +81,33 @@ readonly class ServerOwnedLinkTargets
             return false;
         }
 
-        return $this->registry->isWithinServerInternal($this->spelling->dn(new Dn($target->name)));
+        $dn = $this->spelling->dn(new Dn($target->name));
+
+        return $this->registry->isWithinServerInternal($dn)
+            && !($this->isPolicyAssignment($name) && PolicyEntry::isShared($dn));
+    }
+
+    /**
+     * Whether the value assigns a shared password policy, which is all that may link into a server-owned context.
+     */
+    public function isSharedPolicyAssignment(
+        string $name,
+        string $value,
+    ): bool {
+        return $this->isPolicyAssignment($name)
+            && Dn::isValid($value)
+            && PolicyEntry::isShared($this->spelling->dn(new Dn($value)));
+    }
+
+    /**
+     * Only the untagged attribute assigns a policy, as an attribute option names a separate attribute.
+     */
+    private function isPolicyAssignment(string $name): bool
+    {
+        return strcasecmp(
+            $this->linked->primaryName($name),
+            PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
+        ) === 0;
     }
 
     /**

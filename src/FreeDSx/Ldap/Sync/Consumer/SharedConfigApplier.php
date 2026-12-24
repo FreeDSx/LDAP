@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -52,6 +53,7 @@ class SharedConfigApplier implements ChangeApplierInterface
         private readonly WriteEntryInterface $writer,
         private readonly ReadEntryInterface $reader,
         private readonly TransactionalWriteInterface $transaction,
+        private readonly DeferredLinksInterface $links,
     ) {}
 
     public function beginRefresh(): void
@@ -136,7 +138,7 @@ class SharedConfigApplier implements ChangeApplierInterface
             }
         }
 
-        $this->writer->removeAll($stale);
+        $this->removeParkingLinks($stale);
         $this->announced = [];
     }
 
@@ -155,11 +157,30 @@ class SharedConfigApplier implements ChangeApplierInterface
     ): void {
         $held = $this->dnHolding($uuid);
 
-        if ($held !== null && !$held->equals($entry->getDn())) {
-            $this->removeHeldCopy($held);
+        if ($held === null || !$held->equals($entry->getDn())) {
+            $this->clearWayFor(
+                $entry->getDn(),
+                $held,
+            );
         }
 
         $this->writer->store($entry);
+    }
+
+    /**
+     * Storing the entry then replaces whatever its DN holds under another UUID, whose links are parked to follow it.
+     *
+     * @throws OutsideSharedConfigurationException when the held copy lies outside cn=shared
+     */
+    private function clearWayFor(
+        Dn $dn,
+        ?Dn $held,
+    ): void {
+        if ($held !== null) {
+            $this->removeHeldCopy($held);
+        }
+
+        $this->links->parkLinksTo($dn);
     }
 
     /**
@@ -171,7 +192,7 @@ class SharedConfigApplier implements ChangeApplierInterface
             throw new OutsideSharedConfigurationException($held);
         }
 
-        $this->writer->remove($held);
+        $this->removeParkingLinks([$held]);
     }
 
     /**
@@ -189,7 +210,27 @@ class SharedConfigApplier implements ChangeApplierInterface
             }
         }
 
-        $this->writer->removeAll($removed);
+        $this->removeParkingLinks($removed);
+    }
+
+    /**
+     * Parks the links to each entry, as the data sync may already have delivered those meant for its successor.
+     *
+     * @param list<Dn> $dns
+     */
+    private function removeParkingLinks(array $dns): void
+    {
+        if ($dns === []) {
+            return;
+        }
+
+        $this->transaction->atomic(function () use ($dns): void {
+            foreach ($dns as $dn) {
+                $this->links->parkLinksTo($dn);
+            }
+
+            $this->writer->removeAll($dns);
+        });
     }
 
     private function dnHolding(string $uuid): ?Dn

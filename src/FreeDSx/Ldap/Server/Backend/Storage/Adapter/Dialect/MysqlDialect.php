@@ -61,7 +61,9 @@ final class MysqlDialect implements PdoDialectInterface
     use PdoLinkReadDialectTrait;
     use PdoLinkWriteDialectTrait;
     use PdoNamingContextDialectTrait;
-    use PdoPendingLinkDialectTrait;
+    use PdoPendingLinkDialectTrait {
+        queryAnyPending as private snapshotAnyPending;
+    }
     use PdoRowLockDialectTrait;
     use PdoSchemaTrait;
     use PdoSidecarDialectTrait;
@@ -149,6 +151,20 @@ final class MysqlDialect implements PdoDialectInterface
             SELECT entry_id, lc_dn
             FROM entries FORCE INDEX (uq_lc_dn)
             WHERE lc_dn IN ($markers)
+            $shareLock
+        SQL;
+    }
+
+    /**
+     * Only a locking read sees a value another transaction parked and committed after this one took its snapshot.
+     */
+    public function queryAnyPending(bool $byDn): string
+    {
+        $anyPending = $this->snapshotAnyPending($byDn);
+        $shareLock = self::SHARE_LOCK;
+
+        return <<<SQL
+            $anyPending
             $shareLock
         SQL;
     }

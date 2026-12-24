@@ -137,6 +137,39 @@ trait LinkedUidStorageContractTests
         );
     }
 
+    public function test_a_parked_link_follows_its_dn_to_the_entry_stored_there_next(): void
+    {
+        $container = $this->uidLinkContainer();
+        $this->uidLinkGroup(
+            $container,
+            'crew',
+            "cn=Alice,dc=example,dc=com#'01'B",
+            "cn=Bob,dc=example,dc=com#'01'B",
+        );
+
+        $bob = new Dn('cn=Bob,dc=example,dc=com');
+        $container->get(DeferredLinksInterface::class)->parkLinksTo($bob);
+        $container->get(WriteEntryInterface::class)->remove($bob->normalize());
+        $container->get(WriteEntryInterface::class)->store(Entry::fromArray(
+            $bob->toString(),
+            [
+                'cn' => ['Bob'],
+                'entryUUID' => ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'],
+            ],
+        ));
+
+        self::assertEqualsCanonicalizing(
+            [
+                "cn=Alice,dc=example,dc=com#'01'B",
+                "cn=Bob,dc=example,dc=com#'01'B",
+            ],
+            $this->uidLinksOf(
+                $container,
+                'crew',
+            ),
+        );
+    }
+
     public function test_a_link_is_held_only_with_the_uid_it_was_written_with(): void
     {
         $container = $this->uidLinkContainer();

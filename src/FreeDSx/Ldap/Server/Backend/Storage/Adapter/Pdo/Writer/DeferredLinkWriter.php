@@ -77,6 +77,11 @@ final readonly class DeferredLinkWriter implements DeferredLinksInterface
         $this->pending->hold();
     }
 
+    public function parkLinksTo(Dn $target): void
+    {
+        $this->pending->parkLinksTo($target);
+    }
+
     public function deferLinks(
         string $uuid,
         Entry $entry,

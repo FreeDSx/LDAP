@@ -77,7 +77,7 @@ readonly class LinkedValueFilter
     ): array {
         $storable = $this->storableValuesOf($attribute);
         $kept = $this->localValuesOf(
-            $attribute->getName(),
+            $attribute->getDescription(),
             $storable,
         );
 

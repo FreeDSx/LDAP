@@ -163,17 +163,31 @@ readonly class AddedLinkGuard
     ): void {
         foreach ($values as $name => $targets) {
             foreach ($targets as $value) {
-                $isVisible = $this->visibility->isVisible(
-                    $context->getToken(),
-                    $name,
-                    $value,
-                );
-
-                if (!$isVisible) {
+                if (!$this->isNameable($name, $value, $context)) {
                     $this->refuseHidden();
                 }
             }
         }
+    }
+
+    /**
+     * A shared policy may be assigned unseen, as only the manager sees one and administrators assign them.
+     */
+    private function isNameable(
+        string $name,
+        string $value,
+        WriteContext $context,
+    ): bool {
+        $isVisible = $this->visibility->isVisible(
+            $context->getToken(),
+            $name,
+            $value,
+        );
+
+        return $isVisible || $this->targets->isSharedPolicyAssignment(
+            $name,
+            $value,
+        );
     }
 
     /**
