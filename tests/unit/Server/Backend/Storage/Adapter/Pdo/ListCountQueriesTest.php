@@ -62,7 +62,7 @@ final class ListCountQueriesTest extends TestCase
         );
     }
 
-    public function test_an_ahead_count_binds_the_key_then_the_list_then_the_boundary_and_orders_nothing(): void
+    public function test_an_ahead_count_binds_the_list_then_the_key_then_the_boundary_and_orders_nothing(): void
     {
         $query = self::queries(new SqliteDialect())->ahead(
             self::querySpec(
@@ -81,10 +81,10 @@ final class ListCountQueriesTest extends TestCase
         );
         self::assertSame(
             [
-                'sn',
                 'smith',
                 'dc=foo,dc=bar',
                 DescendantScope::DnSuffix->bindingFor('dc=foo,dc=bar'),
+                'sn',
                 'smith',
             ],
             $query->params,
@@ -210,9 +210,9 @@ final class ListCountQueriesTest extends TestCase
         );
         self::assertSame(
             [
-                'sn',
                 'smith',
                 9,
+                'sn',
                 'smith',
             ],
             $query->params,
@@ -234,14 +234,14 @@ final class ListCountQueriesTest extends TestCase
         );
 
         self::assertStringContainsString(
-            'SELECT DISTINCT s.owner_entry_id AS entry_id',
+            'WITH __base AS (SELECT DISTINCT s.owner_entry_id AS entry_id',
             $query->sql,
         );
         self::assertSame(
             [
-                'sn',
                 'smith',
                 9,
+                'sn',
                 'smith',
             ],
             $query->params,
