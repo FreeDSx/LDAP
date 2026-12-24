@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSearchTrait;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\FetchedEntry;

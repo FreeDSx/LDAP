@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Operation\Request\SyncRequest;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSyncHandler;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSyncHandler;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;

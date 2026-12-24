@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerSearchTrait;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSearchTrait;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\SearchLimits;

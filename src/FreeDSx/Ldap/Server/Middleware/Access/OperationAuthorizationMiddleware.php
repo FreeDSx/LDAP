@@ -390,7 +390,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
      * Only controls the client marked critical are enforced here, per RFC 4511 section 4.1.11. A non-critical
      * read-entry control is left to be dropped from the response instead of failing an otherwise valid operation.
      *
-     * @see \FreeDSx\Ldap\Protocol\ServerProtocolHandler\ReadEntryControlHandler
+     * @see \FreeDSx\Ldap\Protocol\ServerProtocolHandler\Write\ReadEntryControlHandler
      *
      * @throws OperationException
      */
