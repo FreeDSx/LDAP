@@ -62,7 +62,8 @@ readonly class PdoSessionStatements
     {
         return [
             'SET NAMES utf8mb4',
-            "SET time_zone = '+00:00'",
+            // Newer MariaDB versions otherwise fail a write to any row changed since the transaction's first read.
+            "SET time_zone = '+00:00' /*M!110602 , SESSION innodb_snapshot_isolation = OFF */",
             // Without strict mode an overlong value is truncated and the write still reports success.
             "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
             // A shallow join-order search keeps a filter with many terms from taking minutes to plan.
