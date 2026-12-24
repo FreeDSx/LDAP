@@ -28,6 +28,11 @@ jobs:
             database: 'mariadb:10.6'
             label: ' with MariaDB 10.6'
             exclude-group: runner-twin-swoole
+          - operating-system: ubuntu-latest
+            php-versions: '8.4'
+            database: 'mariadb:11.8'
+            label: ' with MariaDB 11.8'
+            exclude-group: runner-twin-pcntl
     name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }}
     steps:
       # Linux: the matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on other platforms.
@@ -117,11 +122,16 @@ jobs:
         run: composer run-script test-unit
 
       # Waited on only here so the image pull and server startup overlap the steps before it.
+      # MariaDB 11 images only ship the client under its own name.
       - name: Wait for MySQL
         if: runner.os == 'Linux'
         run: |
+          case '${{ matrix.database }}' in
+            mariadb:*) admin=mariadb-admin ;;
+            *) admin=mysqladmin ;;
+          esac
           for _ in $(seq 1 90); do
-            if docker exec freedsx-mysql mysqladmin ping -h 127.0.0.1 -proot --silent >/dev/null 2>&1; then
+            if docker exec freedsx-mysql "$admin" ping -h 127.0.0.1 -proot --silent >/dev/null 2>&1; then
               exit 0
             fi
             status=$(cat "$RUNNER_TEMP/mysql-start.status" 2>/dev/null || true)
