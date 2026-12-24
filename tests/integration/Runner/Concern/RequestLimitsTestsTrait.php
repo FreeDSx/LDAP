@@ -242,6 +242,27 @@ trait RequestLimitsTestsTrait
         ))->base('dc=foo,dc=bar'));
     }
 
+    public function testAnUnboundSearchAssertingADeeplyNestedRefinementIsAnsweredAndTheSessionContinues(): void
+    {
+        $entries = $this->ldapClient()->search(
+            Operations::search(Filters::equal(
+                'subtreeSpecification',
+                '{ specificationFilter ' . str_repeat(
+                    'not:',
+                    8_000,
+                ) . 'item:person }',
+            ))
+                ->base('')
+                ->useBaseScope(),
+        );
+
+        self::assertCount(
+            0,
+            $entries,
+        );
+        self::assertNotNull($this->ldapClient()->read(''));
+    }
+
     public function testACompareOfAValuePastItsTypesSizeLimitIsRefusedAsAnAdministrativeLimit(): void
     {
         $this->authenticateUser();
