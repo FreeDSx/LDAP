@@ -303,32 +303,11 @@ final class SortedListQueryTest extends TestCase
         );
     }
 
-    public function test_mysql_sort_params_bind_before_the_base_query_params(): void
+    #[DataProvider('dialectProvider')]
+    public function test_filter_params_precede_sort_params(PdoEntryListDialectInterface $dialect): void
     {
         $query = self::rootQuery(
-            new MysqlDialect(),
-            new SqlFilterResult(
-                'eav.value_lower = ?',
-                ['smith'],
-            ),
-            SortKey::ascending('sn'),
-        );
-
-        // The projected sort key precedes the nested base query, so its param binds first.
-        self::assertStringContainsString(
-            'FROM (',
-            $query->sql,
-        );
-        self::assertSame(
-            ['sn', 'smith', self::COUNT, self::OFFSET],
-            $query->params,
-        );
-    }
-
-    public function test_filter_params_precede_sort_params(): void
-    {
-        $query = self::rootQuery(
-            new SqliteDialect(),
+            $dialect,
             new SqlFilterResult(
                 'eav.value_lower = ?',
                 ['smith'],
@@ -466,7 +445,7 @@ final class SortedListQueryTest extends TestCase
         );
 
         self::assertStringContainsString(
-            'SELECT DISTINCT s.owner_entry_id AS entry_id',
+            'WITH __base AS (SELECT DISTINCT s.owner_entry_id AS entry_id',
             $query->sql,
         );
         self::assertStringContainsString(
@@ -479,9 +458,9 @@ final class SortedListQueryTest extends TestCase
         );
         self::assertSame(
             [
-                'sn',
                 'smith',
                 9,
+                'sn',
                 self::COUNT,
                 self::OFFSET,
             ],

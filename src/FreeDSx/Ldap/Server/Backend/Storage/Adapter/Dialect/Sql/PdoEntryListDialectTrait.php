@@ -143,22 +143,23 @@ trait PdoEntryListDialectTrait
 
         $projection = implode(",\n", $projections);
         $order = implode(', ', $orderTerms);
+
+        // As a derived table, the base query fails on some MariaDB versions when the prepared statement runs again.
         $sql = <<<SQL
+            WITH __base AS ({$baseSql})
             SELECT entry_id FROM (
                 SELECT __base.entry_id,
                 {$projection}
-                FROM ({$baseSql}) __base
+                FROM __base
             ) __keyed
             ORDER BY {$order}
             SQL;
 
-        // The projected subqueries precede the nested base query textually.
-        // So their params bind first.
         return new SortedQuery(
             $sql,
             array_merge(
-                $sortParams,
                 $baseParams,
+                $sortParams,
             ),
         );
     }
@@ -180,9 +181,10 @@ trait PdoEntryListDialectTrait
             : "COALESCE(__k > {$boundary}, 1)";
 
         return <<<SQL
+            WITH __base AS ({$baseSql})
             SELECT COUNT(*) FROM (
                 SELECT {$least} AS __k
-                FROM ({$baseSql}) __base
+                FROM __base
             ) __keyed
             WHERE {$ahead}
             SQL;

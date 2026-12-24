@@ -63,8 +63,8 @@ readonly class ListCountQueries
                 $boundary->key,
             ),
             [
-                $boundary->key->attributeLower,
                 ...$base->params,
+                $boundary->key->attributeLower,
                 $boundary->value,
             ],
         );
