@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
-use FreeDSx\Ldap\Server\Configuration\Directory\SharedConfigAdoption;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoption;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;

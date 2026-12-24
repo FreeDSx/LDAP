@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntryInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;

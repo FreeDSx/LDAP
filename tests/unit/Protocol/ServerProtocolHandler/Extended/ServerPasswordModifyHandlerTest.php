@@ -35,7 +35,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;

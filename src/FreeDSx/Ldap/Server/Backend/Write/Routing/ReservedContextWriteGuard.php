@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
-use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 /**

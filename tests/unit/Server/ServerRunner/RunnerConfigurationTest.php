@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner;
 
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;

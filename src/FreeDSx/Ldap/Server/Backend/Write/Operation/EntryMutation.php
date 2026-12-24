@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Schema\EntrySizeLimit;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
-use FreeDSx\Ldap\Server\Configuration\Directory\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 
 /**
  * The entry a command leaves behind: applied, held to the schema and any rules of a server-owned entry, then stamped.
