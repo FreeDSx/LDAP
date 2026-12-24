@@ -42,6 +42,27 @@ final readonly class PasswordPolicy
     ) {}
 
     /**
+     * The policy a server starts with unless given another: a minimum length and a delay on each wrong password.
+     *
+     * @param int<0, max> $minLength
+     */
+    public static function standard(int $minLength = 12): self
+    {
+        return new self(
+            quality: new PasswordQualityRules(
+                minLength: $minLength,
+                checkQuality: 1,
+            ),
+            // Equal, as an unknown name always waits the first delay and a growing one would tell a real account apart.
+            lockout: new PasswordLockoutRules(
+                enabled: false,
+                minDelay: 2,
+                maxDelay: 2,
+            ),
+        );
+    }
+
+    /**
      * @throws PasswordPolicyException when pwdAttribute is missing or any value fails to parse.
      */
     public static function fromEntry(Entry $entry): self
@@ -82,18 +103,17 @@ final readonly class PasswordPolicy
             return null;
         }
 
-        return match (strtolower($value)) {
-            'argon2id' => PasswordStorageScheme::Argon2,
-            'bcrypt' => PasswordStorageScheme::Bcrypt,
-            'ssha' => PasswordStorageScheme::Ssha,
-            'clear' => PasswordStorageScheme::Clear,
-            'scram-sha-256' => PasswordStorageScheme::ScramSha256,
-            default => throw new PasswordPolicyException(sprintf(
-                'pwdPolicy entry "%s" names an unsupported %s.',
-                $entry->getDn()->toString(),
-                PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME,
-            )),
-        };
+        foreach (PasswordStorageScheme::cases() as $scheme) {
+            if (strcasecmp($scheme->policyName(), $value) === 0) {
+                return $scheme;
+            }
+        }
+
+        throw new PasswordPolicyException(sprintf(
+            'pwdPolicy entry "%s" names an unsupported %s.',
+            $entry->getDn()->toString(),
+            PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME,
+        ));
     }
 
     private static function readQuality(Entry $entry): PasswordQualityRules

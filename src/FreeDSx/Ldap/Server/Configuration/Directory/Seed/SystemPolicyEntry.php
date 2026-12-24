@@ -16,15 +16,15 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Exception\PasswordPolicyException;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
-use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordExpirationRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
+use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use FreeDSx\Ldap\ServerOptions;
 
 use function in_array;
@@ -38,17 +38,21 @@ use function in_array;
  */
 readonly class SystemPolicyEntry implements SeededEntryInterface
 {
+    private const MANAGER_MIN_LENGTH = 15;
+
     private Dn $dn;
 
     /**
      * @param bool $neverLocks Whether the policy must keep a guessable name from being locked out or forced to change.
+     * @param int<0, max>|null $minLength
      */
     private function __construct(
-        ConfigDn $dn,
+        private ConfigDn $at,
         private bool $neverLocks,
         private bool $storesVerifiers,
+        private ?int $minLength = null,
     ) {
-        $this->dn = $dn->dn();
+        $this->dn = $at->dn();
     }
 
     public static function forManager(): self
@@ -57,11 +61,12 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
             ConfigDn::ManagerPolicy,
             neverLocks: false,
             storesVerifiers: false,
+            minLength: self::MANAGER_MIN_LENGTH,
         );
     }
 
     /**
-     * A node's secret is stored as a SCRAM verifier, which the manager's password is kept off.
+     * A node's secret is stored as a SCRAM verifier, which the manager's password is kept off, and has its own minimum.
      */
     public static function forNodes(): self
     {
@@ -88,30 +93,29 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
             PasswordPolicyOid::NAME_PWD_MAX_DELAY,
             PasswordPolicyOid::NAME_PWD_FAILURE_COUNT_INTERVAL,
             PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME,
+            PasswordPolicyOid::NAME_PWD_MIN_LENGTH,
         ];
     }
 
     public function seed(ServerOptions $options): Entry
     {
-        return Entry::fromArray(
-            $this->dn->toString(),
-            [
-                'objectClass' => [
-                    ObjectClassOid::NAME_TOP,
-                    ConfigContextBuilder::OBJECT_CLASS,
-                    PasswordPolicyOid::NAME_PWD_POLICY,
-                ],
-                'cn' => [$this->dn->getRdn()->getValue()],
-                PasswordPolicyOid::NAME_PWD_ATTRIBUTE => [AttributeTypeOid::NAME_USER_PASSWORD],
-                PasswordPolicyOid::NAME_PWD_LOCKOUT => ['FALSE'],
-                PasswordPolicyOid::NAME_PWD_MAX_AGE => ['0'],
-                PasswordPolicyOid::NAME_PWD_MUST_CHANGE => ['FALSE'],
+        return PolicyEntry::build(
+            $this->at,
+            new PasswordPolicy(
+                quality: new PasswordQualityRules(minLength: $this->minLength),
+                change: new PasswordChangeRules(mustChange: false),
+                expiration: new PasswordExpirationRules(maxAge: 0),
                 // A guessable name that never locks has its wrong passwords slowed instead.
-                PasswordPolicyOid::NAME_PWD_MIN_DELAY => ['1'],
-                PasswordPolicyOid::NAME_PWD_MAX_DELAY => ['5'],
-                PasswordPolicyOid::NAME_PWD_FAILURE_COUNT_INTERVAL => ['300'],
-                ...($this->storesVerifiers ? [PasswordPolicyOid::NAME_PWD_STORAGE_SCHEME => ['scram-sha-256']] : []),
-            ],
+                lockout: new PasswordLockoutRules(
+                    enabled: false,
+                    failureCountInterval: 300,
+                    minDelay: 1,
+                    maxDelay: 5,
+                ),
+                storageScheme: $this->storesVerifiers
+                    ? PasswordStorageScheme::ScramSha256
+                    : null,
+            ),
         );
     }
 
@@ -127,18 +131,7 @@ readonly class SystemPolicyEntry implements SeededEntryInterface
      */
     public function assertValid(Entry $entry): void
     {
-        if (!PasswordPolicyResolver::isPolicy($entry)) {
-            throw new InvalidArgumentException('A system password policy must keep the pwdPolicy object class.');
-        }
-
-        try {
-            $policy = PasswordPolicy::fromEntry($entry);
-        } catch (PasswordPolicyException $e) {
-            throw new InvalidArgumentException(
-                $e->getMessage(),
-                previous: $e,
-            );
-        }
+        $policy = PolicyEntry::read($entry);
 
         if ($this->neverLocks && !self::neverLocks($policy)) {
             throw new InvalidArgumentException(

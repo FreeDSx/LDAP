@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 
 /**
  * Creates an entry.
@@ -38,7 +38,7 @@ readonly class AddEntryHandler
         private OperationalAttributeGenerator $operationalAttrs,
         private RdnAttributeValues $rdnValues,
         private StoredPassword $password,
-        private NodeRegistrations $nodes,
+        private SharedEntryRules $sharedEntries,
     ) {}
 
     /**
@@ -83,7 +83,7 @@ readonly class AddEntryHandler
             $entry,
             $context,
         );
-        $this->nodes->assertValid($entry);
+        $this->sharedEntries->assertValid($entry);
         $this->placement->assertAddPlacement(
             $entry,
             $entry->getDn()->normalize(),

@@ -37,6 +37,7 @@ final class ConfigContextBuilderTest extends TestCase
                 ConfigDn::SystemPolicies->value,
                 ConfigDn::Shared->value,
                 ConfigDn::Nodes->value,
+                ConfigDn::PasswordPolicies->value,
             ],
             array_map(
                 static fn(Entry $entry): string => $entry->getDn()->toString(),

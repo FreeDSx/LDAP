@@ -34,6 +34,8 @@ use PHPUnit\Framework\TestCase;
 
 final class ReservedContextWriteGuardTest extends TestCase
 {
+    private const POLICY_DN = 'cn=staff,' . ConfigDn::PasswordPolicies->value;
+
     private ReservedContextWriteGuard $subject;
 
     protected function setUp(): void
@@ -71,6 +73,24 @@ final class ReservedContextWriteGuardTest extends TestCase
                 'new-secret',
             ),
         ));
+    }
+
+    public function test_a_shared_password_policy_can_be_added(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertWritable(new AddRequest(Entry::create(self::POLICY_DN)));
+    }
+
+    public function test_a_bulk_load_cannot_write_a_shared_password_policy(): void
+    {
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->subject->assertWritable(
+            new AddRequest(Entry::create(self::POLICY_DN)),
+            isBulkLoad: true,
+        );
     }
 
     #[DataProvider('reservedWriteProvider')]
@@ -121,6 +141,16 @@ final class ReservedContextWriteGuardTest extends TestCase
                 'cn=caps',
                 true,
             ),
+        ];
+        yield 'rename a shared password policy' => [
+            new ModifyDnRequest(
+                self::POLICY_DN,
+                'cn=people',
+                true,
+            ),
+        ];
+        yield 'delete the container of the shared password policies' => [
+            new DeleteRequest(ConfigDn::PasswordPolicies->value),
         ];
         yield 'rename an entry into the config tree' => [
             new ModifyDnRequest(

@@ -27,6 +27,20 @@ enum PasswordStorageScheme: string
     case ScramSha256 = '{SCRAM-SHA-256}';
 
     /**
+     * What a password policy names the scheme by.
+     */
+    public function policyName(): string
+    {
+        return match ($this) {
+            self::Argon2 => 'argon2id',
+            self::Bcrypt => 'bcrypt',
+            self::Ssha => 'ssha',
+            self::Clear => 'clear',
+            self::ScramSha256 => 'scram-sha-256',
+        };
+    }
+
+    /**
      * The storage a password policy selecting this scheme hashes with, when it is not the configured one.
      */
     public function defaultStorage(): PasswordStorage

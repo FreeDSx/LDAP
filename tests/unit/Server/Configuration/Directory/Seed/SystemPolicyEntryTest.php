@@ -77,6 +77,19 @@ final class SystemPolicyEntryTest extends TestCase
         );
     }
 
+    public function test_only_the_manager_is_given_a_minimum_password_length(): void
+    {
+        $options = TestServerOptions::defaults();
+
+        self::assertSame(
+            [15, null],
+            [
+                PasswordPolicy::fromEntry($this->subject->seed($options))->quality->minLength,
+                PasswordPolicy::fromEntry(SystemPolicyEntry::forNodes()->seed($options))->quality->minLength,
+            ],
+        );
+    }
+
     public function test_a_tuned_policy_is_never_an_override_of_the_configuration(): void
     {
         $options = TestServerOptions::defaults();

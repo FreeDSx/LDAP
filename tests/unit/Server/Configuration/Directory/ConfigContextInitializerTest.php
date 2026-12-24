@@ -46,6 +46,7 @@ final class ConfigContextInitializerTest extends TestCase
             [
                 ConfigDn::Shared->value,
                 ConfigDn::Nodes->value,
+                ConfigDn::PasswordPolicies->value,
             ],
             $this->journaledDns(),
         );

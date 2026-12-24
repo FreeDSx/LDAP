@@ -225,6 +225,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SystemPolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -354,11 +356,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 => new ReservedContextWriteGuard(
                     $c->get(NamingContextRegistry::class),
                     $c->get(SeededEntries::class),
-                    $c->get(NodeRegistrations::class),
+                    $c->get(SharedEntryRules::class),
                 ),
-            NodeRegistrations::class => static fn(Container $c): NodeRegistrations => new NodeRegistrations(
-                $c->get(ServerOptions::class)->getReplicationConfig()->getId(),
+            SharedEntryRules::class => static fn(Container $c): SharedEntryRules => new SharedEntryRules(
+                new NodeRegistrations($c->get(ServerOptions::class)->getReplicationConfig()->getId()),
             ),
+            ServerOwnedEntryRules::class => static fn(Container $c): ServerOwnedEntryRules
+                => new ServerOwnedEntryRules(
+                    $c->get(SeededEntries::class),
+                    $c->get(SharedEntryRules::class),
+                ),
             NodeIdentities::class => static fn(Container $c): NodeIdentities => new NodeIdentities(
                 $c->get(ReadEntryInterface::class),
                 $c->get(CredentialHashFloor::class),
@@ -471,8 +478,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(SchemaViolationGate::class),
                 $c->get(OperationalAttributeGenerator::class),
                 $c->get(StoredPassword::class),
-                $c->get(SeededEntries::class),
-                $c->get(NodeRegistrations::class),
+                $c->get(ServerOwnedEntryRules::class),
                 $c->get(EntrySizeLimit::class),
             ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
@@ -815,7 +821,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             operationalAttrs: $container->get(OperationalAttributeGenerator::class),
             rdnValues: $container->get(RdnAttributeValues::class),
             password: $container->get(StoredPassword::class),
-            nodes: $container->get(NodeRegistrations::class),
+            sharedEntries: $container->get(SharedEntryRules::class),
         );
     }
 
